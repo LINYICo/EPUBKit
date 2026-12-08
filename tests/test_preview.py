@@ -234,3 +234,32 @@ def test_output_created_during_validation(tmp_path: Path, monkeypatch: pytest.Mo
         action(approval(plan.output, preview))
     assert Path(plan.output).read_bytes() == b"other process"
     assert not Path(preview.candidate).parent.exists()
+
+
+def test_commit_cleanup_failure_reports_published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+
+    def fail_cleanup(directory: Path) -> None:
+        raise OSError("Cleanup failure")
+
+    monkeypatch.setattr("epubkit.preview.cleanup", fail_cleanup)
+    result = action(approval(plan.output, preview))
+    assert result.validated and result.cleanup_issue is not None
+    assert path_digest(Path(plan.output)) == preview.candidate_sha256
+
+
+def test_failed_commit_preserves_original_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (False, {"messages": []}))
+
+    def fail_cleanup(directory: Path) -> None:
+        raise OSError("Cleanup failure")
+
+    monkeypatch.setattr("epubkit.preview.cleanup", fail_cleanup)
+    with pytest.raises(EPUBError, match="did not pass") as error:
+        action(approval(plan.output, preview))
+    assert any("cleanup incomplete" in note for note in getattr(error.value, "__notes__", []))
+    assert not Path(plan.output).exists()

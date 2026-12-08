@@ -456,6 +456,7 @@ class EditResult(Contract):
     validated: bool
     validation: dict[str, object] | None = None
     preview: PreviewInfo | None = None
+    cleanup_issue: str | None = None
 
 
 class PreviewPrepare(Contract):

@@ -22,6 +22,8 @@ def run(operation: Callable[[], object]) -> None:
         payload: dict[str, object] = {"error": error}
         if isinstance(exc, EPUBError) and exc.details is not None:
             payload["details"] = exc.details
+        if notes := getattr(exc, "__notes__", None):
+            payload["notes"] = notes
         typer.echo(json.dumps(payload, ensure_ascii=False))
         raise typer.Exit(1) from exc
 

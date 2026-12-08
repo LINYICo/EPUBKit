@@ -24,13 +24,13 @@
 
 - Bounded archive entries, expanded size, XML/CSS/input/request/report reads, reference counts and CSS nesting.
 - Reject unsafe ZIP paths, special members, malformed mimetype local headers, unsupported DTDs/entities, duplicate IDs and protected edits.
-- Preserve source and no-overwrite publication; verify inputs and candidate digests, including symlink retargeting and output races.
+- Preserve source and no-overwrite publication; verify inputs and candidate digests, including symlink retargeting and output races. Prepared commits distinguish published output from post-publication cleanup failure.
 - Conservative static coverage and validator severity handling; known unsupported structures fail rather than being silently rewritten.
 
 ### Verification
 
 - Baseline CI 48058953921: 152 tests, Ruff, ty, smoke and Memray passed.
-- CI 48064468488: 166 tests and smoke/Memray passed; Ruff reported two import-format errors, corrected in f5e2ab8. The subsequent complete CI is tracked on GitHub Actions.
+- CI 48064468488: 166 tests and smoke/Memray passed; Ruff reported two import-format errors, corrected in f5e2ab8. CI 48066105789 subsequently passed all checks with 166 tests; CI 48066357429 passed all checks with 168 tests after source identity fixes.
 - Synthetic baseline cumulative allocations 1.943 GB, peak 48.271 MB; after optimization 240.347 MB and 15.073 MB. See benchmarks/README.md for scope and caveats.
 - Real-publication benchmark workflow introduced; do not infer sample compatibility or release readiness until its actual results are recorded.
 

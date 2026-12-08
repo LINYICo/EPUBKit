@@ -37,6 +37,13 @@ def cleanup(directory: Path) -> None:
     directory.rmdir()
 
 
+def cleanup_after_failure(directory: Path, error: BaseException) -> None:
+    try:
+        cleanup(directory)
+    except OSError as exc:
+        error.add_note(f"Preview cleanup incomplete: {directory}: {exc}")
+
+
 def store_preview(
     candidate: Path, result: EditResult, plan: EditRequest | CreateRequest,
     inputs: list[tuple[Path, str]],
@@ -63,8 +70,8 @@ def store_preview(
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-    except BaseException:
-        cleanup(directory)
+    except BaseException as exc:
+        cleanup_after_failure(directory, exc)
         raise
     result.preview = PreviewInfo(
         token=token, manifest_sha256=sha256(data), candidate_sha256=manifest.candidate_sha256,
@@ -132,6 +139,11 @@ def action(request: PreviewAction) -> EditResult:
             report = validate_and_publish(candidate, output, verify_inputs, manifest.candidate_sha256)
             manifest.result.validation = report
             manifest.result.validated = True
-            return manifest.result
-        finally:
+        except BaseException as exc:
+            cleanup_after_failure(directory, exc)
+            raise
+        try:
             cleanup(directory)
+        except OSError as exc:
+            manifest.result.cleanup_issue = f"Published; preview cleanup incomplete: {directory}: {exc}"
+        return manifest.result
