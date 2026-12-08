@@ -42,9 +42,15 @@ MAX_ISSUES = 200
 
 
 class ReferenceScan:
-    def __init__(self, package: Package, rename: ResourceRename | None = None):
+    def __init__(
+        self, package: Package, rename: ResourceRename | None = None,
+        request: QueryRequest | None = None,
+    ):
         self.package = package
         self.rename = rename
+        self.request = request
+        self.scanned_count = 0
+        self.matched_count = 0
         self.references: list[ReferenceInfo] = []
         self.issues: list[str] = []
         self.overlay: dict[str, bytes] = {}
@@ -66,6 +72,8 @@ class ReferenceScan:
             fragment = parsed.fragment or None
             if parsed.scheme or parsed.netloc:
                 status = "external"
+                if attribute == "css.import":
+                    self.issue(source, "External CSS import")
                 if parsed.scheme.lower() == "data" and not href.lower().startswith((
                     "data:image/png;", "data:image/jpeg;", "data:image/gif;", "data:image/webp;",
                 )):
@@ -79,12 +87,17 @@ class ReferenceScan:
                     self.issue(source, f"Missing local resource: {target}")
         except (EPUBError, ValueError):
             self.issue(source, f"Unsupported URI in {attribute}")
-        if len(self.references) >= MAX_REFERENCES:
+        self.scanned_count += 1
+        if self.scanned_count > MAX_REFERENCES:
             raise EPUBError("RESOURCE_LIMIT", "Reference count exceeds limit")
-        self.references.append(ReferenceInfo(
-            source=source, attribute=attribute, href=href, target=target,
-            fragment=fragment, status=status,
-        ))
+        request = self.request
+        if request is not None and (request.resource is None or target == request.resource):
+            if request.offset <= self.matched_count < request.offset + request.limit:
+                self.references.append(ReferenceInfo(
+                    source=source, attribute=attribute, href=href, target=target,
+                    fragment=fragment, status=status,
+                ))
+            self.matched_count += 1
         if self.rename is not None and target == self.rename.resource and status == "local":
             self.count += 1
             relative = posixpath.relpath(self.rename.destination, posixpath.dirname(source) or ".")
@@ -109,8 +122,6 @@ class ReferenceScan:
             if kind == "url" or (kind == "string" and import_pending):
                 old = token.value
                 new = self.uri(source, "css.import" if import_pending else "css.url", old)
-                if import_pending and (urlsplit(old).scheme or urlsplit(old).netloc):
-                    self.issue(source, "External CSS import")
                 if new != old:
                     quoted = '"' + css_serializer.serialize_string_value(new) + '"'
                     syntax = quoted if kind == "string" else "url(" + quoted + ")"
@@ -124,8 +135,6 @@ class ReferenceScan:
                     else:
                         old = args[0].value
                         new = self.uri(source, "css.import" if import_pending else "css.url", old)
-                        if import_pending and (urlsplit(old).scheme or urlsplit(old).netloc):
-                            self.issue(source, "External CSS import")
                         if new != old:
                             quoted = '"' + css_serializer.serialize_string_value(new) + '"'
                             tokens[index] = css.parse_one_component_value("url(" + quoted + ")")
@@ -259,15 +268,12 @@ class ReferenceScan:
 
 
 def query_references(package: Package, request: QueryRequest) -> QueryResult:
-    scan = ReferenceScan(package)
+    scan = ReferenceScan(package, request=request)
     scan.run()
-    refs = scan.references
-    if request.resource is not None:
-        refs = [ref for ref in refs if ref.target == request.resource]
     end = request.offset + request.limit
     return QueryResult(
-        references=refs[request.offset:end], issues=scan.issues,
-        next_offset=end if end < len(refs) else None,
+        references=scan.references, issues=scan.issues,
+        next_offset=end if end < scan.matched_count else None,
     )
 
 
@@ -307,4 +313,7 @@ def rename_resource(
         return None
     overlay.update(scan.overlay)
     renames[source] = destination
-    return Change(field="resource.path", before=source, after=destination, resource=source)
+    return Change(
+        field="resource.path", before=source, after=destination,
+        resource=source, reference_count=scan.count,
+    )

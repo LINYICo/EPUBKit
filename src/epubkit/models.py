@@ -172,6 +172,7 @@ class Change(Contract):
     target: TextLocation | None = None
     offset: int | None = None
     path: list[int] | None = None
+    reference_count: int | None = None
 
 
 class CoverInfo(Contract):

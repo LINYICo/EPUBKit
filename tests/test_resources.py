@@ -94,6 +94,7 @@ def assert_move(book: Path, output: Path) -> None:
     original = path_digest(book)
     result = execute(plan(book, output))
     assert result.validated
+    assert result.changes[0].reference_count == 4
     assert path_digest(book) == original
     with ZipFile(book) as before, ZipFile(output) as after:
         assert IMAGE not in after.namelist()
@@ -145,4 +146,22 @@ def test_unknown_reference_blocks_move(book: Path, tmp_path: Path, extra: str) -
     assert refs.issues
     with pytest.raises(EPUBError, match="unresolved reference coverage"):
         execute(plan(book, output))
+    assert not output.exists()
+
+
+def test_collision(book: Path, tmp_path: Path) -> None:
+    output = tmp_path / "output.epub"
+    request = plan(book, output)
+    request.operations[0] = request.operations[0].model_copy(update={"destination": "OPS/book.opf"})
+    with pytest.raises(EPUBError, match="Destination"):
+        execute(request)
+    assert not output.exists()
+
+
+def test_stale_image_digest(book: Path, tmp_path: Path) -> None:
+    output = tmp_path / "output.epub"
+    request = plan(book, output)
+    request.operations[0] = request.operations[0].model_copy(update={"expected_sha256": "0" * 64})
+    with pytest.raises(EPUBError, match="Resource digest"):
+        execute(request)
     assert not output.exists()
