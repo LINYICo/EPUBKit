@@ -5,7 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from epubkit.book.archive import read_xml
+from epubkit.book.archive import read_input, read_xml
 from epubkit.book.package import FONT_MEDIA, Package
 from epubkit.book.paths import relative_href
 from epubkit.models import (
@@ -35,9 +35,9 @@ def font_data(package: Package, resource: str) -> bytes:
     if info.file_size > MAX_FONT_BYTES:
         raise EPUBError("RESOURCE_LIMIT", "Font exceeds byte limit")
     with package.archive.open(info) as stream:
-        data = stream.read(MAX_FONT_BYTES + 1)
-    if len(data) > MAX_FONT_BYTES:
-        raise EPUBError("RESOURCE_LIMIT", "Font exceeds byte limit")
+        data = stream.read(info.file_size + 1)
+    if len(data) != info.file_size:
+        raise EPUBError("INVALID_ARCHIVE", "Font size differs from ZIP member")
     return data
 
 
@@ -209,12 +209,7 @@ CSS_FORMAT = {"ttf": "truetype", "otf": "opentype", "woff": "woff", "woff2": "wo
 
 
 def external_font(path: str, expected: str) -> bytes:
-    with Path(path).open("rb") as stream:
-        data = stream.read(MAX_FONT_BYTES + 1)
-    if len(data) > MAX_FONT_BYTES:
-        raise EPUBError("RESOURCE_LIMIT", "External font exceeds byte limit")
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise EPUBError("STALE_FONT", "External font digest differs from expectation")
+    _, data = read_input(path, expected, MAX_FONT_BYTES, "External font", stale_code="STALE_FONT")
     return data
 
 

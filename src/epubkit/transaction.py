@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from zipfile import ZipFile
 
-from epubkit.book.archive import check_archive, digest, path_digest, write_candidate
+from epubkit.book.archive import check_archive, digest, open_regular, path_digest, write_candidate
 from epubkit.book.package import Package
 from epubkit.models import (
     AssetEdit,
@@ -89,7 +89,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             if path_digest(path) != expected:
                 raise EPUBError("STALE_SOURCE", "Chapter input changed during execution")
 
-    with source.open("rb") as stream:
+    with open_regular(source) as stream:
         if digest(stream) != request.source_sha256:
             raise EPUBError("STALE_SOURCE", "Source SHA-256 differs from request")
         with ZipFile(stream) as archive:

@@ -6,6 +6,7 @@ from zipfile import BadZipFile
 import typer
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
+from epubkit.book.archive import MAX_XML_BYTES, open_regular, read_bounded
 from epubkit.models import EPUBError
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -52,12 +53,17 @@ def inspect(source: Path, digest: bool = False, cover_digest: bool = False) -> N
     run(lambda: inspect_book(source, digest, cover_digest))
 
 
+def read_request(path: Path) -> bytes:
+    with open_regular(path) as stream:
+        return read_bounded(stream, MAX_XML_BYTES, "Request")
+
+
 @app.command()
 def query(request: Path) -> None:
     from epubkit.engine import query_book
     from epubkit.models import QueryRequest
 
-    run(lambda: query_book(QueryRequest.model_validate_json(request.read_bytes())))
+    run(lambda: query_book(QueryRequest.model_validate_json(read_request(request))))
 
 
 @app.command()
@@ -66,7 +72,7 @@ def execute(request: Path) -> None:
     from epubkit.transaction import execute as apply
 
     def dispatch() -> object:
-        submitted = TypeAdapter(EditRequest | CreateRequest | PreviewPrepare | PreviewAction).validate_json(request.read_bytes())
+        submitted = TypeAdapter(EditRequest | CreateRequest | PreviewPrepare | PreviewAction).validate_json(read_request(request))
         if isinstance(submitted, PreviewAction):
             from epubkit.preview import action
 

@@ -1,10 +1,9 @@
 import hashlib
 from io import BytesIO
-from pathlib import Path
 
 from PIL import Image, UnidentifiedImageError
 
-from epubkit.book.archive import member_digest
+from epubkit.book.archive import member_digest, read_input
 from epubkit.book.package import Package
 from epubkit.models import Change, CoverReplace, EPUBError
 
@@ -47,13 +46,9 @@ def replace_cover(
     )
     if before != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Cover digest differs from expectation")
-    with Path(operation.image).open("rb") as stream:
-        data = stream.read(MAX_IMAGE_BYTES + 1)
-    if len(data) > MAX_IMAGE_BYTES:
-        raise EPUBError("RESOURCE_LIMIT", "Cover image exceeds byte limit")
-    after = hashlib.sha256(data).hexdigest()
-    if after != operation.image_sha256:
-        raise EPUBError("STALE_IMAGE", "Replacement image digest differs from expectation")
+    _, data = read_input(operation.image, operation.image_sha256, MAX_IMAGE_BYTES, "Replacement image",
+                         stale_code="STALE_IMAGE")
+    after = operation.image_sha256
     verify_image(data, cover.media_type)
     if after == before:
         return None

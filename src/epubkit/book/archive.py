@@ -1,4 +1,5 @@
 import hashlib
+import os
 import stat
 from io import BufferedReader
 from pathlib import Path
@@ -20,8 +21,19 @@ def digest(stream: BufferedReader) -> str:
     return result
 
 
+def open_regular(path: Path) -> BufferedReader:
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise EPUBError("INVALID_INPUT", "Expected a regular file")
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def path_digest(path: Path) -> str:
-    with path.open("rb") as stream:
+    with open_regular(path) as stream:
         return digest(stream)
 
 
@@ -83,14 +95,24 @@ def check_archive(archive: ZipFile) -> None:
         stream.seek(position)
 
 
-def read_input(path: str, expected: str, limit: int, label: str) -> tuple[Path, bytes]:
+def read_bounded(stream: BufferedReader, limit: int, label: str) -> bytes:
+    size = os.fstat(stream.fileno()).st_size
+    if size > limit:
+        raise EPUBError("RESOURCE_LIMIT", f"{label} exceeds byte limit")
+    data = stream.read(size + 1)
+    if len(data) != size or stream.read(1):
+        raise EPUBError("STALE_SOURCE", f"{label} changed during read")
+    return data
+
+
+def read_input(
+    path: str, expected: str, limit: int, label: str, *, stale_code: str = "STALE_SOURCE",
+) -> tuple[Path, bytes]:
     source = Path(path).absolute()
-    with source.open("rb") as stream:
-        data = stream.read(limit + 1)
-    if len(data) > limit:
-        raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
+    with open_regular(source) as stream:
+        data = read_bounded(stream, limit, f"{label} source")
     if hashlib.sha256(data).hexdigest() != expected:
-        raise EPUBError("STALE_SOURCE", f"{label} source digest differs from expectation")
+        raise EPUBError(stale_code, f"{label} source digest differs from expectation")
     return source, data
 
 
@@ -99,9 +121,9 @@ def read_xml(archive: ZipFile, name: str) -> bytes:
     if info.file_size > MAX_XML_BYTES:
         raise EPUBError("RESOURCE_LIMIT", f"XML exceeds limit: {name}")
     with archive.open(info) as stream:
-        data = stream.read(MAX_XML_BYTES + 1)
-    if len(data) > MAX_XML_BYTES:
-        raise EPUBError("RESOURCE_LIMIT", f"XML exceeds limit: {name}")
+        data = stream.read(info.file_size + 1)
+    if len(data) != info.file_size:
+        raise EPUBError("INVALID_ARCHIVE", f"ZIP member size differs: {name}")
     return data
 
 

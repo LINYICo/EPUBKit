@@ -22,9 +22,11 @@ from epubkit.tools.publication import import_chapter, xml_bytes
 from epubkit.tools.resources import ReferenceScan
 
 
-def check_references(package: Package, resource: str | None = None) -> ReferenceScan:
+def check_references(
+    package: Package, resource: str | None = None, *, count_targets: set[str] | None = None,
+) -> ReferenceScan:
     request = QueryRequest(source="", kind="references", resource=resource, limit=3)
-    scan = ReferenceScan(package, request=request, reject_external=True)
+    scan = ReferenceScan(package, request=request, reject_external=True, count_targets=count_targets)
     scan.run()
     if scan.issues:
         raise EPUBError("INCOMPLETE_REFERENCES", "Chapter operation requires complete static reference coverage",
@@ -147,7 +149,7 @@ def remove_chapter(
 
 def plain_chapter(
     package: Package, resource: str, expected_digest: str, order: list[str],
-    spine: Any, ordered: Any, nav_resource: str,
+    spine: Any, scan: ReferenceScan,
 ) -> tuple[int, Any, Any]:
     matches = [item for item in package.resources() if item.resource == resource]
     if len(matches) != 1 or matches[0].media_type != "application/xhtml+xml" or matches[0].id not in order:
@@ -164,9 +166,7 @@ def plain_chapter(
             continue
         if any(identifier in value.replace("#", " ").split() for value in other.attrib.values()):
             raise EPUBError("REFERENCED_CHAPTER", "Chapter manifest ID has another package reference")
-    scan = check_references(package, resource)
-    expected = {(package.path, "href", node.get("href")), (nav_resource, "href", ordered[index][0].get("href"))}
-    if scan.matched_count != 2 or {(ref.source, ref.attribute, ref.href) for ref in scan.references} != expected:
+    if scan.counts[resource] != 2:
         raise EPUBError("REFERENCED_CHAPTER", "Chapter has additional incoming references")
     tree = read_document(package, resource)
     root = tree.getroot()
@@ -188,9 +188,10 @@ def split_chapter(
     package: Package, operation: ChapterSplit, overlay: dict[str, bytes], additions: dict[str, bytes],
 ) -> Change:
     spine, ordered, nav_resource, nav_tree = flat_navigation(package, operation.expected_order)
+    scan = check_references(package, count_targets={operation.resource})
     index, _, tree = plain_chapter(
         package, operation.resource, operation.expected_sha256, operation.expected_order,
-        spine, ordered, nav_resource,
+        spine, scan,
     )
     if (
         not operation.destination.endswith(".xhtml") or not operation.title.strip()
@@ -240,13 +241,14 @@ def merge_chapters(
     package: Package, operation: ChapterMerge, overlay: dict[str, bytes], deletions: set[str],
 ) -> Change:
     spine, ordered, nav_resource, nav_tree = flat_navigation(package, operation.expected_order)
+    scan = check_references(package, count_targets={operation.resource, operation.following})
     index, _, first = plain_chapter(
         package, operation.resource, operation.expected_sha256, operation.expected_order,
-        spine, ordered, nav_resource,
+        spine, scan,
     )
     following_index, node, second = plain_chapter(
         package, operation.following, operation.following_sha256, operation.expected_order,
-        spine, ordered, nav_resource,
+        spine, scan,
     )
     if following_index != index + 1 or posixpath.dirname(operation.resource) != posixpath.dirname(operation.following):
         raise EPUBError("INVALID_TARGET", "Merge requires adjacent chapters in the same directory")

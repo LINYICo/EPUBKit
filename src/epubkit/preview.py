@@ -6,7 +6,7 @@ from pathlib import Path
 from time import time
 from uuid import uuid4
 
-from epubkit.book.archive import path_digest
+from epubkit.book.archive import path_digest, read_bounded
 from epubkit.models import (
     CreateRequest,
     EditRequest,
@@ -97,7 +97,7 @@ def action(request: PreviewAction) -> EditResult:
         current = manifest_path.lstat()
         if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
             raise EPUBError("INVALID_PREVIEW", "Preview manifest changed")
-        data = stream.read(MAX_MANIFEST_BYTES + 1)
+        data = read_bounded(stream, MAX_MANIFEST_BYTES, "Preview manifest")
         if len(data) > MAX_MANIFEST_BYTES or sha256(data) != request.manifest_sha256:
             raise EPUBError("STALE_PREVIEW", "Preview manifest digest differs from approval")
         manifest = PreviewManifest.model_validate_json(data)

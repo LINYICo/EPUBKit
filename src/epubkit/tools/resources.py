@@ -90,7 +90,10 @@ class ReferenceScan:
                     self.issue(source, "Unsupported external URI scheme")
             else:
                 target = resolve_resource(source, parsed.path) if parsed.path else source
-                status = "local" if target in self.package.archive.NameToInfo else "missing"
+                status = "local" if (
+                    target in self.package.archive.NameToInfo
+                    and not self.package.archive.getinfo(target).is_dir()
+                ) else "missing"
                 if status == "missing":
                     self.issue(source, f"Missing local resource: {target}")
         except (EPUBError, ValueError):
@@ -115,7 +118,10 @@ class ReferenceScan:
             return quote(relative, safe="/-._~") + suffix
         return href
 
-    def css_tokens(self, source: str, tokens: list[Any]) -> bool:
+    def css_tokens(self, source: str, tokens: list[Any], depth: int = 0) -> bool:
+        if depth > 64:
+            self.issue(source, "CSS nesting exceeds scan limit")
+            return False
         changed = False
         import_pending = False
         for index, token in enumerate(tokens):
@@ -156,11 +162,11 @@ class ReferenceScan:
                 else:
                     if token.lower_name in {"image-set", "-webkit-image-set", "image", "src", "attr", "var"}:
                         self.issue(source, f"Unsupported dynamic or string CSS reference: {token.lower_name}")
-                    changed = self.css_tokens(source, token.arguments) or changed
+                    changed = self.css_tokens(source, token.arguments, depth + 1) or changed
             elif kind in {"[] block", "{} block", "() block"}:
                 if kind == "[] block":
                     self.issue(source, "CSS attribute selector may depend on resource URI")
-                changed = self.css_tokens(source, token.content) or changed
+                changed = self.css_tokens(source, token.content, depth + 1) or changed
             elif import_pending:
                 self.issue(source, "Unsupported CSS import")
             import_pending = False
@@ -287,7 +293,7 @@ class ReferenceScan:
                     self.stylesheet(resource, read_xml(package.archive, resource))
                 elif item.media_type not in PASSIVE_MEDIA:
                     self.issue(resource, f"Unsupported media type: {item.media_type}")
-            except EPUBError as exc:
+            except (EPUBError, ValueError, RecursionError) as exc:
                 self.issue(resource, str(exc))
         scanned = declared | {"mimetype", "META-INF/container.xml", package.path}
         for info in package.archive.infolist():

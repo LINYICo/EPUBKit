@@ -105,6 +105,7 @@ class Package:
         if (
             resource == self.path or resource == "mimetype"
             or resource.startswith("META-INF/") or resource not in self.archive.NameToInfo
+            or self.archive.getinfo(resource).is_dir()
         ):
             raise EPUBError("INVALID_MANIFEST", "Invalid or missing manifest resource")
         return resource
