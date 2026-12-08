@@ -292,4 +292,5 @@ def create(request: CreateRequest, *, prepare: bool = False) -> EditResult:
             return store_preview(candidate, result, request, inputs)
         result.validation = validate_and_publish(candidate, output, verify_inputs)
         result.validated = True
+        result.published = True
         return result

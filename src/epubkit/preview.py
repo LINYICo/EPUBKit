@@ -16,8 +16,10 @@ from epubkit.models import (
     PreviewAction,
     PreviewInfo,
     PreviewManifest,
+    PreviewRecover,
 )
-from epubkit.transaction import output_path, validate_and_publish
+from epubkit.transaction import output_path, sync_directory, validate_and_publish
+from epubkit.validation import validate
 
 TTL_SECONDS = 3600
 MAX_MANIFEST_BYTES = 32 * 1024**2
@@ -48,7 +50,9 @@ def store_preview(
     candidate: Path, result: EditResult, plan: EditRequest | CreateRequest,
     inputs: list[tuple[Path, str]],
 ) -> EditResult:
-    output = output_path(result.path)
+    overwrite = plan.source_sha256 if isinstance(plan, EditRequest) and plan.overwrite_source else None
+    baseline = str(Path(plan.source).absolute()) if isinstance(plan, EditRequest) and plan.allow_existing_errors else None
+    output = output_path(result.path, overwrite)
     token = uuid4().hex
     directory = preview_directory(output, token)
     stored = directory / "candidate.epub"
@@ -56,7 +60,7 @@ def store_preview(
         token=token, plan_sha256=sha256(plan.model_dump_json().encode()),
         candidate_sha256=path_digest(candidate), expires_at=int(time()) + TTL_SECONDS,
         inputs=[InputFingerprint(path=str(path), sha256=expected) for path, expected in dict.fromkeys(inputs)],
-        result=result,
+        result=result, overwrite_sha256=overwrite, baseline_source=baseline,
     )
     data = manifest.model_dump_json().encode()
     if len(data) > MAX_MANIFEST_BYTES:
@@ -70,6 +74,8 @@ def store_preview(
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
+        sync_directory(directory)
+        sync_directory(directory.parent)
     except BaseException as exc:
         cleanup_after_failure(directory, exc)
         raise
@@ -116,7 +122,9 @@ def action(request: PreviewAction) -> EditResult:
         candidate = directory / "candidate.epub"
         if {item.name for item in directory.iterdir()} - {"candidate.epub", "manifest.json"}:
             raise EPUBError("INVALID_PREVIEW", "Preview directory contains unexpected files")
-        if request.operation == "transaction.abort":
+        if request.operation in {"transaction.abort", "transaction.prune"}:
+            if request.operation == "transaction.prune" and time() < manifest.expires_at:
+                raise EPUBError("ACTIVE_PREVIEW", "Cannot prune an unexpired preview")
             cleanup(directory)
             return EditResult(
                 path=str(output), version=manifest.result.version,
@@ -125,7 +133,7 @@ def action(request: PreviewAction) -> EditResult:
         try:
             if time() >= manifest.expires_at:
                 raise EPUBError("EXPIRED_PREVIEW", "Preview expired")
-            output_path(str(output))
+            output_path(str(output), manifest.overwrite_sha256)
             candidate_info = candidate.lstat()
             if not stat.S_ISREG(candidate_info.st_mode) or candidate_info.st_uid != os.getuid():
                 raise EPUBError("INVALID_PREVIEW", "Invalid candidate file")
@@ -136,9 +144,14 @@ def action(request: PreviewAction) -> EditResult:
                         raise EPUBError("STALE_SOURCE", "Preview input changed after preparation")
 
             verify_inputs()
-            report = validate_and_publish(candidate, output, verify_inputs, manifest.candidate_sha256)
+            report = validate_and_publish(
+                candidate, output, verify_inputs, manifest.candidate_sha256,
+                overwrite_sha256=manifest.overwrite_sha256,
+                baseline_source=Path(manifest.baseline_source) if manifest.baseline_source else None,
+            )
             manifest.result.validation = report
-            manifest.result.validated = True
+            manifest.result.validated = not bool(report.get("baseline_errors_preserved"))
+            manifest.result.published = True
         except BaseException as exc:
             cleanup_after_failure(directory, exc)
             raise
@@ -147,3 +160,19 @@ def action(request: PreviewAction) -> EditResult:
         except OSError as exc:
             manifest.result.cleanup_issue = f"Published; preview cleanup incomplete: {directory}: {exc}"
         return manifest.result
+
+
+def recover(request: PreviewRecover) -> EditResult:
+    from epubkit.engine import inspect_book
+
+    output = Path(request.output).absolute()
+    if output.is_symlink() or path_digest(output) != request.candidate_sha256:
+        raise EPUBError("STALE_OUTPUT", "Output does not match approved candidate")
+    inspection = inspect_book(output)
+    accepted, report = validate(output)
+    if path_digest(output) != request.candidate_sha256:
+        raise EPUBError("STALE_OUTPUT", "Output changed during recovery verification")
+    return EditResult(
+        path=str(output), version=inspection.version, changed=True, changes=[],
+        validated=accepted, published=True, validation=report,
+    )

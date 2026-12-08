@@ -367,6 +367,8 @@ class EditRequest(Contract):
     output: str
     source_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     operations: Annotated[list[Operation], Field(min_length=1, max_length=1000)]
+    overwrite_source: bool = False
+    allow_existing_errors: bool = False
 
 
 class CreateChapter(Contract):
@@ -457,6 +459,7 @@ class EditResult(Contract):
     validation: dict[str, object] | None = None
     preview: PreviewInfo | None = None
     cleanup_issue: str | None = None
+    published: bool = False
 
 
 class PreviewPrepare(Contract):
@@ -465,10 +468,16 @@ class PreviewPrepare(Contract):
 
 
 class PreviewAction(Contract):
-    operation: Literal["transaction.commit", "transaction.abort"]
+    operation: Literal["transaction.commit", "transaction.abort", "transaction.prune"]
     output: str
     token: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
     manifest_sha256: SHA256
+
+
+class PreviewRecover(Contract):
+    operation: Literal["transaction.recover"]
+    output: str
+    candidate_sha256: SHA256
 
 
 class InputFingerprint(Contract):
@@ -483,6 +492,8 @@ class PreviewManifest(Contract):
     expires_at: int
     inputs: list[InputFingerprint]
     result: EditResult
+    overwrite_sha256: SHA256 | None = None
+    baseline_source: str | None = None
 
 
 class EPUBError(Exception):

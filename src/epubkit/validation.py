@@ -1,11 +1,13 @@
 import json
 import shutil
 import subprocess
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from zipfile import ZipFile
 
-from epubkit.book.archive import open_regular, read_bounded
+from epubkit.book.archive import member_digest, open_regular, read_bounded
 from epubkit.models import EPUBError
 
 MAX_REPORT_BYTES = 32 * 1024**2
@@ -38,3 +40,61 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
             str(message["severity"]).lower() not in {"info", "warning", "usage", "hint"} for message in messages
         )
         return accepted, {"exit_code": process.returncode, "report": report}
+
+
+def existing_error_keys(report: dict[str, object]) -> tuple[str, Counter[str], set[str]]:
+    payload = report.get("report")
+    if report.get("exit_code") != 1 or not isinstance(payload, dict):
+        raise EPUBError("VALIDATION_FAILED", "Cannot compare nonstandard validator failure")
+    checker = payload.get("checker")
+    version = checker.get("checkerVersion") if isinstance(checker, dict) else None
+    if not isinstance(version, str) or not version:
+        raise EPUBError("VALIDATION_FAILED", "Validator version is unavailable")
+    messages = payload.get("messages")
+    if not isinstance(messages, list):
+        raise EPUBError("VALIDATION_FAILED", "Cannot compare validator diagnostics")
+    keys: Counter[str] = Counter()
+    paths: set[str] = set()
+    for message in messages:
+        if not isinstance(message, dict):
+            raise EPUBError("VALIDATION_FAILED", "Malformed diagnostic")
+        severity = str(message.get("severity", "")).lower()
+        if severity in {"info", "warning", "usage", "hint"}:
+            continue
+        locations = message.get("locations")
+        if (
+            severity != "error" or not isinstance(message.get("ID"), str)
+            or not isinstance(message.get("message"), str)
+            or not isinstance(locations, list) or not locations
+        ):
+            raise EPUBError("VALIDATION_FAILED", "Diagnostic cannot be safely matched to an existing error")
+        for location in locations:
+            if (
+                not isinstance(location, dict) or not isinstance(location.get("path"), str)
+                or not location["path"] or not isinstance(location.get("line"), int)
+                or not isinstance(location.get("column"), int)
+            ):
+                raise EPUBError("VALIDATION_FAILED", "Diagnostic location cannot be matched")
+            paths.add(location["path"])
+        keys[json.dumps(message, sort_keys=True, ensure_ascii=False)] += 1
+    if not keys:
+        raise EPUBError("VALIDATION_FAILED", "No comparable error diagnostics")
+    return version, keys, paths
+
+
+def compare_existing_errors(
+    source: Path, candidate: Path, baseline: dict[str, object], report: dict[str, object],
+) -> dict[str, object]:
+    old_version, old_keys, _ = existing_error_keys(baseline)
+    new_version, new_keys, paths = existing_error_keys(report)
+    if old_version != new_version or new_keys - old_keys:
+        raise EPUBError("VALIDATION_FAILED", "Candidate has new or changed diagnostics", report)
+    with ZipFile(source) as original, ZipFile(candidate) as changed:
+        for path in paths:
+            if (
+                path not in original.NameToInfo or path not in changed.NameToInfo
+                or original.getinfo(path).is_dir() or changed.getinfo(path).is_dir()
+                or member_digest(original, path) != member_digest(changed, path)
+            ):
+                raise EPUBError("VALIDATION_FAILED", "Existing error refers to changed or unknown resource", report)
+    return {**report, "baseline_errors_preserved": True, "baseline": baseline}

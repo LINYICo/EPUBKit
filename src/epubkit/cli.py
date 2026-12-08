@@ -70,11 +70,15 @@ def query(request: Path) -> None:
 
 @app.command()
 def execute(request: Path) -> None:
-    from epubkit.models import CreateRequest, EditRequest, PreviewAction, PreviewPrepare
+    from epubkit.models import CreateRequest, EditRequest, PreviewAction, PreviewPrepare, PreviewRecover
     from epubkit.transaction import execute as apply
 
     def dispatch() -> object:
-        submitted = TypeAdapter(EditRequest | CreateRequest | PreviewPrepare | PreviewAction).validate_json(read_request(request))
+        submitted = TypeAdapter(EditRequest | CreateRequest | PreviewPrepare | PreviewAction | PreviewRecover).validate_json(read_request(request))
+        if isinstance(submitted, PreviewRecover):
+            from epubkit.preview import recover
+
+            return recover(submitted)
         if isinstance(submitted, PreviewAction):
             from epubkit.preview import action
 
