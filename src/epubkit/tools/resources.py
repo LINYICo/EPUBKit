@@ -13,6 +13,8 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
     ReferenceInfo,
+    ResourceInfo,
+    ResourceRemove,
     ResourceRename,
 )
 
@@ -45,12 +47,14 @@ class ReferenceScan:
         request: QueryRequest | None = None,
         collect_text: Callable[[str], None] | None = None,
         reject_external: bool = False,
+        count_targets: set[str] | None = None,
     ):
         self.package = package
         self.rename = rename
         self.request = request
         self.collect_text = collect_text
         self.reject_external = reject_external
+        self.counts = dict.fromkeys(count_targets or (), 0)
         self.scanned_count = 0
         self.matched_count = 0
         self.references: list[ReferenceInfo] = []
@@ -91,6 +95,8 @@ class ReferenceScan:
                     self.issue(source, f"Missing local resource: {target}")
         except (EPUBError, ValueError):
             self.issue(source, f"Unsupported URI in {attribute}")
+        if target is not None and target in self.counts and status == "local":
+            self.counts[target] += 1
         self.scanned_count += 1
         if self.scanned_count > MAX_REFERENCES:
             raise EPUBError("RESOURCE_LIMIT", "Reference count exceeds limit")
@@ -338,4 +344,74 @@ def rename_resource(
     return Change(
         field="resource.path", before=source, after=destination,
         resource=source, reference_count=scan.count,
+    )
+
+
+def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
+    if package.protected:
+        return [], ["Signed or encrypted publication"]
+    cover = package.cover()
+    candidates = []
+    items = package.manifest_items()
+    referenced_ids = {
+        token
+        for node in package.tree.iter()
+        if isinstance(node.tag, str)
+        for key, value in node.attrib.items()
+        if key not in {"id", "{http://www.w3.org/XML/1998/namespace}id"}
+        for token in value.replace("#", " ").split()
+    }
+    for item in package.resources():
+        if (
+            item.resource is not None and item.media_type in IMAGE_MEDIA
+            and item.id not in referenced_ids
+            and (cover is None or cover.resource != item.resource)
+            and set(items[item.id].attrib) == {"id", "href", "media-type"}
+            and len(items[item.id]) == 0
+        ):
+            candidates.append(item)
+    scan = ReferenceScan(
+        package, reject_external=True,
+        count_targets={item.resource for item in candidates if item.resource is not None},
+    )
+    scan.run()
+    if scan.issues:
+        return [], scan.issues
+    return [
+        item for item in candidates
+        if item.resource is not None and scan.counts[item.resource] == 1
+    ], []
+
+
+def query_unused(package: Package, request: QueryRequest) -> QueryResult:
+    items, issues = unused_images(package)
+    if request.resource is not None:
+        items = [item for item in items if item.resource == request.resource]
+    end = request.offset + request.limit
+    page = items[request.offset:end]
+    if request.include_digest:
+        for item in page:
+            if item.resource is not None:
+                item.sha256 = member_digest(package.archive, item.resource)
+    return QueryResult(
+        resources=page, issues=issues, next_offset=end if end < len(items) else None,
+    )
+
+
+def remove_unused(package: Package, operation: ResourceRemove, deletions: set[str]) -> Change:
+    items, issues = unused_images(package)
+    if issues:
+        raise EPUBError("INCOMPLETE_REFERENCES", "Cannot establish unused resource coverage", {"issues": issues})
+    matches = [item for item in items if item.resource == operation.resource]
+    if len(matches) != 1:
+        raise EPUBError("REFERENCED_RESOURCE", "Resource is not an eligible unused raster image")
+    if member_digest(package.archive, operation.resource) != operation.expected_sha256:
+        raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
+    node = package.manifest_items()[matches[0].id]
+    node.getparent().remove(node)
+    package.dirty = True
+    deletions.add(operation.resource)
+    return Change(
+        field="resource.remove_unused", before=operation.expected_sha256, after=None,
+        resource=operation.resource, before_bytes=package.archive.getinfo(operation.resource).file_size,
     )

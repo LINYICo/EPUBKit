@@ -22,6 +22,7 @@ from epubkit.models import (
     MetadataAdd,
     MetadataRemove,
     NavigationRename,
+    ResourceRemove,
     ResourceRename,
     SpineReorder,
     StyleReplace,
@@ -117,6 +118,13 @@ def execute(request: EditRequest) -> EditResult:
                         change = merge_chapters(package, operation, overlay, deletions)
                     else:
                         change = remove_chapter(package, operation, overlay, deletions)
+                elif isinstance(operation, ResourceRemove):
+                    from epubkit.tools.resources import remove_unused
+
+                    if len(request.operations) != 1:
+                        raise EPUBError("UNSUPPORTED_BATCH", "Unused resource removal requires its own transaction")
+                    structural = True
+                    change = remove_unused(package, operation, deletions)
                 elif isinstance(operation, ResourceRename):
                     from epubkit.tools.resources import rename_resource
 

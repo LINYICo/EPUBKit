@@ -32,3 +32,5 @@ For illustrated creation, provide image sources, hashes and explicit filenames; 
 For chapter.add or chapter.remove, obtain all Spine and NAV pages and verify the exact order. For removal obtain the resource digest and incoming references, confirm user intent to delete content, and preserve shared assets. For insertion supply explicit position, source hash, title, language and resource path. Do not bypass complex-structure or reference errors.
 
 For split/merge, check complete Spine/NAV and original resource digests. Split at an explicit top-level body boundary; merge only adjacent same-directory compatible chapters. Confirm the intended content and title changes. Reject linked chapters rather than guessing anchor migrations.
+
+Use query kind unused with include_digest for candidate raster cleanup. Obtain explicit removal intent for a selected resource and bind the reported digest. Do not remove all results automatically or treat incomplete coverage as proof of unused resources.

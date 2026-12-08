@@ -9,13 +9,16 @@ from epubkit.book.archive import path_digest
 from epubkit.engine import query_book
 from epubkit.models import (
     ChapterAdd,
+    ChapterMerge,
     ChapterRemove,
+    ChapterSplit,
     CreateChapter,
     CreateImage,
     CreateRequest,
     EditRequest,
     EPUBError,
     QueryRequest,
+    ResourceRemove,
 )
 from epubkit.tools.publication import create
 from epubkit.transaction import execute
@@ -26,7 +29,7 @@ THIRD = "EPUB/text/third.xhtml"
 IMAGE = "EPUB/images/art.png"
 
 
-def publication(tmp_path: Path, linked: bool = False) -> Path:
+def publication(tmp_path: Path, linked: bool = False, unused: bool = False) -> Path:
     first = tmp_path / "first.xhtml"
     first.write_text(
         '<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">'
@@ -44,6 +47,9 @@ def publication(tmp_path: Path, linked: bool = False) -> Path:
     image = tmp_path / "art.png"
     with Image.new("RGB", (20, 20), "blue") as picture:
         picture.save(image)
+    images = [CreateImage(source=str(image), sha256=path_digest(image), filename=image.name)]
+    if unused:
+        images.append(CreateImage(source=str(image), sha256=path_digest(image), filename="unused.png"))
     output = tmp_path / "book.epub"
     create(CreateRequest(
         operation="publication.create", output=str(output), title="Book", language="en",
@@ -52,7 +58,7 @@ def publication(tmp_path: Path, linked: bool = False) -> Path:
                           format="xhtml", filename=path.name)
             for label, path in [("First", first), ("Second", second)]
         ],
-        images=[CreateImage(source=str(image), sha256=path_digest(image), filename=image.name)],
+        images=images,
     ))
     return output
 
@@ -183,3 +189,132 @@ def test_chapter_collision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     with pytest.raises(EPUBError, match="Chapter path conflicts"):
         execute(request)
     assert not Path(request.output).exists()
+
+
+def resource_digest(book: Path, resource: str) -> str:
+    result = query_book(QueryRequest(
+        source=str(book), kind="resources", resource=resource, include_digest=True,
+    ))
+    digest = result.resources[0].sha256
+    assert digest is not None
+    return digest
+
+
+def split_plan(book: Path, output: Path, boundary: int = 1) -> EditRequest:
+    return EditRequest(
+        source=str(book), output=str(output), source_sha256=path_digest(book),
+        operations=[ChapterSplit(
+            operation="chapter.split", resource=FIRST, expected_sha256=resource_digest(book, FIRST),
+            expected_order=["chapter-1", "chapter-2"], boundary=boundary,
+            destination=THIRD, id="chapter-new", title="Split",
+        )],
+    )
+
+
+def assert_split_merge(tmp_path: Path) -> None:
+    book = publication(tmp_path)
+    original = path_digest(book)
+    split = Path(execute(split_plan(book, tmp_path / "split.epub")).path)
+    assert_structure(split, [FIRST, THIRD, SECOND], ["First", "Split", "Second"])
+    merged = Path(execute(EditRequest(
+        source=str(split), output=str(tmp_path / "merged.epub"), source_sha256=path_digest(split),
+        operations=[ChapterMerge(
+            operation="chapter.merge", resource=FIRST, expected_sha256=resource_digest(split, FIRST),
+            following=THIRD, following_sha256=resource_digest(split, THIRD),
+            expected_order=["chapter-1", "chapter-new", "chapter-2"],
+        )],
+    )).path)
+    assert_structure(merged, [FIRST, SECOND], ["First", "Second"])
+    assert path_digest(book) == original
+    with ZipFile(book) as before, ZipFile(split) as middle, ZipFile(merged) as after:
+        assert b"<p>First</p>" in middle.read(FIRST)
+        assert b"../images/art.png" not in middle.read(FIRST)
+        assert b"../images/art.png" in middle.read(THIRD)
+        assert THIRD not in after.namelist()
+        assert b"<p>First</p>" in after.read(FIRST)
+        assert b"../images/art.png" in after.read(FIRST)
+        assert before.read(SECOND) == after.read(SECOND)
+        assert before.read(IMAGE) == after.read(IMAGE)
+
+
+def test_split_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    assert_split_merge(tmp_path)
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_split_merge_with_epubcheck(tmp_path: Path) -> None:
+    assert_split_merge(tmp_path)
+
+
+def test_split_invalid_boundary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    output = tmp_path / "split.epub"
+    with pytest.raises(EPUBError, match="Split boundary"):
+        execute(split_plan(book, output, boundary=2))
+    assert not output.exists()
+
+
+def test_linked_chapter_merge_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path, linked=True)
+    output = tmp_path / "merged.epub"
+    with pytest.raises(EPUBError, match="additional incoming references"):
+        execute(EditRequest(
+            source=str(book), output=str(output), source_sha256=path_digest(book),
+            operations=[ChapterMerge(
+                operation="chapter.merge", resource=FIRST, expected_sha256=resource_digest(book, FIRST),
+                following=SECOND, following_sha256=resource_digest(book, SECOND),
+                expected_order=["chapter-1", "chapter-2"],
+            )],
+        ))
+    assert not output.exists()
+
+
+def assert_unused_removal(tmp_path: Path) -> None:
+    book = publication(tmp_path, unused=True)
+    original = path_digest(book)
+    result = query_book(QueryRequest(source=str(book), kind="unused", include_digest=True))
+    assert not result.issues and len(result.resources) == 1
+    candidate = result.resources[0]
+    assert candidate.resource == "EPUB/images/unused.png" and candidate.sha256 is not None
+    output = tmp_path / "cleaned.epub"
+    execute(EditRequest(
+        source=str(book), output=str(output), source_sha256=original,
+        operations=[ResourceRemove(
+            operation="resource.remove_unused", resource=candidate.resource,
+            expected_sha256=candidate.sha256,
+        )],
+    ))
+    assert path_digest(book) == original
+    with ZipFile(book) as before, ZipFile(output) as after:
+        assert candidate.resource not in after.namelist()
+        for resource in [FIRST, SECOND, IMAGE]:
+            assert before.read(resource) == after.read(resource)
+    assert not query_book(QueryRequest(source=str(output), kind="unused")).resources
+
+
+def test_unused_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    assert_unused_removal(tmp_path)
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_unused_removal_with_epubcheck(tmp_path: Path) -> None:
+    assert_unused_removal(tmp_path)
+
+
+def test_used_image_removal_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    output = tmp_path / "cleaned.epub"
+    with pytest.raises(EPUBError, match="eligible unused raster image"):
+        execute(EditRequest(
+            source=str(book), output=str(output), source_sha256=path_digest(book),
+            operations=[ResourceRemove(
+                operation="resource.remove_unused", resource=IMAGE,
+                expected_sha256=resource_digest(book, IMAGE),
+            )],
+        ))
+    assert not output.exists()

@@ -37,3 +37,5 @@ Creation supports conservative static HTML conversion, explicitly imported raste
 Chapter structure operations support insertion and guarded deletion in simple EPUB 3 publications.
 
 Simple EPUB 3 chapters can also be split at a top-level body boundary or merged with the adjacent compatible chapter.
+
+Conservative unused raster detection and explicit removal are available with static reference checks.

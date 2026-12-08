@@ -166,15 +166,21 @@ class ChapterMerge(Contract):
     expected_order: Annotated[list[str], Field(min_length=2, max_length=100_000)]
 
 
+class ResourceRemove(Contract):
+    operation: Literal["resource.remove_unused"]
+    resource: str
+    expected_sha256: SHA256
+
+
 Operation = (
     MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
-    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed | ChapterAdd | ChapterRemove | ChapterSplit | ChapterMerge
+    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed | ChapterAdd | ChapterRemove | ChapterSplit | ChapterMerge | ResourceRemove
 )
 
 
 class QueryRequest(Contract):
     source: str
-    kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector", "fonts"] = "content"
+    kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector", "fonts", "unused"] = "content"
     resource: str | None = None
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     characters: Annotated[str, Field(max_length=10_000)] | None = None
