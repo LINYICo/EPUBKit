@@ -1,6 +1,6 @@
-from importlib.metadata import PackageNotFoundError, version
 import shutil
 import sys
+from importlib.metadata import PackageNotFoundError, version
 
 
 def doctor() -> dict[str, object]:

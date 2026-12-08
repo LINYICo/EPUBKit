@@ -1,6 +1,6 @@
 from pathlib import Path
-from zipfile import ZipFile
 from typing import get_args
+from zipfile import ZipFile
 
 from epubkit.book.archive import check_archive, digest
 from epubkit.models import Inspection, MetadataReplace
