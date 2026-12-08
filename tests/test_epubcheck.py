@@ -13,6 +13,7 @@ from epubkit.models import (
     MetadataAdd,
     MetadataRemove,
     MetadataReplace,
+    NavigationRename,
     QueryRequest,
     TextReplace,
 )
@@ -64,10 +65,13 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
     before = path_digest(source)
     query = query_book(QueryRequest(source=str(source), resource="chapter.xhtml", text="Unchanged"))
     match = query.matches[0]
+    entry = query_book(QueryRequest(source=str(source), kind="navigation")).navigation[0]
     result = execute(EditRequest(
         source=str(source), output=str(output), source_sha256=before,
         operations=[
             MetadataReplace(field="title", expected="Old", value="New"),
+            NavigationRename(operation="navigation.rename", resource=entry.resource, path=entry.path,
+                             expected_href=entry.href, expected=entry.label, value="New chapter"),
             TextReplace(operation="content.replace_text", target=match.target,
                         slot_sha256=match.slot_sha256, offset=match.offset,
                         expected=match.expected, value="Edited"),
@@ -85,6 +89,7 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
     assert "subject" not in inspect_book(output).metadata
     with ZipFile(output) as archive:
         assert b"Edited text." in archive.read("chapter.xhtml")
+        assert b"New chapter" in archive.read("nav.xhtml")
         assert archive.read("cover.png") == replacement_cover.read_bytes()
 
 
@@ -136,9 +141,12 @@ def test_epub2_cover_with_real_validator(tmp_path: Path) -> None:
     assert accepted, report
     assert len(query_book(QueryRequest(source=str(source), text="Chapter")).matches) == 1
     before = path_digest(source)
+    entry = query_book(QueryRequest(source=str(source), kind="navigation")).navigation[0]
     result = execute(EditRequest(
         source=str(source), output=str(output), source_sha256=before,
-        operations=[CoverReplace(
+        operations=[NavigationRename(operation="navigation.rename", resource=entry.resource,
+                                    path=entry.path, expected_href=entry.href,
+                                    expected=entry.label, value="New chapter"), CoverReplace(
             operation="cover.replace", resource="OPS/cover.png",
             expected_sha256=path_digest(original_cover), image=str(replacement_cover),
             image_sha256=path_digest(replacement_cover),
@@ -148,6 +156,6 @@ def test_epub2_cover_with_real_validator(tmp_path: Path) -> None:
     assert path_digest(source) == before
     with ZipFile(output) as archive:
         assert archive.read("OPS/book.opf") == package.encode()
-        assert archive.read("OPS/toc.ncx") == ncx.encode()
+        assert b"New chapter" in archive.read("OPS/toc.ncx")
         assert archive.read("OPS/chapter.xhtml") == chapter.encode()
         assert archive.read("OPS/cover.png") == replacement_cover.read_bytes()
