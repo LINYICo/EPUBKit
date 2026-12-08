@@ -24,3 +24,5 @@ For CSS edits, query styles and copy the exact selector, rule and declaration in
 For font subsetting, query fonts and verify actual font licensing, intended character coverage and static reference issues. Require explicit permission to subset and embed; use the exact resource digest and additional retained text. Report possible shaping and generated-text limitations, and recommend reader verification.
 
 For font replacement or embedding, confirm actual embedding/modification permission, inspect the target font and stylesheet, obtain hashes for local inputs, and explicitly choose the family alias, weight, style and wrapper format. Do not select or apply a font automatically. Report possible metric and rendering differences.
+
+For a new EPUB, discover create_schema via tools --schema and use publication.create with ordered chapter sources and their exact SHA-256 values. Provide title, language, chapter labels and any desired filenames explicitly. No default CSS is generated. Use only supported self-contained XHTML or UTF-8 text; report unsupported source features.

@@ -1,4 +1,5 @@
 import os
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
@@ -29,15 +30,44 @@ if TYPE_CHECKING:
     from epubkit.tools.styles import StyleEdits
 
 
-def execute(request: EditRequest) -> EditResult:
-    source = Path(request.source).resolve(strict=True)
-    output = Path(request.output).absolute()
-    if output.exists() or output.is_symlink() or output == source:
+def output_path(value: str) -> Path:
+    output = Path(value).absolute()
+    if output.exists() or output.is_symlink():
         raise EPUBError("OUTPUT_CONFLICT", "Output must be a new file")
     if output.suffix.lower() != ".epub":
         raise EPUBError("INVALID_OUTPUT", "Output must have an .epub extension")
     if not output.parent.is_dir():
         raise EPUBError("INVALID_OUTPUT", "Output directory does not exist")
+
+    return output
+
+
+def validate_and_publish(
+    candidate: Path, output: Path, verify_inputs: Callable[[], None],
+) -> dict[str, object]:
+    candidate_digest = path_digest(candidate)
+    accepted, report = validate(candidate)
+    if not accepted:
+        raise EPUBError("VALIDATION_FAILED", "Candidate did not pass EPUBCheck", report)
+    if path_digest(candidate) != candidate_digest:
+        raise EPUBError("STALE_CANDIDATE", "Candidate changed during validation")
+    verify_inputs()
+    with candidate.open("rb") as candidate_stream:
+        os.fsync(candidate_stream.fileno())
+    try:
+        os.link(candidate, output)
+    except FileExistsError as exc:
+        raise EPUBError("OUTPUT_CONFLICT", "Output already exists") from exc
+    return report
+
+
+def execute(request: EditRequest) -> EditResult:
+    source = Path(request.source).resolve(strict=True)
+    output = output_path(request.output)
+
+    def verify_source() -> None:
+        if path_digest(source) != request.source_sha256:
+            raise EPUBError("STALE_SOURCE", "Source changed during execution")
 
     with source.open("rb") as stream:
         if digest(stream) != request.source_sha256:
@@ -105,8 +135,7 @@ def execute(request: EditRequest) -> EditResult:
                 if change is not None:
                     changes.append(change)
             if not changes:
-                if path_digest(source) != request.source_sha256:
-                    raise EPUBError("STALE_SOURCE", "Source changed during execution")
+                verify_source()
                 return EditResult(
                     path=str(source), version=package.version,
                     changed=False, changes=[], validated=False,
@@ -124,20 +153,7 @@ def execute(request: EditRequest) -> EditResult:
             with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
                 candidate = Path(temporary) / "candidate.epub"
                 write_candidate(archive, candidate, overlay, renames, additions)
-                candidate_digest = path_digest(candidate)
-                accepted, report = validate(candidate)
-                if not accepted:
-                    raise EPUBError("VALIDATION_FAILED", "Candidate did not pass EPUBCheck", report)
-                if path_digest(candidate) != candidate_digest:
-                    raise EPUBError("STALE_CANDIDATE", "Candidate changed during validation")
-                if path_digest(source) != request.source_sha256:
-                    raise EPUBError("STALE_SOURCE", "Source changed during execution")
-                with candidate.open("rb") as candidate_stream:
-                    os.fsync(candidate_stream.fileno())
-                try:
-                    os.link(candidate, output)
-                except FileExistsError as exc:
-                    raise EPUBError("OUTPUT_CONFLICT", "Output already exists") from exc
+                report = validate_and_publish(candidate, output, verify_source)
                 return EditResult(
                     path=str(output), version=package.version, changed=True,
                     changes=changes, validated=True, validation=report,

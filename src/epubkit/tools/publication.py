@@ -1,0 +1,160 @@
+import hashlib
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+from uuid import uuid4
+from zipfile import ZipFile
+
+from epubkit.book.archive import MAX_XML_BYTES, check_archive, path_digest, write_candidate
+from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml
+from epubkit.models import Change, CreateChapter, CreateRequest, EditResult, EPUBError
+from epubkit.tools.content import XHTML
+from epubkit.transaction import output_path, validate_and_publish
+
+EPUB_NS = "http://www.idpf.org/2007/ops"
+XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+PACKAGE_PATH = "EPUB/book.opf"
+MAX_IMPORT_BYTES = 128 * 1024**2
+
+
+def element(parent: Any, tag: str, text: str | None = None, **attributes: str) -> Any:
+    node = etree.SubElement(parent, tag, attrib=attributes)
+    node.text = text
+    return node
+
+
+def xml_bytes(root: Any) -> bytes:
+    data = etree.tostring(root, encoding="UTF-8", xml_declaration=True)
+    if len(data) > MAX_XML_BYTES:
+        raise EPUBError("RESOURCE_LIMIT", "Generated XML exceeds byte limit")
+    return data
+
+
+def document(title: str, language: str, *, nav: bool = False) -> tuple[Any, Any]:
+    ns = {None: XHTML[1:-1]}
+    if nav:
+        ns["epub"] = EPUB_NS
+    root = etree.Element(XHTML + "html", nsmap=ns, attrib={XML_LANG: language, "lang": language})
+    head = element(root, XHTML + "head")
+    element(head, XHTML + "title", title)
+    return root, element(root, XHTML + "body")
+
+
+def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
+    if chapter.format == "txt":
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeError as exc:
+            raise EPUBError("INVALID_TEXT", "Text input must be UTF-8") from exc
+        root, body = document(chapter.title, language)
+        element(body, XHTML + "h1", chapter.title)
+        for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+            element(body, XHTML + "p", line)
+        return xml_bytes(root)
+    tree = parse_xml(data, xhtml=True)
+    root = tree.getroot()
+    if root.tag != XHTML + "html" or len(root.findall(XHTML + "body")) != 1:
+        raise EPUBError("INVALID_XHTML", "Expected XHTML html and one body")
+    if tree.docinfo.doctype and (tree.docinfo.public_id or tree.docinfo.system_url):
+        raise EPUBError("UNSUPPORTED_XML", "EPUB 3 creation does not import legacy external DTDs")
+    if tree.xpath("//processing-instruction()"):
+        raise EPUBError("UNSUPPORTED_XML", "Processing instructions are unsupported")
+    return data
+
+
+def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Path, str]]:
+    if not request.title.strip() or not request.language.strip():
+        raise EPUBError("INVALID_METADATA", "Title and language must not be blank")
+    if request.identifier is not None and not request.identifier.strip():
+        raise EPUBError("INVALID_METADATA", "Identifier must not be blank")
+    if any(not creator.strip() for creator in request.creators):
+        raise EPUBError("INVALID_METADATA", "Creator must not be blank")
+    container = etree.Element(OCF + "container", nsmap={None: OCF[1:-1]}, version="1.0")
+    roots = element(container, OCF + "rootfiles")
+    element(roots, OCF + "rootfile", **{
+        "full-path": PACKAGE_PATH, "media-type": "application/oebps-package+xml",
+    })
+    root = etree.Element(
+        OPF + "package", nsmap={None: OPF[1:-1], "dc": DC[1:-1]},
+        attrib={"version": "3.0", "unique-identifier": "uid", XML_LANG: request.language},
+    )
+    metadata = element(root, OPF + "metadata")
+    element(metadata, DC + "identifier", request.identifier or f"urn:uuid:{uuid4()}", id="uid")
+    element(metadata, DC + "title", request.title)
+    element(metadata, DC + "language", request.language)
+    for creator in request.creators:
+        element(metadata, DC + "creator", creator)
+    element(metadata, OPF + "meta", datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            property="dcterms:modified")
+    manifest = element(root, OPF + "manifest")
+    element(manifest, OPF + "item", id="nav", href="nav.xhtml",
+            properties="nav", **{"media-type": "application/xhtml+xml"})
+    spine = element(root, OPF + "spine")
+    nav_root, nav_body = document(request.title, request.language, nav=True)
+    nav = element(nav_body, XHTML + "nav", **{f"{{{EPUB_NS}}}type": "toc"})
+    element(nav, XHTML + "h1", request.title)
+    ordered = element(nav, XHTML + "ol")
+    resources: dict[str, bytes] = {}
+    inputs: list[tuple[Path, str]] = []
+    filenames: set[str] = set()
+    total = 0
+    for index, chapter in enumerate(request.chapters, 1):
+        if not chapter.title.strip():
+            raise EPUBError("INVALID_METADATA", "Chapter title must not be blank")
+        filename = chapter.filename or f"chapter-{index:04d}.xhtml"
+        if filename.casefold() in filenames:
+            raise EPUBError("OUTPUT_CONFLICT", "Duplicate chapter filename")
+        filenames.add(filename.casefold())
+        source = Path(chapter.source).absolute()
+        with source.open("rb") as stream:
+            data = stream.read(MAX_XML_BYTES + 1)
+        if len(data) > MAX_XML_BYTES:
+            raise EPUBError("RESOURCE_LIMIT", "Chapter source exceeds byte limit")
+        if hashlib.sha256(data).hexdigest() != chapter.sha256:
+            raise EPUBError("STALE_SOURCE", "Chapter source digest differs from expectation")
+        imported = import_chapter(chapter, data, request.language)
+        total += len(data) + len(imported)
+        if total > MAX_IMPORT_BYTES:
+            raise EPUBError("RESOURCE_LIMIT", "Publication import exceeds byte limit")
+        inputs.append((source, chapter.sha256))
+        href = f"text/{filename}"
+        identifier = f"chapter-{index}"
+        resources[f"EPUB/{href}"] = imported
+        element(manifest, OPF + "item", id=identifier, href=href,
+                **{"media-type": "application/xhtml+xml"})
+        element(spine, OPF + "itemref", idref=identifier)
+        item = element(ordered, XHTML + "li")
+        element(item, XHTML + "a", chapter.title, href=href)
+    resources["META-INF/container.xml"] = xml_bytes(container)
+    resources[PACKAGE_PATH] = xml_bytes(root)
+    resources["EPUB/nav.xhtml"] = xml_bytes(nav_root)
+    write_candidate(None, candidate, {}, additions=resources)
+    return inputs
+
+
+def create(request: CreateRequest) -> EditResult:
+    from epubkit.tools.resources import ReferenceScan
+
+    output = output_path(request.output)
+    with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
+        candidate = Path(temporary) / "candidate.epub"
+        inputs = build_publication(request, candidate)
+        with ZipFile(candidate) as archive:
+            check_archive(archive)
+            scan = ReferenceScan(Package(archive))
+            scan.run()
+            if scan.issues:
+                raise EPUBError("INCOMPLETE_REFERENCES", "Imported content contains unresolved references",
+                                {"issues": scan.issues})
+
+        def verify_inputs() -> None:
+            for source, expected in inputs:
+                if path_digest(source) != expected:
+                    raise EPUBError("STALE_SOURCE", "Chapter source changed during creation")
+
+        report = validate_and_publish(candidate, output, verify_inputs)
+        return EditResult(
+            path=str(output), changed=True, version="3.0", validated=True, validation=report,
+            changes=[Change(field="publication.create", before=None, after=request.title)],
+        )

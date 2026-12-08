@@ -247,7 +247,10 @@ def test_font_conversion(flavor: str) -> None:
     converted = convert_font(original, flavor)
     restored = convert_font(converted, "ttf")
     with TTFont(BytesIO(original)) as first, TTFont(BytesIO(restored)) as last:
-        assert first.getBestCmap().keys() == last.getBestCmap().keys()
+        first_cmap = first.getBestCmap()
+        last_cmap = last.getBestCmap()
+        assert first_cmap is not None and last_cmap is not None
+        assert first_cmap.keys() == last_cmap.keys()
         assert len(first.getGlyphOrder()) == len(last.getGlyphOrder())
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 import typer
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from epubkit.models import EPUBError
 
@@ -56,10 +56,18 @@ def query(request: Path) -> None:
 
 @app.command()
 def execute(request: Path) -> None:
-    from epubkit.models import EditRequest
+    from epubkit.models import CreateRequest, EditRequest
     from epubkit.transaction import execute as apply
 
-    run(lambda: apply(EditRequest.model_validate_json(request.read_bytes())))
+    def dispatch() -> object:
+        plan = TypeAdapter(EditRequest | CreateRequest).validate_json(request.read_bytes())
+        if isinstance(plan, CreateRequest):
+            from epubkit.tools.publication import create
+
+            return create(plan)
+        return apply(plan)
+
+    run(dispatch)
 
 
 @app.command()

@@ -80,7 +80,7 @@ def member_digest(archive: ZipFile, name: str) -> str:
 
 
 def write_candidate(
-    archive: ZipFile, candidate: Path, overlay: dict[str, bytes],
+    archive: ZipFile | None, candidate: Path, overlay: dict[str, bytes],
     renames: dict[str, str] | None = None,
     additions: dict[str, bytes] | None = None,
 ) -> None:
@@ -88,8 +88,9 @@ def write_candidate(
 
     with ZipFile(candidate, "w", allowZip64=True) as output:
         output.writestr("mimetype", MIMETYPE, compress_type=ZIP_STORED)
-        output.comment = archive.comment
-        for item in archive.infolist():
+        if archive is not None:
+            output.comment = archive.comment
+        for item in archive.infolist() if archive is not None else ():
             if item.filename == "mimetype":
                 continue
             name = renames.get(item.filename, item.filename) if renames else item.filename
@@ -100,7 +101,7 @@ def write_candidate(
             info.create_system = item.create_system
             if item.filename in overlay:
                 output.writestr(info, overlay[item.filename])
-            else:
+            elif archive is not None:
                 info.file_size = item.file_size
                 with archive.open(item) as source, output.open(info, "w") as target:
                     copyfileobj(source, target, length=1024 * 1024)

@@ -253,6 +253,24 @@ class EditRequest(Contract):
     operations: Annotated[list[Operation], Field(min_length=1, max_length=1000)]
 
 
+class CreateChapter(Contract):
+    title: Annotated[str, Field(min_length=1, max_length=1000)]
+    source: str
+    sha256: SHA256
+    format: Literal["txt", "xhtml"]
+    filename: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.xhtml$", max_length=128)] | None = None
+
+
+class CreateRequest(Contract):
+    operation: Literal["publication.create"]
+    output: str
+    title: Annotated[str, Field(min_length=1, max_length=1000)]
+    language: Annotated[str, Field(min_length=1, max_length=128)]
+    identifier: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
+    creators: Annotated[list[Annotated[str, Field(min_length=1, max_length=1000)]], Field(max_length=100)] = Field(default_factory=list)
+    chapters: Annotated[list[CreateChapter], Field(min_length=1, max_length=1000)]
+
+
 class Change(Contract):
     field: str
     before: str | None
