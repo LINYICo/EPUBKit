@@ -3,10 +3,11 @@ from shutil import which
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
+from PIL import Image
 
 from epubkit.book.archive import path_digest
 from epubkit.engine import inspect_book
-from epubkit.models import EditRequest, MetadataReplace
+from epubkit.models import CoverReplace, EditRequest, MetadataAdd, MetadataRemove, MetadataReplace
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -23,10 +24,11 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
 <package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"
  version="3.0" unique-identifier="uid" xml:lang="en">
 <metadata><dc:identifier id="uid">urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13</dc:identifier>
-<dc:title>Old</dc:title><dc:language>en</dc:language>
+<dc:title>Old</dc:title><dc:language>en</dc:language><dc:subject>Old subject</dc:subject>
 <meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>
 <manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
-<item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest>
+<item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>
+<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/></manifest>
 <spine><itemref idref="chapter"/></spine></package>"""
     nav = """<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"
@@ -36,21 +38,38 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
     chapter = """<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">
 <head><title>Chapter</title></head><body><h1>Chapter</h1><p>Unchanged text.</p></body></html>"""
+    original_cover = tmp_path / "old.png"
+    replacement_cover = tmp_path / "new.png"
+    with Image.new("RGB", (100, 150), "red") as image:
+        image.save(original_cover)
+    with Image.new("RGB", (100, 150), "blue") as image:
+        image.save(replacement_cover)
     with ZipFile(source, "w") as archive:
         archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
         archive.writestr("META-INF/container.xml", container)
         archive.writestr("book.opf", package)
         archive.writestr("nav.xhtml", nav)
         archive.writestr("chapter.xhtml", chapter)
+        archive.write(original_cover, "cover.png")
     accepted, report = validate(source)
     assert accepted, report
     before = path_digest(source)
     result = execute(EditRequest(
         source=str(source), output=str(output), source_sha256=before,
-        operations=[MetadataReplace(field="title", expected="Old", value="New")],
+        operations=[
+            MetadataReplace(field="title", expected="Old", value="New"),
+            MetadataAdd(operation="metadata.add", field="publisher", expected_count=0, value="Publisher"),
+            MetadataRemove(operation="metadata.remove", field="subject", expected="Old subject"),
+            CoverReplace(operation="cover.replace", resource="cover.png",
+                         expected_sha256=path_digest(original_cover),
+                         image=str(replacement_cover), image_sha256=path_digest(replacement_cover)),
+        ],
     ))
     assert result.validated
     assert path_digest(source) == before
     assert inspect_book(output).metadata["title"] == ["New"]
+    assert inspect_book(output).metadata["publisher"] == ["Publisher"]
+    assert "subject" not in inspect_book(output).metadata
     with ZipFile(output) as archive:
         assert archive.read("chapter.xhtml") == chapter.encode()
+        assert archive.read("cover.png") == replacement_cover.read_bytes()
