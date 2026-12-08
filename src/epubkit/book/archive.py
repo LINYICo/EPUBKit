@@ -1,7 +1,7 @@
 import hashlib
 import stat
+from io import BufferedReader
 from pathlib import Path
-from typing import BinaryIO
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from epubkit.models import EPUBError
@@ -12,7 +12,7 @@ MAX_TOTAL_BYTES = 4 * 1024**3
 MAX_XML_BYTES = 32 * 1024**2
 
 
-def digest(stream: BinaryIO) -> str:
+def digest(stream: BufferedReader) -> str:
     stream.seek(0)
     result = hashlib.file_digest(stream, "sha256").hexdigest()
     stream.seek(0)

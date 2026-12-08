@@ -1,8 +1,8 @@
 from datetime import UTC, datetime
+from importlib import import_module
 from io import BytesIO
+from typing import Any
 from zipfile import ZipFile
-
-from lxml import etree
 
 from epubkit.book.archive import check_name, read_xml
 from epubkit.models import Change, EPUBError, Inspection, MetadataReplace
@@ -10,9 +10,10 @@ from epubkit.models import Change, EPUBError, Inspection, MetadataReplace
 OCF = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
 DC = "{http://purl.org/dc/elements/1.1/}"
+etree: Any = import_module("lxml.etree")
 
 
-def parse_xml(data: bytes) -> etree._ElementTree:
+def parse_xml(data: bytes) -> Any:
     parser = etree.XMLParser(
         resolve_entities=False, load_dtd=False, no_network=True,
         recover=False, huge_tree=False, remove_blank_text=False,
