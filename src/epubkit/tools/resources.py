@@ -44,11 +44,13 @@ class ReferenceScan:
         self, package: Package, rename: ResourceRename | None = None,
         request: QueryRequest | None = None,
         collect_text: Callable[[str], None] | None = None,
+        reject_external: bool = False,
     ):
         self.package = package
         self.rename = rename
         self.request = request
         self.collect_text = collect_text
+        self.reject_external = reject_external
         self.scanned_count = 0
         self.matched_count = 0
         self.references: list[ReferenceInfo] = []
@@ -72,6 +74,8 @@ class ReferenceScan:
             fragment = parsed.fragment or None
             if parsed.scheme or parsed.netloc:
                 status = "external"
+                if self.reject_external:
+                    self.issue(source, "External or embedded URI is unsupported")
                 if attribute == "css.import":
                     self.issue(source, "External CSS import")
                 if parsed.scheme.lower() == "data" and not href.lower().startswith((

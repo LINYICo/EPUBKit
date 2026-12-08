@@ -8,7 +8,13 @@ from zipfile import ZipFile
 
 from epubkit.book.archive import MAX_XML_BYTES, check_archive, path_digest, write_candidate
 from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml
-from epubkit.models import Change, CreateChapter, CreateRequest, EditResult, EPUBError
+from epubkit.models import (
+    Change,
+    CreateChapter,
+    CreateRequest,
+    EditResult,
+    EPUBError,
+)
 from epubkit.tools.content import XHTML
 from epubkit.transaction import output_path, validate_and_publish
 
@@ -142,7 +148,7 @@ def create(request: CreateRequest) -> EditResult:
         inputs = build_publication(request, candidate)
         with ZipFile(candidate) as archive:
             check_archive(archive)
-            scan = ReferenceScan(Package(archive))
+            scan = ReferenceScan(Package(archive), reject_external=True)
             scan.run()
             if scan.issues:
                 raise EPUBError("INCOMPLETE_REFERENCES", "Imported content contains unresolved references",
