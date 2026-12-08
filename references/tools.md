@@ -41,3 +41,9 @@ resource.rename requires resource, expected_sha256 (original image bytes), desti
 To obtain the image digest, query kind resources with resource set to the decoded archive path and include_digest true. A reference query with the same resource returns all known incoming references (including manifest); read all pages and do not proceed if issues is nonempty. Reference status local refers to the resource path only, not validation of its fragment anchor.
 
 Reference scans retain only the requested page; rename scans retain the incoming count and changed resources. They still inspect all relevant entries to report coverage issues. Manifest queries calculate member digests only for the returned page.
+
+## CSS queries and exact declaration edits
+
+Use query kind styles, with optional stylesheet resource and exact selector text filter, to enumerate declarations in top-level qualified rules. Rule and declaration positions are zero-based token-list indices; comments and whitespace occupy positions. The result includes property, serialized value and important flag. Use style.replace with resource, rule, selector, declaration, property, expected, expected_important, value and important. Only existing declarations in UTF-8 external stylesheets are editable; nested or malformed rules are rejected. Changes to values are syntax checked, not validated as a complete CSS property grammar. No typography defaults are applied.
+
+Query kind selector requires selector and accepts an optional XHTML resource. It matches actual XML elements using cssselect2, with XHTML default namespace and h/svg prefixes. It is a static DOM query, not cascade or rendering analysis; dynamic states are not evaluated. Pseudo-elements are rejected. Both queries paginate. Multiple CSS operations share one parsed stylesheet and serialize only dirty resources on publication.

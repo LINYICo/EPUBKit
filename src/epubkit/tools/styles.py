@@ -1,0 +1,190 @@
+from importlib import import_module
+from typing import Any
+
+from epubkit.book.archive import read_xml
+from epubkit.book.package import Package
+from epubkit.models import (
+    Change,
+    EPUBError,
+    QueryRequest,
+    QueryResult,
+    SelectorMatch,
+    StyleDeclaration,
+    StyleReplace,
+)
+from epubkit.tools.content import element_path, read_document
+
+css: Any = import_module("tinycss2")
+selectors: Any = import_module("cssselect2")
+
+
+def stylesheet_paths(package: Package) -> set[str]:
+    return {
+        item.resource for item in package.resources()
+        if item.media_type == "text/css" and item.resource is not None
+    }
+
+
+def value_text(declaration: Any) -> str:
+    return css.serialize(declaration.value).strip()
+
+
+class Stylesheet:
+    def __init__(self, package: Package, resource: str):
+        self.resource = resource
+        data = read_xml(package.archive, resource)
+        self.rules, encoding = css.parse_stylesheet_bytes(data)
+        self.encoding = encoding.name
+        self.bom = data.startswith(b"\xef\xbb\xbf")
+        self.declarations: dict[int, list[Any]] = {}
+        self.dirty: set[int] = set()
+
+    def declarations_for(self, index: int) -> list[Any]:
+        if index not in self.declarations:
+            self.declarations[index] = css.parse_declaration_list(self.rules[index].content)
+        return self.declarations[index]
+
+    def rows(self) -> Any:
+        for index, rule in enumerate(self.rules):
+            if rule.type != "qualified-rule":
+                continue
+            selector = css.serialize(rule.prelude).strip()
+            for position, declaration in enumerate(self.declarations_for(index)):
+                if declaration.type != "declaration":
+                    continue
+                yield StyleDeclaration(
+                    resource=self.resource, rule=index, selector=selector,
+                    declaration=position, property=declaration.name,
+                    value=value_text(declaration), important=declaration.important,
+                )
+
+    def replace(self, operation: StyleReplace) -> Change | None:
+        if self.encoding != "utf-8":
+            raise EPUBError("UNSUPPORTED_CSS", "Only UTF-8 stylesheets can be edited")
+        if any(rule.type == "error" for rule in self.rules):
+            raise EPUBError("INVALID_CSS", "Stylesheet contains parse errors")
+        if operation.rule >= len(self.rules):
+            raise EPUBError("STALE_TARGET", "CSS rule no longer exists")
+        rule = self.rules[operation.rule]
+        if rule.type != "qualified-rule" or css.serialize(rule.prelude).strip() != operation.selector:
+            raise EPUBError("STALE_TARGET", "CSS rule selector differs")
+        declarations = self.declarations_for(operation.rule)
+        if any(item.type not in {"declaration", "whitespace", "comment"} for item in declarations):
+            raise EPUBError("UNSUPPORTED_CSS", "Rule contains nested or unsupported syntax")
+        if operation.declaration >= len(declarations):
+            raise EPUBError("STALE_TARGET", "CSS declaration no longer exists")
+        target = declarations[operation.declaration]
+        if (
+            target.type != "declaration" or target.name != operation.property
+            or value_text(target) != operation.expected
+            or target.important != operation.expected_important
+        ):
+            raise EPUBError("STALE_TARGET", "CSS declaration differs from expectation")
+        if operation.value.strip() == operation.expected and operation.important == target.important:
+            return None
+        new = css.parse_declaration_list(
+            operation.property + ":" + operation.value + (" !important" if operation.important else "")
+        )
+        if (
+            len(new) != 1 or new[0].type != "declaration"
+            or new[0].name != target.name or new[0].important != operation.important
+            or value_text(new[0]) != operation.value.strip()
+        ):
+            raise EPUBError("INVALID_CSS", "Replacement must be one declaration value")
+        if any(token.type == "error" for token in new[0].value):
+            raise EPUBError("INVALID_CSS", "Replacement contains a CSS parse error")
+        target.value = new[0].value
+        target.important = operation.important
+        self.dirty.add(operation.rule)
+        return Change(
+            field="style." + target.name, before=operation.expected + (" !important" if operation.expected_important else ""),
+            after=value_text(target) + (" !important" if target.important else ""),
+            resource=self.resource, rule=operation.rule, declaration=operation.declaration,
+        )
+
+    def serialize(self) -> bytes:
+        for index in self.dirty:
+            self.rules[index].content = css.parse_component_value_list(
+                css.serialize(self.declarations[index]),
+            )
+        prefix = b"\xef\xbb\xbf" if self.bom else b""
+        return prefix + css.serialize(self.rules).encode("utf-8")
+
+
+class StyleEdits:
+    def __init__(self, package: Package):
+        self.package = package
+        self.paths = stylesheet_paths(package)
+        self.sheets: dict[str, Stylesheet] = {}
+
+    def replace(self, operation: StyleReplace) -> Change | None:
+        if operation.resource not in self.paths:
+            raise EPUBError("INVALID_TARGET", "Resource is not a declared stylesheet")
+        if operation.resource not in self.sheets:
+            self.sheets[operation.resource] = Stylesheet(self.package, operation.resource)
+        return self.sheets[operation.resource].replace(operation)
+
+    def flush(self, overlay: dict[str, bytes]) -> None:
+        for resource, sheet in self.sheets.items():
+            if sheet.dirty:
+                overlay[resource] = sheet.serialize()
+
+
+def query_styles(package: Package, request: QueryRequest) -> QueryResult:
+    paths = sorted(stylesheet_paths(package))
+    if request.resource is not None:
+        if request.resource not in paths:
+            raise EPUBError("INVALID_TARGET", "Resource is not a declared stylesheet")
+        paths = [request.resource]
+    matches = []
+    skipped = 0
+    for resource in paths:
+        sheet = Stylesheet(package, resource)
+        for row in sheet.rows():
+            if request.selector is not None and row.selector != request.selector:
+                continue
+            if skipped < request.offset:
+                skipped += 1
+                continue
+            if len(matches) == request.limit:
+                return QueryResult(styles=matches, next_offset=request.offset + request.limit)
+            matches.append(row)
+    return QueryResult(styles=matches)
+
+
+def query_selector(package: Package, request: QueryRequest) -> QueryResult:
+    if request.selector is None:
+        raise EPUBError("INVALID_QUERY", "Selector query requires selector")
+    try:
+        compiled = selectors.compile_selector_list(request.selector, namespaces={
+            None: "http://www.w3.org/1999/xhtml",
+            "h": "http://www.w3.org/1999/xhtml",
+            "svg": "http://www.w3.org/2000/svg",
+        })
+    except selectors.SelectorError as exc:
+        raise EPUBError("INVALID_SELECTOR", str(exc)) from exc
+    if any(item.pseudo_element is not None for item in compiled):
+        raise EPUBError("UNSUPPORTED_SELECTOR", "Pseudo-elements are not actual DOM elements")
+    documents = package.documents()
+    if request.resource is not None:
+        documents = [doc for doc in documents if doc.resource == request.resource]
+        if not documents:
+            raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
+    matches = []
+    skipped = 0
+    for doc in documents:
+        root = selectors.ElementWrapper.from_xml_root(read_document(package, doc.resource).getroot())
+        for element in root.iter_subtree():
+            if not any(item.test(element) for item in compiled):
+                continue
+            if skipped < request.offset:
+                skipped += 1
+                continue
+            if len(matches) == request.limit:
+                return QueryResult(selector_matches=matches, next_offset=request.offset + request.limit)
+            node = element.etree_element
+            matches.append(SelectorMatch(
+                resource=doc.resource, path=element_path(node), tag=node.tag,
+                id=node.get("id"), classes=node.get("class", "").split(),
+            ))
+    return QueryResult(selector_matches=matches)

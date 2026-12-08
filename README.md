@@ -23,3 +23,5 @@ See [AGENTS.md](AGENTS.md). Run Ruff, ty, pytest and Hypothesis from the verifie
 ## License
 
 MIT.
+
+CSS tooling includes static selector queries and exact edits to existing external stylesheet declarations.

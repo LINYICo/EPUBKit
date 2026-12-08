@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 from zipfile import ZipFile
 
 from epubkit.book.archive import check_archive, digest, path_digest, write_candidate
@@ -15,10 +16,14 @@ from epubkit.models import (
     NavigationRename,
     ResourceRename,
     SpineReorder,
+    StyleReplace,
     TextReplace,
 )
 from epubkit.tools.content import ContentEdits
 from epubkit.validation import validate
+
+if TYPE_CHECKING:
+    from epubkit.tools.styles import StyleEdits
 
 
 def execute(request: EditRequest) -> EditResult:
@@ -43,6 +48,7 @@ def execute(request: EditRequest) -> EditResult:
             overlay: dict[str, bytes] = {}
             content: ContentEdits | None = None
             renames: dict[str, str] = {}
+            styles: StyleEdits | None = None
             for operation in request.operations:
                 if isinstance(operation, MetadataAdd):
                     change = package.add(operation)
@@ -58,6 +64,12 @@ def execute(request: EditRequest) -> EditResult:
                     if len(request.operations) != 1:
                         raise EPUBError("UNSUPPORTED_BATCH", "Resource rename currently requires its own transaction")
                     change = rename_resource(package, operation, overlay, renames)
+                elif isinstance(operation, StyleReplace):
+                    if styles is None:
+                        from epubkit.tools.styles import StyleEdits
+
+                        styles = StyleEdits(package)
+                    change = styles.replace(operation)
                 elif isinstance(operation, SpineReorder):
                     change = package.reorder(operation)
                 elif isinstance(operation, (TextReplace, NavigationRename)):
@@ -83,6 +95,8 @@ def execute(request: EditRequest) -> EditResult:
 
             if content is not None:
                 content.flush(overlay)
+            if styles is not None:
+                styles.flush(overlay)
             if package.dirty or package.version == "3.0":
                 data, modified = package.serialize_changed()
                 overlay[package.path] = data

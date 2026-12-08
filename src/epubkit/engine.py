@@ -34,6 +34,8 @@ def query_book(request: QueryRequest) -> QueryResult:
         with ZipFile(stream) as archive:
             check_archive(archive)
             package = Package(archive)
+            if request.selector is not None and request.kind not in {"styles", "selector"}:
+                raise EPUBError("INVALID_QUERY", "Selector is only supported by style queries")
             if request.kind == "content":
                 result = query_content(package, request)
             else:
@@ -64,6 +66,10 @@ def query_book(request: QueryRequest) -> QueryResult:
                         resources=page,
                         next_offset=end if end < len(resources) else None,
                     )
+                elif request.kind in {"styles", "selector"}:
+                    from epubkit.tools.styles import query_selector, query_styles
+
+                    result = query_styles(package, request) if request.kind == "styles" else query_selector(package, request)
                 elif request.kind == "references":
                     from epubkit.tools.resources import query_references
 

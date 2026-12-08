@@ -216,9 +216,11 @@ class ReferenceScan:
                 if local.startswith("on") or local in {"srcset", "imagesrcset", "ping", "srcdoc", "http-equiv"}:
                     self.issue(source, f"Unsupported XML attribute: {local}")
                 if attribute in URI_ATTRIBUTES:
-                    if name == "link" and "stylesheet" in node.get("rel", "").lower().split():
-                        if urlsplit(value).scheme or urlsplit(value).netloc:
-                            self.issue(source, "External stylesheet")
+                    if (
+                        name == "link" and "stylesheet" in node.get("rel", "").lower().split()
+                        and (urlsplit(value).scheme or urlsplit(value).netloc)
+                    ):
+                        self.issue(source, "External stylesheet")
                     new = self.uri(source, attribute, value)
                 elif attribute == "style" or (namespace == SVG and ("(" in value or "\\" in value)):
                     new = self.inline_css(source, value)

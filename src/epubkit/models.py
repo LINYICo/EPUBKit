@@ -80,16 +80,30 @@ class ResourceRename(Contract):
     expected_references: Annotated[int, Field(ge=1, le=100_000)]
 
 
+class StyleReplace(Contract):
+    operation: Literal["style.replace"]
+    resource: str
+    rule: Annotated[int, Field(ge=0)]
+    selector: str
+    declaration: Annotated[int, Field(ge=0)]
+    property: str
+    expected: str
+    expected_important: bool
+    value: Annotated[str, Field(min_length=1, max_length=100_000)]
+    important: bool
+
+
 Operation = (
     MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
-    | SpineReorder | NavigationRename | ResourceRename
+    | SpineReorder | NavigationRename | ResourceRename | StyleReplace
 )
 
 
 class QueryRequest(Contract):
     source: str
-    kind: Literal["content", "spine", "navigation", "resources", "references"] = "content"
+    kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector"] = "content"
     resource: str | None = None
+    selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     text: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1, le=100)] = 20
@@ -137,6 +151,24 @@ class ReferenceInfo(Contract):
     status: Literal["local", "external", "missing", "unsupported"]
 
 
+class StyleDeclaration(Contract):
+    resource: str
+    rule: int
+    selector: str
+    declaration: int
+    property: str
+    value: str
+    important: bool
+
+
+class SelectorMatch(Contract):
+    resource: str
+    path: list[int]
+    tag: str
+    id: str | None = None
+    classes: list[str] = Field(default_factory=list)
+
+
 class TextMatch(Contract):
     target: TextLocation
     slot_sha256: SHA256
@@ -153,6 +185,8 @@ class QueryResult(Contract):
     spine: list[SpineEntry] = Field(default_factory=list)
     navigation: list[NavigationEntry] = Field(default_factory=list)
     references: list[ReferenceInfo] = Field(default_factory=list)
+    styles: list[StyleDeclaration] = Field(default_factory=list)
+    selector_matches: list[SelectorMatch] = Field(default_factory=list)
     issues: list[str] = Field(default_factory=list)
     next_offset: int | None = None
 
@@ -173,6 +207,8 @@ class Change(Contract):
     offset: int | None = None
     path: list[int] | None = None
     reference_count: int | None = None
+    rule: int | None = None
+    declaration: int | None = None
 
 
 class CoverInfo(Contract):

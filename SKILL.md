@@ -18,3 +18,5 @@ Read references/tools.md for the currently implemented interface. Unsupported op
 For chapter ordering, query the complete Spine and navigation (including all pages). Supply exact ID lists and preserve navigation consistency. For label edits, use navigation entries and their exact path, href and old label; never infer a directory target.
 
 For resource relocation, inspect references with the target resource filter, read all pages and check issues. Use a resources query with the resource filter and include_digest to obtain the original image SHA-256. Bind the exact digest and total incoming reference count. Only supported raster moves in a standalone transaction are currently available; do not bypass incomplete-coverage errors.
+
+For CSS edits, query styles and copy the exact selector, rule and declaration indices, property, expected value and importance. Choose layout values only from the user's intent; use selector queries for static DOM matching, never claim computed style or rendering fidelity.
