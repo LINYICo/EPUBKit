@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from importlib import import_module
 from io import BytesIO
@@ -15,6 +16,9 @@ from epubkit.models import (
     MetadataAdd,
     MetadataRemove,
     MetadataReplace,
+    ResourceInfo,
+    SpineEntry,
+    SpineReorder,
 )
 
 OCF = "{urn:oasis:names:tc:opendocument:xmlns:container}"
@@ -23,7 +27,7 @@ DC = "{http://purl.org/dc/elements/1.1/}"
 etree: Any = import_module("lxml.etree")
 
 
-def parse_xml(data: bytes, *, xhtml: bool = False) -> Any:
+def parse_xml(data: bytes, *, xhtml: bool = False, ncx: bool = False) -> Any:
     parser = etree.XMLParser(
         resolve_entities=False, load_dtd=False, no_network=True,
         recover=False, huge_tree=False, remove_blank_text=False,
@@ -42,8 +46,12 @@ def parse_xml(data: bytes, *, xhtml: bool = False) -> Any:
             ("-//W3C//DTD XHTML 1.0 Transitional//EN", "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"),
         }
         if (
-            not xhtml or info.root_name != "html"
-            or (info.public_id, info.system_url) not in allowed
+            not (
+                (xhtml and info.root_name == "html" and (info.public_id, info.system_url) in allowed)
+                or (ncx and info.root_name == "ncx" and (info.public_id, info.system_url) == (
+                    "-//NISO//DTD ncx 2005-1//EN", "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd",
+                ))
+            )
             or (info.internalDTD is not None and info.internalDTD.entities())
             or next(tree.iter(etree.Entity), None) is not None
         ):
@@ -95,6 +103,76 @@ class Package:
         ):
             raise EPUBError("INVALID_MANIFEST", "Invalid or missing manifest resource")
         return resource
+
+    def manifest_items(self) -> dict[str, Any]:
+        items: dict[str, Any] = {}
+        for item in self.tree.getroot().findall(f"{OPF}manifest/{OPF}item"):
+            identifier = item.get("id")
+            if not identifier or identifier in items:
+                raise EPUBError("INVALID_MANIFEST", "Missing or duplicate manifest ID")
+            items[identifier] = item
+        return items
+
+    def resources(self) -> list[ResourceInfo]:
+        result = []
+        for identifier, item in self.manifest_items().items():
+            resource = None
+            issue = None
+            try:
+                resource = self.manifest_resource(item)
+            except EPUBError as exc:
+                issue = str(exc)
+            result.append(ResourceInfo(
+                id=identifier, href=item.get("href", ""), media_type=item.get("media-type", ""),
+                resource=resource, issue=issue, properties=item.get("properties", "").split(),
+            ))
+        return result
+
+    def spine_node(self) -> Any:
+        nodes = self.tree.getroot().findall(OPF + "spine")
+        if len(nodes) != 1:
+            raise EPUBError("INVALID_SPINE", "Expected one spine")
+        return nodes[0]
+
+    def reading_order(self) -> list[SpineEntry]:
+        items = self.manifest_items()
+        result = []
+        for node in self.spine_node().findall(OPF + "itemref"):
+            identifier = node.get("idref")
+            if identifier not in items:
+                raise EPUBError("INVALID_SPINE", "Spine references an unknown manifest ID")
+            resource = self.manifest_resource(items[identifier])
+            linear = node.get("linear", "yes")
+            if linear not in ("yes", "no"):
+                raise EPUBError("INVALID_SPINE", "Invalid linear attribute")
+            result.append(SpineEntry(
+                idref=identifier, resource=resource, linear=linear == "yes",
+                properties=node.get("properties", "").split(),
+            ))
+        return result
+
+    def reorder(self, operation: SpineReorder) -> Change | None:
+        current = [entry.idref for entry in self.reading_order()]
+        if current != operation.expected:
+            raise EPUBError("STALE_TARGET", "Spine order differs from expectation")
+        if len(set(current)) != len(current):
+            raise EPUBError("AMBIGUOUS_SPINE", "Repeated spine IDs cannot be reordered")
+        if len(operation.order) != len(current) or set(operation.order) != set(current):
+            raise EPUBError("INVALID_ORDER", "New spine order must be an exact permutation")
+        if current == operation.order:
+            return None
+        spine = self.spine_node()
+        nodes = spine.findall(OPF + "itemref")
+        if any(isinstance(child.tag, str) and child.tag != OPF + "itemref" for child in spine):
+            raise EPUBError("UNSUPPORTED_SPINE", "Spine contains unknown elements")
+        if (spine.text or "").strip() or any((child.tail or "").strip() for child in spine):
+            raise EPUBError("UNSUPPORTED_SPINE", "Spine contains non-whitespace text")
+        by_id = {node.get("idref"): node for node in nodes}
+        ordered = iter(by_id[identifier] for identifier in operation.order)
+        children = [next(ordered) if child.tag == OPF + "itemref" else child for child in spine]
+        spine[:] = children
+        self.dirty = True
+        return Change(field="spine.order", before=json.dumps(current), after=json.dumps(operation.order))
 
     def documents(self) -> list[DocumentInfo]:
         result = []

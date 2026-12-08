@@ -57,11 +57,30 @@ class TextReplace(Contract):
     value: Annotated[str, Field(max_length=100_000)]
 
 
-Operation = MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
+class SpineReorder(Contract):
+    operation: Literal["spine.reorder"]
+    expected: Annotated[list[str], Field(min_length=1, max_length=100_000)]
+    order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
+
+
+class NavigationRename(Contract):
+    operation: Literal["navigation.rename"]
+    resource: str
+    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)]
+    expected_href: str | None
+    expected: Annotated[str, Field(max_length=100_000)]
+    value: Annotated[str, Field(min_length=1, max_length=100_000)]
+
+
+Operation = (
+    MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
+    | SpineReorder | NavigationRename
+)
 
 
 class QueryRequest(Contract):
     source: str
+    kind: Literal["content", "spine", "navigation", "resources"] = "content"
     resource: str | None = None
     text: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     offset: Annotated[int, Field(ge=0)] = 0
@@ -72,6 +91,32 @@ class QueryRequest(Contract):
 class DocumentInfo(Contract):
     id: str
     resource: str
+
+
+class ResourceInfo(Contract):
+    id: str
+    href: str
+    media_type: str
+    resource: str | None = None
+    issue: str | None = None
+    properties: list[str] = Field(default_factory=list)
+
+
+class SpineEntry(Contract):
+    idref: str
+    resource: str | None
+    linear: bool
+    properties: list[str] = Field(default_factory=list)
+
+
+class NavigationEntry(Contract):
+    resource: str
+    format: Literal["nav", "ncx"]
+    path: list[int]
+    depth: int
+    label: str
+    href: str | None
+    editable: bool
 
 
 class TextMatch(Contract):
@@ -86,6 +131,9 @@ class QueryResult(Contract):
     source_sha256: str | None = None
     documents: list[DocumentInfo] = Field(default_factory=list)
     matches: list[TextMatch] = Field(default_factory=list)
+    resources: list[ResourceInfo] = Field(default_factory=list)
+    spine: list[SpineEntry] = Field(default_factory=list)
+    navigation: list[NavigationEntry] = Field(default_factory=list)
     next_offset: int | None = None
 
 
@@ -103,6 +151,7 @@ class Change(Contract):
     resource: str | None = None
     target: TextLocation | None = None
     offset: int | None = None
+    path: list[int] | None = None
 
 
 class CoverInfo(Contract):

@@ -26,14 +26,63 @@ def inspect_book(source: Path, include_digest: bool = False, cover_digest: bool 
 
 def query_book(request: QueryRequest) -> QueryResult:
     from epubkit.book.package import Package
-    from epubkit.tools.content import query_content
+    from epubkit.tools.content import ContentEdits, query_content
 
     source = Path(request.source)
     with source.open("rb") as stream:
         sha256 = digest(stream) if request.include_digest else None
         with ZipFile(stream) as archive:
             check_archive(archive)
-            result = query_content(Package(archive), request)
+            package = Package(archive)
+            if request.kind == "content":
+                result = query_content(package, request)
+            else:
+                if request.text is not None:
+                    raise EPUBError("INVALID_QUERY", "Text is only supported by content queries")
+                if request.kind == "spine":
+                    if request.resource is not None:
+                        raise EPUBError("INVALID_QUERY", "Spine queries do not accept a resource filter")
+                    values = package.reading_order()
+                    end = request.offset + request.limit
+                    result = QueryResult(
+                        spine=values[request.offset:end],
+                        next_offset=end if end < len(values) else None,
+                    )
+                elif request.kind == "resources":
+                    resources = package.resources()
+                    if request.resource is not None:
+                        resources = [item for item in resources if item.resource == request.resource]
+                    end = request.offset + request.limit
+                    result = QueryResult(
+                        resources=resources[request.offset:end],
+                        next_offset=end if end < len(resources) else None,
+                    )
+                else:
+                    from epubkit.tools.navigation import entries, navigation_resources
+
+                    navs = navigation_resources(package)
+                    if request.resource is not None:
+                        if request.resource not in navs:
+                            raise EPUBError("INVALID_TARGET", "Unknown navigation resource")
+                        navs = {request.resource: navs[request.resource]}
+                    edits = ContentEdits(package)
+                    matches = []
+                    skipped = 0
+                    more = False
+                    for resource, format in navs.items():
+                        for entry, _ in entries(edits, resource, format):
+                            if skipped < request.offset:
+                                skipped += 1
+                                continue
+                            if len(matches) == request.limit:
+                                more = True
+                                break
+                            matches.append(entry)
+                        if more:
+                            break
+                    result = QueryResult(
+                        navigation=matches, next_offset=request.offset + request.limit if more else None,
+                    )
         if sha256 is not None and path_digest(source) != sha256:
             raise EPUBError("STALE_SOURCE", "Source changed during query")
     result.source_sha256 = sha256

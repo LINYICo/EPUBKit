@@ -61,13 +61,18 @@ def element_path(node: Any) -> list[int]:
     return list(reversed(path))
 
 
-def locate(tree: Any, target: TextLocation) -> Any:
+def locate_element(tree: Any, path: list[int]) -> Any:
     node = tree.getroot()
-    for index in target.path:
+    for index in path:
         nodes = node.xpath(f"./*[{index}]")
         if len(nodes) != 1:
             raise EPUBError("STALE_TARGET", "Element path no longer exists")
         node = nodes[0]
+    return node
+
+
+def locate(tree: Any, target: TextLocation) -> Any:
+    node = locate_element(tree, target.path)
     owner = node if target.slot == "text" else node.getparent()
     if owner is None or not eligible(owner):
         raise EPUBError("INVALID_TARGET", "Text slot is outside editable XHTML body content")
@@ -121,13 +126,16 @@ class ContentEdits:
         self.trees: dict[str, Any] = {}
         self.dirty: set[str] = set()
 
-    def replace(self, operation: TextReplace) -> Change | None:
-        resource = operation.target.resource
+    def document(self, resource: str) -> Any:
         if resource not in self.documents:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
         if resource not in self.trees:
             self.trees[resource] = read_document(self.package, resource)
-        node = locate(self.trees[resource], operation.target)
+        return self.trees[resource]
+
+    def replace(self, operation: TextReplace) -> Change | None:
+        resource = operation.target.resource
+        node = locate(self.document(resource), operation.target)
         value = getattr(node, operation.target.slot) or ""
         end = operation.offset + len(operation.expected)
         if (

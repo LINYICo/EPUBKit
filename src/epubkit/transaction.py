@@ -12,6 +12,8 @@ from epubkit.models import (
     EPUBError,
     MetadataAdd,
     MetadataRemove,
+    NavigationRename,
+    SpineReorder,
     TextReplace,
 )
 from epubkit.tools.content import ContentEdits
@@ -48,10 +50,17 @@ def execute(request: EditRequest) -> EditResult:
                     from epubkit.tools.images import replace_cover
 
                     change = replace_cover(package, overlay, operation)
-                elif isinstance(operation, TextReplace):
+                elif isinstance(operation, SpineReorder):
+                    change = package.reorder(operation)
+                elif isinstance(operation, (TextReplace, NavigationRename)):
                     if content is None:
                         content = ContentEdits(package)
-                    change = content.replace(operation)
+                    if isinstance(operation, NavigationRename):
+                        from epubkit.tools.navigation import rename
+
+                        change = rename(content, operation)
+                    else:
+                        change = content.replace(operation)
                 else:
                     change = package.replace(operation)
                 if change is not None:
