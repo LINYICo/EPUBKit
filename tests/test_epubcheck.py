@@ -7,7 +7,13 @@ from PIL import Image
 
 from epubkit.book.archive import path_digest
 from epubkit.engine import inspect_book
-from epubkit.models import CoverReplace, EditRequest, MetadataAdd, MetadataRemove, MetadataReplace
+from epubkit.models import (
+    CoverReplace,
+    EditRequest,
+    MetadataAdd,
+    MetadataRemove,
+    MetadataReplace,
+)
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -73,3 +79,67 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
     with ZipFile(output) as archive:
         assert archive.read("chapter.xhtml") == chapter.encode()
         assert archive.read("cover.png") == replacement_cover.read_bytes()
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_epub2_cover_with_real_validator(tmp_path: Path) -> None:
+    source = tmp_path / "source.epub"
+    output = tmp_path / "output.epub"
+    original_cover = tmp_path / "original.png"
+    replacement_cover = tmp_path / "replacement.png"
+    for path, color in [(original_cover, "red"), (replacement_cover, "blue")]:
+        with Image.new("RGB", (100, 150), color) as image:
+            image.save(path)
+    container = """<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+<rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"""
+    package = """<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"
+ version="2.0" unique-identifier="uid">
+<metadata><dc:identifier id="uid">urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13</dc:identifier>
+<dc:title>Original</dc:title><dc:language>en</dc:language>
+<meta name="cover" content="cover"/></metadata>
+<manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+<item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>
+<item id="cover" href="cover.png" media-type="image/png"/></manifest>
+<spine toc="ncx"><itemref idref="chapter"/></spine></package>"""
+    ncx = """<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="en">
+<head><meta name="dtb:uid" content="urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13"/>
+<meta name="dtb:depth" content="1"/>
+<meta name="dtb:totalPageCount" content="0"/>
+<meta name="dtb:maxPageNumber" content="0"/></head>
+<docTitle><text>Original</text></docTitle><navMap>
+<navPoint id="chapter" playOrder="1"><navLabel><text>Chapter</text></navLabel>
+<content src="chapter.xhtml"/></navPoint></navMap></ncx>"""
+    chapter = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">
+<head><title>Chapter</title></head><body><h1>Chapter</h1>
+<p><img src="cover.png" alt="Cover" /></p></body></html>"""
+    with ZipFile(source, "w") as archive:
+        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
+        archive.writestr("META-INF/container.xml", container)
+        archive.writestr("OPS/book.opf", package)
+        archive.writestr("OPS/toc.ncx", ncx)
+        archive.writestr("OPS/chapter.xhtml", chapter)
+        archive.write(original_cover, "OPS/cover.png")
+    accepted, report = validate(source)
+    assert accepted, report
+    before = path_digest(source)
+    result = execute(EditRequest(
+        source=str(source), output=str(output), source_sha256=before,
+        operations=[CoverReplace(
+            operation="cover.replace", resource="OPS/cover.png",
+            expected_sha256=path_digest(original_cover), image=str(replacement_cover),
+            image_sha256=path_digest(replacement_cover),
+        )],
+    ))
+    assert result.validated
+    assert path_digest(source) == before
+    with ZipFile(output) as archive:
+        assert archive.read("OPS/book.opf") == package.encode()
+        assert archive.read("OPS/toc.ncx") == ncx.encode()
+        assert archive.read("OPS/chapter.xhtml") == chapter.encode()
+        assert archive.read("OPS/cover.png") == replacement_cover.read_bytes()

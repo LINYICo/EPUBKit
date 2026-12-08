@@ -5,7 +5,14 @@ from zipfile import ZipFile
 
 from epubkit.book.archive import check_archive, digest, path_digest, write_candidate
 from epubkit.book.package import Package
-from epubkit.models import CoverReplace, EditRequest, EditResult, EPUBError, MetadataAdd, MetadataRemove
+from epubkit.models import (
+    CoverReplace,
+    EditRequest,
+    EditResult,
+    EPUBError,
+    MetadataAdd,
+    MetadataRemove,
+)
 from epubkit.validation import validate
 
 

@@ -4,7 +4,8 @@ from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
-from hypothesis import given, strategies as st
+from hypothesis import given
+from hypothesis import strategies as st
 from PIL import Image
 from pydantic import ValidationError
 from typer.testing import CliRunner
@@ -159,7 +160,7 @@ def test_reject_last_title(publication: Path, tmp_path: Path) -> None:
     assert not output.exists()
 
 
-@pytest.mark.parametrize("href", ["../../outside.png", "%2fetc", "http://example.com/a", "a%ZZ", "a#b"])
+@pytest.mark.parametrize("href", ["../../outside.png", "%2fetc", "http://example.com/a", "a%ZZ", "a#b", " a.png", "a b.png", "Images/"])
 def test_invalid_resource_uri(href: str) -> None:
     with pytest.raises(EPUBError):
         resolve_resource("OPS/book.opf", href)

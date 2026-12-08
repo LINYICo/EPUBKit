@@ -18,7 +18,7 @@ Read [SKILL.md](SKILL.md) and the [tool reference](references/tools.md).
 
 ## Development
 
-See [AGENTS.md](AGENTS.md). Run Ruff, ty, pytest and Hypothesis from the verified project environment. Use Memray for profiling. Tests exercise the first metadata slice, including real EPUBCheck validation on macOS CI.
+See [AGENTS.md](AGENTS.md). Run Ruff, ty, pytest and Hypothesis from the verified project environment. Use Memray for profiling. Tests cover metadata and cover transactions, URI handling, input validation, source preservation and real EPUBCheck validation on macOS CI.
 
 ## License
 
