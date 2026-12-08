@@ -107,6 +107,7 @@ class ResourceInfo(Contract):
     media_type: str
     resource: str | None = None
     issue: str | None = None
+    sha256: SHA256 | None = None
     properties: list[str] = Field(default_factory=list)
 
 

@@ -52,6 +52,12 @@ def query_book(request: QueryRequest) -> QueryResult:
                     resources = package.resources()
                     if request.resource is not None:
                         resources = [item for item in resources if item.resource == request.resource]
+                        if request.include_digest:
+                            from epubkit.book.archive import member_digest
+
+                            for item in resources:
+                                if item.resource is not None:
+                                    item.sha256 = member_digest(archive, item.resource)
                     end = request.offset + request.limit
                     result = QueryResult(
                         resources=resources[request.offset:end],

@@ -6,7 +6,14 @@ from urllib.parse import quote, urlsplit
 from epubkit.book.archive import check_name, member_digest, read_xml
 from epubkit.book.package import Package, etree, parse_xml
 from epubkit.book.paths import resolve_resource
-from epubkit.models import Change, EPUBError, QueryRequest, QueryResult, ReferenceInfo, ResourceRename
+from epubkit.models import (
+    Change,
+    EPUBError,
+    QueryRequest,
+    QueryResult,
+    ReferenceInfo,
+    ResourceRename,
+)
 
 css: Any = import_module("tinycss2")
 css_serializer: Any = import_module("tinycss2.serializer")
@@ -59,7 +66,11 @@ class ReferenceScan:
             fragment = parsed.fragment or None
             if parsed.scheme or parsed.netloc:
                 status = "external"
-                if parsed.scheme.lower() not in {"http", "https", "mailto", "tel", "data"}:
+                if parsed.scheme.lower() == "data" and not href.lower().startswith((
+                    "data:image/png;", "data:image/jpeg;", "data:image/gif;", "data:image/webp;",
+                )):
+                    self.issue(source, "Unscanned embedded data URI")
+                if parsed.scheme.lower() not in {"http", "https", "mailto", "tel", "data", ""}:
                     self.issue(source, "Unsupported external URI scheme")
             else:
                 target = resolve_resource(source, parsed.path) if parsed.path else source
@@ -98,7 +109,7 @@ class ReferenceScan:
             if kind == "url" or (kind == "string" and import_pending):
                 old = token.value
                 new = self.uri(source, "css.import" if import_pending else "css.url", old)
-                if import_pending and urlsplit(old).scheme:
+                if import_pending and (urlsplit(old).scheme or urlsplit(old).netloc):
                     self.issue(source, "External CSS import")
                 if new != old:
                     quoted = '"' + css_serializer.serialize_string_value(new) + '"'
@@ -113,7 +124,7 @@ class ReferenceScan:
                     else:
                         old = args[0].value
                         new = self.uri(source, "css.import" if import_pending else "css.url", old)
-                        if import_pending and urlsplit(old).scheme:
+                        if import_pending and (urlsplit(old).scheme or urlsplit(old).netloc):
                             self.issue(source, "External CSS import")
                         if new != old:
                             quoted = '"' + css_serializer.serialize_string_value(new) + '"'
@@ -224,6 +235,8 @@ class ReferenceScan:
                 self.issue(resource, "Multiple manifest entries for one resource")
                 continue
             declared.add(resource)
+            if "scripted" in item.properties or "remote-resources" in item.properties:
+                self.issue(resource, "Scripted or remote resource declaration")
             try:
                 if item.media_type in XML_MEDIA:
                     tree = parse_xml(
@@ -239,10 +252,9 @@ class ReferenceScan:
                     self.issue(resource, f"Unsupported media type: {item.media_type}")
             except EPUBError as exc:
                 self.issue(resource, str(exc))
+        scanned = declared | {"mimetype", "META-INF/container.xml", package.path}
         for info in package.archive.infolist():
-            if not info.is_dir() and info.filename not in declared | {
-                "mimetype", "META-INF/container.xml", package.path,
-            }:
+            if not info.is_dir() and info.filename not in scanned:
                 self.issue(info.filename, "Unscanned archive member")
 
 

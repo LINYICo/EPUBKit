@@ -1,0 +1,148 @@
+from io import BytesIO
+from pathlib import Path
+from shutil import which
+from zipfile import ZIP_STORED, ZipFile
+
+import pytest
+from PIL import Image
+
+from epubkit.book.archive import path_digest
+from epubkit.engine import query_book
+from epubkit.models import EditRequest, EPUBError, QueryRequest, ResourceRename
+from epubkit.transaction import execute
+from epubkit.validation import validate
+
+IMAGE = "OPS/Images/old.png"
+DESTINATION = "OPS/Art/new cover.png"
+CONTAINER = (
+    '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+    '<rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/>'
+    '</rootfiles></container>'
+)
+PACKAGE = (
+    '<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" '
+    'version="3.0" unique-identifier="uid" xml:lang="en">'
+    '<metadata><dc:identifier id="uid">urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13</dc:identifier>'
+    '<dc:title>Book</dc:title><dc:language>en</dc:language>'
+    '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>'
+    '<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+    '<item id="chapter" href="Text/chapter.xhtml" media-type="application/xhtml+xml"/>'
+    '<item id="image" href="Images/old.png" media-type="image/png" properties="cover-image"/>'
+    '<item id="css" href="Styles/main.css" media-type="text/css"/>'
+    '</manifest><spine><itemref idref="chapter"/></spine></package>'
+)
+NAV = (
+    '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" '
+    'xml:lang="en" lang="en"><head><title>Contents</title></head><body>'
+    '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="Text/chapter.xhtml">Chapter</a></li>'
+    '</ol></nav></body></html>'
+)
+CHAPTER = (
+    '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">'
+    '<head><title>Chapter</title><link rel="stylesheet" href="../Styles/main.css" type="text/css"/></head>'
+    '<body><h1>Chapter</h1><p><img src="../Images/old.png" alt="Cover"/></p>'
+    '<p style="background-image: url(../Images/old.png)">Text</p></body></html>'
+)
+CSS = 'body { background-image: url("../Images/old.png"); }'
+
+
+@pytest.fixture
+def book(tmp_path: Path) -> Path:
+    source = tmp_path / "source.epub"
+    data = BytesIO()
+    with Image.new("RGB", (40, 60), "blue") as image:
+        image.save(data, format="PNG")
+    with ZipFile(source, "w") as archive:
+        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
+        archive.writestr("META-INF/container.xml", CONTAINER)
+        archive.writestr("OPS/book.opf", PACKAGE)
+        archive.writestr("OPS/nav.xhtml", NAV)
+        archive.writestr("OPS/Text/chapter.xhtml", CHAPTER)
+        archive.writestr("OPS/Styles/main.css", CSS)
+        archive.writestr(IMAGE, data.getvalue())
+    return source
+
+
+def plan(book: Path, output: Path) -> EditRequest:
+    inventory = query_book(QueryRequest(
+        source=str(book), kind="resources", resource=IMAGE, include_digest=True,
+    ))
+    digest = inventory.resources[0].sha256
+    assert digest is not None and inventory.source_sha256 is not None
+    references = query_book(QueryRequest(source=str(book), kind="references", resource=IMAGE))
+    return EditRequest(
+        source=str(book), output=str(output), source_sha256=inventory.source_sha256,
+        operations=[ResourceRename(
+            operation="resource.rename", resource=IMAGE, expected_sha256=digest,
+            destination=DESTINATION, expected_references=len(references.references),
+        )],
+    )
+
+
+def test_reference_query(book: Path) -> None:
+    result = query_book(QueryRequest(source=str(book), kind="references", resource=IMAGE, limit=2))
+    assert not result.issues
+    assert len(result.references) == 2 and result.next_offset == 2
+    remaining = query_book(QueryRequest(
+        source=str(book), kind="references", resource=IMAGE, offset=2,
+    ))
+    assert len(remaining.references) == 2 and remaining.next_offset is None
+    assert all(ref.status == "local" for ref in result.references + remaining.references)
+
+
+def assert_move(book: Path, output: Path) -> None:
+    original = path_digest(book)
+    result = execute(plan(book, output))
+    assert result.validated
+    assert path_digest(book) == original
+    with ZipFile(book) as before, ZipFile(output) as after:
+        assert IMAGE not in after.namelist()
+        assert after.read(DESTINATION) == before.read(IMAGE)
+        assert after.read("OPS/nav.xhtml") == before.read("OPS/nav.xhtml")
+        assert b"Art/new%20cover.png" in after.read("OPS/book.opf")
+        assert after.read("OPS/Text/chapter.xhtml").count(b"../Art/new%20cover.png") == 2
+        assert b"../Art/new%20cover.png" in after.read("OPS/Styles/main.css")
+    refs = query_book(QueryRequest(source=str(output), kind="references", resource=DESTINATION))
+    assert not refs.issues and len(refs.references) == 4
+
+
+def test_move(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    assert_move(book, tmp_path / "output.epub")
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_move_with_epubcheck(book: Path, tmp_path: Path) -> None:
+    accepted, report = validate(book)
+    assert accepted, report
+    assert_move(book, tmp_path / "output.epub")
+
+
+def test_stale_count(book: Path, tmp_path: Path) -> None:
+    output = tmp_path / "output.epub"
+    request = plan(book, output)
+    request.operations[0] = request.operations[0].model_copy(update={"expected_references": 1})
+    with pytest.raises(EPUBError, match="Reference count"):
+        execute(request)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("extra", [
+    '<script>var x = "old.png";</script>',
+    '<img srcset="../Images/old.png 1x" alt="Cover"/>',
+    '<p style="background: image-set(\'../Images/old.png\' 1x)">Text</p>',
+])
+def test_unknown_reference_blocks_move(book: Path, tmp_path: Path, extra: str) -> None:
+    with ZipFile(book) as source:
+        entries = [(info, source.read(info)) for info in source.infolist()]
+    with ZipFile(book, "w") as target:
+        for info, data in entries:
+            if info.filename == "OPS/Text/chapter.xhtml":
+                data = data.replace(b"</body>", extra.encode() + b"</body>")
+            target.writestr(info, data)
+    output = tmp_path / "output.epub"
+    refs = query_book(QueryRequest(source=str(book), kind="references", resource=IMAGE))
+    assert refs.issues
+    with pytest.raises(EPUBError, match="unresolved reference coverage"):
+        execute(plan(book, output))
+    assert not output.exists()

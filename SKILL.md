@@ -17,4 +17,4 @@ Read references/tools.md for the currently implemented interface. Unsupported op
 
 For chapter ordering, query the complete Spine and navigation (including all pages). Supply exact ID lists and preserve navigation consistency. For label edits, use navigation entries and their exact path, href and old label; never infer a directory target.
 
-For resource relocation, inspect references with the target resource filter, read all pages and check issues. Bind the exact original image SHA-256 and total incoming reference count. Only supported raster moves in a standalone transaction are currently available; do not bypass incomplete-coverage errors.
+For resource relocation, inspect references with the target resource filter, read all pages and check issues. Use a resources query with the resource filter and include_digest to obtain the original image SHA-256. Bind the exact digest and total incoming reference count. Only supported raster moves in a standalone transaction are currently available; do not bypass incomplete-coverage errors.
