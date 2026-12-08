@@ -203,3 +203,34 @@ def test_candidate_changes_during_validation(tmp_path: Path, monkeypatch: pytest
         action(approval(plan.output, preview))
     assert not Path(plan.output).exists()
     assert not Path(preview.candidate).parent.exists()
+
+
+def test_source_symlink_retargeted(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    alias = tmp_path / "alias.epub"
+    alias.symlink_to(plan.source)
+    plan.source = str(alias)
+    preview = prepared(plan)
+    other = tmp_path / "other.epub"
+    other.write_bytes(Path(alias).read_bytes() + b"changed")
+    alias.unlink()
+    alias.symlink_to(other)
+    with pytest.raises(EPUBError, match="changed after preparation"):
+        action(approval(plan.output, preview))
+    assert not Path(plan.output).exists()
+    assert not Path(preview.candidate).parent.exists()
+
+
+def test_output_created_during_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+
+    def validate(candidate: Path) -> tuple[bool, dict[str, object]]:
+        Path(plan.output).write_bytes(b"other process")
+        return True, {"messages": []}
+
+    monkeypatch.setattr("epubkit.transaction.validate", validate)
+    with pytest.raises(EPUBError, match="already exists"):
+        action(approval(plan.output, preview))
+    assert Path(plan.output).read_bytes() == b"other process"
+    assert not Path(preview.candidate).parent.exists()

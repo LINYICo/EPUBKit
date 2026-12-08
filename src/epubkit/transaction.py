@@ -81,7 +81,7 @@ def validate_and_publish(
 
 
 def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
-    source = Path(request.source).resolve(strict=True)
+    source = Path(request.source).absolute()
     output = output_path(request.output)
 
     inputs: list[tuple[Path, str]] = []
@@ -89,7 +89,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
     def verify_source() -> None:
         if path_digest(source) != request.source_sha256:
             raise EPUBError("STALE_SOURCE", "Source changed during execution")
-        for path, expected in inputs:
+        for path, expected in dict.fromkeys(inputs):
             if path_digest(path) != expected:
                 raise EPUBError("STALE_SOURCE", "Chapter input changed during execution")
 

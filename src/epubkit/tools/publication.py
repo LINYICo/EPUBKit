@@ -277,7 +277,7 @@ def create(request: CreateRequest, *, prepare: bool = False) -> EditResult:
                                 {"issues": scan.issues})
 
         def verify_inputs() -> None:
-            for source, expected in inputs:
+            for source, expected in dict.fromkeys(inputs):
                 if path_digest(source) != expected:
                     raise EPUBError("STALE_SOURCE", "Input source changed during creation")
 

@@ -48,7 +48,7 @@ def store_preview(
     manifest = PreviewManifest(
         token=token, plan_sha256=sha256(plan.model_dump_json().encode()),
         candidate_sha256=path_digest(candidate), expires_at=int(time()) + TTL_SECONDS,
-        inputs=[InputFingerprint(path=str(path), sha256=expected) for path, expected in inputs],
+        inputs=[InputFingerprint(path=str(path), sha256=expected) for path, expected in dict.fromkeys(inputs)],
         result=result,
     )
     data = manifest.model_dump_json().encode()
