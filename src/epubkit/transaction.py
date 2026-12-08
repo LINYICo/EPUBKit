@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 from zipfile import ZipFile
 
 from epubkit.book.archive import (
+    ArchiveView,
     check_archive,
     digest,
     open_regular,
     path_digest,
-    write_candidate,
 )
 from epubkit.book.package import Package
 from epubkit.models import (
@@ -98,7 +98,8 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             raise EPUBError("STALE_SOURCE", "Source SHA-256 differs from request")
         with ZipFile(stream) as archive:
             check_archive(archive)
-            package = Package(archive)
+            view = ArchiveView(archive)
+            package = Package(view)
             if package.protected:
                 raise EPUBError("PROTECTED_BOOK", "Signed or encrypted book is not editable yet")
             changes = []
@@ -109,7 +110,27 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             deletions: set[str] = set()
             structural = False
             styles: StyleEdits | None = None
+            def flush() -> None:
+                nonlocal content, styles
+                if content is not None:
+                    content.flush(overlay)
+                    content = None
+                if styles is not None:
+                    styles.flush(overlay)
+                    styles = None
+                view.apply(overlay, renames, additions, deletions)
+                overlay.clear()
+                renames.clear()
+                additions.clear()
+                deletions.clear()
+
             for operation in request.operations:
+                resource_operation = isinstance(operation, (
+                    CoverReplace, ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge,
+                    AssetEdit, ResourceRemove, ResourceRename, FontEmbed, FontReplace, FontSubset,
+                ))
+                if resource_operation:
+                    flush()
                 if isinstance(operation, MetadataAdd):
                     change = package.add(operation)
                 elif isinstance(operation, MetadataRemove):
@@ -127,8 +148,6 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         split_chapter,
                     )
 
-                    if len(request.operations) != 1:
-                        raise EPUBError("UNSUPPORTED_BATCH", "Chapter structure edit requires its own transaction")
                     structural = True
                     if isinstance(operation, ChapterAdd):
                         change = add_chapter(package, operation, overlay, additions, inputs)
@@ -141,28 +160,21 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 elif isinstance(operation, AssetEdit):
                     from epubkit.tools.assets import edit_asset
 
-                    if len(request.operations) != 1:
-                        raise EPUBError("UNSUPPORTED_BATCH", "Asset edit requires its own transaction")
                     structural = True
                     change = edit_asset(package, operation, overlay, additions, deletions, inputs)
                 elif isinstance(operation, ResourceRemove):
                     from epubkit.tools.resources import remove_unused
 
-                    if len(request.operations) != 1:
-                        raise EPUBError("UNSUPPORTED_BATCH", "Unused resource removal requires its own transaction")
                     structural = True
                     change = remove_unused(package, operation, deletions)
                 elif isinstance(operation, ResourceRename):
                     from epubkit.tools.resources import rename_resource
 
-                    if len(request.operations) != 1:
-                        raise EPUBError("UNSUPPORTED_BATCH", "Resource rename currently requires its own transaction")
+                    structural = True
                     change = rename_resource(package, operation, overlay, renames)
                 elif isinstance(operation, (FontEmbed, FontReplace)):
                     from epubkit.tools.fonts import embed_font, replace_font
 
-                    if len(request.operations) != 1:
-                        raise EPUBError("UNSUPPORTED_BATCH", "Font embedding or replacement requires its own transaction")
                     if isinstance(operation, FontEmbed):
                         change = embed_font(package, operation, overlay, additions)
                     else:
@@ -171,8 +183,6 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 elif isinstance(operation, FontSubset):
                     from epubkit.tools.fonts import subset_font
 
-                    if len(request.operations) != 1:
-                        raise EPUBError("UNSUPPORTED_BATCH", "Font subset currently requires its own transaction")
                     change = subset_font(package, operation, overlay)
                 elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)):
                     if styles is None:
@@ -200,6 +210,8 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     change = package.replace(operation)
                 if change is not None:
                     changes.append(change)
+                if resource_operation:
+                    flush()
             if not changes:
                 verify_source()
                 return EditResult(
@@ -207,10 +219,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     changed=False, changes=[], validated=False,
                 )
 
-            if content is not None:
-                content.flush(overlay)
-            if styles is not None:
-                styles.flush(overlay)
+            flush()
             if package.dirty or package.version == "3.0":
                 data, modified = package.serialize_changed()
                 overlay[package.path] = data
@@ -218,7 +227,8 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     changes.append(modified)
             with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
                 candidate = Path(temporary) / "candidate.epub"
-                write_candidate(archive, candidate, overlay, renames, additions, deletions)
+                view.apply(overlay, renames, additions, deletions)
+                view.write(candidate)
                 with ZipFile(candidate) as changed_archive:
                     check_archive(changed_archive)
                     if structural:

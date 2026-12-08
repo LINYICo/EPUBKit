@@ -1,10 +1,11 @@
 import hashlib
 import os
 import stat
-from io import BufferedReader
+from copy import copy
+from io import BufferedReader, BytesIO
 from pathlib import Path
 from struct import unpack
-from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile, ZipInfo
 
 from epubkit.models import EPUBError
 
@@ -120,7 +121,7 @@ def read_input(
     return source, data
 
 
-def read_xml(archive: ZipFile, name: str) -> bytes:
+def read_xml(archive: ZipFile | ArchiveView, name: str) -> bytes:
     info = archive.getinfo(name)
     if info.file_size > MAX_XML_BYTES:
         raise EPUBError("RESOURCE_LIMIT", f"XML exceeds limit: {name}")
@@ -131,7 +132,7 @@ def read_xml(archive: ZipFile, name: str) -> bytes:
     return data
 
 
-def member_digest(archive: ZipFile, name: str) -> str:
+def member_digest(archive: ZipFile | ArchiveView, name: str) -> str:
     with archive.open(name) as stream:
         checksum = hashlib.sha256()
         while chunk := stream.read(1024 * 1024):
@@ -171,3 +172,80 @@ def write_candidate(
             if name in output.NameToInfo or name.endswith("/"):
                 raise EPUBError("OUTPUT_CONFLICT", "New resource collides with archive member")
             output.writestr(name, data, compress_type=ZIP_DEFLATED)
+
+
+class ArchiveView:
+    def __init__(self, source: ZipFile):
+        self.source = source
+        self.NameToInfo = dict(source.NameToInfo)
+        self.origins: dict[str, str | None] = {name: name for name in self.NameToInfo}
+        self.data: dict[str, bytes] = {}
+
+    def getinfo(self, name: str) -> ZipInfo:
+        return self.NameToInfo[name]
+
+    def namelist(self) -> list[str]:
+        return list(self.NameToInfo)
+
+    def infolist(self) -> list[ZipInfo]:
+        return list(self.NameToInfo.values())
+
+    def open(self, item: str | ZipInfo) -> ZipExtFile | BytesIO:
+        name = item if isinstance(item, str) else item.filename
+        if name in self.data:
+            return BytesIO(self.data[name])
+        origin = self.origins[name]
+        if origin is None:
+            raise EPUBError("INVALID_ARCHIVE", "Missing staged bytes")
+        return self.source.open(origin)
+
+    def apply(
+        self, overlay: dict[str, bytes], renames: dict[str, str],
+        additions: dict[str, bytes], deletions: set[str],
+    ) -> None:
+        for name, data in overlay.items():
+            info = copy(self.getinfo(name))
+            info.file_size = len(data)
+            self.NameToInfo[name] = info
+            self.data[name] = data
+        for name in deletions:
+            del self.NameToInfo[name]
+            del self.origins[name]
+            self.data.pop(name, None)
+        for old, new in renames.items():
+            if new in self.NameToInfo:
+                raise EPUBError("OUTPUT_CONFLICT", "Staged rename collides")
+            info = copy(self.NameToInfo.pop(old))
+            info.filename = info.orig_filename = new
+            self.NameToInfo[new] = info
+            self.origins[new] = self.origins.pop(old)
+            if old in self.data:
+                self.data[new] = self.data.pop(old)
+        for name, data in additions.items():
+            if name in self.NameToInfo:
+                raise EPUBError("OUTPUT_CONFLICT", "Staged addition collides")
+            info = ZipInfo(name)
+            info.file_size = len(data)
+            self.NameToInfo[name] = info
+            self.origins[name] = None
+            self.data[name] = data
+        if sum(map(len, self.data.values())) > 128 * 1024**2:
+            raise EPUBError("RESOURCE_LIMIT", "Staged resource bytes exceed transaction limit")
+        if len(self.NameToInfo) > MAX_ENTRIES:
+            raise EPUBError("ARCHIVE_LIMIT", "Staged archive member count exceeds limit")
+
+    def write(self, candidate: Path) -> None:
+        overlay = {}
+        renames = {}
+        additions = {}
+        deletions = set(self.source.NameToInfo)
+        for name, origin in self.origins.items():
+            if origin is None:
+                additions[name] = self.data[name]
+                continue
+            deletions.remove(origin)
+            if origin != name:
+                renames[origin] = name
+            if name in self.data:
+                overlay[origin] = self.data[name]
+        write_candidate(self.source, candidate, overlay, renames, additions, deletions)

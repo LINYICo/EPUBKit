@@ -223,3 +223,34 @@ def test_local_mimetype_extra(tmp_path: Path) -> None:
     path.write_bytes(data)
     with ZipFile(path) as archive, pytest.raises((EPUBError, BadZipFile, ValueError, OSError)):
         check_archive(archive)
+
+
+def test_asset_and_content_single_transaction(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    sheet = tmp_path / "extra.css"
+    sheet.write_text("p { margin: 0; }")
+    resource = "EPUB/styles/extra.css"
+    target = node(book, [2, 1, 1])
+    output = tmp_path / "batch.epub"
+    operations = [
+        AssetEdit(operation="resource.add", resource=resource, id="extra", media_type="text/css",
+                  source=str(sheet), sha256=path_digest(sheet)),
+        NodeEdit(operation="content.node_replace", resource=CHAPTER, path=target.path,
+                 expected_sha256=target.sha256, markup=f'<p xmlns="{NS}">Changed</p>'),
+        AssetEdit(operation="resource.remove", resource=resource, expected_sha256=path_digest(sheet)),
+    ]
+    calls = []
+
+    def validator(path: Path) -> tuple[bool, dict[str, object]]:
+        calls.append(path)
+        return True, {"messages": []}
+
+    monkeypatch.setattr("epubkit.transaction.validate", validator)
+    result = execute(EditRequest(
+        source=str(book), output=str(output), source_sha256=path_digest(book), operations=operations,
+    ))
+    assert result.validated and len(calls) == 1
+    with ZipFile(output) as archive:
+        assert resource not in archive.namelist()
+        assert b"Changed" in archive.read(CHAPTER)

@@ -5,7 +5,7 @@ from io import BytesIO
 from typing import Any
 from zipfile import ZipFile
 
-from epubkit.book.archive import check_name, read_xml
+from epubkit.book.archive import ArchiveView, check_name, read_xml
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
@@ -65,7 +65,7 @@ def parse_xml(data: bytes, *, xhtml: bool = False, ncx: bool = False) -> Any:
 
 
 class Package:
-    def __init__(self, archive: ZipFile):
+    def __init__(self, archive: ZipFile | ArchiveView):
         container = parse_xml(read_xml(archive, "META-INF/container.xml"))
         roots = container.findall(f"{OCF}rootfiles/{OCF}rootfile")
         if len(roots) != 1:

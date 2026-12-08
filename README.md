@@ -14,7 +14,7 @@ An agent-first EPUB processing toolkit for macOS. The Agent decides what to chan
 | Fonts | Single-face inspection, Unicode coverage, conservative TrueType subsetting, same-format replacement, EPUB 3 embedding and supported wrapper conversion |
 | Resources | Bounded byte reads, image/CSS asset CRUD, guarded raster relocation and unused raster candidates |
 | Creation | Reflowable EPUB 3 from UTF-8 TXT, static HTML/XHTML, explicit images and CSS, optional cover |
-| Transactions | Ordered compatible edits, standalone structural/resource operations, prepare/commit/abort |
+| Transactions | Ordered staged edits across structural/resource operations, prepare/commit/abort |
 
 ## Install
 
