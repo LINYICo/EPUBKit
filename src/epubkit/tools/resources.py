@@ -5,7 +5,7 @@ from typing import Any, Literal
 from urllib.parse import quote, urlsplit
 
 from epubkit.book.archive import check_name, member_digest, read_xml
-from epubkit.book.package import Package, etree, parse_xml
+from epubkit.book.package import FONT_MEDIA, Package, etree, parse_xml
 from epubkit.book.paths import resolve_resource
 from epubkit.models import (
     Change,
@@ -24,10 +24,7 @@ SVG = "http://www.w3.org/2000/svg"
 XLINK = "{http://www.w3.org/1999/xlink}href"
 XML_MEDIA = {"application/xhtml+xml", "image/svg+xml", "application/x-dtbncx+xml"}
 IMAGE_MEDIA = {"image/jpeg", "image/png", "image/gif", "image/webp"}
-PASSIVE_MEDIA = IMAGE_MEDIA | {
-    "font/ttf", "font/otf", "font/woff", "font/woff2", "application/font-woff",
-    "application/vnd.ms-opentype", "application/x-font-ttf", "application/x-font-opentype",
-}
+PASSIVE_MEDIA = IMAGE_MEDIA | FONT_MEDIA
 URI_ATTRIBUTES = {
     "href", "src", "data", "poster", "longdesc", "cite", "background", "action",
     "formaction", "profile", "usemap", "manifest", "icon", "classid", "codebase",

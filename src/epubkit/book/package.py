@@ -24,6 +24,11 @@ from epubkit.models import (
 OCF = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
 DC = "{http://purl.org/dc/elements/1.1/}"
+FONT_MEDIA = {
+    "font/ttf", "font/otf", "font/woff", "font/woff2", "application/font-woff",
+    "application/vnd.ms-opentype", "application/x-font-ttf", "application/x-font-opentype",
+    "application/font-sfnt",
+}
 etree: Any = import_module("lxml.etree")
 
 

@@ -6,10 +6,12 @@ from zipfile import ZIP_STORED, ZipFile
 import pytest
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import TTFont
 
 from epubkit.book.archive import path_digest
 from epubkit.engine import query_book
 from epubkit.models import EditRequest, EPUBError, FontSubset, QueryRequest
+from epubkit.tools.fonts import inspect_font
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -168,3 +170,15 @@ def test_dynamic_content_blocks_subset(tmp_path: Path) -> None:
     with pytest.raises(EPUBError, match="Unresolved publication references"):
         execute(plan(book, output))
     assert not output.exists()
+
+
+@pytest.mark.parametrize("flavor", ["woff", "woff2"])
+def test_webfont_inspection(flavor: str) -> None:
+    data = BytesIO()
+    with TTFont(BytesIO(synthetic_font())) as font:
+        font.flavor = flavor
+        font.save(data)
+    result = inspect_font("font." + flavor, "font/" + flavor, data.getvalue(), "A猫")
+    assert result.format == flavor
+    assert result.covered_characters == 2
+    assert not result.missing_characters

@@ -4,7 +4,7 @@ from importlib import import_module
 from io import BytesIO
 from typing import Any
 
-from epubkit.book.package import Package
+from epubkit.book.package import FONT_MEDIA, Package
 from epubkit.models import (
     Change,
     EPUBError,
@@ -17,11 +17,6 @@ from epubkit.models import (
 tt: Any = import_module("fontTools.ttLib")
 subset: Any = import_module("fontTools.subset")
 
-FONT_MEDIA = {
-    "font/ttf", "font/otf", "font/woff", "font/woff2", "application/font-woff",
-    "application/vnd.ms-opentype", "application/x-font-ttf", "application/x-font-opentype",
-    "application/font-sfnt",
-}
 SUBSET_TABLES = {
     "GlyphOrder", "head", "hhea", "maxp", "OS/2", "hmtx", "cmap", "loca", "glyf",
     "name", "post", "gasp", "cvt ", "fpgm", "prep", "GSUB", "GPOS", "GDEF",
@@ -75,8 +70,8 @@ def inspect_font(resource: str, media_type: str, data: bytes, characters: str | 
     try:
         with open_font(data) as font:
             cmap = font.getBestCmap() or {}
-            names = font["name"] if "name" in font else None
-            metrics = font["OS/2"] if "OS/2" in font else None
+            names = font.get("name", None)
+            metrics = font.get("OS/2", None)
             requested = set(characters or "")
             missing = sorted(char for char in requested if ord(char) not in cmap)
             return FontInfo(
@@ -156,10 +151,17 @@ def subset_font(package: Package, operation: FontSubset, overlay: dict[str, byte
                 raise EPUBError("UNSUPPORTED_FONT", "Font tables or embedding permissions prohibit supported subsetting")
             characters = retain_characters(package, operation.retain_text)
             original_cmap = font.getBestCmap() or {}
+            all_mapped = set().union(*(table.cmap for table in font["cmap"].tables))
+            characters.update(
+                point for point in all_mapped
+                if 0 <= point <= 0x10FFFF and (
+                    unicodedata.category(chr(point))[0] in {"M", "P", "Z"}
+                    or unicodedata.category(chr(point)) == "Cf"
+                )
+            )
             retained = characters.intersection(original_cmap)
             if not retained:
                 raise EPUBError("INCOMPLETE_COVERAGE", "No covered publication characters")
-            all_mapped = set().union(*(table.cmap for table in font["cmap"].tables))
             requested = characters.intersection(all_mapped)
             if not requested.issubset(original_cmap):
                 raise EPUBError("UNSUPPORTED_FONT", "Inconsistent Unicode cmap coverage")
