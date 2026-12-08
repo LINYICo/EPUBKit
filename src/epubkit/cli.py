@@ -70,7 +70,13 @@ def query(request: Path) -> None:
 
 @app.command()
 def execute(request: Path) -> None:
-    from epubkit.models import CreateRequest, EditRequest, PreviewAction, PreviewPrepare, PreviewRecover
+    from epubkit.models import (
+        CreateRequest,
+        EditRequest,
+        PreviewAction,
+        PreviewPrepare,
+        PreviewRecover,
+    )
     from epubkit.transaction import execute as apply
 
     def dispatch() -> object:

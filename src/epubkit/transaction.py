@@ -54,9 +54,8 @@ def output_path(value: str, overwrite_sha256: str | None = None) -> Path:
     output = raw.parent.resolve(strict=True) / raw.name
     if output.is_symlink() or (overwrite_sha256 is None and output.exists()):
         raise EPUBError("OUTPUT_CONFLICT", "Output must be a new file or explicitly authorized regular file")
-    if overwrite_sha256 is not None:
-        if not output.is_file() or path_digest(output) != overwrite_sha256:
-            raise EPUBError("STALE_OUTPUT", "Authorized output digest differs")
+    if overwrite_sha256 is not None and (not output.is_file() or path_digest(output) != overwrite_sha256):
+        raise EPUBError("STALE_OUTPUT", "Authorized output digest differs")
     if output.suffix.lower() != ".epub":
         raise EPUBError("INVALID_OUTPUT", "Output must have an .epub extension")
 
