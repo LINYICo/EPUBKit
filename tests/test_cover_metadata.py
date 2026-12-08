@@ -177,7 +177,7 @@ def test_cli_tools_contract() -> None:
     payload = json.loads(result.output)
     assert set(payload["operations"]) == {
         "metadata.replace", "metadata.add", "metadata.remove", "cover.replace", "content.replace_text",
-        "spine.reorder", "navigation.rename", "resource.rename", "style.replace",
+        "spine.reorder", "navigation.rename", "resource.rename", "style.replace", "font.subset",
     }
     assert "request_schema" in payload
 

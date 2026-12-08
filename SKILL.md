@@ -20,3 +20,5 @@ For chapter ordering, query the complete Spine and navigation (including all pag
 For resource relocation, inspect references with the target resource filter, read all pages and check issues. Use a resources query with the resource filter and include_digest to obtain the original image SHA-256. Bind the exact digest and total incoming reference count. Only supported raster moves in a standalone transaction are currently available; do not bypass incomplete-coverage errors.
 
 For CSS edits, query styles and copy the exact selector, rule and declaration indices, property, expected value and importance. Choose layout values only from the user's intent; use selector queries for static DOM matching, never claim computed style or rendering fidelity.
+
+For font subsetting, query fonts and verify actual font licensing, intended character coverage and static reference issues. Require explicit permission to subset and embed; use the exact resource digest and additional retained text. Report possible shaping and generated-text limitations, and recommend reader verification.

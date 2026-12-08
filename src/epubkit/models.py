@@ -93,17 +93,26 @@ class StyleReplace(Contract):
     important: bool
 
 
+class FontSubset(Contract):
+    operation: Literal["font.subset"]
+    resource: str
+    expected_sha256: SHA256
+    retain_text: Annotated[str, Field(max_length=100_000)] = ""
+    license_confirmed: Literal[True]
+
+
 Operation = (
     MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
-    | SpineReorder | NavigationRename | ResourceRename | StyleReplace
+    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset
 )
 
 
 class QueryRequest(Contract):
     source: str
-    kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector"] = "content"
+    kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector", "fonts"] = "content"
     resource: str | None = None
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
+    characters: Annotated[str, Field(max_length=10_000)] | None = None
     text: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1, le=100)] = 20
@@ -169,6 +178,27 @@ class SelectorMatch(Contract):
     classes: list[str] = Field(default_factory=list)
 
 
+class FontInfo(Contract):
+    resource: str
+    media_type: str
+    sha256: SHA256
+    size: int
+    format: str
+    family: str | None = None
+    subfamily: str | None = None
+    postscript_name: str | None = None
+    license_description: str | None = None
+    license_url: str | None = None
+    fs_type: int | None = None
+    weight: int | None = None
+    glyphs: int
+    mapped_characters: int
+    variable: bool
+    missing_characters: list[str] = Field(default_factory=list)
+    covered_characters: int | None = None
+    subset_supported: bool
+
+
 class TextMatch(Contract):
     target: TextLocation
     slot_sha256: SHA256
@@ -186,6 +216,7 @@ class QueryResult(Contract):
     navigation: list[NavigationEntry] = Field(default_factory=list)
     references: list[ReferenceInfo] = Field(default_factory=list)
     styles: list[StyleDeclaration] = Field(default_factory=list)
+    fonts: list[FontInfo] = Field(default_factory=list)
     selector_matches: list[SelectorMatch] = Field(default_factory=list)
     issues: list[str] = Field(default_factory=list)
     next_offset: int | None = None
@@ -209,6 +240,8 @@ class Change(Contract):
     reference_count: int | None = None
     rule: int | None = None
     declaration: int | None = None
+    before_bytes: int | None = None
+    after_bytes: int | None = None
 
 
 class CoverInfo(Contract):

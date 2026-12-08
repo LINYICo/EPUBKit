@@ -11,6 +11,7 @@ from epubkit.models import (
     EditRequest,
     EditResult,
     EPUBError,
+    FontSubset,
     MetadataAdd,
     MetadataRemove,
     NavigationRename,
@@ -64,6 +65,12 @@ def execute(request: EditRequest) -> EditResult:
                     if len(request.operations) != 1:
                         raise EPUBError("UNSUPPORTED_BATCH", "Resource rename currently requires its own transaction")
                     change = rename_resource(package, operation, overlay, renames)
+                elif isinstance(operation, FontSubset):
+                    from epubkit.tools.fonts import subset_font
+
+                    if len(request.operations) != 1:
+                        raise EPUBError("UNSUPPORTED_BATCH", "Font subset currently requires its own transaction")
+                    change = subset_font(package, operation, overlay)
                 elif isinstance(operation, StyleReplace):
                     if styles is None:
                         from epubkit.tools.styles import StyleEdits
