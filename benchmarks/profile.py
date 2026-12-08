@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from pathlib import Path
 from statistics import median, quantiles
 from tempfile import TemporaryDirectory
@@ -41,6 +43,13 @@ def main() -> None:
                     query_book(QueryRequest(source=str(book), kind=kind, text="猫" if kind == "content" else None))
                 times.append(perf_counter() - start)
             metrics[kind] = {"median_seconds": median(times), "p95_seconds": quantiles(times, n=20, method="inclusive")[-1]}
+        startup = []
+        for _ in range(7):
+            start = perf_counter()
+            subprocess.run([sys.executable, "-m", "epubkit", "--help"], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+            startup.append(perf_counter() - start)
+        metrics["cli_help"] = {"median_seconds": median(startup), "p95_seconds": quantiles(startup, n=20, method="inclusive")[-1]}
         start = perf_counter()
         result = execute(EditRequest(
             source=str(book), output=str(root / "edited.epub"), source_sha256=path_digest(book),

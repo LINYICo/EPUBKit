@@ -4,7 +4,7 @@ from itertools import chain
 from typing import Any, Literal
 
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
-from epubkit.book.package import Package, etree, parse_xml
+from epubkit.book.package import Package, etree, parse_xml, xml_parser
 from epubkit.models import (
     Change,
     EPUBError,
@@ -25,8 +25,8 @@ def slot_digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def read_document(package: Package, resource: str) -> Any:
-    tree = parse_xml(read_xml(package.archive, resource), xhtml=True)
+def read_document(package: Package, resource: str, parser: Any = None) -> Any:
+    tree = parse_xml(read_xml(package.archive, resource), xhtml=True, parser=parser)
     if tree.getroot().tag != XHTML + "html" or len(tree.getroot().findall(XHTML + "body")) != 1:
         raise EPUBError("INVALID_XHTML", "Expected XHTML html and one body")
     return tree
@@ -94,10 +94,22 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None:
         raise EPUBError("INVALID_QUERY", "Node query requires a resource")
     tree = ContentEdits(package).document(request.resource)
-    parent = locate_element(tree, request.path) if request.path else tree.getroot().find(XHTML + "body")
-    if not eligible(parent):
-        raise EPUBError("INVALID_TARGET", "Expected an editable body node")
-    nodes = iter((parent,)) if request.path else chain((parent,), parent.iterdescendants())
+    if request.xpath is not None:
+        if sum(1 for _ in tree.iter()) > 100_000:
+            raise EPUBError("RESOURCE_LIMIT", "XPath document exceeds element limit")
+        try:
+            expression = etree.XPath(request.xpath, namespaces={"h": XHTML[1:-1]}, regexp=False)
+            selected = expression(tree)
+        except etree.XPathError as exc:
+            raise EPUBError("INVALID_QUERY", str(exc)) from exc
+        if not isinstance(selected, list) or any(not isinstance(node, etree._Element) or not isinstance(node.tag, str) for node in selected):
+            raise EPUBError("INVALID_QUERY", "XPath must select element nodes")
+        nodes = iter(selected)
+    else:
+        parent = locate_element(tree, request.path) if request.path else tree.getroot().find(XHTML + "body")
+        if not eligible(parent):
+            raise EPUBError("INVALID_TARGET", "Expected an editable body node")
+        nodes = iter((parent,)) if request.path else chain((parent,), parent.iterdescendants())
     remaining_markup = 1024 * 1024
     matches = []
     skipped = 0
@@ -151,8 +163,9 @@ def query_content(package: Package, request: QueryRequest) -> QueryResult:
         )
     matches = []
     skipped = 0
+    parser = xml_parser()
     for doc in documents:
-        tree = read_document(package, doc.resource)
+        tree = read_document(package, doc.resource, parser)
         for node, slot, value in slots(tree):
             start = 0
             location = None
@@ -183,12 +196,13 @@ class ContentEdits:
         self.documents = {doc.resource for doc in package.documents()}
         self.trees: dict[str, Any] = {}
         self.dirty: set[str] = set()
+        self.parser = xml_parser()
 
     def document(self, resource: str) -> Any:
         if resource not in self.documents:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
         if resource not in self.trees:
-            self.trees[resource] = read_document(self.package, resource)
+            self.trees[resource] = read_document(self.package, resource, self.parser)
         return self.trees[resource]
 
     def replace(self, operation: TextReplace) -> Change | None:

@@ -44,6 +44,8 @@ def query_book(request: QueryRequest) -> QueryResult:
             package = Package(archive)
             if request.kind != "bytes" and (request.byte_offset != 0 or request.byte_limit != 65536):
                 raise EPUBError("INVALID_QUERY", "Byte ranges are only supported by byte queries")
+            if request.xpath is not None and (request.kind != "nodes" or request.path is not None):
+                raise EPUBError("INVALID_QUERY", "XPath requires a node query without path")
             if request.path is not None and request.kind != "nodes":
                 raise EPUBError("INVALID_QUERY", "Path is only supported by node queries")
             if request.characters is not None and request.kind != "fonts":

@@ -254,3 +254,16 @@ def test_asset_and_content_single_transaction(tmp_path: Path, monkeypatch: pytes
     with ZipFile(output) as archive:
         assert resource not in archive.namelist()
         assert b"Changed" in archive.read(CHAPTER)
+
+
+def test_xpath_nodes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    result = query_book(QueryRequest(
+        source=str(book), kind="nodes", resource=CHAPTER, xpath="//h:p[@id='a']",
+    ))
+    assert len(result.nodes) == 1
+    assert result.nodes[0].path == [2, 1, 1]
+    assert result.nodes[0].sha256 == node(book, [2, 1, 1]).sha256
+    with pytest.raises(EPUBError, match="element nodes"):
+        query_book(QueryRequest(source=str(book), kind="nodes", resource=CHAPTER, xpath="count(//h:p)"))

@@ -1,0 +1,132 @@
+import random
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from typing import cast
+from zipfile import ZIP_STORED, ZipFile
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from epubkit.book.archive import MIMETYPE, ArchiveView, check_archive, check_name
+from epubkit.book.package import Package, etree, parse_xml, xml_parser
+from epubkit.book.paths import relative_href, resolve_resource
+from epubkit.models import EPUBError, StyleReplace
+from epubkit.tools.content import element_path, locate_element
+from epubkit.tools.styles import Stylesheet
+
+segment = st.text("abcXYZ019-_.~ %é中猫", min_size=1, max_size=12).filter(lambda s: s not in {".", ".."})
+entry_paths = st.lists(segment, min_size=1, max_size=5).map("/".join)
+bounded = settings(max_examples=150, deadline=None, database=None)
+
+
+@bounded
+@given(entry_paths)
+def test_property_benign_archive_names(path: str) -> None:
+    assert check_name(path) is None
+    assert check_name(path + "/") is None
+
+
+@bounded
+@given(entry_paths, entry_paths)
+def test_property_benign_uri_round_trip(base: str, resource: str) -> None:
+    base += ".xhtml"
+    resource += ".css"
+    href = relative_href(base, resource)
+    assert " " not in href
+    assert resolve_resource(base, href) == resource
+
+
+@bounded
+@given(st.lists(st.tuples(st.sampled_from(["overlay", "rename", "add", "delete"]), st.integers(0, 1000), st.binary(max_size=64)), min_size=1, max_size=35))
+def test_property_archive_staging_model(ops: list[tuple[str, int, bytes]]) -> None:
+    source = BytesIO()
+    original = {"mimetype": MIMETYPE, "content/a.txt": b"a", "content/b.txt": b"b", "content/untouched.txt": b"untouched"}
+    with ZipFile(source, "w", compression=ZIP_STORED) as target:
+        for name, value in original.items():
+            target.writestr(name, value)
+    with ZipFile(source) as incoming:
+        view = ArchiveView(incoming)
+        model = dict(original)
+        for i, (op, choice, data) in enumerate(ops):
+            existing = sorted(n for n in model if n not in {"mimetype", "content/untouched.txt"})
+            new = f"content/staged_{i}.txt"
+            if op == "add" or not existing:
+                view.apply({}, {}, {new: data}, set())
+                model[new] = data
+            else:
+                name = existing[choice % len(existing)]
+                if op == "overlay":
+                    view.apply({name: data}, {}, {}, set())
+                    model[name] = data
+                elif op == "rename":
+                    view.apply({}, {name: new}, {}, set())
+                    model[new] = model.pop(name)
+                else:
+                    view.apply({}, {}, {}, {name})
+                    del model[name]
+            assert set(view.namelist()) == set(model)
+            for name, val in model.items():
+                with view.open(name) as stream:
+                    assert stream.read() == val
+                    assert view.getinfo(name).file_size == len(val)
+        with TemporaryDirectory() as temporary:
+            output = Path(temporary) / "book.epub"
+            view.write(output)
+            with ZipFile(output) as resulting:
+                check_archive(resulting)
+                assert {name: resulting.read(name) for name in resulting.namelist()} == model
+        assert {name: incoming.read(name) for name in incoming.namelist()} == original
+
+
+@bounded
+@given(st.lists(st.integers(1, 4), min_size=1, max_size=8), st.integers(0, 500))
+def test_property_xhtml_element_positions(widths: list[int], seed: int) -> None:
+    rng = random.Random(seed)
+    root = etree.Element("{http://www.w3.org/1999/xhtml}html")
+    parent = etree.SubElement(root, "{http://www.w3.org/1999/xhtml}body")
+    for width in widths:
+        children = []
+        for _ in range(width):
+            if rng.randrange(2):
+                parent.append(etree.Comment("ordinary comment"))
+            children.append(etree.SubElement(parent, "{http://www.w3.org/1999/xhtml}div"))
+        parent = children[rng.randrange(width)]
+    tree = root.getroottree()
+    for node in root.iter(etree.Element):
+        assert locate_element(tree, element_path(node)) is node
+
+
+@bounded
+@given(st.lists(st.integers(1, 500), min_size=1, max_size=10), st.integers(501, 600), st.integers(0, 99))
+def test_property_css_positional_update(values: list[int], new_value: int, index: int) -> None:
+    index %= len(values)
+    resource = "style/test.css"
+    sheet_bytes = "".join(f".c{i}{{margin:{v}px;}}" for i, v in enumerate(values)).encode()
+    original_zip = BytesIO()
+    with ZipFile(original_zip, "w") as archive:
+        archive.writestr(resource, sheet_bytes)
+    with ZipFile(original_zip) as archive:
+        package = cast(Package, SimpleNamespace(archive=archive))
+        sheet = Stylesheet(package, resource)
+        old_rows = list(sheet.rows())
+        row = old_rows[index]
+        change = sheet.replace(StyleReplace(operation="style.replace", resource=resource, rule=row.rule, selector=row.selector, declaration=row.declaration, property=row.property, expected=row.value, expected_important=row.important, value=f"{new_value}px", important=False))
+        assert change is not None
+        new_rows = list(sheet.rows())
+        assert [x.value for x in new_rows] == [f"{new_value if i == index else v}px" for i, v in enumerate(values)]
+        assert [x.selector for x in new_rows] == [x.selector for x in old_rows]
+        stable = sheet.serialize()
+        assert sheet.serialize() == stable
+
+
+def test_reused_parser_preserves_security_settings() -> None:
+    parser = xml_parser()
+    with pytest.raises(EPUBError):
+        parse_xml(b"<broken", parser=parser)
+    assert parse_xml(b"<root>Text</root>", parser=parser).getroot().text == "Text"
+    with pytest.raises(EPUBError, match="DTD"):
+        parse_xml(b'<!DOCTYPE root [<!ENTITY example "ordinary">]><root>&example;</root>', parser=parser)
+    assert parse_xml(b"<root>Again</root>", parser=parser).getroot().text == "Again"
