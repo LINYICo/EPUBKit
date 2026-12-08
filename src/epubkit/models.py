@@ -72,15 +72,23 @@ class NavigationRename(Contract):
     value: Annotated[str, Field(min_length=1, max_length=100_000)]
 
 
+class ResourceRename(Contract):
+    operation: Literal["resource.rename"]
+    resource: str
+    expected_sha256: SHA256
+    destination: str
+    expected_references: Annotated[int, Field(ge=1, le=100_000)]
+
+
 Operation = (
     MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
-    | SpineReorder | NavigationRename
+    | SpineReorder | NavigationRename | ResourceRename
 )
 
 
 class QueryRequest(Contract):
     source: str
-    kind: Literal["content", "spine", "navigation", "resources"] = "content"
+    kind: Literal["content", "spine", "navigation", "resources", "references"] = "content"
     resource: str | None = None
     text: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     offset: Annotated[int, Field(ge=0)] = 0
@@ -119,6 +127,15 @@ class NavigationEntry(Contract):
     editable: bool
 
 
+class ReferenceInfo(Contract):
+    source: str
+    attribute: str
+    href: str
+    target: str | None
+    fragment: str | None = None
+    status: Literal["local", "external", "missing", "unsupported"]
+
+
 class TextMatch(Contract):
     target: TextLocation
     slot_sha256: SHA256
@@ -134,6 +151,8 @@ class QueryResult(Contract):
     resources: list[ResourceInfo] = Field(default_factory=list)
     spine: list[SpineEntry] = Field(default_factory=list)
     navigation: list[NavigationEntry] = Field(default_factory=list)
+    references: list[ReferenceInfo] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
     next_offset: int | None = None
 
 

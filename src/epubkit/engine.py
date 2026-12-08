@@ -57,6 +57,10 @@ def query_book(request: QueryRequest) -> QueryResult:
                         resources=resources[request.offset:end],
                         next_offset=end if end < len(resources) else None,
                     )
+                elif request.kind == "references":
+                    from epubkit.tools.resources import query_references
+
+                    result = query_references(package, request)
                 else:
                     from epubkit.tools.navigation import entries, navigation_resources
 

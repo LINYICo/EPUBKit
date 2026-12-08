@@ -13,6 +13,7 @@ from epubkit.models import (
     MetadataAdd,
     MetadataRemove,
     NavigationRename,
+    ResourceRename,
     SpineReorder,
     TextReplace,
 )
@@ -41,6 +42,7 @@ def execute(request: EditRequest) -> EditResult:
             changes = []
             overlay: dict[str, bytes] = {}
             content: ContentEdits | None = None
+            renames: dict[str, str] = {}
             for operation in request.operations:
                 if isinstance(operation, MetadataAdd):
                     change = package.add(operation)
@@ -50,6 +52,12 @@ def execute(request: EditRequest) -> EditResult:
                     from epubkit.tools.images import replace_cover
 
                     change = replace_cover(package, overlay, operation)
+                elif isinstance(operation, ResourceRename):
+                    from epubkit.tools.resources import rename_resource
+
+                    if len(request.operations) != 1:
+                        raise EPUBError("UNSUPPORTED_BATCH", "Resource rename currently requires its own transaction")
+                    change = rename_resource(package, operation, overlay, renames)
                 elif isinstance(operation, SpineReorder):
                     change = package.reorder(operation)
                 elif isinstance(operation, (TextReplace, NavigationRename)):
@@ -82,7 +90,7 @@ def execute(request: EditRequest) -> EditResult:
                     changes.append(modified)
             with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
                 candidate = Path(temporary) / "candidate.epub"
-                write_candidate(archive, candidate, overlay)
+                write_candidate(archive, candidate, overlay, renames)
                 candidate_digest = path_digest(candidate)
                 accepted, report = validate(candidate)
                 if not accepted:

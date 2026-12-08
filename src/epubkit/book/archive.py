@@ -79,7 +79,10 @@ def member_digest(archive: ZipFile, name: str) -> str:
         return checksum.hexdigest()
 
 
-def write_candidate(archive: ZipFile, candidate: Path, overlay: dict[str, bytes]) -> None:
+def write_candidate(
+    archive: ZipFile, candidate: Path, overlay: dict[str, bytes],
+    renames: dict[str, str] | None = None,
+) -> None:
     from shutil import copyfileobj
 
     with ZipFile(candidate, "w", allowZip64=True) as output:
@@ -88,7 +91,8 @@ def write_candidate(archive: ZipFile, candidate: Path, overlay: dict[str, bytes]
         for item in archive.infolist():
             if item.filename == "mimetype":
                 continue
-            info = ZipInfo(item.filename, item.date_time)
+            name = renames.get(item.filename, item.filename) if renames else item.filename
+            info = ZipInfo(name, item.date_time)
             info.compress_type = item.compress_type
             info.external_attr = item.external_attr
             info.comment = item.comment
