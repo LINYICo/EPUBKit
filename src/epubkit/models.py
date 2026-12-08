@@ -198,15 +198,25 @@ class DeclarationEdit(Contract):
     css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
 
 
+class AssetEdit(Contract):
+    operation: Literal["resource.add", "resource.replace", "resource.remove"]
+    resource: str
+    expected_sha256: SHA256 | None = None
+    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)] | None = None
+    media_type: Literal["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "text/css"] | None = None
+    source: str | None = None
+    sha256: SHA256 | None = None
+
+
 Operation = (
     MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
-    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed | ChapterAdd | ChapterRemove | ChapterSplit | ChapterMerge | ResourceRemove | NodeEdit | RuleEdit | DeclarationEdit
+    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed | ChapterAdd | ChapterRemove | ChapterSplit | ChapterMerge | ResourceRemove | NodeEdit | RuleEdit | DeclarationEdit | AssetEdit
 )
 
 
 class QueryRequest(Contract):
     source: str
-    kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector", "fonts", "unused", "nodes", "rules"] = "content"
+    kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector", "fonts", "unused", "nodes", "rules", "bytes"] = "content"
     resource: str | None = None
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)] | None = None
@@ -215,6 +225,8 @@ class QueryRequest(Contract):
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     include_digest: bool = False
+    byte_offset: Annotated[int, Field(ge=0)] = 0
+    byte_limit: Annotated[int, Field(ge=1, le=65536)] = 65536
 
 
 class DocumentInfo(Contract):
@@ -322,6 +334,15 @@ class TextMatch(Contract):
     context: str
 
 
+class ResourceBytes(Contract):
+    resource: str
+    size: int
+    offset: int
+    data_base64: str
+    next_byte_offset: int | None = None
+    sha256: SHA256 | None = None
+
+
 class QueryResult(Contract):
     source_sha256: str | None = None
     documents: list[DocumentInfo] = Field(default_factory=list)
@@ -333,6 +354,7 @@ class QueryResult(Contract):
     styles: list[StyleDeclaration] = Field(default_factory=list)
     fonts: list[FontInfo] = Field(default_factory=list)
     selector_matches: list[SelectorMatch] = Field(default_factory=list)
+    bytes: ResourceBytes | None = None
     nodes: list[NodeInfo] = Field(default_factory=list)
     rules: list[RuleInfo] = Field(default_factory=list)
     stylesheet_sha256: SHA256 | None = None

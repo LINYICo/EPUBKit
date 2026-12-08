@@ -60,6 +60,17 @@ def check_archive(archive: ZipFile) -> None:
         raise EPUBError("INVALID_MIMETYPE", "Invalid EPUB mimetype member")
 
 
+def read_input(path: str, expected: str, limit: int, label: str) -> tuple[Path, bytes]:
+    source = Path(path).absolute()
+    with source.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise EPUBError("STALE_SOURCE", f"{label} source digest differs from expectation")
+    return source, data
+
+
 def read_xml(archive: ZipFile, name: str) -> bytes:
     info = archive.getinfo(name)
     if info.file_size > MAX_XML_BYTES:

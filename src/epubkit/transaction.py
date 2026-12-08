@@ -8,6 +8,7 @@ from zipfile import ZipFile
 from epubkit.book.archive import check_archive, digest, path_digest, write_candidate
 from epubkit.book.package import Package
 from epubkit.models import (
+    AssetEdit,
     ChapterAdd,
     ChapterMerge,
     ChapterRemove,
@@ -133,6 +134,13 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         change = merge_chapters(package, operation, overlay, deletions)
                     else:
                         change = remove_chapter(package, operation, overlay, deletions)
+                elif isinstance(operation, AssetEdit):
+                    from epubkit.tools.assets import edit_asset
+
+                    if len(request.operations) != 1:
+                        raise EPUBError("UNSUPPORTED_BATCH", "Asset edit requires its own transaction")
+                    structural = True
+                    change = edit_asset(package, operation, overlay, additions, deletions, inputs)
                 elif isinstance(operation, ResourceRemove):
                     from epubkit.tools.resources import remove_unused
 

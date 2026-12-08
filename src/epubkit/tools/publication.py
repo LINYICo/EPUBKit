@@ -1,4 +1,3 @@
-import hashlib
 from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
@@ -11,6 +10,7 @@ from epubkit.book.archive import (
     MAX_XML_BYTES,
     check_archive,
     path_digest,
+    read_input,
     write_candidate,
 )
 from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml
@@ -138,17 +138,6 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
     if tree.xpath("//processing-instruction()"):
         raise EPUBError("UNSUPPORTED_XML", "Processing instructions are unsupported")
     return data
-
-
-def read_input(path: str, expected: str, limit: int, label: str) -> tuple[Path, bytes]:
-    source = Path(path).absolute()
-    with source.open("rb") as stream:
-        data = stream.read(limit + 1)
-    if len(data) > limit:
-        raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise EPUBError("STALE_SOURCE", f"{label} source digest differs from expectation")
-    return source, data
 
 
 def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Path, str]]:

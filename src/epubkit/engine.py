@@ -77,6 +77,10 @@ def query_book(request: QueryRequest) -> QueryResult:
                     from epubkit.tools.styles import query_selector, query_styles
 
                     result = query_styles(package, request) if request.kind == "styles" else query_selector(package, request)
+                elif request.kind == "bytes":
+                    from epubkit.tools.assets import query_bytes
+
+                    result = query_bytes(package, request)
                 elif request.kind == "nodes":
                     from epubkit.tools.content import query_nodes
 
