@@ -26,3 +26,5 @@ For font subsetting, query fonts and verify actual font licensing, intended char
 For font replacement or embedding, confirm actual embedding/modification permission, inspect the target font and stylesheet, obtain hashes for local inputs, and explicitly choose the family alias, weight, style and wrapper format. Do not select or apply a font automatically. Report possible metric and rendering differences.
 
 For a new EPUB, discover create_schema via tools --schema and use publication.create with ordered chapter sources and their exact SHA-256 values. Provide title, language, chapter labels and any desired filenames explicitly. No default CSS is generated. Use only supported self-contained XHTML or UTF-8 text; report unsupported source features.
+
+For illustrated creation, provide image sources, hashes and explicit filenames; use ../images/FILENAME in chapters. Supply cover filename, title and alternative text explicitly if a cover page is requested. HTML conversion is limited to static supported markup; report unsupported content instead of silently removing it.

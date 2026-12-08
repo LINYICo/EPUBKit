@@ -6,7 +6,12 @@ from typing import Any
 from uuid import uuid4
 from zipfile import ZipFile
 
-from epubkit.book.archive import MAX_XML_BYTES, check_archive, path_digest, write_candidate
+from epubkit.book.archive import (
+    MAX_XML_BYTES,
+    check_archive,
+    path_digest,
+    write_candidate,
+)
 from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml
 from epubkit.models import (
     Change,
@@ -16,12 +21,26 @@ from epubkit.models import (
     EPUBError,
 )
 from epubkit.tools.content import XHTML
+from epubkit.tools.images import MAX_IMAGE_BYTES, verify_image
 from epubkit.transaction import output_path, validate_and_publish
 
 EPUB_NS = "http://www.idpf.org/2007/ops"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 PACKAGE_PATH = "EPUB/book.opf"
 MAX_IMPORT_BYTES = 128 * 1024**2
+IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
+HTML_TAGS = {
+    "html", "head", "title", "meta", "link", "style", "body", "div", "span", "p", "br", "hr",
+    "h1", "h2", "h3", "h4", "h5", "h6", "a", "img", "ul", "ol", "li", "dl", "dt", "dd",
+    "em", "strong", "b", "i", "u", "s", "small", "sub", "sup", "blockquote", "pre", "code",
+    "table", "caption", "thead", "tbody", "tfoot", "tr", "th", "td", "col", "colgroup",
+    "section", "article", "header", "footer", "main", "aside", "figure", "figcaption",
+}
+HTML_ATTRIBUTES = {
+    "id", "class", "style", "title", "lang", "dir", "href", "src", "alt", "width", "height",
+    "rel", "type", "media", "charset", "name", "content", "colspan", "rowspan", "scope",
+    "start", "reversed", "value", "cite", "headers", "role", "hidden", "span",
+}
 
 
 def element(parent: Any, tag: str, text: str | None = None, **attributes: str) -> Any:
@@ -47,6 +66,55 @@ def document(title: str, language: str, *, nav: bool = False) -> tuple[Any, Any]
     return root, element(root, XHTML + "body")
 
 
+def import_html(data: bytes, title: str, language: str) -> bytes:
+    try:
+        text = data.decode("utf-8-sig")
+        parser = etree.HTMLParser(
+            encoding="UTF-8", no_network=True, recover=False, huge_tree=False,
+            remove_comments=False,
+        )
+        tree = etree.fromstring(text.encode("utf-8"), parser)
+    except (UnicodeError, etree.XMLSyntaxError) as exc:
+        raise EPUBError("INVALID_HTML", "HTML must be parseable UTF-8") from exc
+    if tree is None or tree.tag != "html":
+        raise EPUBError("INVALID_HTML", "Expected an HTML document")
+    if tree.xpath("//processing-instruction()"):
+        raise EPUBError("UNSUPPORTED_HTML", "Processing instructions are unsupported")
+    for node in tree.iter():
+        if isinstance(node, etree._Comment):
+            continue
+        if not isinstance(node.tag, str) or node.tag not in HTML_TAGS:
+            raise EPUBError("UNSUPPORTED_HTML", "Unsupported HTML element")
+        if any(
+            key not in HTML_ATTRIBUTES and not key.startswith(("data-", "aria-"))
+            for key in node.attrib
+        ):
+            raise EPUBError("UNSUPPORTED_HTML", "Unsupported HTML attribute")
+        node.tag = XHTML + node.tag
+    root = etree.Element(XHTML + "html", nsmap={None: XHTML[1:-1]}, attrib=dict(tree.attrib))
+    root.text = tree.text
+    for child in list(tree):
+        root.append(child)
+    root.set("lang", root.get("lang") or language)
+    root.set(XML_LANG, root.get("lang"))
+    heads = root.findall(XHTML + "head")
+    if not heads:
+        head = etree.Element(XHTML + "head")
+        root.insert(0, head)
+    elif len(heads) == 1:
+        head = heads[0]
+    else:
+        raise EPUBError("INVALID_HTML", "Expected at most one head")
+    titles = head.findall(XHTML + "title")
+    if not titles:
+        element(head, XHTML + "title", title)
+    elif len(titles) != 1:
+        raise EPUBError("INVALID_HTML", "Expected one document title")
+    if len(root.findall(XHTML + "body")) != 1:
+        raise EPUBError("INVALID_HTML", "Expected one body")
+    return xml_bytes(root)
+
+
 def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
     if chapter.format == "txt":
         try:
@@ -58,6 +126,8 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
         for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
             element(body, XHTML + "p", line)
         return xml_bytes(root)
+    if chapter.format == "html":
+        return import_html(data, chapter.title, language)
     tree = parse_xml(data, xhtml=True)
     root = tree.getroot()
     if root.tag != XHTML + "html" or len(root.findall(XHTML + "body")) != 1:
@@ -105,6 +175,46 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
     inputs: list[tuple[Path, str]] = []
     filenames: set[str] = set()
     total = 0
+    image_names: dict[str, str] = {}
+    for image in request.images:
+        if image.filename.casefold() in image_names:
+            raise EPUBError("OUTPUT_CONFLICT", "Duplicate image filename")
+        image_names[image.filename.casefold()] = image.filename
+        source = Path(image.source).absolute()
+        with source.open("rb") as stream:
+            data = stream.read(MAX_IMAGE_BYTES + 1)
+        if len(data) > MAX_IMAGE_BYTES:
+            raise EPUBError("RESOURCE_LIMIT", "Image exceeds byte limit")
+        if hashlib.sha256(data).hexdigest() != image.sha256:
+            raise EPUBError("STALE_SOURCE", "Image source digest differs from expectation")
+        media = IMAGE_TYPES[Path(image.filename).suffix]
+        verify_image(data, media)
+        total += len(data)
+        if total > MAX_IMPORT_BYTES:
+            raise EPUBError("RESOURCE_LIMIT", "Publication import exceeds byte limit")
+        inputs.append((source, image.sha256))
+        href = "images/" + image.filename
+        properties = (
+            {"properties": "cover-image"}
+            if request.cover is not None and request.cover.filename == image.filename else {}
+        )
+        element(manifest, OPF + "item", id=f"image-{len(image_names)}", href=href,
+                **{"media-type": media, **properties})
+        resources["EPUB/" + href] = data
+    if request.cover is not None:
+        cover = request.cover
+        if image_names.get(cover.filename.casefold()) != cover.filename:
+            raise EPUBError("INVALID_COVER", "Cover must name an imported image exactly")
+        if not cover.title.strip():
+            raise EPUBError("INVALID_METADATA", "Cover title must not be blank")
+        cover_root, cover_body = document(cover.title, request.language)
+        element(cover_body, XHTML + "img", src="images/" + cover.filename, alt=cover.alt)
+        resources["EPUB/cover.xhtml"] = xml_bytes(cover_root)
+        element(manifest, OPF + "item", id="cover-page", href="cover.xhtml",
+                **{"media-type": "application/xhtml+xml"})
+        element(spine, OPF + "itemref", idref="cover-page")
+        item = element(ordered, XHTML + "li")
+        element(item, XHTML + "a", cover.title, href="cover.xhtml")
     for index, chapter in enumerate(request.chapters, 1):
         if not chapter.title.strip():
             raise EPUBError("INVALID_METADATA", "Chapter title must not be blank")
@@ -157,7 +267,7 @@ def create(request: CreateRequest) -> EditResult:
         def verify_inputs() -> None:
             for source, expected in inputs:
                 if path_digest(source) != expected:
-                    raise EPUBError("STALE_SOURCE", "Chapter source changed during creation")
+                    raise EPUBError("STALE_SOURCE", "Input source changed during creation")
 
         report = validate_and_publish(candidate, output, verify_inputs)
         return EditResult(

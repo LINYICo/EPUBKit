@@ -13,6 +13,24 @@ MAX_IMAGE_PIXELS = 40_000_000
 MEDIA_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "GIF": "image/gif", "WEBP": "image/webp"}
 
 
+def verify_image(data: bytes, expected_media: str) -> None:
+    if len(data) > MAX_IMAGE_BYTES:
+        raise EPUBError("RESOURCE_LIMIT", "Image exceeds byte limit")
+    try:
+        with Image.open(BytesIO(data)) as image:
+            if MEDIA_TYPES.get(image.format or "") != expected_media:
+                raise EPUBError("MEDIA_TYPE_MISMATCH", "Replacement must preserve cover media type or match declared image format")
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise EPUBError("RESOURCE_LIMIT", "Image exceeds pixel limit")
+            if getattr(image, "n_frames", 1) != 1:
+                raise EPUBError("UNSUPPORTED_IMAGE", "Animated images are not supported")
+            image.verify()
+        with Image.open(BytesIO(data)) as image:
+            image.load()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise EPUBError("INVALID_IMAGE", "Invalid or unsafe image") from exc
+
+
 def replace_cover(
     package: Package, overlay: dict[str, bytes], operation: CoverReplace,
 ) -> Change | None:
@@ -36,19 +54,7 @@ def replace_cover(
     after = hashlib.sha256(data).hexdigest()
     if after != operation.image_sha256:
         raise EPUBError("STALE_IMAGE", "Replacement image digest differs from expectation")
-    try:
-        with Image.open(BytesIO(data)) as image:
-            if MEDIA_TYPES.get(image.format or "") != cover.media_type:
-                raise EPUBError("MEDIA_TYPE_MISMATCH", "Replacement must preserve cover media type")
-            if image.width * image.height > MAX_IMAGE_PIXELS:
-                raise EPUBError("RESOURCE_LIMIT", "Cover image exceeds pixel limit")
-            if getattr(image, "n_frames", 1) != 1:
-                raise EPUBError("UNSUPPORTED_IMAGE", "Animated covers are not supported")
-            image.verify()
-        with Image.open(BytesIO(data)) as image:
-            image.load()
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
-        raise EPUBError("INVALID_IMAGE", "Invalid or unsafe cover image") from exc
+    verify_image(data, cover.media_type)
     if after == before:
         return None
     overlay[cover.resource] = data

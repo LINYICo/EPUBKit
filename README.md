@@ -31,3 +31,5 @@ Font tooling includes single-face font inspection, character coverage and conser
 Font replacement and EPUB 3 embedding support explicit font files, digest and permission checks, and optional webfont wrapper conversion.
 
 New EPUB 3 publications can be built from ordered UTF-8 text and static XHTML chapters via the execute command.
+
+Creation supports conservative static HTML conversion, explicitly imported raster images and optional cover pages.

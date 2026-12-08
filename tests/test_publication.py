@@ -1,16 +1,25 @@
 import json
+from io import BytesIO
 from pathlib import Path
 from shutil import which
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
+from PIL import Image
 from typer.testing import CliRunner
 
 from epubkit.book.archive import path_digest
 from epubkit.book.package import etree
 from epubkit.cli import app
 from epubkit.engine import inspect_book, query_book
-from epubkit.models import CreateChapter, CreateRequest, EPUBError, QueryRequest
+from epubkit.models import (
+    CreateChapter,
+    CreateCover,
+    CreateImage,
+    CreateRequest,
+    EPUBError,
+    QueryRequest,
+)
 from epubkit.tools.publication import create
 
 XHTML = (
@@ -143,3 +152,95 @@ def test_cli_creation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     result = runner.invoke(app, ["execute", str(path)])
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)["validated"]
+
+
+def illustrated_plan(tmp_path: Path) -> CreateRequest:
+    request = plan(tmp_path)
+    source = tmp_path / "chapter.html"
+    source.write_text(
+        '<!doctype html><html lang="en"><head><title>HTML chapter</title></head>'
+        '<body><p>Text &amp; 猫 <strong>bold</strong></p>'
+        '<img src="../images/art.png" alt="Art"></body></html>', encoding="utf-8",
+    )
+    request.chapters[1] = CreateChapter(
+        title="HTML chapter", source=str(source), sha256=path_digest(source), format="html",
+    )
+    picture = tmp_path / "art.png"
+    buffer = BytesIO()
+    with Image.new("RGB", (40, 60), "blue") as image:
+        image.save(buffer, format="PNG")
+    picture.write_bytes(buffer.getvalue())
+    request.images = [CreateImage(source=str(picture), sha256=path_digest(picture), filename="art.png")]
+    request.cover = CreateCover(filename="art.png", title="Cover", alt="Blue cover")
+    return request
+
+
+def assert_illustrated(request: CreateRequest) -> None:
+    result = create(request)
+    assert result.validated
+    path = Path(request.output)
+    cover = inspect_book(path, cover_digest=True).cover
+    assert cover is not None and cover.sha256 == request.images[0].sha256
+    spine = query_book(QueryRequest(source=str(path), kind="spine")).spine
+    assert spine[0].resource == "EPUB/cover.xhtml"
+    nav = query_book(QueryRequest(source=str(path), kind="navigation")).navigation
+    assert [entry.label for entry in nav] == ["Cover", "First", "HTML chapter"]
+    with ZipFile(path) as archive:
+        assert archive.read("EPUB/images/art.png") == Path(request.images[0].source).read_bytes()
+        assert b'src="images/art.png"' in archive.read("EPUB/cover.xhtml")
+        root = etree.fromstring(archive.read("EPUB/text/chapter-0002.xhtml"))
+        assert root.tag == "{http://www.w3.org/1999/xhtml}html"
+        assert root.xpath("//*[local-name()='strong']/text()") == ["bold"]
+        assert not any(name.endswith(".css") for name in archive.namelist())
+
+
+def test_illustrated_creation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    assert_illustrated(illustrated_plan(tmp_path))
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_illustrated_with_epubcheck(tmp_path: Path) -> None:
+    assert_illustrated(illustrated_plan(tmp_path))
+
+
+def test_invalid_cover_image(tmp_path: Path) -> None:
+    request = illustrated_plan(tmp_path)
+    request.cover = CreateCover(filename="missing.png", title="Cover", alt="")
+    with pytest.raises(EPUBError, match="imported image"):
+        create(request)
+    assert not Path(request.output).exists()
+
+
+def test_image_type_mismatch(tmp_path: Path) -> None:
+    request = illustrated_plan(tmp_path)
+    request.images[0] = request.images[0].model_copy(update={"filename": "art.jpg"})
+    with pytest.raises(EPUBError, match="image format"):
+        create(request)
+    assert not Path(request.output).exists()
+
+
+def test_duplicate_image(tmp_path: Path) -> None:
+    request = illustrated_plan(tmp_path)
+    request.images.append(request.images[0])
+    with pytest.raises(EPUBError, match="Duplicate image"):
+        create(request)
+    assert not Path(request.output).exists()
+
+
+def test_stale_image(tmp_path: Path) -> None:
+    request = illustrated_plan(tmp_path)
+    Path(request.images[0].source).write_bytes(b"changed")
+    with pytest.raises(EPUBError, match="Image source digest"):
+        create(request)
+    assert not Path(request.output).exists()
+
+
+def test_unsupported_html(tmp_path: Path) -> None:
+    request = illustrated_plan(tmp_path)
+    source = Path(request.chapters[1].source)
+    source.write_text("<html><body><script>1</script></body></html>")
+    request.chapters[1] = request.chapters[1].model_copy(update={"sha256": path_digest(source)})
+    with pytest.raises(EPUBError, match="Unsupported HTML element"):
+        create(request)
+    assert not Path(request.output).exists()
