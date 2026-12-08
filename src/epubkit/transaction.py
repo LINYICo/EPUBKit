@@ -105,7 +105,12 @@ def execute(request: EditRequest) -> EditResult:
 
                     change = replace_cover(package, overlay, operation)
                 elif isinstance(operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)):
-                    from epubkit.tools.chapters import add_chapter, merge_chapters, remove_chapter, split_chapter
+                    from epubkit.tools.chapters import (
+                        add_chapter,
+                        merge_chapters,
+                        remove_chapter,
+                        split_chapter,
+                    )
 
                     if len(request.operations) != 1:
                         raise EPUBError("UNSUPPORTED_BATCH", "Chapter structure edit requires its own transaction")
