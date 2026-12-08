@@ -66,6 +66,7 @@ def existing_error_keys(report: dict[str, object]) -> tuple[str, Counter[str], s
             severity != "error" or not isinstance(message.get("ID"), str)
             or not isinstance(message.get("message"), str)
             or not isinstance(locations, list) or not locations
+            or message.get("additionalLocations", 0) != 0
         ):
             raise EPUBError("VALIDATION_FAILED", "Diagnostic cannot be safely matched to an existing error")
         for location in locations:
@@ -73,6 +74,7 @@ def existing_error_keys(report: dict[str, object]) -> tuple[str, Counter[str], s
                 not isinstance(location, dict) or not isinstance(location.get("path"), str)
                 or not location["path"] or not isinstance(location.get("line"), int)
                 or not isinstance(location.get("column"), int)
+                or location["line"] < 1 or location["column"] < 1
             ):
                 raise EPUBError("VALIDATION_FAILED", "Diagnostic location cannot be matched")
             paths.add(location["path"])

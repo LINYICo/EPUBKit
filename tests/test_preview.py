@@ -1,4 +1,7 @@
 import json
+import os
+import stat
+from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
 from shutil import which
 from zipfile import ZIP_STORED, ZipFile
@@ -340,3 +343,45 @@ def test_recover_rejects_wrong_hash(tmp_path: Path) -> None:
         recover(PreviewRecover(
             operation="transaction.recover", output=plan.source, candidate_sha256="0" * 64,
         ))
+
+
+def test_directory_sync_failure_preserves_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    original = os.fsync
+
+    def fsync(fd: int) -> None:
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError("Directory sync failed")
+        original(fd)
+
+    monkeypatch.setattr("epubkit.transaction.os.fsync", fsync)
+    result = execute(plan)
+    assert result.published and result.validated
+    assert result.validation is not None and "durability_issue" in result.validation
+    assert result.output_sha256 == path_digest(Path(plan.output))
+
+
+def test_locked_preview_cannot_be_pruned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+    monkeypatch.setattr("epubkit.preview.time", lambda: preview.expires_at + 1)
+    prune = approval(plan.output, preview).model_copy(update={"operation": "transaction.prune"})
+    with (Path(preview.candidate).parent / "manifest.json").open("rb") as stream:
+        flock(stream.fileno(), LOCK_EX | LOCK_NB)
+        with pytest.raises(EPUBError, match="Another process"):
+            action(prune)
+        assert Path(preview.candidate).exists()
+    assert not action(prune).published
+
+
+def test_overwrite_locked_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    plan.output = plan.source
+    plan.overwrite_source = True
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    with Path(plan.source).open("rb") as stream:
+        flock(stream.fileno(), LOCK_EX | LOCK_NB)
+        with pytest.raises(EPUBError, match="locked"):
+            execute(plan)
+    assert path_digest(Path(plan.source)) == plan.source_sha256

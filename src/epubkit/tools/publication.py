@@ -293,4 +293,5 @@ def create(request: CreateRequest, *, prepare: bool = False) -> EditResult:
         result.validation = validate_and_publish(candidate, output, verify_inputs)
         result.validated = True
         result.published = True
+        result.output_sha256 = str(result.validation["output_sha256"])
         return result

@@ -132,6 +132,7 @@ def validate_and_publish(
     finally:
         os.close(candidate_fd)
         os.close(directory_fd)
+    report["output_sha256"] = candidate_digest
     return report
 
 
@@ -311,4 +312,5 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 )
                 result.validated = not bool(result.validation.get("baseline_errors_preserved"))
                 result.published = True
+                result.output_sha256 = str(result.validation["output_sha256"])
                 return result

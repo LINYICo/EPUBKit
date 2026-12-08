@@ -99,3 +99,12 @@ def test_real_epubcheck_baseline(tmp_path: Path) -> None:
     assert path_digest(source) == request.source_sha256
     with ZipFile(output) as archive:
         assert archive.read(resource) == content
+
+
+def test_truncated_diagnostics(books: tuple[Path, Path]) -> None:
+    candidate = report()
+    payload = candidate["report"]
+    assert isinstance(payload, dict)
+    payload["messages"][0]["additionalLocations"] = 1
+    with pytest.raises(EPUBError, match="cannot be safely matched"):
+        compare_existing_errors(*books, report(), candidate)

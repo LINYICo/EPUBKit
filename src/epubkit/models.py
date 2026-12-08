@@ -460,6 +460,7 @@ class EditResult(Contract):
     preview: PreviewInfo | None = None
     cleanup_issue: str | None = None
     published: bool = False
+    output_sha256: SHA256 | None = None
 
 
 class PreviewPrepare(Contract):

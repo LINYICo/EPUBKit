@@ -37,6 +37,7 @@ def cleanup(directory: Path) -> None:
     for name in ("candidate.epub", "manifest.json"):
         (directory / name).unlink(missing_ok=True)
     directory.rmdir()
+    sync_directory(directory.parent)
 
 
 def cleanup_after_failure(directory: Path, error: BaseException) -> None:
@@ -153,6 +154,7 @@ def action(request: PreviewAction) -> EditResult:
             manifest.result.validation = report
             manifest.result.validated = not bool(report.get("baseline_errors_preserved"))
             manifest.result.published = True
+            manifest.result.output_sha256 = manifest.candidate_sha256
         except BaseException as exc:
             cleanup_after_failure(directory, exc)
             raise
@@ -175,5 +177,5 @@ def recover(request: PreviewRecover) -> EditResult:
         raise EPUBError("STALE_OUTPUT", "Output changed during recovery verification")
     return EditResult(
         path=str(output), version=inspection.version, changed=True, changes=[],
-        validated=accepted, published=True, validation=report,
+        validated=accepted, published=True, validation=report, output_sha256=request.candidate_sha256,
     )
