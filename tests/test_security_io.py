@@ -7,7 +7,13 @@ from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 import pytest
 
-from epubkit.book.archive import check_archive, open_regular, path_digest, read_bounded, read_input
+from epubkit.book.archive import (
+    check_archive,
+    open_regular,
+    path_digest,
+    read_bounded,
+    read_input,
+)
 from epubkit.cli import read_request
 from epubkit.models import EPUBError
 from epubkit.validation import validate

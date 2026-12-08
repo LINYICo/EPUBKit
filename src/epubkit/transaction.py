@@ -5,7 +5,13 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from zipfile import ZipFile
 
-from epubkit.book.archive import check_archive, digest, open_regular, path_digest, write_candidate
+from epubkit.book.archive import (
+    check_archive,
+    digest,
+    open_regular,
+    path_digest,
+    write_candidate,
+)
 from epubkit.book.package import Package
 from epubkit.models import (
     AssetEdit,
