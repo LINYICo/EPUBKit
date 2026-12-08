@@ -56,16 +56,22 @@ def query(request: Path) -> None:
 
 @app.command()
 def execute(request: Path) -> None:
-    from epubkit.models import CreateRequest, EditRequest
+    from epubkit.models import CreateRequest, EditRequest, PreviewAction, PreviewPrepare
     from epubkit.transaction import execute as apply
 
     def dispatch() -> object:
-        plan = TypeAdapter(EditRequest | CreateRequest).validate_json(request.read_bytes())
+        submitted = TypeAdapter(EditRequest | CreateRequest | PreviewPrepare | PreviewAction).validate_json(request.read_bytes())
+        if isinstance(submitted, PreviewAction):
+            from epubkit.preview import action
+
+            return action(submitted)
+        prepare = isinstance(submitted, PreviewPrepare)
+        plan = submitted.plan if isinstance(submitted, PreviewPrepare) else submitted
         if isinstance(plan, CreateRequest):
             from epubkit.tools.publication import create
 
-            return create(plan)
-        return apply(plan)
+            return create(plan, prepare=prepare)
+        return apply(plan, prepare=prepare)
 
     run(dispatch)
 

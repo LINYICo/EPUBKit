@@ -36,7 +36,8 @@ if TYPE_CHECKING:
 
 
 def output_path(value: str) -> Path:
-    output = Path(value).absolute()
+    raw = Path(value).absolute()
+    output = raw.parent.resolve(strict=True) / raw.name
     if output.exists() or output.is_symlink():
         raise EPUBError("OUTPUT_CONFLICT", "Output must be a new file")
     if output.suffix.lower() != ".epub":
@@ -49,8 +50,11 @@ def output_path(value: str) -> Path:
 
 def validate_and_publish(
     candidate: Path, output: Path, verify_inputs: Callable[[], None],
+    expected_digest: str | None = None,
 ) -> dict[str, object]:
     candidate_digest = path_digest(candidate)
+    if expected_digest is not None and candidate_digest != expected_digest:
+        raise EPUBError("STALE_CANDIDATE", "Candidate digest differs from approved preview")
     accepted, report = validate(candidate)
     if not accepted:
         raise EPUBError("VALIDATION_FAILED", "Candidate did not pass EPUBCheck", report)
@@ -66,7 +70,7 @@ def validate_and_publish(
     return report
 
 
-def execute(request: EditRequest) -> EditResult:
+def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
     source = Path(request.source).resolve(strict=True)
     output = output_path(request.output)
 
@@ -104,6 +108,7 @@ def execute(request: EditRequest) -> EditResult:
                     from epubkit.tools.images import replace_cover
 
                     change = replace_cover(package, overlay, operation)
+                    inputs.append((Path(operation.image).absolute(), operation.image_sha256))
                 elif isinstance(operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)):
                     from epubkit.tools.chapters import (
                         add_chapter,
@@ -145,6 +150,7 @@ def execute(request: EditRequest) -> EditResult:
                         change = embed_font(package, operation, overlay, additions)
                     else:
                         change = replace_font(package, operation, overlay)
+                    inputs.append((Path(operation.font).absolute(), operation.font_sha256))
                 elif isinstance(operation, FontSubset):
                     from epubkit.tools.fonts import subset_font
 
@@ -197,8 +203,15 @@ def execute(request: EditRequest) -> EditResult:
                     with ZipFile(candidate) as changed_archive:
                         check_archive(changed_archive)
                         check_references(Package(changed_archive))
-                report = validate_and_publish(candidate, output, verify_source)
-                return EditResult(
+                result = EditResult(
                     path=str(output), version=package.version, changed=True,
-                    changes=changes, validated=True, validation=report,
+                    changes=changes, validated=False,
                 )
+                if prepare:
+                    from epubkit.preview import store_preview
+
+                    verify_source()
+                    return store_preview(candidate, result, request, [(source, request.source_sha256), *inputs])
+                result.validation = validate_and_publish(candidate, output, verify_source)
+                result.validated = True
+                return result

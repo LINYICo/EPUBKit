@@ -370,6 +370,15 @@ class Inspection(Contract):
     cover_issue: str | None = None
 
 
+class PreviewInfo(Contract):
+    token: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+    manifest_sha256: SHA256
+    candidate_sha256: SHA256
+    plan_sha256: SHA256
+    expires_at: int
+    candidate: str
+
+
 class EditResult(Contract):
     path: str
     changed: bool
@@ -377,6 +386,33 @@ class EditResult(Contract):
     changes: list[Change]
     validated: bool
     validation: dict[str, object] | None = None
+    preview: PreviewInfo | None = None
+
+
+class PreviewPrepare(Contract):
+    operation: Literal["transaction.prepare"]
+    plan: EditRequest | CreateRequest
+
+
+class PreviewAction(Contract):
+    operation: Literal["transaction.commit", "transaction.abort"]
+    output: str
+    token: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+    manifest_sha256: SHA256
+
+
+class InputFingerprint(Contract):
+    path: str
+    sha256: SHA256
+
+
+class PreviewManifest(Contract):
+    token: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+    plan_sha256: SHA256
+    candidate_sha256: SHA256
+    expires_at: int
+    inputs: list[InputFingerprint]
+    result: EditResult
 
 
 class EPUBError(Exception):

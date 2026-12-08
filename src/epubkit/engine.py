@@ -10,6 +10,8 @@ from epubkit.models import (
     Inspection,
     MetadataField,
     Operation,
+    PreviewAction,
+    PreviewPrepare,
     QueryRequest,
     QueryResult,
 )
@@ -122,9 +124,12 @@ def tool_specs(schema: bool) -> dict[str, object]:
         "operations": [get_args(model.model_fields["operation"].annotation)[0] for model in get_args(Operation)],
         "implemented_fields": list(get_args(MetadataField)),
         "publication_operations": ["publication.create"],
+        "transaction_operations": ["transaction.prepare", "transaction.commit", "transaction.abort"],
     }
     if schema:
         result["request_schema"] = EditRequest.model_json_schema()
         result["query_schema"] = QueryRequest.model_json_schema()
         result["create_schema"] = CreateRequest.model_json_schema()
+        result["prepare_schema"] = PreviewPrepare.model_json_schema()
+        result["preview_action_schema"] = PreviewAction.model_json_schema()
     return result

@@ -272,7 +272,7 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
     return inputs
 
 
-def create(request: CreateRequest) -> EditResult:
+def create(request: CreateRequest, *, prepare: bool = False) -> EditResult:
     from epubkit.tools.resources import ReferenceScan
 
     output = output_path(request.output)
@@ -292,8 +292,15 @@ def create(request: CreateRequest) -> EditResult:
                 if path_digest(source) != expected:
                     raise EPUBError("STALE_SOURCE", "Input source changed during creation")
 
-        report = validate_and_publish(candidate, output, verify_inputs)
-        return EditResult(
-            path=str(output), changed=True, version="3.0", validated=True, validation=report,
+        result = EditResult(
+            path=str(output), changed=True, version="3.0", validated=False,
             changes=[Change(field="publication.create", before=None, after=request.title)],
         )
+        if prepare:
+            from epubkit.preview import store_preview
+
+            verify_inputs()
+            return store_preview(candidate, result, request, inputs)
+        result.validation = validate_and_publish(candidate, output, verify_inputs)
+        result.validated = True
+        return result
