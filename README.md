@@ -35,3 +35,5 @@ New EPUB 3 publications can be built from ordered UTF-8 text and static XHTML ch
 Creation supports conservative static HTML conversion, explicitly imported raster images and CSS, and optional cover pages.
 
 Chapter structure operations support insertion and guarded deletion in simple EPUB 3 publications.
+
+Simple EPUB 3 chapters can also be split at a top-level body boundary or merged with the adjacent compatible chapter.

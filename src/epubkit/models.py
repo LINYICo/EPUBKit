@@ -146,9 +146,29 @@ class ChapterRemove(Contract):
     expected_label: str
 
 
+class ChapterSplit(Contract):
+    operation: Literal["chapter.split"]
+    resource: str
+    expected_sha256: SHA256
+    expected_order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
+    boundary: Annotated[int, Field(ge=1)]
+    destination: str
+    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    title: Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class ChapterMerge(Contract):
+    operation: Literal["chapter.merge"]
+    resource: str
+    expected_sha256: SHA256
+    following: str
+    following_sha256: SHA256
+    expected_order: Annotated[list[str], Field(min_length=2, max_length=100_000)]
+
+
 Operation = (
     MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
-    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed | ChapterAdd | ChapterRemove
+    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed | ChapterAdd | ChapterRemove | ChapterSplit | ChapterMerge
 )
 
 

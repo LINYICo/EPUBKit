@@ -9,7 +9,9 @@ from epubkit.book.archive import check_archive, digest, path_digest, write_candi
 from epubkit.book.package import Package
 from epubkit.models import (
     ChapterAdd,
+    ChapterMerge,
     ChapterRemove,
+    ChapterSplit,
     CoverReplace,
     EditRequest,
     EditResult,
@@ -101,14 +103,18 @@ def execute(request: EditRequest) -> EditResult:
                     from epubkit.tools.images import replace_cover
 
                     change = replace_cover(package, overlay, operation)
-                elif isinstance(operation, (ChapterAdd, ChapterRemove)):
-                    from epubkit.tools.chapters import add_chapter, remove_chapter
+                elif isinstance(operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)):
+                    from epubkit.tools.chapters import add_chapter, merge_chapters, remove_chapter, split_chapter
 
                     if len(request.operations) != 1:
                         raise EPUBError("UNSUPPORTED_BATCH", "Chapter structure edit requires its own transaction")
                     structural = True
                     if isinstance(operation, ChapterAdd):
                         change = add_chapter(package, operation, overlay, additions, inputs)
+                    elif isinstance(operation, ChapterSplit):
+                        change = split_chapter(package, operation, overlay, additions)
+                    elif isinstance(operation, ChapterMerge):
+                        change = merge_chapters(package, operation, overlay, deletions)
                     else:
                         change = remove_chapter(package, operation, overlay, deletions)
                 elif isinstance(operation, ResourceRename):
