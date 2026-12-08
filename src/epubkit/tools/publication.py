@@ -1,5 +1,6 @@
 import hashlib
 from datetime import UTC, datetime
+from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -139,6 +140,17 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
     return data
 
 
+def read_input(path: str, expected: str, limit: int, label: str) -> tuple[Path, bytes]:
+    source = Path(path).absolute()
+    with source.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise EPUBError("STALE_SOURCE", f"{label} source digest differs from expectation")
+    return source, data
+
+
 def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Path, str]]:
     if not request.title.strip() or not request.language.strip():
         raise EPUBError("INVALID_METADATA", "Title and language must not be blank")
@@ -180,13 +192,7 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
         if image.filename.casefold() in image_names:
             raise EPUBError("OUTPUT_CONFLICT", "Duplicate image filename")
         image_names[image.filename.casefold()] = image.filename
-        source = Path(image.source).absolute()
-        with source.open("rb") as stream:
-            data = stream.read(MAX_IMAGE_BYTES + 1)
-        if len(data) > MAX_IMAGE_BYTES:
-            raise EPUBError("RESOURCE_LIMIT", "Image exceeds byte limit")
-        if hashlib.sha256(data).hexdigest() != image.sha256:
-            raise EPUBError("STALE_SOURCE", "Image source digest differs from expectation")
+        source, data = read_input(image.source, image.sha256, MAX_IMAGE_BYTES, "Image")
         media = IMAGE_TYPES[Path(image.filename).suffix]
         verify_image(data, media)
         total += len(data)
@@ -201,6 +207,29 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
         element(manifest, OPF + "item", id=f"image-{len(image_names)}", href=href,
                 **{"media-type": media, **properties})
         resources["EPUB/" + href] = data
+    if request.stylesheets:
+        css: Any = import_module("tinycss2")
+        stylesheet_names: set[str] = set()
+        for index, stylesheet in enumerate(request.stylesheets, 1):
+            if stylesheet.filename.casefold() in stylesheet_names:
+                raise EPUBError("OUTPUT_CONFLICT", "Duplicate stylesheet filename")
+            stylesheet_names.add(stylesheet.filename.casefold())
+            source, data = read_input(stylesheet.source, stylesheet.sha256, MAX_XML_BYTES, "Stylesheet")
+            try:
+                data.decode("utf-8-sig")
+            except UnicodeError as exc:
+                raise EPUBError("INVALID_CSS", "Stylesheet must be UTF-8") from exc
+            rules, encoding = css.parse_stylesheet_bytes(data)
+            if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
+                raise EPUBError("INVALID_CSS", "Stylesheet must be valid UTF-8 CSS")
+            total += len(data)
+            if total > MAX_IMPORT_BYTES:
+                raise EPUBError("RESOURCE_LIMIT", "Publication import exceeds byte limit")
+            inputs.append((source, stylesheet.sha256))
+            href = "styles/" + stylesheet.filename
+            element(manifest, OPF + "item", id=f"stylesheet-{index}", href=href,
+                    **{"media-type": "text/css"})
+            resources["EPUB/" + href] = data
     if request.cover is not None:
         cover = request.cover
         if image_names.get(cover.filename.casefold()) != cover.filename:
@@ -222,13 +251,7 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
         if filename.casefold() in filenames:
             raise EPUBError("OUTPUT_CONFLICT", "Duplicate chapter filename")
         filenames.add(filename.casefold())
-        source = Path(chapter.source).absolute()
-        with source.open("rb") as stream:
-            data = stream.read(MAX_XML_BYTES + 1)
-        if len(data) > MAX_XML_BYTES:
-            raise EPUBError("RESOURCE_LIMIT", "Chapter source exceeds byte limit")
-        if hashlib.sha256(data).hexdigest() != chapter.sha256:
-            raise EPUBError("STALE_SOURCE", "Chapter source digest differs from expectation")
+        source, data = read_input(chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter")
         imported = import_chapter(chapter, data, request.language)
         total += len(data) + len(imported)
         if total > MAX_IMPORT_BYTES:

@@ -17,6 +17,7 @@ from epubkit.models import (
     CreateCover,
     CreateImage,
     CreateRequest,
+    CreateStylesheet,
     EPUBError,
     QueryRequest,
 )
@@ -242,5 +243,53 @@ def test_unsupported_html(tmp_path: Path) -> None:
     source.write_text("<html><body><script>1</script></body></html>")
     request.chapters[1] = request.chapters[1].model_copy(update={"sha256": path_digest(source)})
     with pytest.raises(EPUBError, match="Unsupported HTML element"):
+        create(request)
+    assert not Path(request.output).exists()
+
+
+def styled_plan(tmp_path: Path) -> CreateRequest:
+    request = illustrated_plan(tmp_path)
+    source = Path(request.chapters[1].source)
+    source.write_text(source.read_text().replace(
+        "</head>", '<link rel="stylesheet" href="../styles/main.css"></head>',
+    ))
+    request.chapters[1] = request.chapters[1].model_copy(update={"sha256": path_digest(source)})
+    css = tmp_path / "main.css"
+    css.write_text('p { color: black; background-image: url("../images/art.png"); }')
+    request.stylesheets = [
+        CreateStylesheet(source=str(css), sha256=path_digest(css), filename="main.css"),
+    ]
+    return request
+
+
+def assert_styled(request: CreateRequest) -> None:
+    result = create(request)
+    assert result.validated
+    with ZipFile(request.output) as archive:
+        assert archive.read("EPUB/styles/main.css") == Path(request.stylesheets[0].source).read_bytes()
+        assert b'../styles/main.css' in archive.read("EPUB/text/chapter-0002.xhtml")
+    references = query_book(QueryRequest(
+        source=request.output, kind="references", resource="EPUB/images/art.png",
+    ))
+    assert not references.issues
+    assert any(ref.source == "EPUB/styles/main.css" for ref in references.references)
+
+
+def test_stylesheet_import(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    assert_styled(styled_plan(tmp_path))
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_stylesheet_import_with_epubcheck(tmp_path: Path) -> None:
+    assert_styled(styled_plan(tmp_path))
+
+
+def test_stylesheet_external_import(tmp_path: Path) -> None:
+    request = styled_plan(tmp_path)
+    source = Path(request.stylesheets[0].source)
+    source.write_text('@import "https://example.com/style.css";')
+    request.stylesheets[0] = request.stylesheets[0].model_copy(update={"sha256": path_digest(source)})
+    with pytest.raises(EPUBError, match="unresolved references"):
         create(request)
     assert not Path(request.output).exists()

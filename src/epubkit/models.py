@@ -267,6 +267,12 @@ class CreateImage(Contract):
     filename: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(png|jpg|jpeg|gif|webp)$", max_length=128)]
 
 
+class CreateStylesheet(Contract):
+    source: str
+    sha256: SHA256
+    filename: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.css$", max_length=128)]
+
+
 class CreateCover(Contract):
     filename: str
     title: Annotated[str, Field(min_length=1, max_length=1000)]
@@ -283,6 +289,7 @@ class CreateRequest(Contract):
     chapters: Annotated[list[CreateChapter], Field(min_length=1, max_length=1000)]
     images: Annotated[list[CreateImage], Field(max_length=1000)] = Field(default_factory=list)
     cover: CreateCover | None = None
+    stylesheets: Annotated[list[CreateStylesheet], Field(max_length=1000)] = Field(default_factory=list)
 
 
 class Change(Contract):
