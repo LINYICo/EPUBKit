@@ -39,3 +39,5 @@ Chapter structure operations support insertion and guarded deletion in simple EP
 Simple EPUB 3 chapters can also be split at a top-level body boundary or merged with the adjacent compatible chapter.
 
 Conservative unused raster detection and explicit removal are available with static reference checks.
+
+Agent owns content and resource cleanup choices within the authorized task; the Python engine applies explicit operations and validates publication.

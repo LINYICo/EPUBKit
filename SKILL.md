@@ -29,8 +29,10 @@ For a new EPUB, discover create_schema via tools --schema and use publication.cr
 
 For illustrated creation, provide image sources, hashes and explicit filenames; use ../images/FILENAME in chapters. Supply cover filename, title and alternative text explicitly if a cover page is requested. HTML conversion is limited to static supported markup and normalizes HTML syntax. Supply CSS files in stylesheets with source, sha256 and filename and link them explicitly from chapters with ../styles/FILENAME; no automatic style application.
 
-For chapter.add or chapter.remove, obtain all Spine and NAV pages and verify the exact order. For removal obtain the resource digest and incoming references, confirm user intent to delete content, and preserve shared assets. For insertion supply explicit position, source hash, title, language and resource path. Do not bypass complex-structure or reference errors.
+For chapter.add or chapter.remove, obtain all Spine and NAV pages and verify the exact order. For removal obtain the resource digest and incoming references, verify deletion is within the user's authorized task, and preserve shared assets. For insertion supply explicit position, source hash, title, language and resource path. Do not bypass complex-structure or reference errors.
 
 For split/merge, check complete Spine/NAV and original resource digests. Split at an explicit top-level body boundary; merge only adjacent same-directory compatible chapters. Confirm the intended content and title changes. Reject linked chapters rather than guessing anchor migrations.
 
-Use query kind unused with include_digest for candidate raster cleanup. Obtain explicit removal intent for a selected resource and bind the reported digest. Do not remove all results automatically or treat incomplete coverage as proof of unused resources.
+Use query kind unused with include_digest for candidate raster cleanup. Evaluate cleanup candidates against the user's authorized task, choose specific resources and bind their reported digests. Do not treat incomplete coverage as proof of unused resources.
+
+Agent owns content selection, editorial decisions, resource cleanup and optimization strategy. Determine the operation set from the user's goal and query results; Python executes explicit actions and verifies invariants. Do not ask for routine per-resource confirmation if the user's authorization clearly covers the operation.
