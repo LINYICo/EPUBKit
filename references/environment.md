@@ -14,6 +14,8 @@ From the project root:
     export UV_CACHE_DIR="$PWD/.uv-cache"
     uv python install
     uv sync --no-dev --upgrade
-    .venv/bin/epubkit doctor
+    .venv/bin/epubkit doctor --smoke
 
 For development, use uv sync --upgrade and run .venv/bin/ruff check, .venv/bin/ruff format --check, .venv/bin/ty check, and .venv/bin/pytest. Local lock and environments are ignored. Do not silently fall back to an older incompatible release. Run commands using the verified environment instead of resolving dependencies on every call.
+
+Doctor reports installed versions, import success, executable paths, Python compatibility and isolation. --smoke additionally builds and validates a temporary EPUB and checks Unicode search. Failure returns an ENV_NOT_READY JSON error; no dependency changes are performed. Dev packages are reported separately. Use the existing verified runtime until its environment changes. No latest-release network query is performed by doctor.

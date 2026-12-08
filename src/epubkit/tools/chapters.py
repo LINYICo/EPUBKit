@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from epubkit.book.archive import MAX_XML_BYTES, member_digest
+from epubkit.book.archive import MAX_XML_BYTES, member_digest, read_input
 from epubkit.book.package import OPF, Package, etree
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
@@ -18,7 +18,7 @@ from epubkit.models import (
 )
 from epubkit.tools.content import XHTML, ContentEdits, read_document
 from epubkit.tools.navigation import EPUB_TYPE, navigation_resources
-from epubkit.tools.publication import import_chapter, read_input, xml_bytes
+from epubkit.tools.publication import import_chapter, xml_bytes
 from epubkit.tools.resources import ReferenceScan
 
 

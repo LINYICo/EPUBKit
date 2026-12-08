@@ -176,6 +176,8 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
 
                         styles = StyleEdits(package)
                     change = styles.replace(operation)
+                    if isinstance(operation, (RuleEdit, DeclarationEdit)):
+                        structural = True
                 elif isinstance(operation, SpineReorder):
                     change = package.reorder(operation)
                 elif isinstance(operation, (TextReplace, NavigationRename, NodeEdit)):
@@ -213,11 +215,11 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
                 candidate = Path(temporary) / "candidate.epub"
                 write_candidate(archive, candidate, overlay, renames, additions, deletions)
-                if structural:
-                    from epubkit.tools.chapters import check_references
+                with ZipFile(candidate) as changed_archive:
+                    check_archive(changed_archive)
+                    if structural:
+                        from epubkit.tools.chapters import check_references
 
-                    with ZipFile(candidate) as changed_archive:
-                        check_archive(changed_archive)
                         check_references(Package(changed_archive))
                 result = EditResult(
                     path=str(output), version=package.version, changed=True,

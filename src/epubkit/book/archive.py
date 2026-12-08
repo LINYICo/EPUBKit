@@ -1,5 +1,6 @@
 import hashlib
 import stat
+from struct import unpack
 from io import BufferedReader
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
@@ -25,9 +26,10 @@ def path_digest(path: Path) -> str:
 
 
 def check_name(name: str) -> None:
-    parts = name.rstrip("/").split("/")
+    parts = name.removesuffix("/").split("/")
     if (
         not name or "\\" in name or "\x00" in name
+        or len(name) > 4096 or any(ord(char) < 32 or ord(char) == 127 for char in name)
         or any(part in ("", ".", "..") for part in parts)
     ):
         raise EPUBError("UNSAFE_PATH", f"Unsafe ZIP member: {name}")
@@ -51,13 +53,34 @@ def check_archive(archive: ZipFile) -> None:
             raise EPUBError("UNSUPPORTED_ARCHIVE", "Encrypted or linked ZIP member")
         if info.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
             raise EPUBError("UNSUPPORTED_ARCHIVE", "Unsupported compression")
+    files = {info.filename for info in infos if not info.is_dir()}
+    for name in names:
+        parts = name.removesuffix("/").split("/")
+        if (name.endswith("/") and name[:-1] in files) or any(
+            "/".join(parts[:index]) in files for index in range(1, len(parts))
+        ):
+            raise EPUBError("UNSAFE_PATH", "File and directory member collision")
     first = infos[0]
     if (
-        first.filename != "mimetype" or first.compress_type != ZIP_STORED
+        first.filename != "mimetype" or first.header_offset != 0 or first.compress_type != ZIP_STORED
         or first.file_size != len(MIMETYPE) or first.extra
         or archive.read(first) != MIMETYPE
     ):
         raise EPUBError("INVALID_MIMETYPE", "Invalid EPUB mimetype member")
+    stream = archive.fp
+    if stream is None:
+        raise EPUBError("INVALID_MIMETYPE", "Archive stream is closed")
+    position = stream.tell()
+    try:
+        stream.seek(0)
+        header = stream.read(30)
+        if len(header) != 30 or header[:4] != b"PK\x03\x04":
+            raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype header")
+        name_length, extra_length = unpack("<HH", header[26:30])
+        if name_length != 8 or extra_length or stream.read(name_length) != b"mimetype":
+            raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype name or extra field")
+    finally:
+        stream.seek(position)
 
 
 def read_input(path: str, expected: str, limit: int, label: str) -> tuple[Path, bytes]:

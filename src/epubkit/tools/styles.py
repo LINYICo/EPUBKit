@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from importlib import import_module
 from typing import Any
 
-from epubkit.book.archive import read_xml
+from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import Package
 from epubkit.models import (
     Change,
@@ -171,10 +171,10 @@ class Stylesheet:
             if operation.operation == "style.declaration_add":
                 if operation.css is None or operation.index > len(declarations):
                     raise EPUBError("INVALID_CSS", "Invalid declaration insertion")
-                new = css.parse_one_declaration(operation.css)
-                if new.type != "declaration" or not valid_tokens(new.value):
+                parsed = css.parse_declaration_list(operation.css, skip_whitespace=True, skip_comments=True)
+                if len(parsed) != 1 or parsed[0].type != "declaration" or not valid_tokens(parsed[0].value):
                     raise EPUBError("INVALID_CSS", "Expected one declaration")
-                declarations.insert(operation.index, new)
+                declarations.insert(operation.index, parsed[0])
             else:
                 if operation.css is not None or operation.index >= len(declarations) or declarations[operation.index].type != "declaration":
                     raise EPUBError("INVALID_CSS", "Expected existing declaration")
@@ -199,7 +199,10 @@ class Stylesheet:
     def serialize(self) -> bytes:
         self.synchronize()
         prefix = b"\xef\xbb\xbf" if self.bom else b""
-        return prefix + css.serialize(self.rules).encode("utf-8")
+        data = prefix + css.serialize(self.rules).encode("utf-8")
+        if len(data) > MAX_XML_BYTES:
+            raise EPUBError("RESOURCE_LIMIT", "Edited CSS exceeds byte limit")
+        return data
 
 
 class StyleEdits:

@@ -26,10 +26,16 @@ def run(operation: Callable[[], object]) -> None:
 
 
 @app.command()
-def doctor() -> None:
+def doctor(smoke: bool = False) -> None:
     from epubkit.runtime import doctor as detect
 
-    run(detect)
+    def check() -> dict[str, object]:
+        report = detect(smoke)
+        if not report["ready"]:
+            raise EPUBError("ENV_NOT_READY", "Runtime prerequisites or smoke test failed", report)
+        return report
+
+    run(check)
 
 
 @app.command()

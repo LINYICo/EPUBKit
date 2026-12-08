@@ -43,3 +43,5 @@ Conservative unused raster detection and explicit removal are available with sta
 Agent owns content and resource cleanup choices within the authorized task; the Python engine applies explicit operations and validates publication.
 
 Edit and creation requests support explicit transaction preparation, review, commit and abort through the existing execute command.
+
+XHTML body subtree CRUD, external stylesheet rule/declaration CRUD, bounded resource byte queries and explicit image/CSS asset CRUD are available. Runtime doctor --smoke and a synthetic Memray profile are included in CI.

@@ -1,8 +1,9 @@
 import hashlib
 from collections.abc import Iterator
+from itertools import chain
 from typing import Any, Literal
 
-from epubkit.book.archive import read_xml
+from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import Package, etree, parse_xml
 from epubkit.models import (
     Change,
@@ -96,7 +97,8 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
     parent = locate_element(tree, request.path) if request.path else tree.getroot().find(XHTML + "body")
     if not eligible(parent):
         raise EPUBError("INVALID_TARGET", "Expected an editable body node")
-    nodes = [parent] if request.path else [parent, *parent.iterdescendants()]
+    nodes = iter((parent,)) if request.path else chain((parent,), parent.iterdescendants())
+    remaining_markup = 1024 * 1024
     matches = []
     skipped = 0
     for node in nodes:
@@ -111,8 +113,10 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
         matches.append(NodeInfo(
             resource=request.resource, path=element_path(node), tag=node.tag,
             sha256=slot_digest(markup), children=len(node),
-            markup=markup if len(markup) <= 100_000 else None,
+            markup=markup if len(markup) <= min(100_000, remaining_markup) else None,
         ))
+        if matches[-1].markup is not None:
+            remaining_markup -= len(markup)
     return QueryResult(nodes=matches)
 
 
@@ -254,6 +258,7 @@ class ContentEdits:
 
     def flush(self, overlay: dict[str, bytes]) -> None:
         for resource in self.dirty:
-            overlay[resource] = etree.tostring(
-                self.trees[resource], encoding="UTF-8", xml_declaration=True,
-            )
+            data = etree.tostring(self.trees[resource], encoding="UTF-8", xml_declaration=True)
+            if len(data) > MAX_XML_BYTES:
+                raise EPUBError("RESOURCE_LIMIT", "Edited XML exceeds byte limit")
+            overlay[resource] = data

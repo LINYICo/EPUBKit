@@ -1,0 +1,49 @@
+import json
+from pathlib import Path
+from statistics import median, quantiles
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+from epubkit.book.archive import path_digest
+from epubkit.engine import inspect_book, query_book
+from epubkit.models import CreateChapter, CreateRequest, EditRequest, MetadataReplace, QueryRequest
+from epubkit.tools.publication import build_publication
+from epubkit.transaction import execute
+
+
+def main() -> None:
+    with TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        chapter = root / "chapter.txt"
+        chapter.write_text(("Synthetic chapter 猫 repeated text.\n" * 1000), encoding="utf-8")
+        digest = path_digest(chapter)
+        book = root / "sample.epub"
+        build_publication(CreateRequest(
+            operation="publication.create", output=str(book), title="Benchmark", language="en",
+            chapters=[CreateChapter(
+                title=f"Chapter {index}", source=str(chapter), sha256=digest, format="txt",
+            ) for index in range(50)],
+        ), book)
+        metrics: dict[str, object] = {}
+        for kind in ("inspect", "content", "references"):
+            times = []
+            for _ in range(7):
+                start = perf_counter()
+                if kind == "inspect":
+                    inspect_book(book)
+                else:
+                    query_book(QueryRequest(source=str(book), kind=kind, text="猫" if kind == "content" else None))
+                times.append(perf_counter() - start)
+            metrics[kind] = {"median_seconds": median(times), "p95_seconds": quantiles(times, n=20, method="inclusive")[-1]}
+        start = perf_counter()
+        result = execute(EditRequest(
+            source=str(book), output=str(root / "edited.epub"), source_sha256=path_digest(book),
+            operations=[MetadataReplace(field="title", expected="Benchmark", value="Edited")],
+        ))
+        metrics["edit_seconds_with_epubcheck"] = perf_counter() - start
+        print(json.dumps({"chapters": 50, "paragraphs_per_chapter": 1001, "archive_bytes": book.stat().st_size,
+                          "validated": result.validated, "metrics": metrics}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
