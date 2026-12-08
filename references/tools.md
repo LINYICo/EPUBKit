@@ -18,3 +18,10 @@ All requests bind the source SHA-256 and require a distinct output.
 Supported metadata fields are exposed by tools. Identifier changes, arbitrary OPF extensions, cover insertion/removal, SVG replacement and persistent previews are not yet supported.
 
 An unchanged request returns the source without validation or output. Invalid or ambiguous targets, changed source/image digests, validation failure, and output collisions abort publication.
+
+
+## XHTML query and precise text edits
+
+`epubkit query REQUEST.json` accepts source, optional resource (decoded ZIP path), optional literal text, offset, limit (1–100) and include_digest. Without text it lists declared XHTML documents in manifest order. With text it searches editable body text and tail slots, case-sensitively, in document order. Results include a bounded context, element-child path (1-based, root implicit), slot, character offset and SHA-256 of the entire slot. Pagination returns next_offset when more results exist. Set include_digest to true for a subsequent write.
+
+`content.replace_text` takes target, slot_sha256, offset, expected and value. Copy the target and digest from query, supply the observed expected text and desired replacement. Offsets are Python Unicode code point offsets. Multiple edits to the same slot must use the digest and offset of the current slot after preceding edits; a stale slot aborts the whole transaction. Empty value deletes the matched substring. Markup, attributes, scripts, styles and excluded subtrees are not replaced. Cross-node text matches are not yet supported. Unresolved entities and unsupported DTDs fail safely. Modified XHTML is serialized once, and unmodified archive entries retain their content bytes.

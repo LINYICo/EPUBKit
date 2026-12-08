@@ -12,7 +12,9 @@ from epubkit.models import (
     EPUBError,
     MetadataAdd,
     MetadataRemove,
+    TextReplace,
 )
+from epubkit.tools.content import ContentEdits
 from epubkit.validation import validate
 
 
@@ -36,6 +38,7 @@ def execute(request: EditRequest) -> EditResult:
                 raise EPUBError("PROTECTED_BOOK", "Signed or encrypted book is not editable yet")
             changes = []
             overlay: dict[str, bytes] = {}
+            content: ContentEdits | None = None
             for operation in request.operations:
                 if isinstance(operation, MetadataAdd):
                     change = package.add(operation)
@@ -45,6 +48,10 @@ def execute(request: EditRequest) -> EditResult:
                     from epubkit.tools.images import replace_cover
 
                     change = replace_cover(package, overlay, operation)
+                elif isinstance(operation, TextReplace):
+                    if content is None:
+                        content = ContentEdits(package)
+                    change = content.replace(operation)
                 else:
                     change = package.replace(operation)
                 if change is not None:
@@ -57,6 +64,8 @@ def execute(request: EditRequest) -> EditResult:
                     changed=False, changes=[], validated=False,
                 )
 
+            if content is not None:
+                content.flush(overlay)
             if package.dirty or package.version == "3.0":
                 data, modified = package.serialize_changed()
                 overlay[package.path] = data

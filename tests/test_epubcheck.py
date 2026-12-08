@@ -6,13 +6,15 @@ import pytest
 from PIL import Image
 
 from epubkit.book.archive import path_digest
-from epubkit.engine import inspect_book
+from epubkit.engine import inspect_book, query_book
 from epubkit.models import (
     CoverReplace,
     EditRequest,
     MetadataAdd,
     MetadataRemove,
     MetadataReplace,
+    QueryRequest,
+    TextReplace,
 )
 from epubkit.transaction import execute
 from epubkit.validation import validate
@@ -60,10 +62,15 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
     accepted, report = validate(source)
     assert accepted, report
     before = path_digest(source)
+    query = query_book(QueryRequest(source=str(source), resource="chapter.xhtml", text="Unchanged"))
+    match = query.matches[0]
     result = execute(EditRequest(
         source=str(source), output=str(output), source_sha256=before,
         operations=[
             MetadataReplace(field="title", expected="Old", value="New"),
+            TextReplace(operation="content.replace_text", target=match.target,
+                        slot_sha256=match.slot_sha256, offset=match.offset,
+                        expected=match.expected, value="Edited"),
             MetadataAdd(operation="metadata.add", field="publisher", expected_count=0, value="Publisher"),
             MetadataRemove(operation="metadata.remove", field="subject", expected="Old subject"),
             CoverReplace(operation="cover.replace", resource="cover.png",
@@ -77,7 +84,7 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
     assert inspect_book(output).metadata["publisher"] == ["Publisher"]
     assert "subject" not in inspect_book(output).metadata
     with ZipFile(output) as archive:
-        assert archive.read("chapter.xhtml") == chapter.encode()
+        assert b"Edited text." in archive.read("chapter.xhtml")
         assert archive.read("cover.png") == replacement_cover.read_bytes()
 
 

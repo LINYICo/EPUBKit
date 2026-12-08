@@ -47,6 +47,14 @@ def inspect(source: Path, digest: bool = False, cover_digest: bool = False) -> N
 
 
 @app.command()
+def query(request: Path) -> None:
+    from epubkit.engine import query_book
+    from epubkit.models import QueryRequest
+
+    run(lambda: query_book(QueryRequest.model_validate_json(request.read_bytes())))
+
+
+@app.command()
 def execute(request: Path) -> None:
     from epubkit.models import EditRequest
     from epubkit.transaction import execute as apply

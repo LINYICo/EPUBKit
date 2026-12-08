@@ -42,7 +42,51 @@ class CoverReplace(Contract):
     image_sha256: SHA256
 
 
-Operation = MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace
+class TextLocation(Contract):
+    resource: str
+    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)]
+    slot: Literal["text", "tail"]
+
+
+class TextReplace(Contract):
+    operation: Literal["content.replace_text"]
+    target: TextLocation
+    slot_sha256: SHA256
+    offset: Annotated[int, Field(ge=0)]
+    expected: Annotated[str, Field(min_length=1, max_length=100_000)]
+    value: Annotated[str, Field(max_length=100_000)]
+
+
+Operation = MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
+
+
+class QueryRequest(Contract):
+    source: str
+    resource: str | None = None
+    text: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1, le=100)] = 20
+    include_digest: bool = False
+
+
+class DocumentInfo(Contract):
+    id: str
+    resource: str
+
+
+class TextMatch(Contract):
+    target: TextLocation
+    slot_sha256: SHA256
+    offset: int
+    expected: str
+    context: str
+
+
+class QueryResult(Contract):
+    source_sha256: str | None = None
+    documents: list[DocumentInfo] = Field(default_factory=list)
+    matches: list[TextMatch] = Field(default_factory=list)
+    next_offset: int | None = None
 
 
 class EditRequest(Contract):
@@ -57,6 +101,8 @@ class Change(Contract):
     before: str | None
     after: str | None
     resource: str | None = None
+    target: TextLocation | None = None
+    offset: int | None = None
 
 
 class CoverInfo(Contract):

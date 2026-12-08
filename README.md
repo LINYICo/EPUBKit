@@ -2,7 +2,7 @@
 
 A native, agent-first EPUB processing toolkit for macOS.
 
-The initial development slice implements EPUB inspection and exact metadata add, replace and remove, declared raster cover replacement with transaction-based publication and official EPUBCheck validation. Additional planned functions are not yet implemented.
+The initial development slice implements EPUB inspection and exact metadata add, replace and remove, declared raster cover replacement, and scoped XHTML search and exact text replacement with transaction-based publication and official EPUBCheck validation. Additional planned functions are not yet implemented.
 
 ## Install
 

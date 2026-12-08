@@ -9,6 +9,7 @@ from epubkit.book.paths import resolve_resource
 from epubkit.models import (
     Change,
     CoverInfo,
+    DocumentInfo,
     EPUBError,
     Inspection,
     MetadataAdd,
@@ -22,7 +23,7 @@ DC = "{http://purl.org/dc/elements/1.1/}"
 etree: Any = import_module("lxml.etree")
 
 
-def parse_xml(data: bytes) -> Any:
+def parse_xml(data: bytes, *, xhtml: bool = False) -> Any:
     parser = etree.XMLParser(
         resolve_entities=False, load_dtd=False, no_network=True,
         recover=False, huge_tree=False, remove_blank_text=False,
@@ -33,7 +34,20 @@ def parse_xml(data: bytes) -> Any:
     except etree.XMLSyntaxError as exc:
         raise EPUBError("INVALID_XML", str(exc)) from exc
     if tree.docinfo.doctype:
-        raise EPUBError("UNSUPPORTED_XML", "DTD-bearing package XML is not supported")
+        info = tree.docinfo
+        allowed = {
+            (None, None),
+            ("-//W3C//DTD XHTML 1.1//EN", "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"),
+            ("-//W3C//DTD XHTML 1.0 Strict//EN", "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"),
+            ("-//W3C//DTD XHTML 1.0 Transitional//EN", "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"),
+        }
+        if (
+            not xhtml or info.root_name != "html"
+            or (info.public_id, info.system_url) not in allowed
+            or (info.internalDTD is not None and info.internalDTD.entities())
+            or any(tree.iter(etree.Entity))
+        ):
+            raise EPUBError("UNSUPPORTED_XML", "Unsupported DTD or unresolved entity")
     return tree
 
 
@@ -65,6 +79,39 @@ class Package:
             {"META-INF/encryption.xml", "META-INF/signatures.xml"} & set(archive.namelist())
         )
 
+    def manifest_resource(self, item: Any) -> str:
+        xml_base = "{http://www.w3.org/XML/1998/namespace}base"
+        if item.get(xml_base) is not None or any(
+            node.get(xml_base) is not None for node in item.iterancestors()
+        ):
+            raise EPUBError("UNSUPPORTED_URI", "Manifest item has or inherits xml:base")
+        href = item.get("href")
+        if not href:
+            raise EPUBError("INVALID_MANIFEST", "Manifest item is missing href")
+        resource = resolve_resource(self.path, href)
+        if (
+            resource == self.path or resource == "mimetype"
+            or resource.startswith("META-INF/") or resource not in self.archive.NameToInfo
+        ):
+            raise EPUBError("INVALID_MANIFEST", "Invalid or missing manifest resource")
+        return resource
+
+    def documents(self) -> list[DocumentInfo]:
+        result = []
+        paths = set()
+        ids = set()
+        for item in self.tree.getroot().findall(f"{OPF}manifest/{OPF}item"):
+            if item.get("media-type") != "application/xhtml+xml":
+                continue
+            resource = self.manifest_resource(item)
+            identifier = item.get("id")
+            if not identifier or identifier in ids or resource in paths:
+                raise EPUBError("INVALID_MANIFEST", "Missing or duplicate XHTML manifest entry")
+            ids.add(identifier)
+            paths.add(resource)
+            result.append(DocumentInfo(id=identifier, resource=resource))
+        return result
+
     def cover(self) -> CoverInfo | None:
         items = self.tree.getroot().findall(f"{OPF}manifest/{OPF}item")
         if self.version == "3.0":
@@ -92,18 +139,10 @@ class Package:
         if len(matches) != 1:
             raise EPUBError("AMBIGUOUS_COVER", "Expected one declared cover")
         item = matches[0]
-        xml_base = "{http://www.w3.org/XML/1998/namespace}base"
-        if item.get(xml_base) is not None or any(
-            node.get(xml_base) is not None for node in item.iterancestors()
-        ):
-            raise EPUBError("UNSUPPORTED_URI", "Cover has or inherits xml:base")
-        href = item.get("href")
         media_type = item.get("media-type")
-        if not href or not media_type:
-            raise EPUBError("INVALID_COVER", "Cover is missing href or media type")
-        resource = resolve_resource(self.path, href)
-        if resource == self.path or resource not in self.archive.namelist():
-            raise EPUBError("INVALID_COVER", "Invalid or missing cover resource")
+        if not media_type:
+            raise EPUBError("INVALID_COVER", "Cover is missing media type")
+        resource = self.manifest_resource(item)
         return CoverInfo(resource=resource, media_type=media_type)
 
     def inspect(self, sha256: str | None = None, cover_digest: bool = False) -> Inspection:
