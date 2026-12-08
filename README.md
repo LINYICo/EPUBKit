@@ -27,3 +27,5 @@ MIT.
 CSS tooling includes static selector queries and exact edits to existing external stylesheet declarations.
 
 Font tooling includes single-face font inspection, character coverage and conservative opt-in subsetting.
+
+Font replacement and EPUB 3 embedding support explicit font files, digest and permission checks, and optional webfont wrapper conversion.

@@ -1,6 +1,6 @@
 import posixpath
 import re
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name
 from epubkit.models import EPUBError
@@ -25,3 +25,10 @@ def resolve_resource(base: str, href: str) -> str:
         return result
     except ValueError as exc:
         raise EPUBError("UNSUPPORTED_URI", f"Cannot resolve local resource: {href}") from exc
+
+
+
+def relative_href(base: str, resource: str) -> str:
+    check_name(base)
+    check_name(resource)
+    return quote(posixpath.relpath(resource, posixpath.dirname(base) or "."), safe="/-._~")

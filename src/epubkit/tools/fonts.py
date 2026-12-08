@@ -2,13 +2,18 @@ import hashlib
 import unicodedata
 from importlib import import_module
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
+from epubkit.book.archive import read_xml
 from epubkit.book.package import FONT_MEDIA, Package
+from epubkit.book.paths import relative_href
 from epubkit.models import (
     Change,
     EPUBError,
+    FontEmbed,
     FontInfo,
+    FontReplace,
     FontSubset,
     QueryRequest,
     QueryResult,
@@ -196,4 +201,133 @@ def subset_font(package: Package, operation: FontSubset, overlay: dict[str, byte
     return Change(
         field="font.subset", before=before, after=hashlib.sha256(output).hexdigest(),
         resource=operation.resource, before_bytes=len(data), after_bytes=len(output),
+    )
+
+
+FONT_FORMAT_MEDIA = {"ttf": "font/ttf", "otf": "font/otf", "woff": "font/woff", "woff2": "font/woff2"}
+CSS_FORMAT = {"ttf": "truetype", "otf": "opentype", "woff": "woff", "woff2": "woff2"}
+
+
+def external_font(path: str, expected: str) -> bytes:
+    with Path(path).open("rb") as stream:
+        data = stream.read(MAX_FONT_BYTES + 1)
+    if len(data) > MAX_FONT_BYTES:
+        raise EPUBError("RESOURCE_LIMIT", "External font exceeds byte limit")
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise EPUBError("STALE_FONT", "External font digest differs from expectation")
+    return data
+
+
+def require_embedding(font: Any) -> None:
+    if "OS/2" not in font or font["OS/2"].fsType not in {0, 8, 256, 264}:
+        raise EPUBError("FONT_PERMISSION", "Font embedding permissions are unsupported")
+    if "cmap" not in font or not font.getBestCmap():
+        raise EPUBError("INVALID_FONT", "Font has no Unicode cmap")
+    if font.sfntVersion not in {"\x00\x01\x00\x00", "OTTO", "true"}:
+        raise EPUBError("UNSUPPORTED_FONT", "Unsupported font outline format")
+    font.ensureDecompiled()
+
+
+def replace_font(package: Package, operation: FontReplace, overlay: dict[str, bytes]) -> Change | None:
+    items = [item for item in package.resources() if item.resource == operation.resource]
+    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
+        raise EPUBError("INVALID_TARGET", "Expected one declared font resource")
+    original = font_data(package, operation.resource)
+    before = hashlib.sha256(original).hexdigest()
+    if before != operation.expected_sha256:
+        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    data = external_font(operation.font, operation.font_sha256)
+    try:
+        with open_font(original) as old, open_font(data) as new:
+            require_embedding(new)
+            if font_format(old) != font_format(new) or old.sfntVersion != new.sfntVersion:
+                raise EPUBError("MEDIA_TYPE_MISMATCH", "Replacement must preserve font format and outline type")
+            if not set(old.getBestCmap() or {}).issubset(new.getBestCmap() or {}):
+                raise EPUBError("INCOMPLETE_COVERAGE", "Replacement lacks original Unicode coverage")
+            if any(table.format == 14 for table in old["cmap"].tables):
+                raise EPUBError("UNSUPPORTED_FONT", "Variation sequence coverage needs separate analysis")
+            if ("fvar" in old) != ("fvar" in new) or "fvar" in old:
+                raise EPUBError("UNSUPPORTED_FONT", "Variable font replacement is not supported")
+    except EPUBError:
+        raise
+    except Exception as exc:
+        raise EPUBError("INVALID_FONT", "Cannot verify replacement font") from exc
+    if data == original:
+        return None
+    overlay[operation.resource] = data
+    return Change(
+        field="font.replace", before=before, after=operation.font_sha256,
+        resource=operation.resource, before_bytes=len(original), after_bytes=len(data),
+    )
+
+
+def convert_font(data: bytes, format: str) -> bytes:
+    try:
+        with open_font(data) as font:
+            require_embedding(font)
+            if font_format(font) == format:
+                return data
+            outline = "otf" if font.sfntVersion == "OTTO" else "ttf"
+            if format in {"ttf", "otf"} and format != outline:
+                raise EPUBError("UNSUPPORTED_FONT", "Conversion cannot change outline type")
+            if "DSIG" in font:
+                raise EPUBError("UNSUPPORTED_FONT", "Signed fonts cannot be converted")
+            if "fvar" in font:
+                raise EPUBError("UNSUPPORTED_FONT", "Variable font conversion is not supported")
+            original_cmap = dict(font.getBestCmap() or {})
+            glyph_count = len(font.getGlyphOrder())
+            font.flavor = format if format in {"woff", "woff2"} else None
+            stream = BytesIO()
+            font.save(stream, reorderTables=False)
+            converted = stream.getvalue()
+        if len(converted) > MAX_FONT_BYTES:
+            raise EPUBError("RESOURCE_LIMIT", "Converted font exceeds byte limit")
+        with open_font(converted) as verified:
+            if (
+                font_format(verified) != format
+                or set(verified.getBestCmap() or {}) != set(original_cmap)
+                or len(verified.getGlyphOrder()) != glyph_count
+            ):
+                raise EPUBError("INVALID_FONT", "Converted font failed verification")
+        return converted
+    except EPUBError:
+        raise
+    except Exception as exc:
+        raise EPUBError("INVALID_FONT", "Font conversion failed") from exc
+
+
+def embed_font(
+    package: Package, operation: FontEmbed, overlay: dict[str, bytes], additions: dict[str, bytes],
+) -> Change:
+    if package.version != "3.0":
+        raise EPUBError("UNSUPPORTED_VERSION", "Font embedding currently requires EPUB 3")
+    if Path(operation.resource).suffix.lower() != "." + operation.format:
+        raise EPUBError("INVALID_TARGET", "Font extension must match requested format")
+    items = [item for item in package.resources() if item.resource == operation.stylesheet]
+    if len(items) != 1 or items[0].media_type != "text/css":
+        raise EPUBError("INVALID_TARGET", "Expected one declared external stylesheet")
+    stylesheet = read_xml(package.archive, operation.stylesheet)
+    if hashlib.sha256(stylesheet).hexdigest() != operation.stylesheet_sha256:
+        raise EPUBError("STALE_TARGET", "Stylesheet digest differs from expectation")
+    css = import_module("tinycss2")
+    serializer = import_module("tinycss2.serializer")
+    rules, encoding = css.parse_stylesheet_bytes(stylesheet)
+    if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
+        raise EPUBError("UNSUPPORTED_CSS", "Embedding requires a valid UTF-8 stylesheet")
+    if not operation.family.strip() or any(ord(char) < 32 or ord(char) == 127 for char in operation.family):
+        raise EPUBError("INVALID_CSS", "Invalid font family")
+    font_bytes = convert_font(external_font(operation.font, operation.font_sha256), operation.format)
+    package.add_manifest_resource(operation.resource, operation.id, FONT_FORMAT_MEDIA[operation.format])
+    family = serializer.serialize_string_value(operation.family)
+    href = serializer.serialize_string_value(relative_href(operation.stylesheet, operation.resource))
+    rule = (
+        '\n@font-face { font-family: "' + family + '"; src: url("' + href
+        + '") format("' + CSS_FORMAT[operation.format] + '"); font-weight: '
+        + str(operation.weight) + '; font-style: ' + operation.style + '; }\n'
+    )
+    overlay[operation.stylesheet] = stylesheet + rule.encode("utf-8")
+    additions[operation.resource] = font_bytes
+    return Change(
+        field="font.embed", before=None, after=hashlib.sha256(font_bytes).hexdigest(),
+        resource=operation.resource, after_bytes=len(font_bytes),
     )

@@ -22,3 +22,5 @@ For resource relocation, inspect references with the target resource filter, rea
 For CSS edits, query styles and copy the exact selector, rule and declaration indices, property, expected value and importance. Choose layout values only from the user's intent; use selector queries for static DOM matching, never claim computed style or rendering fidelity.
 
 For font subsetting, query fonts and verify actual font licensing, intended character coverage and static reference issues. Require explicit permission to subset and embed; use the exact resource digest and additional retained text. Report possible shaping and generated-text limitations, and recommend reader verification.
+
+For font replacement or embedding, confirm actual embedding/modification permission, inspect the target font and stylesheet, obtain hashes for local inputs, and explicitly choose the family alias, weight, style and wrapper format. Do not select or apply a font automatically. Report possible metric and rendering differences.

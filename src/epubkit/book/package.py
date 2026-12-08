@@ -6,7 +6,7 @@ from typing import Any
 from zipfile import ZipFile
 
 from epubkit.book.archive import check_name, read_xml
-from epubkit.book.paths import resolve_resource
+from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
     CoverInfo,
@@ -108,6 +108,39 @@ class Package:
         ):
             raise EPUBError("INVALID_MANIFEST", "Invalid or missing manifest resource")
         return resource
+
+    def add_manifest_resource(self, resource: str, identifier: str, media_type: str) -> None:
+        check_name(resource)
+        if (
+            resource.endswith("/") or resource == self.path or resource == "mimetype"
+            or resource.startswith("META-INF/")
+            or any(ord(char) < 32 or ord(char) == 127 for char in resource)
+        ):
+            raise EPUBError("INVALID_TARGET", "Invalid new resource path")
+        if any(
+            name.rstrip("/") == resource or name.startswith(resource + "/")
+            or (not name.endswith("/") and resource.startswith(name + "/"))
+            for name in self.archive.NameToInfo
+        ):
+            raise EPUBError("OUTPUT_CONFLICT", "New resource path conflicts with archive")
+        root = self.tree.getroot()
+        manifests = root.findall(OPF + "manifest")
+        if len(manifests) != 1:
+            raise EPUBError("INVALID_MANIFEST", "Expected one manifest")
+        if identifier in root.xpath("//@id | //@xml:id"):
+            raise EPUBError("OUTPUT_CONFLICT", "Resource ID already exists")
+        if any(
+            node.get("{http://www.w3.org/XML/1998/namespace}base") is not None
+            for node in (root, manifests[0])
+        ):
+            raise EPUBError("UNSUPPORTED_URI", "Manifest inherits xml:base")
+        if any(item.issue is not None for item in self.resources()):
+            raise EPUBError("INVALID_MANIFEST", "Unresolved existing manifest resource")
+        etree.SubElement(
+            manifests[0], OPF + "item", id=identifier,
+            href=relative_href(self.path, resource), attrib={"media-type": media_type},
+        )
+        self.dirty = True
 
     def manifest_items(self) -> dict[str, Any]:
         items: dict[str, Any] = {}

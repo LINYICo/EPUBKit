@@ -101,9 +101,33 @@ class FontSubset(Contract):
     license_confirmed: Literal[True]
 
 
+class FontReplace(Contract):
+    operation: Literal["font.replace"]
+    resource: str
+    expected_sha256: SHA256
+    font: str
+    font_sha256: SHA256
+    license_confirmed: Literal[True]
+
+
+class FontEmbed(Contract):
+    operation: Literal["font.embed"]
+    resource: str
+    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    font: str
+    font_sha256: SHA256
+    format: Literal["ttf", "otf", "woff", "woff2"]
+    stylesheet: str
+    stylesheet_sha256: SHA256
+    family: Annotated[str, Field(min_length=1, max_length=256)]
+    weight: Annotated[int, Field(ge=1, le=1000)]
+    style: Literal["normal", "italic", "oblique"]
+    license_confirmed: Literal[True]
+
+
 Operation = (
     MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
-    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset
+    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed
 )
 
 

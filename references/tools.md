@@ -59,3 +59,9 @@ font.subset accepts resource, expected_sha256, retain_text (additional character
 Font character collection shares the static reference scan and does not parse the publication twice. The scan limits analyzed textual resources to 128 MiB for font subsetting. Existing font names and layout features are preserved conservatively; font permissions are checked before scanning the book.
 
 Subsetting also retains existing mapped combining marks, punctuation, separator and format characters, reducing the risk of missing generated punctuation and normalization variants; it does not prove complete rendering coverage.
+
+## Font replacement and embedding
+
+font.replace takes resource, expected_sha256, font (local file), font_sha256 and license_confirmed: true. It preserves the declared path and format, refuses loss of the original best Unicode cmap, and does not guarantee equivalent metrics, layout or rendering. Variable replacement and variation-sequence analysis are deferred.
+
+font.embed takes resource (new decoded archive path), id (new manifest ID), font, font_sha256, format (ttf/otf/woff/woff2), stylesheet (declared existing CSS), stylesheet_sha256, family, weight, style and license_confirmed: true. It adds a font resource and manifest entry in EPUB 3, appends an explicit @font-face declaration without changing existing CSS declarations, and optionally converts the font wrapper using FontTools. It does not apply the new font to any element. Changing TrueType/CFF outline type, signed font conversion, variable conversion and general format migration of existing references are not supported. Both operations require standalone transactions and actual license approval; verify rendered appearance independently.

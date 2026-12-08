@@ -82,6 +82,7 @@ def member_digest(archive: ZipFile, name: str) -> str:
 def write_candidate(
     archive: ZipFile, candidate: Path, overlay: dict[str, bytes],
     renames: dict[str, str] | None = None,
+    additions: dict[str, bytes] | None = None,
 ) -> None:
     from shutil import copyfileobj
 
@@ -103,3 +104,8 @@ def write_candidate(
                 info.file_size = item.file_size
                 with archive.open(item) as source, output.open(info, "w") as target:
                     copyfileobj(source, target, length=1024 * 1024)
+        for name, data in (additions or {}).items():
+            check_name(name)
+            if name in output.NameToInfo or name.endswith("/"):
+                raise EPUBError("OUTPUT_CONFLICT", "New resource collides with archive member")
+            output.writestr(name, data, compress_type=ZIP_DEFLATED)

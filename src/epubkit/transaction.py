@@ -11,6 +11,8 @@ from epubkit.models import (
     EditRequest,
     EditResult,
     EPUBError,
+    FontEmbed,
+    FontReplace,
     FontSubset,
     MetadataAdd,
     MetadataRemove,
@@ -49,6 +51,7 @@ def execute(request: EditRequest) -> EditResult:
             overlay: dict[str, bytes] = {}
             content: ContentEdits | None = None
             renames: dict[str, str] = {}
+            additions: dict[str, bytes] = {}
             styles: StyleEdits | None = None
             for operation in request.operations:
                 if isinstance(operation, MetadataAdd):
@@ -65,6 +68,15 @@ def execute(request: EditRequest) -> EditResult:
                     if len(request.operations) != 1:
                         raise EPUBError("UNSUPPORTED_BATCH", "Resource rename currently requires its own transaction")
                     change = rename_resource(package, operation, overlay, renames)
+                elif isinstance(operation, (FontEmbed, FontReplace)):
+                    from epubkit.tools.fonts import embed_font, replace_font
+
+                    if len(request.operations) != 1:
+                        raise EPUBError("UNSUPPORTED_BATCH", "Font embedding or replacement requires its own transaction")
+                    if isinstance(operation, FontEmbed):
+                        change = embed_font(package, operation, overlay, additions)
+                    else:
+                        change = replace_font(package, operation, overlay)
                 elif isinstance(operation, FontSubset):
                     from epubkit.tools.fonts import subset_font
 
@@ -111,7 +123,7 @@ def execute(request: EditRequest) -> EditResult:
                     changes.append(modified)
             with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
                 candidate = Path(temporary) / "candidate.epub"
-                write_candidate(archive, candidate, overlay, renames)
+                write_candidate(archive, candidate, overlay, renames, additions)
                 candidate_digest = path_digest(candidate)
                 accepted, report = validate(candidate)
                 if not accepted:
