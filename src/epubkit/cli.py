@@ -1,0 +1,61 @@
+import json
+from pathlib import Path
+from typing import Callable
+from zipfile import BadZipFile
+
+import typer
+from pydantic import BaseModel, ValidationError
+
+from epubkit.models import EPUBError
+
+app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+
+def run(operation: Callable[[], object]) -> None:
+    try:
+        result = operation()
+        typer.echo(result.model_dump_json() if isinstance(result, BaseModel) else json.dumps(result, ensure_ascii=False))
+    except (EPUBError, OSError, ValueError, KeyError, BadZipFile, ValidationError) as exc:
+        code = exc.code if isinstance(exc, EPUBError) else "INVALID_INPUT"
+        typer.echo(json.dumps({"error": {"code": code, "message": str(exc)}}, ensure_ascii=False))
+        raise typer.Exit(1) from exc
+
+
+@app.command()
+def doctor() -> None:
+    from epubkit.runtime import doctor as detect
+
+    run(detect)
+
+
+@app.command()
+def tools(schema: bool = False) -> None:
+    from epubkit.engine import tool_specs
+
+    run(lambda: tool_specs(schema))
+
+
+@app.command()
+def inspect(source: Path, digest: bool = False) -> None:
+    from epubkit.engine import inspect_book
+
+    run(lambda: inspect_book(source, digest))
+
+
+@app.command()
+def execute(request: Path) -> None:
+    from epubkit.models import EditRequest
+    from epubkit.transaction import execute as apply
+
+    run(lambda: apply(EditRequest.model_validate_json(request.read_bytes())))
+
+
+@app.command()
+def validate(source: Path) -> None:
+    from epubkit.validation import validate as check
+
+    def result() -> dict[str, object]:
+        accepted, report = check(source)
+        return {"accepted": accepted, "report": report}
+
+    run(result)

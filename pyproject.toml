@@ -1,0 +1,27 @@
+[project]
+name = "epubkit"
+version = "0.1.0"
+description = "A native, agent-first EPUB processing toolkit for macOS."
+readme = "README.md"
+requires-python = ">=3.15.2"
+license = "MIT"
+dependencies = [
+    "pydantic", "typer", "lxml", "tinycss2", "cssselect2",
+    "fonttools", "brotli", "pillow",
+]
+
+[project.scripts]
+epubkit = "epubkit.cli:app"
+
+[dependency-groups]
+dev = ["ruff", "ty", "pytest", "hypothesis", "memray"]
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[tool.uv]
+python-preference = "only-managed"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,16 @@
+.python/
+.python-bin/
+.venv/
+.uv-cache/
+.epubkit/
+uv.lock
+.python-version
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+dist/
+build/
+.DS_Store
+*.epub

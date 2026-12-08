@@ -1,0 +1,92 @@
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
+import hashlib
+import stat
+from typing import BinaryIO
+
+from epubkit.models import EPUBError
+
+MIMETYPE = b"application/epub+zip"
+MAX_ENTRIES = 100_000
+MAX_TOTAL_BYTES = 4 * 1024**3
+MAX_XML_BYTES = 32 * 1024**2
+
+
+def digest(stream: BinaryIO) -> str:
+    stream.seek(0)
+    result = hashlib.file_digest(stream, "sha256").hexdigest()
+    stream.seek(0)
+    return result
+
+
+def path_digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return digest(stream)
+
+
+def check_name(name: str) -> None:
+    parts = name.rstrip("/").split("/")
+    if (
+        not name or "\\" in name or "\x00" in name
+        or any(part in ("", ".", "..") for part in parts)
+    ):
+        raise EPUBError("UNSAFE_PATH", f"Unsafe ZIP member: {name}")
+
+
+def check_archive(archive: ZipFile) -> None:
+    infos = archive.infolist()
+    if not infos or len(infos) > MAX_ENTRIES:
+        raise EPUBError("ARCHIVE_LIMIT", "Invalid ZIP member count")
+    names = set()
+    total = 0
+    for info in infos:
+        check_name(info.orig_filename)
+        if info.filename in names or info.orig_filename != info.filename:
+            raise EPUBError("DUPLICATE_MEMBER", "Duplicate or ambiguous ZIP member")
+        names.add(info.filename)
+        total += info.file_size
+        if total > MAX_TOTAL_BYTES:
+            raise EPUBError("ARCHIVE_LIMIT", "Expanded archive exceeds limit")
+        if info.flag_bits & 1 or stat.S_ISLNK(info.external_attr >> 16):
+            raise EPUBError("UNSUPPORTED_ARCHIVE", "Encrypted or linked ZIP member")
+        if info.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
+            raise EPUBError("UNSUPPORTED_ARCHIVE", "Unsupported compression")
+    first = infos[0]
+    if (
+        first.filename != "mimetype" or first.compress_type != ZIP_STORED
+        or first.file_size != len(MIMETYPE) or first.extra
+        or archive.read(first) != MIMETYPE
+    ):
+        raise EPUBError("INVALID_MIMETYPE", "Invalid EPUB mimetype member")
+
+
+def read_xml(archive: ZipFile, name: str) -> bytes:
+    info = archive.getinfo(name)
+    if info.file_size > MAX_XML_BYTES:
+        raise EPUBError("RESOURCE_LIMIT", f"XML exceeds limit: {name}")
+    with archive.open(info) as stream:
+        data = stream.read(MAX_XML_BYTES + 1)
+    if len(data) > MAX_XML_BYTES:
+        raise EPUBError("RESOURCE_LIMIT", f"XML exceeds limit: {name}")
+    return data
+
+
+def write_candidate(archive: ZipFile, candidate: Path, package: str, data: bytes) -> None:
+    from shutil import copyfileobj
+
+    with ZipFile(candidate, "w", allowZip64=True) as output:
+        output.writestr("mimetype", MIMETYPE, compress_type=ZIP_STORED)
+        for item in archive.infolist():
+            if item.filename == "mimetype":
+                continue
+            info = ZipInfo(item.filename, item.date_time)
+            info.compress_type = item.compress_type
+            info.external_attr = item.external_attr
+            info.comment = item.comment
+            info.create_system = item.create_system
+            if item.filename == package:
+                output.writestr(info, data)
+            else:
+                info.file_size = item.file_size
+                with archive.open(item) as source, output.open(info, "w") as target:
+                    copyfileobj(source, target, length=1024 * 1024)
