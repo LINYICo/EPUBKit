@@ -36,3 +36,5 @@ For split/merge, check complete Spine/NAV and original resource digests. Split a
 Use query kind unused with include_digest for candidate raster cleanup. Evaluate cleanup candidates against the user's authorized task, choose specific resources and bind their reported digests. Do not treat incomplete coverage as proof of unused resources.
 
 Agent owns content selection, editorial decisions, resource cleanup and optimization strategy. Determine the operation set from the user's goal and query results; Python executes explicit actions and verifies invariants. Do not ask for routine per-resource confirmation if the user's authorization clearly covers the operation.
+
+Use transaction.prepare for requested review or high-risk changes. Inspect the returned candidate and changes, then use transaction.commit with the exact output, token and manifest_sha256 after approval, or transaction.abort. Prepared candidates have a one-hour approval window; do not claim EPUBCheck validation until commit succeeds.

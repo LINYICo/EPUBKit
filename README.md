@@ -41,3 +41,5 @@ Simple EPUB 3 chapters can also be split at a top-level body boundary or merged 
 Conservative unused raster detection and explicit removal are available with static reference checks.
 
 Agent owns content and resource cleanup choices within the authorized task; the Python engine applies explicit operations and validates publication.
+
+Edit and creation requests support explicit transaction preparation, review, commit and abort through the existing execute command.

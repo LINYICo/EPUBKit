@@ -37,13 +37,13 @@ if TYPE_CHECKING:
 
 def output_path(value: str) -> Path:
     raw = Path(value).absolute()
+    if not raw.parent.is_dir():
+        raise EPUBError("INVALID_OUTPUT", "Output directory does not exist")
     output = raw.parent.resolve(strict=True) / raw.name
     if output.exists() or output.is_symlink():
         raise EPUBError("OUTPUT_CONFLICT", "Output must be a new file")
     if output.suffix.lower() != ".epub":
         raise EPUBError("INVALID_OUTPUT", "Output must have an .epub extension")
-    if not output.parent.is_dir():
-        raise EPUBError("INVALID_OUTPUT", "Output directory does not exist")
 
     return output
 
@@ -61,6 +61,8 @@ def validate_and_publish(
     if path_digest(candidate) != candidate_digest:
         raise EPUBError("STALE_CANDIDATE", "Candidate changed during validation")
     verify_inputs()
+    if path_digest(candidate) != candidate_digest:
+        raise EPUBError("STALE_CANDIDATE", "Candidate changed before publication")
     with candidate.open("rb") as candidate_stream:
         os.fsync(candidate_stream.fileno())
     try:

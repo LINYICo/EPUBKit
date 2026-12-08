@@ -1,0 +1,190 @@
+import json
+from pathlib import Path
+from shutil import which
+from zipfile import ZIP_STORED, ZipFile
+
+import pytest
+from typer.testing import CliRunner
+
+from epubkit.book.archive import path_digest
+from epubkit.cli import app
+from epubkit.engine import inspect_book
+from epubkit.models import (
+    CreateChapter,
+    CreateRequest,
+    EditRequest,
+    EditResult,
+    EPUBError,
+    MetadataReplace,
+    PreviewAction,
+    PreviewInfo,
+    PreviewPrepare,
+)
+from epubkit.preview import action
+from epubkit.tools.publication import create
+from epubkit.transaction import execute
+
+
+def make_plan(tmp_path: Path) -> EditRequest:
+    path = tmp_path / "source.epub"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
+        archive.writestr(
+            "META-INF/container.xml",
+            '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+            '<rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
+        )
+        archive.writestr(
+            "book.opf",
+            '<package xmlns="http://www.idpf.org/2007/opf" '
+            'xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0">'
+            '<metadata><dc:title>Old</dc:title></metadata><manifest/><spine/></package>',
+        )
+    return EditRequest(
+        source=str(path), output=str(tmp_path / "result.epub"), source_sha256=path_digest(path),
+        operations=[MetadataReplace(field="title", expected="Old", value="New")],
+    )
+
+
+def prepared(plan: EditRequest) -> PreviewInfo:
+    result = execute(plan, prepare=True)
+    assert result.changed and not result.validated and result.preview is not None
+    assert not Path(plan.output).exists()
+    assert inspect_book(Path(result.preview.candidate)).metadata["title"] == ["New"]
+    return result.preview
+
+
+def approval(output: str, preview: PreviewInfo, *, abort: bool = False) -> PreviewAction:
+    return PreviewAction(
+        operation="transaction.abort" if abort else "transaction.commit", output=output,
+        token=preview.token, manifest_sha256=preview.manifest_sha256,
+    )
+
+
+def test_commit_same_candidate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    calls = []
+
+    def validate(candidate: Path) -> tuple[bool, dict[str, object]]:
+        calls.append(path_digest(candidate))
+        return True, {"messages": []}
+
+    monkeypatch.setattr("epubkit.transaction.validate", validate)
+    preview = prepared(plan)
+    assert not calls
+    assert path_digest(Path(preview.candidate)) == preview.candidate_sha256
+    result = action(approval(plan.output, preview))
+    assert result.validated and calls == [preview.candidate_sha256]
+    assert path_digest(Path(plan.output)) == preview.candidate_sha256
+    assert path_digest(Path(plan.source)) == plan.source_sha256
+    assert not Path(preview.candidate).parent.exists()
+    with pytest.raises(FileNotFoundError):
+        action(approval(plan.output, preview))
+
+
+def test_abort(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+    result = action(approval(plan.output, preview, abort=True))
+    assert not result.changed and not result.validated
+    assert not Path(plan.output).exists()
+    assert not Path(preview.candidate).parent.exists()
+
+
+def test_stale_manifest(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+    request = approval(plan.output, preview).model_copy(update={"manifest_sha256": "0" * 64})
+    with pytest.raises(EPUBError, match="manifest digest"):
+        action(request)
+    assert Path(preview.candidate).exists()
+    action(approval(plan.output, preview, abort=True))
+
+
+@pytest.mark.parametrize("target", ["source", "candidate"])
+def test_changed_bytes(tmp_path: Path, target: str) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+    path = Path(plan.source if target == "source" else preview.candidate)
+    path.write_bytes(path.read_bytes() + b"changed")
+    with pytest.raises(EPUBError, match="changed after preparation|approved preview"):
+        action(approval(plan.output, preview))
+    assert not Path(plan.output).exists()
+    assert not Path(preview.candidate).parent.exists()
+
+
+def test_expired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+    monkeypatch.setattr("epubkit.preview.time", lambda: preview.expires_at + 1)
+    with pytest.raises(EPUBError, match="expired"):
+        action(approval(plan.output, preview))
+    assert not Path(plan.output).exists()
+    assert not Path(preview.candidate).parent.exists()
+
+
+def test_failed_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (False, {"messages": []}))
+    with pytest.raises(EPUBError, match="did not pass"):
+        action(approval(plan.output, preview))
+    assert not Path(plan.output).exists()
+    assert not Path(preview.candidate).parent.exists()
+
+
+def test_output_collision(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+    output = Path(plan.output)
+    output.write_bytes(b"existing")
+    with pytest.raises(EPUBError, match="new file"):
+        action(approval(plan.output, preview))
+    assert output.read_bytes() == b"existing"
+    assert not Path(preview.candidate).parent.exists()
+
+
+def test_noop_prepare(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    plan.operations = [MetadataReplace(field="title", expected="Old", value="Old")]
+    result = execute(plan, prepare=True)
+    assert result.preview is None and not result.changed
+    assert not list(tmp_path.glob(".epubkit-preview-*"))
+
+
+def create_plan(tmp_path: Path) -> CreateRequest:
+    source = tmp_path / "chapter.txt"
+    source.write_text("Chapter text", encoding="utf-8")
+    return CreateRequest(
+        operation="publication.create", output=str(tmp_path / "new.epub"), title="Book",
+        language="en", chapters=[CreateChapter(
+            title="Chapter", source=str(source), sha256=path_digest(source), format="txt",
+        )],
+    )
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_create_preview_with_epubcheck(tmp_path: Path) -> None:
+    plan = create_plan(tmp_path)
+    result = create(plan, prepare=True)
+    assert result.preview is not None and not result.validated
+    assert not Path(plan.output).exists()
+    committed = action(approval(plan.output, result.preview))
+    assert committed.validated
+    assert path_digest(Path(plan.output)) == result.preview.candidate_sha256
+
+
+def test_cli_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    path = tmp_path / "request.json"
+    path.write_text(PreviewPrepare(operation="transaction.prepare", plan=plan).model_dump_json())
+    runner = CliRunner()
+    response = runner.invoke(app, ["execute", str(path)])
+    assert response.exit_code == 0, response.output
+    result = EditResult.model_validate_json(response.output)
+    assert result.preview is not None
+    path.write_text(approval(plan.output, result.preview).model_dump_json())
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    response = runner.invoke(app, ["execute", str(path)])
+    assert response.exit_code == 0, response.output
+    assert json.loads(response.output)["validated"]
