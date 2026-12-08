@@ -5,7 +5,8 @@ from copy import copy
 from io import BufferedReader, BytesIO
 from pathlib import Path
 from struct import unpack
-from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile, ZipInfo
+from typing import IO
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from epubkit.models import EPUBError
 
@@ -190,7 +191,7 @@ class ArchiveView:
     def infolist(self) -> list[ZipInfo]:
         return list(self.NameToInfo.values())
 
-    def open(self, item: str | ZipInfo) -> ZipExtFile | BytesIO:
+    def open(self, item: str | ZipInfo) -> IO[bytes]:
         name = item if isinstance(item, str) else item.filename
         if name in self.data:
             return BytesIO(self.data[name])

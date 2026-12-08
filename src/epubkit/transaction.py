@@ -110,6 +110,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             deletions: set[str] = set()
             structural = False
             styles: StyleEdits | None = None
+
             def flush() -> None:
                 nonlocal content, styles
                 if content is not None:
@@ -189,6 +190,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         from epubkit.tools.styles import StyleEdits
 
                         styles = StyleEdits(package)
+                    assert styles is not None
                     change = styles.replace(operation)
                     if isinstance(operation, (RuleEdit, DeclarationEdit)):
                         structural = True
@@ -197,6 +199,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 elif isinstance(operation, (TextReplace, NavigationRename, NodeEdit)):
                     if content is None:
                         content = ContentEdits(package)
+                    assert content is not None
                     if isinstance(operation, NavigationRename):
                         from epubkit.tools.navigation import rename
 

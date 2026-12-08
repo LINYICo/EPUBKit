@@ -233,7 +233,7 @@ def test_asset_and_content_single_transaction(tmp_path: Path, monkeypatch: pytes
     resource = "EPUB/styles/extra.css"
     target = node(book, [2, 1, 1])
     output = tmp_path / "batch.epub"
-    operations = [
+    operations: list[Operation] = [
         AssetEdit(operation="resource.add", resource=resource, id="extra", media_type="text/css",
                   source=str(sheet), sha256=path_digest(sheet)),
         NodeEdit(operation="content.node_replace", resource=CHAPTER, path=target.path,
