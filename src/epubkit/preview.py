@@ -107,7 +107,7 @@ def action(request: PreviewAction) -> EditResult:
         ):
             raise EPUBError("INVALID_PREVIEW", "Preview identity differs from request")
         candidate = directory / "candidate.epub"
-        if set(item.name for item in directory.iterdir()) - {"candidate.epub", "manifest.json"}:
+        if {item.name for item in directory.iterdir()} - {"candidate.epub", "manifest.json"}:
             raise EPUBError("INVALID_PREVIEW", "Preview directory contains unexpected files")
         if request.operation == "transaction.abort":
             cleanup(directory)

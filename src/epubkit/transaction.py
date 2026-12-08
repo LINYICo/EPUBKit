@@ -13,6 +13,7 @@ from epubkit.models import (
     ChapterRemove,
     ChapterSplit,
     CoverReplace,
+    DeclarationEdit,
     EditRequest,
     EditResult,
     EPUBError,
@@ -22,8 +23,10 @@ from epubkit.models import (
     MetadataAdd,
     MetadataRemove,
     NavigationRename,
+    NodeEdit,
     ResourceRemove,
     ResourceRename,
+    RuleEdit,
     SpineReorder,
     StyleReplace,
     TextReplace,
@@ -159,7 +162,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     if len(request.operations) != 1:
                         raise EPUBError("UNSUPPORTED_BATCH", "Font subset currently requires its own transaction")
                     change = subset_font(package, operation, overlay)
-                elif isinstance(operation, StyleReplace):
+                elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)):
                     if styles is None:
                         from epubkit.tools.styles import StyleEdits
 
@@ -167,13 +170,16 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     change = styles.replace(operation)
                 elif isinstance(operation, SpineReorder):
                     change = package.reorder(operation)
-                elif isinstance(operation, (TextReplace, NavigationRename)):
+                elif isinstance(operation, (TextReplace, NavigationRename, NodeEdit)):
                     if content is None:
                         content = ContentEdits(package)
                     if isinstance(operation, NavigationRename):
                         from epubkit.tools.navigation import rename
 
                         change = rename(content, operation)
+                    elif isinstance(operation, NodeEdit):
+                        structural = True
+                        change = content.edit_node(operation)
                     else:
                         change = content.replace(operation)
                 else:

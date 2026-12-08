@@ -172,17 +172,44 @@ class ResourceRemove(Contract):
     expected_sha256: SHA256
 
 
+class NodeEdit(Contract):
+    operation: Literal["content.node_add", "content.node_replace", "content.node_remove"]
+    resource: str
+    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)]
+    expected_sha256: SHA256
+    markup: Annotated[str, Field(max_length=100_000)] | None = None
+    position: Annotated[int, Field(ge=0)] | None = None
+
+
+class RuleEdit(Contract):
+    operation: Literal["style.rule_add", "style.rule_replace", "style.rule_remove"]
+    resource: str
+    expected_sha256: SHA256
+    index: Annotated[int, Field(ge=0)]
+    css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
+
+
+class DeclarationEdit(Contract):
+    operation: Literal["style.declaration_add", "style.declaration_remove"]
+    resource: str
+    expected_sha256: SHA256
+    rule: Annotated[int, Field(ge=0)]
+    index: Annotated[int, Field(ge=0)]
+    css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
+
+
 Operation = (
     MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
-    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed | ChapterAdd | ChapterRemove | ChapterSplit | ChapterMerge | ResourceRemove
+    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed | ChapterAdd | ChapterRemove | ChapterSplit | ChapterMerge | ResourceRemove | NodeEdit | RuleEdit | DeclarationEdit
 )
 
 
 class QueryRequest(Contract):
     source: str
-    kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector", "fonts", "unused"] = "content"
+    kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector", "fonts", "unused", "nodes", "rules"] = "content"
     resource: str | None = None
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
+    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)] | None = None
     characters: Annotated[str, Field(max_length=10_000)] | None = None
     text: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     offset: Annotated[int, Field(ge=0)] = 0
@@ -270,6 +297,23 @@ class FontInfo(Contract):
     subset_supported: bool
 
 
+class NodeInfo(Contract):
+    resource: str
+    path: list[int]
+    tag: str
+    sha256: SHA256
+    children: int
+    markup: str | None = None
+
+
+class RuleInfo(Contract):
+    resource: str
+    index: int
+    type: str
+    css: str | None = None
+    stylesheet_sha256: SHA256
+
+
 class TextMatch(Contract):
     target: TextLocation
     slot_sha256: SHA256
@@ -289,6 +333,9 @@ class QueryResult(Contract):
     styles: list[StyleDeclaration] = Field(default_factory=list)
     fonts: list[FontInfo] = Field(default_factory=list)
     selector_matches: list[SelectorMatch] = Field(default_factory=list)
+    nodes: list[NodeInfo] = Field(default_factory=list)
+    rules: list[RuleInfo] = Field(default_factory=list)
+    stylesheet_sha256: SHA256 | None = None
     issues: list[str] = Field(default_factory=list)
     next_offset: int | None = None
 

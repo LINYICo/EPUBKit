@@ -7,6 +7,8 @@ from epubkit.book.package import Package, etree, parse_xml
 from epubkit.models import (
     Change,
     EPUBError,
+    NodeEdit,
+    NodeInfo,
     QueryRequest,
     QueryResult,
     TextLocation,
@@ -77,6 +79,58 @@ def locate(tree: Any, target: TextLocation) -> Any:
     if owner is None or not eligible(owner):
         raise EPUBError("INVALID_TARGET", "Text slot is outside editable XHTML body content")
     return node
+
+
+def node_markup(node: Any) -> str:
+    return etree.tostring(node, encoding="unicode", with_tail=False)
+
+
+def node_sha256(node: Any) -> str:
+    return slot_digest(node_markup(node))
+
+
+def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
+    if request.resource is None:
+        raise EPUBError("INVALID_QUERY", "Node query requires a resource")
+    tree = ContentEdits(package).document(request.resource)
+    parent = locate_element(tree, request.path) if request.path else tree.getroot().find(XHTML + "body")
+    if not eligible(parent):
+        raise EPUBError("INVALID_TARGET", "Expected an editable body node")
+    nodes = [parent] if request.path else [parent, *parent.iterdescendants()]
+    matches = []
+    skipped = 0
+    for node in nodes:
+        if not eligible(node):
+            continue
+        if skipped < request.offset:
+            skipped += 1
+            continue
+        if len(matches) == request.limit:
+            return QueryResult(nodes=matches, next_offset=request.offset + request.limit)
+        markup = node_markup(node)
+        matches.append(NodeInfo(
+            resource=request.resource, path=element_path(node), tag=node.tag,
+            sha256=slot_digest(markup), children=len(node),
+            markup=markup if len(markup) <= 100_000 else None,
+        ))
+    return QueryResult(nodes=matches)
+
+
+def parse_fragment(markup: str) -> Any:
+    tree = parse_xml(markup.encode("utf-8"))
+    root = tree.getroot()
+    if root.getprevious() is not None or root.getnext() is not None:
+        raise EPUBError("INVALID_NODE", "Expected one XHTML element")
+    for node in root.iter():
+        if not isinstance(node.tag, str):
+            if isinstance(node, etree._Comment):
+                continue
+            raise EPUBError("INVALID_NODE", "Unsupported fragment node")
+        if not node.tag.startswith(XHTML) or node.tag[len(XHTML):] in EXCLUDED | {"html", "head", "body", "iframe", "object", "embed", "base"}:
+            raise EPUBError("INVALID_NODE", "Unsupported fragment element")
+        if any(key.rsplit("}", 1)[-1].lower().startswith("on") for key in node.attrib):
+            raise EPUBError("INVALID_NODE", "Event handlers are unsupported")
+    return root
 
 
 def query_content(package: Package, request: QueryRequest) -> QueryResult:
@@ -150,6 +204,52 @@ class ContentEdits:
         return Change(
             field="content.text", before=operation.expected, after=operation.value,
             resource=resource, target=operation.target, offset=operation.offset,
+        )
+
+    def edit_node(self, operation: NodeEdit) -> Change | None:
+        tree = self.document(operation.resource)
+        node = locate_element(tree, operation.path)
+        if not eligible(node) or node_sha256(node) != operation.expected_sha256:
+            raise EPUBError("STALE_TARGET", "Node is ineligible or digest differs")
+        before = node_markup(node)
+        parent = node.getparent()
+        if operation.operation == "content.node_add":
+            if operation.markup is None or operation.position is None or operation.position > len(node):
+                raise EPUBError("INVALID_NODE", "Insertion requires markup and child position")
+            fragment = parse_fragment(operation.markup)
+            node.insert(operation.position, fragment)
+            after = node_markup(node)
+        else:
+            if node.tag == XHTML + "body" or operation.position is not None:
+                raise EPUBError("INVALID_NODE", "Cannot replace or remove body or specify position")
+            if operation.operation == "content.node_replace":
+                if operation.markup is None:
+                    raise EPUBError("INVALID_NODE", "Replacement requires markup")
+                fragment = parse_fragment(operation.markup)
+                fragment.tail = node.tail
+                parent.replace(node, fragment)
+                after = node_markup(fragment)
+            else:
+                if operation.markup is not None:
+                    raise EPUBError("INVALID_NODE", "Removal cannot specify markup")
+                previous = node.getprevious()
+                if node.tail:
+                    if previous is None:
+                        parent.text = (parent.text or "") + node.tail
+                    else:
+                        previous.tail = (previous.tail or "") + node.tail
+                parent.remove(node)
+                after = None
+        ids = tree.xpath("//@id | //@xml:id")
+        if len(ids) != len(set(ids)):
+            raise EPUBError("DUPLICATE_ID", "Node edit introduces duplicate IDs")
+        if before == after:
+            return None
+        self.dirty.add(operation.resource)
+        return Change(
+            field=operation.operation, before=slot_digest(before),
+            after=slot_digest(after) if after is not None else None,
+            resource=operation.resource, path=operation.path,
         )
 
     def flush(self, overlay: dict[str, bytes]) -> None:

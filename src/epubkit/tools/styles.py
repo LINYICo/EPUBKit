@@ -6,14 +6,17 @@ from epubkit.book.archive import read_xml
 from epubkit.book.package import Package
 from epubkit.models import (
     Change,
+    DeclarationEdit,
     EPUBError,
     QueryRequest,
     QueryResult,
+    RuleEdit,
+    RuleInfo,
     SelectorMatch,
     StyleDeclaration,
     StyleReplace,
 )
-from epubkit.tools.content import element_path, read_document
+from epubkit.tools.content import element_path, read_document, slot_digest
 
 css: Any = import_module("tinycss2")
 selectors: Any = import_module("cssselect2")
@@ -50,6 +53,7 @@ class Stylesheet:
         self.bom = data.startswith(b"\xef\xbb\xbf")
         self.declarations: dict[int, list[Any]] = {}
         self.dirty: set[int] = set()
+        self.structure_dirty = False
 
     def declarations_for(self, index: int) -> list[Any]:
         if index not in self.declarations:
@@ -116,11 +120,84 @@ class Stylesheet:
             resource=self.resource, rule=operation.rule, declaration=operation.declaration,
         )
 
-    def serialize(self) -> bytes:
+    def snapshot(self) -> str:
+        self.synchronize()
+        return slot_digest(css.serialize(self.rules))
+
+    def edit(self, operation: RuleEdit | DeclarationEdit) -> Change | None:
+        if self.encoding != "utf-8" or any(rule.type == "error" for rule in self.rules):
+            raise EPUBError("INVALID_CSS", "Expected valid UTF-8 stylesheet")
+        before = self.snapshot()
+        if before != operation.expected_sha256:
+            raise EPUBError("STALE_TARGET", "Stylesheet snapshot differs")
+        if isinstance(operation, RuleEdit):
+            index = operation.index
+            if operation.operation == "style.rule_add":
+                if index > len(self.rules) or operation.css is None:
+                    raise EPUBError("INVALID_CSS", "Invalid rule insertion")
+                new = css.parse_one_rule(operation.css)
+                if new.type != "qualified-rule":
+                    raise EPUBError("UNSUPPORTED_CSS", "Expected a qualified rule")
+                self.rules.insert(index, new)
+            else:
+                if index >= len(self.rules) or self.rules[index].type != "qualified-rule":
+                    raise EPUBError("INVALID_CSS", "Expected existing qualified rule")
+                if operation.operation == "style.rule_remove":
+                    if operation.css is not None:
+                        raise EPUBError("INVALID_CSS", "Removal cannot supply CSS")
+                    self.rules.pop(index)
+                else:
+                    if operation.css is None:
+                        raise EPUBError("INVALID_CSS", "Replacement requires CSS")
+                    new = css.parse_one_rule(operation.css)
+                    if new.type != "qualified-rule":
+                        raise EPUBError("UNSUPPORTED_CSS", "Expected a qualified rule")
+                    self.rules[index] = new
+            if operation.operation != "style.rule_remove":
+                rule = self.rules[index]
+                declarations = css.parse_declaration_list(rule.content)
+                if not css.serialize(rule.prelude).strip() or any(
+                    item.type not in {"declaration", "comment", "whitespace"}
+                    or (item.type == "declaration" and not valid_tokens(item.value))
+                    for item in declarations
+                ):
+                    raise EPUBError("INVALID_CSS", "Expected a simple declaration rule")
+        else:
+            if operation.rule >= len(self.rules) or self.rules[operation.rule].type != "qualified-rule":
+                raise EPUBError("INVALID_CSS", "Expected existing qualified rule")
+            declarations = self.declarations_for(operation.rule)
+            if any(item.type not in {"declaration", "comment", "whitespace"} for item in declarations):
+                raise EPUBError("INVALID_CSS", "Unsupported declaration list")
+            if operation.operation == "style.declaration_add":
+                if operation.css is None or operation.index > len(declarations):
+                    raise EPUBError("INVALID_CSS", "Invalid declaration insertion")
+                new = css.parse_one_declaration(operation.css)
+                if new.type != "declaration" or not valid_tokens(new.value):
+                    raise EPUBError("INVALID_CSS", "Expected one declaration")
+                declarations.insert(operation.index, new)
+            else:
+                if operation.css is not None or operation.index >= len(declarations) or declarations[operation.index].type != "declaration":
+                    raise EPUBError("INVALID_CSS", "Expected existing declaration")
+                declarations.pop(operation.index)
+            self.dirty.add(operation.rule)
+        after = self.snapshot()
+        if before == after:
+            return None
+        self.structure_dirty = True
+        return Change(field=operation.operation, before=before, after=after, resource=self.resource)
+
+    def synchronize(self) -> None:
         for index in self.dirty:
             self.rules[index].content = css.parse_component_value_list(
                 css.serialize(self.declarations[index]),
             )
+        if self.dirty:
+            self.structure_dirty = True
+        self.dirty.clear()
+        self.declarations.clear()
+
+    def serialize(self) -> bytes:
+        self.synchronize()
         prefix = b"\xef\xbb\xbf" if self.bom else b""
         return prefix + css.serialize(self.rules).encode("utf-8")
 
@@ -131,16 +208,19 @@ class StyleEdits:
         self.paths = stylesheet_paths(package)
         self.sheets: dict[str, Stylesheet] = {}
 
-    def replace(self, operation: StyleReplace) -> Change | None:
+    def replace(self, operation: StyleReplace | RuleEdit | DeclarationEdit) -> Change | None:
         if operation.resource not in self.paths:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared stylesheet")
         if operation.resource not in self.sheets:
             self.sheets[operation.resource] = Stylesheet(self.package, operation.resource)
-        return self.sheets[operation.resource].replace(operation)
+        sheet = self.sheets[operation.resource]
+        if isinstance(operation, StyleReplace):
+            return sheet.replace(operation)
+        return sheet.edit(operation)
 
     def flush(self, overlay: dict[str, bytes]) -> None:
         for resource, sheet in self.sheets.items():
-            if sheet.dirty:
+            if sheet.dirty or sheet.structure_dirty:
                 overlay[resource] = sheet.serialize()
 
 
@@ -202,3 +282,23 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
                 id=node.get("id"), classes=node.get("class", "").split(),
             ))
     return QueryResult(selector_matches=matches)
+
+
+def query_rules(package: Package, request: QueryRequest) -> QueryResult:
+    if request.resource is None or request.resource not in stylesheet_paths(package):
+        raise EPUBError("INVALID_QUERY", "Rule query requires a declared stylesheet")
+    sheet = Stylesheet(package, request.resource)
+    checksum = sheet.snapshot()
+    end = request.offset + request.limit
+    rows = []
+    for index in range(request.offset, min(end, len(sheet.rules))):
+        rule = sheet.rules[index]
+        if rule.type == "error":
+            continue
+        text = css.serialize([rule])
+        rows.append(RuleInfo(
+            resource=request.resource, index=index, type=rule.type,
+            css=text if len(text) <= 100_000 else None, stylesheet_sha256=checksum,
+        ))
+    return QueryResult(rules=rows, stylesheet_sha256=checksum,
+                       next_offset=end if end < len(sheet.rules) else None)

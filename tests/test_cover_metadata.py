@@ -179,6 +179,9 @@ def test_cli_tools_contract() -> None:
         "metadata.replace", "metadata.add", "metadata.remove", "cover.replace", "content.replace_text",
         "spine.reorder", "navigation.rename", "resource.rename", "style.replace", "font.subset", "font.replace", "font.embed",
         "chapter.add", "chapter.remove", "chapter.split", "chapter.merge", "resource.remove_unused",
+        "content.node_add", "content.node_replace", "content.node_remove",
+        "style.rule_add", "style.rule_replace", "style.rule_remove",
+        "style.declaration_add", "style.declaration_remove",
     }
     assert "request_schema" in payload
 

@@ -37,6 +37,8 @@ def query_book(request: QueryRequest) -> QueryResult:
         with ZipFile(stream) as archive:
             check_archive(archive)
             package = Package(archive)
+            if request.path is not None and request.kind != "nodes":
+                raise EPUBError("INVALID_QUERY", "Path is only supported by node queries")
             if request.characters is not None and request.kind != "fonts":
                 raise EPUBError("INVALID_QUERY", "Characters are only supported by font queries")
             if request.selector is not None and request.kind not in {"styles", "selector"}:
@@ -75,6 +77,14 @@ def query_book(request: QueryRequest) -> QueryResult:
                     from epubkit.tools.styles import query_selector, query_styles
 
                     result = query_styles(package, request) if request.kind == "styles" else query_selector(package, request)
+                elif request.kind == "nodes":
+                    from epubkit.tools.content import query_nodes
+
+                    result = query_nodes(package, request)
+                elif request.kind == "rules":
+                    from epubkit.tools.styles import query_rules
+
+                    result = query_rules(package, request)
                 elif request.kind == "fonts":
                     from epubkit.tools.fonts import query_fonts
 
@@ -121,7 +131,7 @@ def query_book(request: QueryRequest) -> QueryResult:
 
 def tool_specs(schema: bool) -> dict[str, object]:
     result: dict[str, object] = {
-        "operations": [get_args(model.model_fields["operation"].annotation)[0] for model in get_args(Operation)],
+        "operations": [tag for model in get_args(Operation) for tag in get_args(model.model_fields["operation"].annotation)],
         "implemented_fields": list(get_args(MetadataField)),
         "publication_operations": ["publication.create"],
         "transaction_operations": ["transaction.prepare", "transaction.commit", "transaction.abort"],
