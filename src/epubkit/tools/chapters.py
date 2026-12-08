@@ -37,7 +37,11 @@ def flat_navigation(package: Package, expected: list[str]) -> tuple[Any, Any, st
         raise EPUBError("STALE_TARGET", "Spine order differs from expectation")
     if len(set(expected)) != len(expected) or any(not entry.linear or entry.properties for entry in order):
         raise EPUBError("UNSUPPORTED_SPINE", "Expected unique linear spine entries without properties")
-    if set(spine.attrib) or any(node.tag != OPF + "itemref" or set(node.attrib) - {"idref", "linear"} for node in spine):
+    if (spine.text or "").strip() or set(spine.attrib) or any(
+        node.tag != OPF + "itemref" or set(node.attrib) - {"idref", "linear"}
+        or len(node) or (node.text or "").strip() or (node.tail or "").strip()
+        for node in spine
+    ):
         raise EPUBError("UNSUPPORTED_SPINE", "Complex spine structure is unsupported")
     navs = navigation_resources(package)
     if len(navs) != 1 or next(iter(navs.values())) != "nav":
@@ -78,6 +82,8 @@ def add_chapter(
     check_references(package)
     if operation.position > len(spine) or not operation.resource.endswith(".xhtml"):
         raise EPUBError("INVALID_TARGET", "Invalid chapter position or extension")
+    if any(name.casefold() == operation.resource.casefold() for name in package.archive.NameToInfo):
+        raise EPUBError("OUTPUT_CONFLICT", "Chapter path conflicts with archive")
     if not operation.title.strip() or not operation.language.strip():
         raise EPUBError("INVALID_METADATA", "Chapter title and language must not be blank")
     source, data = read_input(operation.source, operation.sha256, MAX_XML_BYTES, "Chapter")
