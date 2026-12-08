@@ -376,9 +376,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 from epubkit.tools.upgrade import upgrade
 
                 flush()
-                migration = upgrade(package, additions)
-                if migration is not None:
-                    changes.append(migration)
+                changes.extend(upgrade(package, additions, overlay))
                 flush()
             if not changes:
                 verify_source()

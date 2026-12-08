@@ -47,3 +47,6 @@ No release tag has been created. Known limitations are documented in references/
 
 - EPUB 2 retained only as a migration input; writes target EPUB 3.3 (OPF 3.0). Added guarded NCX-to-NAV and selected metadata migration. Strict candidate validation required for upgrade. Empty edit list supports migration-only requests.
 - Reuse hardened XML parser within a reference scan and defer CLI model imports until command execution. Performance impact requires same-environment measurement.
+
+- Canonical mimetype recovery for safely readable archives; automatic EPUB 2 migration with recognized XHTML DOCTYPE normalization, XPath node selection, independent acceptance properties, and verified Ruff formatting baseline.
+- Same Linux runner profile recorded CLI help median 252.31 to 133.20 ms, Memray peak 18.833 to 15.240 MB. See benchmark caveats.

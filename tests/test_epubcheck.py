@@ -10,6 +10,8 @@ from epubkit.engine import inspect_book, query_book
 from epubkit.models import (
     CoverReplace,
     EditRequest,
+    EditResult,
+    EPUBError,
     MetadataAdd,
     MetadataRemove,
     MetadataReplace,
@@ -19,6 +21,13 @@ from epubkit.models import (
 )
 from epubkit.transaction import execute
 from epubkit.validation import validate
+
+
+def execute_checked(request: EditRequest) -> EditResult:
+    try:
+        return execute(request)
+    except EPUBError as exc:
+        pytest.fail(f"{exc}: {exc.details}")
 
 
 @pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
@@ -70,7 +79,7 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
     entry = query_book(QueryRequest(source=str(source), kind="navigation")).navigation[
         0
     ]
-    result = execute(
+    result = execute_checked(
         EditRequest(
             source=str(source),
             output=str(output),
@@ -176,7 +185,7 @@ def test_epub2_cover_with_real_validator(tmp_path: Path) -> None:
     entry = query_book(QueryRequest(source=str(source), kind="navigation")).navigation[
         0
     ]
-    result = execute(
+    result = execute_checked(
         EditRequest(
             source=str(source),
             output=str(output),
@@ -207,5 +216,10 @@ def test_epub2_cover_with_real_validator(tmp_path: Path) -> None:
         assert b"New chapter" in archive.read("OPS/epubkit-nav.xhtml")
         assert b"cover-image" in archive.read("OPS/book.opf")
         assert b"New chapter" in archive.read("OPS/toc.ncx")
-        assert archive.read("OPS/chapter.xhtml") == chapter.encode()
+        upgraded_chapter = archive.read("OPS/chapter.xhtml")
+        assert b"<!DOCTYPE html>" in upgraded_chapter
+        assert b"DTD XHTML" not in upgraded_chapter
+        assert b'lang="en"' in upgraded_chapter
+        assert b'src="cover.png"' in upgraded_chapter
+        assert b"<h1>Chapter</h1>" in upgraded_chapter
         assert archive.read("OPS/cover.png") == replacement_cover.read_bytes()

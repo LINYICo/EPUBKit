@@ -3,10 +3,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
-from epubkit.book.package import DC, OPF, Package, etree, parse_xml
+from epubkit.book.package import DC, OPF, Package, etree, parse_xml, xml_parser
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
-from epubkit.tools.content import XHTML
+from epubkit.tools.content import XHTML, read_document
 from epubkit.tools.navigation import EPUB_TYPE, NCX
 
 XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
@@ -190,9 +190,52 @@ def migrate_metadata(package: Package) -> None:
         etree.SubElement(package.metadata, OPF + "meta", property="dcterms:modified")
 
 
-def upgrade(package: Package, additions: dict[str, bytes]) -> Change | None:
+def normalize_xhtml(package: Package, overlay: dict[str, bytes]) -> list[Change]:
+    parser = xml_parser()
+    changes = []
+    total = 0
+    for document in package.documents():
+        resource = document.resource
+        total += package.archive.getinfo(resource).file_size
+        require(total <= 128 * 1024**2, "Legacy XHTML exceeds migration scan limit")
+        tree = read_document(package, resource, parser)
+        info = tree.docinfo
+        root = tree.getroot()
+        old_doctype = info.doctype
+        language = root.get(XML_LANG)
+        html_language = root.get("lang")
+        require(
+            language is None or html_language is None or language == html_language,
+            f"Conflicting language attributes in {resource}",
+        )
+        if not (info.public_id or info.system_url):
+            continue
+        if language is not None and html_language is None:
+            root.set("lang", language)
+        if html_language is not None and language is None:
+            root.set(XML_LANG, html_language)
+        info.clear()
+        data = etree.tostring(
+            tree, encoding="UTF-8", xml_declaration=True, doctype="<!DOCTYPE html>"
+        )
+        require(len(data) <= MAX_XML_BYTES, "Migrated XHTML exceeds XML limit")
+        overlay[resource] = data
+        changes.append(
+            Change(
+                field="publication.xhtml_doctype",
+                before=old_doctype,
+                after="<!DOCTYPE html>",
+                resource=resource,
+            )
+        )
+    return changes
+
+
+def upgrade(
+    package: Package, additions: dict[str, bytes], overlay: dict[str, bytes]
+) -> list[Change]:
     if package.version == "3.0":
-        return None
+        return []
     require(not package.protected, "Protected legacy publication")
     require(not package.tree.xpath("//@xml:base"), "Legacy package uses xml:base")
     require(
@@ -224,6 +267,7 @@ def upgrade(package: Package, additions: dict[str, bytes]) -> Change | None:
         not tree.getroot().findall(NCX + "navList"),
         "Custom NCX navigation lists require explicit migration",
     )
+    changes = normalize_xhtml(package, overlay)
     migrate_metadata(package)
     directory = posixpath.dirname(source)
     index = 1
@@ -318,9 +362,12 @@ def upgrade(package: Package, additions: dict[str, bytes]) -> Change | None:
     package.tree.getroot().set("version", "3.0")
     package.version = "3.0"
     package.dirty = True
-    return Change(
-        field="publication.upgrade",
-        before="EPUB 2",
-        after="EPUB 3.3",
-        resource=destination,
+    changes.append(
+        Change(
+            field="publication.upgrade",
+            before="EPUB 2",
+            after="EPUB 3.3",
+            resource=destination,
+        )
     )
+    return changes
