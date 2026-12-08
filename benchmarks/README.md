@@ -1,0 +1,38 @@
+# Performance and compatibility benchmarks
+
+## Synthetic baseline
+
+Run in the verified environment:
+
+    .venv/bin/python -m memray run -o /tmp/epubkit-profile.bin benchmarks/profile.py
+    .venv/bin/python -m memray stats /tmp/epubkit-profile.bin
+
+Use a fresh output path. Workload: 50 chapters, 1,001 paragraphs per chapter, highly compressible synthetic text, seven repetitions per query, one validated metadata edit. The profile includes imports and fixture generation. The first-page content query is not a full text scan. Memray allocation peaks exclude the external JVM; timings vary by runner.
+
+| Metric | Baseline | Optimized |
+| --- | ---: | ---: |
+| Cumulative allocations | 1,943 MB | 240.347 MB |
+| Peak allocated memory | 48.271 MB | 15.073 MB |
+| Largest allocation | 33.554 MB | 1.049 MB |
+| Inspect median / p95 | 2.22 / 3.81 ms | 3.75 / 4.16 ms |
+| Content median / p95 | 6.74 / 7.59 ms | 4.11 / 12.94 ms |
+| References median / p95 | 185.62 / 239.22 ms | 122.99 / 158.56 ms |
+| One validated edit | 6.95 s | 3.29 s |
+
+Baseline: [CI 48058953921](https://github.com/LINYICo/EPUBKit/actions/runs/48058953921), commit 9e6ca0a. Optimized: [CI 48064468488](https://github.com/LINYICo/EPUBKit/actions/runs/48064468488), commit 6e6abc5. Both used macOS ARM64, Python 3.15.2 and Memray 1.21.0. Cumulative allocations fell approximately 87.6% and peak allocations 68.8%. Separate runner timings are observational, not controlled causal estimates; content p95 and inspect median increased.
+
+## Real publications
+
+The independent Real EPUB benchmarks workflow downloads two public-domain Project Gutenberg editions, without committing the books:
+
+- [eBook 10](https://www.gutenberg.org/ebooks/10): long text, EPUB 3.
+- [eBook 56588](https://www.gutenberg.org/ebooks/56588): illustrated book, approximately 13.3 MB according to the source catalog.
+
+For an existing local EPUB:
+
+    .venv/bin/python -m memray run -o /tmp/real-book.bin benchmarks/real_book.py /path/to/book.epub
+    .venv/bin/python -m memray stats /tmp/real-book.bin
+
+The JSON report includes actual SHA-256, archive and expanded size, entry count, OPF version, median/p95 query timings, static coverage issues, baseline EPUBCheck acceptance, conditional metadata edit and process peak RSS. An invalid, protected or ambiguous-title source skips editing. Unsupported operations are recorded as failures; a successful benchmark process alone does not mean every operation succeeded. Source files are preserved. Downloads may change, so compare matching hashes and versions. Do not redistribute books or modified copies without checking applicable rights.
+
+Real-book results are pending the first workflow's actual logs.

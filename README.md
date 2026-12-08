@@ -1,47 +1,46 @@
 # EPUBKit
 
-A native, agent-first EPUB processing toolkit for macOS.
+An agent-first EPUB processing toolkit for macOS. The Agent decides what to change; the Python engine provides precise queries, explicit atomic operations, precondition checks and EPUBCheck validation.
 
-The initial development slice implements EPUB inspection and exact metadata add, replace and remove, declared raster cover replacement, and scoped XHTML search and exact text replacement, manifest inventory, Spine reading order and NAV/NCX label editing, static reference inspection and guarded raster resource relocation with transaction-based publication and official EPUBCheck validation. Additional planned functions are not yet implemented.
+## Capabilities
+
+| Area | Supported scope |
+| --- | --- |
+| Inspection | EPUB 2/3 single-rootfile packages, metadata, cover, manifest, Spine, NAV/NCX, static references |
+| Metadata and cover | Supported Dublin Core field add/replace/remove; existing declared raster cover replacement |
+| Content | Literal XHTML text search/replacement, editable body subtree CRUD |
+| Structure | Spine permutation, plain NAV/NCX label edits; simple flat EPUB 3 chapter add/remove/split/merge |
+| CSS | Static selector matching, external UTF-8 top-level qualified rule and declaration CRUD |
+| Fonts | Single-face inspection, Unicode coverage, conservative TrueType subsetting, same-format replacement, EPUB 3 embedding and supported wrapper conversion |
+| Resources | Bounded byte reads, image/CSS asset CRUD, guarded raster relocation and unused raster candidates |
+| Creation | Reflowable EPUB 3 from UTF-8 TXT, static HTML/XHTML, explicit images and CSS, optional cover |
+| Transactions | Ordered compatible edits, standalone structural/resource operations, prepare/commit/abort |
 
 ## Install
 
-Read [environment setup](references/environment.md). Use project-local uv and the latest stable compatible Python and dependencies. Homebrew manages uv, EPUBCheck and OpenJDK.
+Read [environment setup](references/environment.md). Use project-local uv, the latest stable compatible Python and dependencies, and Homebrew-managed uv, EPUBCheck and Java. Do not change the environment without authorization.
 
-## Usage
+## Use
 
-Read [SKILL.md](SKILL.md) and the [tool reference](references/tools.md).
+Read [SKILL.md](SKILL.md) and [the tool reference](references/tools.md). Discover the current schemas instead of guessing parameters.
 
-    .venv/bin/epubkit doctor
-    .venv/bin/epubkit inspect book.epub --digest
+    .venv/bin/epubkit doctor --smoke
     .venv/bin/epubkit tools --schema
+    .venv/bin/epubkit inspect book.epub --digest
+    .venv/bin/epubkit query request.json
+    .venv/bin/epubkit execute plan.json
+    .venv/bin/epubkit validate book.epub
 
-## Development
+The engine preserves original inputs, checks the requested preconditions, and validates modified candidates before publishing to a distinct new path. Prepare returns an unpublished, unvalidated candidate for review. Commit validates the approved bytes before publication. No default typography, automatic editorial cleanup or arbitrary content selection is imposed.
 
-See [AGENTS.md](AGENTS.md). Run Ruff, ty, pytest and Hypothesis from the verified project environment. Use Memray for profiling. Tests cover metadata and cover transactions, URI handling, input validation, source preservation and real EPUBCheck validation on macOS CI.
+## Limits
+
+Complex navigation surgery, general anchor migration, nested/inline CSS CRUD, computed styles, arbitrary resource types, fixed-layout creation, signed/encrypted book editing, and complete font-format/variable-font support are outside the current supported scope. Static reference checks can refuse otherwise valid complex books. EPUBCheck does not guarantee reader rendering. See the [tool reference](references/tools.md) for precise restrictions.
+
+## Development and validation
+
+See [AGENTS.md](AGENTS.md), [CHANGELOG.md](CHANGELOG.md), [environment setup](references/environment.md) and [benchmark notes](benchmarks/README.md). Run Ruff, ty and pytest in the verified environment; use the existing Hypothesis and Memray development tools as needed. CI runs on macOS and includes actual EPUBCheck integration tests. Benchmark results are measurements, not universal performance guarantees.
 
 ## License
 
-MIT.
-
-CSS tooling includes static selector queries and exact edits to existing external stylesheet declarations.
-
-Font tooling includes single-face font inspection, character coverage and conservative opt-in subsetting.
-
-Font replacement and EPUB 3 embedding support explicit font files, digest and permission checks, and optional webfont wrapper conversion.
-
-New EPUB 3 publications can be built from ordered UTF-8 text and static XHTML chapters via the execute command.
-
-Creation supports conservative static HTML conversion, explicitly imported raster images and CSS, and optional cover pages.
-
-Chapter structure operations support insertion and guarded deletion in simple EPUB 3 publications.
-
-Simple EPUB 3 chapters can also be split at a top-level body boundary or merged with the adjacent compatible chapter.
-
-Conservative unused raster detection and explicit removal are available with static reference checks.
-
-Agent owns content and resource cleanup choices within the authorized task; the Python engine applies explicit operations and validates publication.
-
-Edit and creation requests support explicit transaction preparation, review, commit and abort through the existing execute command.
-
-XHTML body subtree CRUD, external stylesheet rule/declaration CRUD, bounded resource byte queries and explicit image/CSS asset CRUD are available. Runtime doctor --smoke and a synthetic Memray profile are included in CI.
+MIT. Third-party dependencies and test publications retain their own licenses.

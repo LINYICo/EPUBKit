@@ -1,9 +1,10 @@
 # Implemented commands
 
-- `epubkit doctor`: report environment.
+- `epubkit doctor --smoke`: report environment and optionally run a real creation/query/validation smoke test.
 - `epubkit tools --schema`: list implemented operations and their request schema.
 - `epubkit inspect BOOK --digest --cover-digest`: inspect metadata, declared cover and source/cover SHA-256. Omit digest flags for lightweight reads.
-- `epubkit execute REQUEST.json`: apply ordered operations, validate once, publish to a new path.
+- `epubkit query REQUEST.json`: execute a bounded read-only query.
+- `epubkit execute REQUEST.json`: apply ordered compatible edits, create a publication, or prepare/commit/abort a transaction.
 - `epubkit validate BOOK`: official EPUBCheck report.
 
 ## Edit operations
@@ -44,7 +45,7 @@ Reference scans retain only the requested page; rename scans retain the incoming
 
 ## CSS queries and exact declaration edits
 
-Use query kind styles, with optional stylesheet resource and exact selector text filter, to enumerate declarations in top-level qualified rules. Rule and declaration positions are zero-based token-list indices; comments and whitespace occupy positions. The result includes property, serialized value and important flag. Use style.replace with resource, rule, selector, declaration, property, expected, expected_important, value and important. Only existing declarations in UTF-8 external stylesheets are editable; nested or malformed rules are rejected. Changes to values are syntax checked, not validated as a complete CSS property grammar. No typography defaults are applied.
+Use query kind styles, with optional stylesheet resource and exact selector text filter, to enumerate declarations in top-level qualified rules. Rule and declaration positions are zero-based token-list indices; comments and whitespace occupy positions. The result includes property, serialized value and important flag. Use style.replace with resource, rule, selector, declaration, property, expected, expected_important, value and important. The exact replacement operation edits existing declarations in UTF-8 external stylesheets; nested or malformed rules are rejected. Changes to values are syntax checked, not validated as a complete CSS property grammar. No typography defaults are applied.
 
 Query kind selector requires selector and accepts an optional XHTML resource. It matches actual XML elements using cssselect2, with XHTML default namespace and h/svg prefixes. It is a static DOM query, not cascade or rendering analysis; dynamic states are not evaluated. Pseudo-elements are rejected. Both queries paginate. Multiple CSS operations share one parsed stylesheet and serialize only dirty resources on publication.
 

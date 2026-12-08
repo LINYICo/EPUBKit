@@ -1,0 +1,37 @@
+# Changelog
+
+## Unreleased — 0.1.0 development
+
+### Added
+
+- Six-command CLI with JSON contracts and environment diagnostics.
+- EPUB 2/3 metadata, cover, content and navigation queries and edits.
+- EPUB 3 publication creation from text, static HTML/XHTML, raster images and CSS.
+- Simple chapter structural operations, static references, explicit resource and CSS CRUD.
+- Font inspection, coverage, conservative subsetting, replacement and embedding.
+- Prepared publication transactions with digest-bound approval, abort and expiry.
+- Real EPUBCheck integration tests, macOS runtime smoke test and Memray synthetic/real-publication benchmarks.
+
+### Changed
+
+- Agent owns editorial, cleanup and optimization decisions; Python executes explicit operations and verifies invariants.
+- Unified regular-file input reads, sized to actual input length instead of maximum allocation.
+- Shared chapter merge reference scan and deduplicated input fingerprints; reused native DOM and CSS parsing where safe.
+- Reduced redundant candidate hashing and node serialization.
+- Consolidated documentation and made static checks run before long integration jobs.
+
+### Security
+
+- Bounded archive entries, expanded size, XML/CSS/input/request/report reads, reference counts and CSS nesting.
+- Reject unsafe ZIP paths, special members, malformed mimetype local headers, unsupported DTDs/entities, duplicate IDs and protected edits.
+- Preserve source and no-overwrite publication; verify inputs and candidate digests, including symlink retargeting and output races.
+- Conservative static coverage and validator severity handling; known unsupported structures fail rather than being silently rewritten.
+
+### Verification
+
+- Baseline CI 48058953921: 152 tests, Ruff, ty, smoke and Memray passed.
+- CI 48064468488: 166 tests and smoke/Memray passed; Ruff reported two import-format errors, corrected in f5e2ab8. The subsequent complete CI is tracked on GitHub Actions.
+- Synthetic baseline cumulative allocations 1.943 GB, peak 48.271 MB; after optimization 240.347 MB and 15.073 MB. See benchmarks/README.md for scope and caveats.
+- Real-publication benchmark workflow introduced; do not infer sample compatibility or release readiness until its actual results are recorded.
+
+No release tag has been created. Known limitations are documented in references/tools.md.
