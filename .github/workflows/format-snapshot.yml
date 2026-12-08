@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   snapshot:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.python
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: brew install uv
+      - uses: astral-sh/setup-uv@v7
       - run: uv python install && uv sync --upgrade
       - name: Produce formatted sources
         run: |
