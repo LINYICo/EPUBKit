@@ -34,33 +34,51 @@ def publication(tmp_path: Path, linked: bool = False, unused: bool = False) -> P
     first = tmp_path / "first.xhtml"
     first.write_text(
         '<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">'
-        '<head><title>First</title></head><body><p>First</p>'
+        "<head><title>First</title></head><body><p>First</p>"
         '<p><img src="../images/art.png" alt="Art"/></p>'
         + ('<p><a href="second.xhtml">Second</a></p>' if linked else "")
-        + '</body></html>', encoding="utf-8",
+        + "</body></html>",
+        encoding="utf-8",
     )
     second = tmp_path / "second.xhtml"
     second.write_text(
         '<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">'
-        '<head><title>Second</title></head><body><p>Second</p>'
-        '<p><img src="../images/art.png" alt="Art"/></p></body></html>', encoding="utf-8",
+        "<head><title>Second</title></head><body><p>Second</p>"
+        '<p><img src="../images/art.png" alt="Art"/></p></body></html>',
+        encoding="utf-8",
     )
     image = tmp_path / "art.png"
     with Image.new("RGB", (20, 20), "blue") as picture:
         picture.save(image)
-    images = [CreateImage(source=str(image), sha256=path_digest(image), filename=image.name)]
+    images = [
+        CreateImage(source=str(image), sha256=path_digest(image), filename=image.name)
+    ]
     if unused:
-        images.append(CreateImage(source=str(image), sha256=path_digest(image), filename="unused.png"))
+        images.append(
+            CreateImage(
+                source=str(image), sha256=path_digest(image), filename="unused.png"
+            )
+        )
     output = tmp_path / "book.epub"
-    create(CreateRequest(
-        operation="publication.create", output=str(output), title="Book", language="en",
-        chapters=[
-            CreateChapter(title=label, source=str(path), sha256=path_digest(path),
-                          format="xhtml", filename=path.name)
-            for label, path in [("First", first), ("Second", second)]
-        ],
-        images=images,
-    ))
+    create(
+        CreateRequest(
+            operation="publication.create",
+            output=str(output),
+            title="Book",
+            language="en",
+            chapters=[
+                CreateChapter(
+                    title=label,
+                    source=str(path),
+                    sha256=path_digest(path),
+                    format="xhtml",
+                    filename=path.name,
+                )
+                for label, path in [("First", first), ("Second", second)]
+            ],
+            images=images,
+        )
+    )
     return output
 
 
@@ -68,27 +86,50 @@ def insertion(book: Path, tmp_path: Path) -> EditRequest:
     source = tmp_path / "third.txt"
     source.write_text("New text 猫", encoding="utf-8")
     return EditRequest(
-        source=str(book), output=str(tmp_path / "inserted.epub"), source_sha256=path_digest(book),
-        operations=[ChapterAdd(
-            operation="chapter.add", resource=THIRD, id="chapter-new", title="Third",
-            language="en", source=str(source), sha256=path_digest(source), format="txt",
-            expected_order=["chapter-1", "chapter-2"], position=1,
-        )],
+        source=str(book),
+        output=str(tmp_path / "inserted.epub"),
+        source_sha256=path_digest(book),
+        operations=[
+            ChapterAdd(
+                operation="chapter.add",
+                resource=THIRD,
+                id="chapter-new",
+                title="Third",
+                language="en",
+                source=str(source),
+                sha256=path_digest(source),
+                format="txt",
+                expected_order=["chapter-1", "chapter-2"],
+                position=1,
+            )
+        ],
     )
 
 
 def removal(book: Path, output: Path, order: list[str]) -> EditRequest:
-    inventory = query_book(QueryRequest(
-        source=str(book), kind="resources", resource=SECOND, include_digest=True,
-    ))
+    inventory = query_book(
+        QueryRequest(
+            source=str(book),
+            kind="resources",
+            resource=SECOND,
+            include_digest=True,
+        )
+    )
     digest = inventory.resources[0].sha256
     assert digest is not None
     return EditRequest(
-        source=str(book), output=str(output), source_sha256=path_digest(book),
-        operations=[ChapterRemove(
-            operation="chapter.remove", resource=SECOND, expected_sha256=digest,
-            expected_order=order, expected_label="Second",
-        )],
+        source=str(book),
+        output=str(output),
+        source_sha256=path_digest(book),
+        operations=[
+            ChapterRemove(
+                operation="chapter.remove",
+                resource=SECOND,
+                expected_sha256=digest,
+                expected_order=order,
+                expected_label="Second",
+            )
+        ],
     )
 
 
@@ -108,9 +149,13 @@ def assert_roundtrip(tmp_path: Path) -> None:
     inserted = Path(added.path)
     assert_structure(inserted, [FIRST, THIRD, SECOND], ["First", "Third", "Second"])
     inserted_digest = path_digest(inserted)
-    removed = execute(removal(
-        inserted, tmp_path / "removed.epub", ["chapter-1", "chapter-new", "chapter-2"],
-    ))
+    removed = execute(
+        removal(
+            inserted,
+            tmp_path / "removed.epub",
+            ["chapter-1", "chapter-new", "chapter-2"],
+        )
+    )
     assert removed.validated
     result = Path(removed.path)
     assert_structure(result, [FIRST, THIRD], ["First", "Third"])
@@ -124,7 +169,9 @@ def assert_roundtrip(tmp_path: Path) -> None:
 
 
 def test_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     assert_roundtrip(tmp_path)
 
 
@@ -133,8 +180,12 @@ def test_roundtrip_with_epubcheck(tmp_path: Path) -> None:
     assert_roundtrip(tmp_path)
 
 
-def test_incoming_link_blocks_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+def test_incoming_link_blocks_removal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     book = publication(tmp_path, linked=True)
     output = tmp_path / "removed.epub"
     with pytest.raises(EPUBError, match="additional incoming references"):
@@ -143,32 +194,48 @@ def test_incoming_link_blocks_removal(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_stale_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     book = publication(tmp_path)
     request = insertion(book, tmp_path)
-    request.operations[0] = request.operations[0].model_copy(update={"expected_order": ["chapter-2", "chapter-1"]})
+    request.operations[0] = request.operations[0].model_copy(
+        update={"expected_order": ["chapter-2", "chapter-1"]}
+    )
     with pytest.raises(EPUBError, match="Spine order"):
         execute(request)
     assert not Path(request.output).exists()
 
 
-def test_new_chapter_missing_reference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+def test_new_chapter_missing_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     book = publication(tmp_path)
     request = insertion(book, tmp_path)
     source = tmp_path / "broken.xhtml"
-    source.write_text('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>X</title></head>'
-                      '<body><p><a href="missing.xhtml">Missing</a></p></body></html>')
-    request.operations[0] = request.operations[0].model_copy(update={
-        "source": str(source), "sha256": path_digest(source), "format": "xhtml",
-    })
+    source.write_text(
+        '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>X</title></head>'
+        '<body><p><a href="missing.xhtml">Missing</a></p></body></html>'
+    )
+    request.operations[0] = request.operations[0].model_copy(
+        update={
+            "source": str(source),
+            "sha256": path_digest(source),
+            "format": "xhtml",
+        }
+    )
     with pytest.raises(EPUBError, match="complete static reference coverage"):
         execute(request)
     assert not Path(request.output).exists()
 
 
 def test_changed_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     book = publication(tmp_path)
     request = insertion(book, tmp_path)
 
@@ -183,7 +250,9 @@ def test_changed_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_chapter_collision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     book = publication(tmp_path)
     request = insertion(book, tmp_path)
     request.operations[0] = request.operations[0].model_copy(update={"resource": FIRST})
@@ -193,9 +262,14 @@ def test_chapter_collision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def resource_digest(book: Path, resource: str) -> str:
-    result = query_book(QueryRequest(
-        source=str(book), kind="resources", resource=resource, include_digest=True,
-    ))
+    result = query_book(
+        QueryRequest(
+            source=str(book),
+            kind="resources",
+            resource=resource,
+            include_digest=True,
+        )
+    )
     digest = result.resources[0].sha256
     assert digest is not None
     return digest
@@ -203,12 +277,21 @@ def resource_digest(book: Path, resource: str) -> str:
 
 def split_plan(book: Path, output: Path, boundary: int = 1) -> EditRequest:
     return EditRequest(
-        source=str(book), output=str(output), source_sha256=path_digest(book),
-        operations=[ChapterSplit(
-            operation="chapter.split", resource=FIRST, expected_sha256=resource_digest(book, FIRST),
-            expected_order=["chapter-1", "chapter-2"], boundary=boundary,
-            destination=THIRD, id="chapter-new", title="Split",
-        )],
+        source=str(book),
+        output=str(output),
+        source_sha256=path_digest(book),
+        operations=[
+            ChapterSplit(
+                operation="chapter.split",
+                resource=FIRST,
+                expected_sha256=resource_digest(book, FIRST),
+                expected_order=["chapter-1", "chapter-2"],
+                boundary=boundary,
+                destination=THIRD,
+                id="chapter-new",
+                title="Split",
+            )
+        ],
     )
 
 
@@ -217,14 +300,25 @@ def assert_split_merge(tmp_path: Path) -> None:
     original = path_digest(book)
     split = Path(execute(split_plan(book, tmp_path / "split.epub")).path)
     assert_structure(split, [FIRST, THIRD, SECOND], ["First", "Split", "Second"])
-    merged = Path(execute(EditRequest(
-        source=str(split), output=str(tmp_path / "merged.epub"), source_sha256=path_digest(split),
-        operations=[ChapterMerge(
-            operation="chapter.merge", resource=FIRST, expected_sha256=resource_digest(split, FIRST),
-            following=THIRD, following_sha256=resource_digest(split, THIRD),
-            expected_order=["chapter-1", "chapter-new", "chapter-2"],
-        )],
-    )).path)
+    merged = Path(
+        execute(
+            EditRequest(
+                source=str(split),
+                output=str(tmp_path / "merged.epub"),
+                source_sha256=path_digest(split),
+                operations=[
+                    ChapterMerge(
+                        operation="chapter.merge",
+                        resource=FIRST,
+                        expected_sha256=resource_digest(split, FIRST),
+                        following=THIRD,
+                        following_sha256=resource_digest(split, THIRD),
+                        expected_order=["chapter-1", "chapter-new", "chapter-2"],
+                    )
+                ],
+            )
+        ).path
+    )
     assert_structure(merged, [FIRST, SECOND], ["First", "Second"])
     assert path_digest(book) == original
     with ZipFile(book) as before, ZipFile(split) as middle, ZipFile(merged) as after:
@@ -239,7 +333,9 @@ def assert_split_merge(tmp_path: Path) -> None:
 
 
 def test_split_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     assert_split_merge(tmp_path)
 
 
@@ -248,8 +344,12 @@ def test_split_merge_with_epubcheck(tmp_path: Path) -> None:
     assert_split_merge(tmp_path)
 
 
-def test_split_invalid_boundary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+def test_split_invalid_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     book = publication(tmp_path)
     output = tmp_path / "split.epub"
     with pytest.raises(EPUBError, match="Split boundary"):
@@ -257,37 +357,61 @@ def test_split_invalid_boundary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     assert not output.exists()
 
 
-def test_linked_chapter_merge_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+def test_linked_chapter_merge_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     book = publication(tmp_path, linked=True)
     output = tmp_path / "merged.epub"
     with pytest.raises(EPUBError, match="additional incoming references"):
-        execute(EditRequest(
-            source=str(book), output=str(output), source_sha256=path_digest(book),
-            operations=[ChapterMerge(
-                operation="chapter.merge", resource=FIRST, expected_sha256=resource_digest(book, FIRST),
-                following=SECOND, following_sha256=resource_digest(book, SECOND),
-                expected_order=["chapter-1", "chapter-2"],
-            )],
-        ))
+        execute(
+            EditRequest(
+                source=str(book),
+                output=str(output),
+                source_sha256=path_digest(book),
+                operations=[
+                    ChapterMerge(
+                        operation="chapter.merge",
+                        resource=FIRST,
+                        expected_sha256=resource_digest(book, FIRST),
+                        following=SECOND,
+                        following_sha256=resource_digest(book, SECOND),
+                        expected_order=["chapter-1", "chapter-2"],
+                    )
+                ],
+            )
+        )
     assert not output.exists()
 
 
 def assert_unused_removal(tmp_path: Path) -> None:
     book = publication(tmp_path, unused=True)
     original = path_digest(book)
-    result = query_book(QueryRequest(source=str(book), kind="unused", include_digest=True))
+    result = query_book(
+        QueryRequest(source=str(book), kind="unused", include_digest=True)
+    )
     assert not result.issues and len(result.resources) == 1
     candidate = result.resources[0]
-    assert candidate.resource == "EPUB/images/unused.png" and candidate.sha256 is not None
+    assert (
+        candidate.resource == "EPUB/images/unused.png" and candidate.sha256 is not None
+    )
     output = tmp_path / "cleaned.epub"
-    execute(EditRequest(
-        source=str(book), output=str(output), source_sha256=original,
-        operations=[ResourceRemove(
-            operation="resource.remove_unused", resource=candidate.resource,
-            expected_sha256=candidate.sha256,
-        )],
-    ))
+    execute(
+        EditRequest(
+            source=str(book),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                ResourceRemove(
+                    operation="resource.remove_unused",
+                    resource=candidate.resource,
+                    expected_sha256=candidate.sha256,
+                )
+            ],
+        )
+    )
     assert path_digest(book) == original
     with ZipFile(book) as before, ZipFile(output) as after:
         assert candidate.resource not in after.namelist()
@@ -297,7 +421,9 @@ def assert_unused_removal(tmp_path: Path) -> None:
 
 
 def test_unused_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     assert_unused_removal(tmp_path)
 
 
@@ -306,23 +432,38 @@ def test_unused_removal_with_epubcheck(tmp_path: Path) -> None:
     assert_unused_removal(tmp_path)
 
 
-def test_used_image_removal_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+def test_used_image_removal_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     book = publication(tmp_path)
     output = tmp_path / "cleaned.epub"
     with pytest.raises(EPUBError, match="eligible unused raster image"):
-        execute(EditRequest(
-            source=str(book), output=str(output), source_sha256=path_digest(book),
-            operations=[ResourceRemove(
-                operation="resource.remove_unused", resource=IMAGE,
-                expected_sha256=resource_digest(book, IMAGE),
-            )],
-        ))
+        execute(
+            EditRequest(
+                source=str(book),
+                output=str(output),
+                source_sha256=path_digest(book),
+                operations=[
+                    ResourceRemove(
+                        operation="resource.remove_unused",
+                        resource=IMAGE,
+                        expected_sha256=resource_digest(book, IMAGE),
+                    )
+                ],
+            )
+        )
     assert not output.exists()
 
 
-def test_merge_scans_source_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+def test_merge_scans_source_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     book = publication(tmp_path)
     scans = []
     original = ReferenceScan.run
@@ -332,12 +473,21 @@ def test_merge_scans_source_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         original(scan)
 
     monkeypatch.setattr(ReferenceScan, "run", counted)
-    execute(EditRequest(
-        source=str(book), output=str(tmp_path / "merged.epub"), source_sha256=path_digest(book),
-        operations=[ChapterMerge(
-            operation="chapter.merge", resource=FIRST, expected_sha256=resource_digest(book, FIRST),
-            following=SECOND, following_sha256=resource_digest(book, SECOND),
-            expected_order=["chapter-1", "chapter-2"],
-        )],
-    ))
+    execute(
+        EditRequest(
+            source=str(book),
+            output=str(tmp_path / "merged.epub"),
+            source_sha256=path_digest(book),
+            operations=[
+                ChapterMerge(
+                    operation="chapter.merge",
+                    resource=FIRST,
+                    expected_sha256=resource_digest(book, FIRST),
+                    following=SECOND,
+                    following_sha256=resource_digest(book, SECOND),
+                    expected_order=["chapter-1", "chapter-2"],
+                )
+            ],
+        )
+    )
     assert len(scans) == 2

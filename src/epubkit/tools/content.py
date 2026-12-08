@@ -27,7 +27,10 @@ def slot_digest(value: str) -> str:
 
 def read_document(package: Package, resource: str, parser: Any = None) -> Any:
     tree = parse_xml(read_xml(package.archive, resource), xhtml=True, parser=parser)
-    if tree.getroot().tag != XHTML + "html" or len(tree.getroot().findall(XHTML + "body")) != 1:
+    if (
+        tree.getroot().tag != XHTML + "html"
+        or len(tree.getroot().findall(XHTML + "body")) != 1
+    ):
         raise EPUBError("INVALID_XHTML", "Expected XHTML html and one body")
     return tree
 
@@ -36,7 +39,7 @@ def eligible(node: Any) -> bool:
     for ancestor in (node, *node.iterancestors()):
         if not isinstance(ancestor.tag, str) or not ancestor.tag.startswith(XHTML):
             return False
-        name = ancestor.tag[len(XHTML):]
+        name = ancestor.tag[len(XHTML) :]
         if name in EXCLUDED:
             return False
         if name == "body":
@@ -51,15 +54,26 @@ def slots(tree: Any) -> Iterator[tuple[Any, Literal["text", "tail"], str]]:
             continue
         if event == "start" and node.text and eligible(node):
             yield node, "text", node.text
-        if event == "end" and node is not body and node.tail and eligible(node.getparent()):
+        if (
+            event == "end"
+            and node is not body
+            and node.tail
+            and eligible(node.getparent())
+        ):
             yield node, "tail", node.tail
 
 
 def element_path(node: Any) -> list[int]:
     path = []
     while node.getparent() is not None:
-        path.append(1 + sum(1 for sibling in node.itersiblings(preceding=True)
-                            if isinstance(sibling.tag, str)))
+        path.append(
+            1
+            + sum(
+                1
+                for sibling in node.itersiblings(preceding=True)
+                if isinstance(sibling.tag, str)
+            )
+        )
         node = node.getparent()
     return list(reversed(path))
 
@@ -78,7 +92,9 @@ def locate(tree: Any, target: TextLocation) -> Any:
     node = locate_element(tree, target.path)
     owner = node if target.slot == "text" else node.getparent()
     if owner is None or not eligible(owner):
-        raise EPUBError("INVALID_TARGET", "Text slot is outside editable XHTML body content")
+        raise EPUBError(
+            "INVALID_TARGET", "Text slot is outside editable XHTML body content"
+        )
     return node
 
 
@@ -98,18 +114,31 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
         if sum(1 for _ in tree.iter()) > 100_000:
             raise EPUBError("RESOURCE_LIMIT", "XPath document exceeds element limit")
         try:
-            expression = etree.XPath(request.xpath, namespaces={"h": XHTML[1:-1]}, regexp=False)
+            expression = etree.XPath(
+                request.xpath, namespaces={"h": XHTML[1:-1]}, regexp=False
+            )
             selected = expression(tree)
         except etree.XPathError as exc:
             raise EPUBError("INVALID_QUERY", str(exc)) from exc
-        if not isinstance(selected, list) or any(not isinstance(node, etree._Element) or not isinstance(node.tag, str) for node in selected):
+        if not isinstance(selected, list) or any(
+            not isinstance(node, etree._Element) or not isinstance(node.tag, str)
+            for node in selected
+        ):
             raise EPUBError("INVALID_QUERY", "XPath must select element nodes")
         nodes = iter(selected)
     else:
-        parent = locate_element(tree, request.path) if request.path else tree.getroot().find(XHTML + "body")
+        parent = (
+            locate_element(tree, request.path)
+            if request.path
+            else tree.getroot().find(XHTML + "body")
+        )
         if not eligible(parent):
             raise EPUBError("INVALID_TARGET", "Expected an editable body node")
-        nodes = iter((parent,)) if request.path else chain((parent,), parent.iterdescendants())
+        nodes = (
+            iter((parent,))
+            if request.path
+            else chain((parent,), parent.iterdescendants())
+        )
     remaining_markup = 1024 * 1024
     matches = []
     skipped = 0
@@ -120,13 +149,22 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
             skipped += 1
             continue
         if len(matches) == request.limit:
-            return QueryResult(nodes=matches, next_offset=request.offset + request.limit)
+            return QueryResult(
+                nodes=matches, next_offset=request.offset + request.limit
+            )
         markup = node_markup(node)
-        matches.append(NodeInfo(
-            resource=request.resource, path=element_path(node), tag=node.tag,
-            sha256=slot_digest(markup), children=len(node),
-            markup=markup if len(markup) <= min(100_000, remaining_markup) else None,
-        ))
+        matches.append(
+            NodeInfo(
+                resource=request.resource,
+                path=element_path(node),
+                tag=node.tag,
+                sha256=slot_digest(markup),
+                children=len(node),
+                markup=markup
+                if len(markup) <= min(100_000, remaining_markup)
+                else None,
+            )
+        )
         if matches[-1].markup is not None:
             remaining_markup -= len(markup)
     return QueryResult(nodes=matches)
@@ -142,7 +180,15 @@ def parse_fragment(markup: str) -> Any:
             if isinstance(node, etree._Comment):
                 continue
             raise EPUBError("INVALID_NODE", "Unsupported fragment node")
-        if not node.tag.startswith(XHTML) or node.tag[len(XHTML):] in EXCLUDED | {"html", "head", "body", "iframe", "object", "embed", "base"}:
+        if not node.tag.startswith(XHTML) or node.tag[len(XHTML) :] in EXCLUDED | {
+            "html",
+            "head",
+            "body",
+            "iframe",
+            "object",
+            "embed",
+            "base",
+        }:
             raise EPUBError("INVALID_NODE", "Unsupported fragment element")
         if any(key.rsplit("}", 1)[-1].lower().startswith("on") for key in node.attrib):
             raise EPUBError("INVALID_NODE", "Event handlers are unsupported")
@@ -154,11 +200,13 @@ def query_content(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is not None:
         documents = [doc for doc in documents if doc.resource == request.resource]
         if not documents:
-            raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
+            raise EPUBError(
+                "INVALID_TARGET", "Resource is not a declared XHTML document"
+            )
     if request.text is None:
         end = request.offset + request.limit
         return QueryResult(
-            documents=documents[request.offset:end],
+            documents=documents[request.offset : end],
             next_offset=end if end < len(documents) else None,
         )
     matches = []
@@ -176,17 +224,25 @@ def query_content(package: Package, request: QueryRequest) -> QueryResult:
                     skipped += 1
                     continue
                 if len(matches) == request.limit:
-                    return QueryResult(matches=matches, next_offset=request.offset + request.limit)
+                    return QueryResult(
+                        matches=matches, next_offset=request.offset + request.limit
+                    )
                 if location is None:
-                    location = TextLocation(resource=doc.resource, path=element_path(node), slot=slot)
+                    location = TextLocation(
+                        resource=doc.resource, path=element_path(node), slot=slot
+                    )
                     checksum = slot_digest(value)
                 if checksum is None:
                     raise RuntimeError("Missing text digest")
-                matches.append(TextMatch(
-                    target=location, slot_sha256=checksum, offset=position,
-                    expected=request.text,
-                    context=value[max(0, position - 80):start + 80],
-                ))
+                matches.append(
+                    TextMatch(
+                        target=location,
+                        slot_sha256=checksum,
+                        offset=position,
+                        expected=request.text,
+                        context=value[max(0, position - 80) : start + 80],
+                    )
+                )
     return QueryResult(matches=matches)
 
 
@@ -200,7 +256,9 @@ class ContentEdits:
 
     def document(self, resource: str) -> Any:
         if resource not in self.documents:
-            raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
+            raise EPUBError(
+                "INVALID_TARGET", "Resource is not a declared XHTML document"
+            )
         if resource not in self.trees:
             self.trees[resource] = read_document(self.package, resource, self.parser)
         return self.trees[resource]
@@ -212,16 +270,24 @@ class ContentEdits:
         end = operation.offset + len(operation.expected)
         if (
             slot_digest(value) != operation.slot_sha256
-            or value[operation.offset:end] != operation.expected
+            or value[operation.offset : end] != operation.expected
         ):
             raise EPUBError("STALE_TARGET", "Text slot digest or expected text differs")
         if operation.value == operation.expected:
             return None
-        setattr(node, operation.target.slot, value[:operation.offset] + operation.value + value[end:])
+        setattr(
+            node,
+            operation.target.slot,
+            value[: operation.offset] + operation.value + value[end:],
+        )
         self.dirty.add(resource)
         return Change(
-            field="content.text", before=operation.expected, after=operation.value,
-            resource=resource, target=operation.target, offset=operation.offset,
+            field="content.text",
+            before=operation.expected,
+            after=operation.value,
+            resource=resource,
+            target=operation.target,
+            offset=operation.offset,
         )
 
     def edit_node(self, operation: NodeEdit) -> Change | None:
@@ -235,14 +301,22 @@ class ContentEdits:
             raise EPUBError("STALE_TARGET", "Node digest differs")
         parent = node.getparent()
         if operation.operation == "content.node_add":
-            if operation.markup is None or operation.position is None or operation.position > len(node):
-                raise EPUBError("INVALID_NODE", "Insertion requires markup and child position")
+            if (
+                operation.markup is None
+                or operation.position is None
+                or operation.position > len(node)
+            ):
+                raise EPUBError(
+                    "INVALID_NODE", "Insertion requires markup and child position"
+                )
             fragment = parse_fragment(operation.markup)
             node.insert(operation.position, fragment)
             after = node_markup(node)
         else:
             if node.tag == XHTML + "body" or operation.position is not None:
-                raise EPUBError("INVALID_NODE", "Cannot replace or remove body or specify position")
+                raise EPUBError(
+                    "INVALID_NODE", "Cannot replace or remove body or specify position"
+                )
             if operation.operation == "content.node_replace":
                 if operation.markup is None:
                     raise EPUBError("INVALID_NODE", "Replacement requires markup")
@@ -268,14 +342,18 @@ class ContentEdits:
             return None
         self.dirty.add(operation.resource)
         return Change(
-            field=operation.operation, before=before_digest,
+            field=operation.operation,
+            before=before_digest,
             after=slot_digest(after) if after is not None else None,
-            resource=operation.resource, path=operation.path,
+            resource=operation.resource,
+            path=operation.path,
         )
 
     def flush(self, overlay: dict[str, bytes]) -> None:
         for resource in self.dirty:
-            data = etree.tostring(self.trees[resource], encoding="UTF-8", xml_declaration=True)
+            data = etree.tostring(
+                self.trees[resource], encoding="UTF-8", xml_declaration=True
+            )
             if len(data) > MAX_XML_BYTES:
                 raise EPUBError("RESOURCE_LIMIT", "Edited XML exceeds byte limit")
             overlay[resource] = data

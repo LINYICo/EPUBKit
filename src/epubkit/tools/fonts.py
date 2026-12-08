@@ -23,9 +23,27 @@ tt: Any = import_module("fontTools.ttLib")
 subset: Any = import_module("fontTools.subset")
 
 SUBSET_TABLES = {
-    "GlyphOrder", "head", "hhea", "maxp", "OS/2", "hmtx", "cmap", "loca", "glyf",
-    "name", "post", "gasp", "cvt ", "fpgm", "prep", "GSUB", "GPOS", "GDEF",
-    "kern", "vhea", "vmtx",
+    "GlyphOrder",
+    "head",
+    "hhea",
+    "maxp",
+    "OS/2",
+    "hmtx",
+    "cmap",
+    "loca",
+    "glyf",
+    "name",
+    "post",
+    "gasp",
+    "cvt ",
+    "fpgm",
+    "prep",
+    "GSUB",
+    "GPOS",
+    "GDEF",
+    "kern",
+    "vhea",
+    "vmtx",
 }
 MAX_FONT_BYTES = 32 * 1024**2
 
@@ -60,7 +78,9 @@ def font_format(font: Any) -> str:
 
 def subset_allowed(font: Any) -> bool:
     if (
-        "OS/2" not in font or "glyf" not in font or "cmap" not in font
+        "OS/2" not in font
+        or "glyf" not in font
+        or "cmap" not in font
         or font["OS/2"].fsType not in {0, 8}
         or not set(font.keys()).issubset(SUBSET_TABLES)
     ):
@@ -71,7 +91,9 @@ def subset_allowed(font: Any) -> bool:
     )
 
 
-def inspect_font(resource: str, media_type: str, data: bytes, characters: str | None) -> FontInfo:
+def inspect_font(
+    resource: str, media_type: str, data: bytes, characters: str | None
+) -> FontInfo:
     try:
         with open_font(data) as font:
             cmap = font.getBestCmap() or {}
@@ -80,18 +102,27 @@ def inspect_font(resource: str, media_type: str, data: bytes, characters: str | 
             requested = set(characters or "")
             missing = sorted(char for char in requested if ord(char) not in cmap)
             return FontInfo(
-                resource=resource, media_type=media_type, sha256=hashlib.sha256(data).hexdigest(),
-                size=len(data), format=font_format(font),
+                resource=resource,
+                media_type=media_type,
+                sha256=hashlib.sha256(data).hexdigest(),
+                size=len(data),
+                format=font_format(font),
                 family=names.getBestFamilyName() if names is not None else None,
                 subfamily=names.getBestSubFamilyName() if names is not None else None,
                 postscript_name=names.getDebugName(6) if names is not None else None,
-                license_description=names.getDebugName(13) if names is not None else None,
+                license_description=names.getDebugName(13)
+                if names is not None
+                else None,
                 license_url=names.getDebugName(14) if names is not None else None,
                 fs_type=metrics.fsType if metrics is not None else None,
                 weight=metrics.usWeightClass if metrics is not None else None,
-                glyphs=len(font.getGlyphOrder()), mapped_characters=len(cmap),
-                variable="fvar" in font, missing_characters=missing,
-                covered_characters=len(requested) - len(missing) if characters is not None else None,
+                glyphs=len(font.getGlyphOrder()),
+                mapped_characters=len(cmap),
+                variable="fvar" in font,
+                missing_characters=missing,
+                covered_characters=len(requested) - len(missing)
+                if characters is not None
+                else None,
                 subset_supported=subset_allowed(font),
             )
     except EPUBError:
@@ -108,14 +139,19 @@ def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
     end = request.offset + request.limit
     result = QueryResult(next_offset=end if end < len(items) else None)
-    for item in items[request.offset:end]:
+    for item in items[request.offset : end]:
         if item.resource is None:
             result.issues.append(f"{item.id}: {item.issue}")
             continue
         try:
-            result.fonts.append(inspect_font(
-                item.resource, item.media_type, font_data(package, item.resource), request.characters,
-            ))
+            result.fonts.append(
+                inspect_font(
+                    item.resource,
+                    item.media_type,
+                    font_data(package, item.resource),
+                    request.characters,
+                )
+            )
         except EPUBError as exc:
             result.issues.append(f"{item.resource}: {exc}")
     return result
@@ -138,12 +174,20 @@ def retain_characters(package: Package, extra: str) -> set[int]:
     scan = ReferenceScan(package, collect_text=add)
     scan.run()
     if scan.issues:
-        raise EPUBError("INCOMPLETE_COVERAGE", "Unresolved publication references", {"issues": scan.issues})
+        raise EPUBError(
+            "INCOMPLETE_COVERAGE",
+            "Unresolved publication references",
+            {"issues": scan.issues},
+        )
     return result
 
 
-def subset_font(package: Package, operation: FontSubset, overlay: dict[str, bytes]) -> Change | None:
-    items = [item for item in package.resources() if item.resource == operation.resource]
+def subset_font(
+    package: Package, operation: FontSubset, overlay: dict[str, bytes]
+) -> Change | None:
+    items = [
+        item for item in package.resources() if item.resource == operation.resource
+    ]
     if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
         raise EPUBError("INVALID_TARGET", "Expected one declared font resource")
     data = font_data(package, operation.resource)
@@ -153,23 +197,32 @@ def subset_font(package: Package, operation: FontSubset, overlay: dict[str, byte
     try:
         with open_font(data) as font:
             if not subset_allowed(font):
-                raise EPUBError("UNSUPPORTED_FONT", "Font tables or embedding permissions prohibit supported subsetting")
+                raise EPUBError(
+                    "UNSUPPORTED_FONT",
+                    "Font tables or embedding permissions prohibit supported subsetting",
+                )
             characters = retain_characters(package, operation.retain_text)
             original_cmap = font.getBestCmap() or {}
             all_mapped = set().union(*(table.cmap for table in font["cmap"].tables))
             characters.update(
-                point for point in all_mapped
-                if 0 <= point <= 0x10FFFF and (
+                point
+                for point in all_mapped
+                if 0 <= point <= 0x10FFFF
+                and (
                     unicodedata.category(chr(point))[0] in {"M", "P", "Z"}
                     or unicodedata.category(chr(point)) == "Cf"
                 )
             )
             retained = characters.intersection(original_cmap)
             if not retained:
-                raise EPUBError("INCOMPLETE_COVERAGE", "No covered publication characters")
+                raise EPUBError(
+                    "INCOMPLETE_COVERAGE", "No covered publication characters"
+                )
             requested = characters.intersection(all_mapped)
             if not requested.issubset(original_cmap):
-                raise EPUBError("UNSUPPORTED_FONT", "Inconsistent Unicode cmap coverage")
+                raise EPUBError(
+                    "UNSUPPORTED_FONT", "Inconsistent Unicode cmap coverage"
+                )
             if len(retained) == len(all_mapped):
                 return None
             options = subset.Options()
@@ -189,8 +242,12 @@ def subset_font(package: Package, operation: FontSubset, overlay: dict[str, byte
             output = stream.getvalue()
             original_format = font_format(font)
         with open_font(output) as verified:
-            if font_format(verified) != original_format or not retained.issubset(verified.getBestCmap() or {}):
-                raise EPUBError("INVALID_FONT", "Subset failed format or coverage verification")
+            if font_format(verified) != original_format or not retained.issubset(
+                verified.getBestCmap() or {}
+            ):
+                raise EPUBError(
+                    "INVALID_FONT", "Subset failed format or coverage verification"
+                )
         if len(output) >= len(data):
             return None
     except EPUBError:
@@ -199,17 +256,28 @@ def subset_font(package: Package, operation: FontSubset, overlay: dict[str, byte
         raise EPUBError("INVALID_FONT", "Font subsetting failed") from exc
     overlay[operation.resource] = output
     return Change(
-        field="font.subset", before=before, after=hashlib.sha256(output).hexdigest(),
-        resource=operation.resource, before_bytes=len(data), after_bytes=len(output),
+        field="font.subset",
+        before=before,
+        after=hashlib.sha256(output).hexdigest(),
+        resource=operation.resource,
+        before_bytes=len(data),
+        after_bytes=len(output),
     )
 
 
-FONT_FORMAT_MEDIA = {"ttf": "font/ttf", "otf": "font/otf", "woff": "font/woff", "woff2": "font/woff2"}
+FONT_FORMAT_MEDIA = {
+    "ttf": "font/ttf",
+    "otf": "font/otf",
+    "woff": "font/woff",
+    "woff2": "font/woff2",
+}
 CSS_FORMAT = {"ttf": "truetype", "otf": "opentype", "woff": "woff", "woff2": "woff2"}
 
 
 def external_font(path: str, expected: str) -> bytes:
-    _, data = read_input(path, expected, MAX_FONT_BYTES, "External font", stale_code="STALE_FONT")
+    _, data = read_input(
+        path, expected, MAX_FONT_BYTES, "External font", stale_code="STALE_FONT"
+    )
     return data
 
 
@@ -223,8 +291,12 @@ def require_embedding(font: Any) -> None:
     font.ensureDecompiled()
 
 
-def replace_font(package: Package, operation: FontReplace, overlay: dict[str, bytes]) -> Change | None:
-    items = [item for item in package.resources() if item.resource == operation.resource]
+def replace_font(
+    package: Package, operation: FontReplace, overlay: dict[str, bytes]
+) -> Change | None:
+    items = [
+        item for item in package.resources() if item.resource == operation.resource
+    ]
     if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
         raise EPUBError("INVALID_TARGET", "Expected one declared font resource")
     original = font_data(package, operation.resource)
@@ -235,14 +307,27 @@ def replace_font(package: Package, operation: FontReplace, overlay: dict[str, by
     try:
         with open_font(original) as old, open_font(data) as new:
             require_embedding(new)
-            if font_format(old) != font_format(new) or old.sfntVersion != new.sfntVersion:
-                raise EPUBError("MEDIA_TYPE_MISMATCH", "Replacement must preserve font format and outline type")
+            if (
+                font_format(old) != font_format(new)
+                or old.sfntVersion != new.sfntVersion
+            ):
+                raise EPUBError(
+                    "MEDIA_TYPE_MISMATCH",
+                    "Replacement must preserve font format and outline type",
+                )
             if not set(old.getBestCmap() or {}).issubset(new.getBestCmap() or {}):
-                raise EPUBError("INCOMPLETE_COVERAGE", "Replacement lacks original Unicode coverage")
+                raise EPUBError(
+                    "INCOMPLETE_COVERAGE", "Replacement lacks original Unicode coverage"
+                )
             if any(table.format == 14 for table in old["cmap"].tables):
-                raise EPUBError("UNSUPPORTED_FONT", "Variation sequence coverage needs separate analysis")
+                raise EPUBError(
+                    "UNSUPPORTED_FONT",
+                    "Variation sequence coverage needs separate analysis",
+                )
             if ("fvar" in old) != ("fvar" in new) or "fvar" in old:
-                raise EPUBError("UNSUPPORTED_FONT", "Variable font replacement is not supported")
+                raise EPUBError(
+                    "UNSUPPORTED_FONT", "Variable font replacement is not supported"
+                )
     except EPUBError:
         raise
     except Exception as exc:
@@ -251,8 +336,12 @@ def replace_font(package: Package, operation: FontReplace, overlay: dict[str, by
         return None
     overlay[operation.resource] = data
     return Change(
-        field="font.replace", before=before, after=operation.font_sha256,
-        resource=operation.resource, before_bytes=len(original), after_bytes=len(data),
+        field="font.replace",
+        before=before,
+        after=operation.font_sha256,
+        resource=operation.resource,
+        before_bytes=len(original),
+        after_bytes=len(data),
     )
 
 
@@ -264,11 +353,15 @@ def convert_font(data: bytes, format: str) -> bytes:
                 return data
             outline = "otf" if font.sfntVersion == "OTTO" else "ttf"
             if format in {"ttf", "otf"} and format != outline:
-                raise EPUBError("UNSUPPORTED_FONT", "Conversion cannot change outline type")
+                raise EPUBError(
+                    "UNSUPPORTED_FONT", "Conversion cannot change outline type"
+                )
             if "DSIG" in font:
                 raise EPUBError("UNSUPPORTED_FONT", "Signed fonts cannot be converted")
             if "fvar" in font:
-                raise EPUBError("UNSUPPORTED_FONT", "Variable font conversion is not supported")
+                raise EPUBError(
+                    "UNSUPPORTED_FONT", "Variable font conversion is not supported"
+                )
             original_cmap = dict(font.getBestCmap() or {})
             glyph_count = len(font.getGlyphOrder())
             font.flavor = format if format in {"woff", "woff2"} else None
@@ -292,13 +385,20 @@ def convert_font(data: bytes, format: str) -> bytes:
 
 
 def embed_font(
-    package: Package, operation: FontEmbed, overlay: dict[str, bytes], additions: dict[str, bytes],
+    package: Package,
+    operation: FontEmbed,
+    overlay: dict[str, bytes],
+    additions: dict[str, bytes],
 ) -> Change:
     if package.version != "3.0":
-        raise EPUBError("UNSUPPORTED_VERSION", "Font embedding currently requires EPUB 3")
+        raise EPUBError(
+            "UNSUPPORTED_VERSION", "Font embedding currently requires EPUB 3"
+        )
     if Path(operation.resource).suffix.lower() != "." + operation.format:
         raise EPUBError("INVALID_TARGET", "Font extension must match requested format")
-    items = [item for item in package.resources() if item.resource == operation.stylesheet]
+    items = [
+        item for item in package.resources() if item.resource == operation.stylesheet
+    ]
     if len(items) != 1 or items[0].media_type != "text/css":
         raise EPUBError("INVALID_TARGET", "Expected one declared external stylesheet")
     stylesheet = read_xml(package.archive, operation.stylesheet)
@@ -308,20 +408,38 @@ def embed_font(
     serializer: Any = import_module("tinycss2.serializer")
     rules, encoding = css.parse_stylesheet_bytes(stylesheet)
     if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
-        raise EPUBError("UNSUPPORTED_CSS", "Embedding requires a valid UTF-8 stylesheet")
-    if not operation.family.strip() or any(ord(char) < 32 or ord(char) == 127 for char in operation.family):
+        raise EPUBError(
+            "UNSUPPORTED_CSS", "Embedding requires a valid UTF-8 stylesheet"
+        )
+    if not operation.family.strip() or any(
+        ord(char) < 32 or ord(char) == 127 for char in operation.family
+    ):
         raise EPUBError("INVALID_CSS", "Invalid font family")
-    font_bytes = convert_font(external_font(operation.font, operation.font_sha256), operation.format)
+    font_bytes = convert_font(
+        external_font(operation.font, operation.font_sha256), operation.format
+    )
     family = serializer.serialize_string_value(operation.family)
-    href = serializer.serialize_string_value(relative_href(operation.stylesheet, operation.resource))
+    href = serializer.serialize_string_value(
+        relative_href(operation.stylesheet, operation.resource)
+    )
     rule = (
-        '\n@font-face { font-family: "' + family + '"; src: url("' + href
-        + '") format("' + CSS_FORMAT[operation.format] + '"); font-weight: '
-        + str(operation.weight) + '; font-style: ' + operation.style + '; }\n'
+        '\n@font-face { font-family: "'
+        + family
+        + '"; src: url("'
+        + href
+        + '") format("'
+        + CSS_FORMAT[operation.format]
+        + '"); font-weight: '
+        + str(operation.weight)
+        + "; font-style: "
+        + operation.style
+        + "; }\n"
     )
     updated = stylesheet + rule.encode("utf-8")
     parsed, _ = css.parse_stylesheet_bytes(updated)
-    significant = [item for item in parsed if item.type not in {"whitespace", "comment"}]
+    significant = [
+        item for item in parsed if item.type not in {"whitespace", "comment"}
+    ]
     original = [item for item in rules if item.type not in {"whitespace", "comment"}]
     expected = css.parse_one_rule(rule.strip())
     if (
@@ -330,10 +448,15 @@ def embed_font(
         or css.serialize([significant[-1]]) != css.serialize([expected])
     ):
         raise EPUBError("INVALID_CSS", "Cannot append a separate font-face rule safely")
-    package.add_manifest_resource(operation.resource, operation.id, FONT_FORMAT_MEDIA[operation.format])
+    package.add_manifest_resource(
+        operation.resource, operation.id, FONT_FORMAT_MEDIA[operation.format]
+    )
     overlay[operation.stylesheet] = updated
     additions[operation.resource] = font_bytes
     return Change(
-        field="font.embed", before=None, after=hashlib.sha256(font_bytes).hexdigest(),
-        resource=operation.resource, after_bytes=len(font_bytes),
+        field="font.embed",
+        before=None,
+        after=hashlib.sha256(font_bytes).hexdigest(),
+        resource=operation.resource,
+        after_bytes=len(font_bytes),
     )

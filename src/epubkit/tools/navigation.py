@@ -13,15 +13,22 @@ NavFormat = Literal["nav", "ncx"]
 
 def navigation_resources(package: Package) -> dict[str, NavFormat]:
     items = package.manifest_items()
-    navs = [item for item in items.values() if "nav" in item.get("properties", "").split()]
+    navs = [
+        item for item in items.values() if "nav" in item.get("properties", "").split()
+    ]
     result: dict[str, NavFormat] = {}
     if package.version == "3.0":
         if len(navs) != 1 or navs[0].get("media-type") != "application/xhtml+xml":
-            raise EPUBError("INVALID_NAVIGATION", "Expected one EPUB 3 navigation document")
+            raise EPUBError(
+                "INVALID_NAVIGATION", "Expected one EPUB 3 navigation document"
+            )
         result[package.manifest_resource(navs[0])] = "nav"
     toc = package.spine_node().get("toc")
     if toc:
-        if toc not in items or items[toc].get("media-type") != "application/x-dtbncx+xml":
+        if (
+            toc not in items
+            or items[toc].get("media-type") != "application/x-dtbncx+xml"
+        ):
             raise EPUBError("INVALID_NAVIGATION", "Invalid NCX spine reference")
         resource = package.manifest_resource(items[toc])
         if resource in result:
@@ -46,7 +53,8 @@ def read_navigation(edits: ContentEdits, resource: str, format: NavFormat) -> An
 def nav_nodes(tree: Any) -> Iterator[tuple[Any, str | None, int]]:
     body = tree.getroot().find(XHTML + "body")
     tocs = [
-        node for node in body.iter(XHTML + "nav")
+        node
+        for node in body.iter(XHTML + "nav")
         if "toc" in node.get(EPUB_TYPE, "").split()
     ]
     if len(tocs) != 1:
@@ -57,7 +65,9 @@ def nav_nodes(tree: Any) -> Iterator[tuple[Any, str | None, int]]:
 
     def walk(ordered: Any, depth: int) -> Iterator[tuple[Any, str | None, int]]:
         for item in ordered.findall(XHTML + "li"):
-            labels = [child for child in item if child.tag in (XHTML + "a", XHTML + "span")]
+            labels = [
+                child for child in item if child.tag in (XHTML + "a", XHTML + "span")
+            ]
             nested = item.findall(XHTML + "ol")
             if len(labels) != 1 or len(nested) > 1:
                 raise EPUBError("INVALID_NAVIGATION", "Ambiguous toc list item")
@@ -90,35 +100,54 @@ def ncx_nodes(tree: Any) -> Iterator[tuple[Any, str | None, int]]:
 
 
 def entries(
-    edits: ContentEdits, resource: str, format: NavFormat,
+    edits: ContentEdits,
+    resource: str,
+    format: NavFormat,
 ) -> Iterator[tuple[NavigationEntry, Any]]:
     tree = read_navigation(edits, resource, format)
     nodes = nav_nodes(tree) if format == "nav" else ncx_nodes(tree)
     for node, href, depth in nodes:
-        yield NavigationEntry(
-            resource=resource, format=format, path=element_path(node), depth=depth,
-            label="".join(node.itertext()), href=href, editable=len(node) == 0,
-        ), node
+        yield (
+            NavigationEntry(
+                resource=resource,
+                format=format,
+                path=element_path(node),
+                depth=depth,
+                label="".join(node.itertext()),
+                href=href,
+                editable=len(node) == 0,
+            ),
+            node,
+        )
 
 
 def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
     resources = navigation_resources(edits.package)
     format = resources.get(operation.resource)
     if format is None:
-        raise EPUBError("INVALID_TARGET", "Resource is not a declared navigation document")
+        raise EPUBError(
+            "INVALID_TARGET", "Resource is not a declared navigation document"
+        )
     for entry, node in entries(edits, operation.resource, format):
         if entry.path != operation.path:
             continue
         if entry.href != operation.expected_href or entry.label != operation.expected:
-            raise EPUBError("STALE_TARGET", "Navigation href or label differs from expectation")
+            raise EPUBError(
+                "STALE_TARGET", "Navigation href or label differs from expectation"
+            )
         if not entry.editable:
-            raise EPUBError("UNSUPPORTED_TARGET", "Mixed markup navigation label is not editable")
+            raise EPUBError(
+                "UNSUPPORTED_TARGET", "Mixed markup navigation label is not editable"
+            )
         if entry.label == operation.value:
             return None
         node.text = operation.value
         edits.dirty.add(operation.resource)
         return Change(
-            field="navigation.label", before=entry.label, after=operation.value,
-            resource=operation.resource, path=entry.path,
+            field="navigation.label",
+            before=entry.label,
+            after=operation.value,
+            resource=operation.resource,
+            path=entry.path,
         )
     raise EPUBError("INVALID_TARGET", "Navigation path is not a toc label")

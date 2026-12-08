@@ -45,7 +45,9 @@ def make_plan(tmp_path: Path) -> EditRequest:
             '<metadata><dc:title>Old</dc:title><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest/><spine/></package>',
         )
     return EditRequest(
-        source=str(path), output=str(tmp_path / "result.epub"), source_sha256=path_digest(path),
+        source=str(path),
+        output=str(tmp_path / "result.epub"),
+        source_sha256=path_digest(path),
         operations=[MetadataReplace(field="title", expected="Old", value="New")],
     )
 
@@ -58,10 +60,14 @@ def prepared(plan: EditRequest) -> PreviewInfo:
     return result.preview
 
 
-def approval(output: str, preview: PreviewInfo, *, abort: bool = False) -> PreviewAction:
+def approval(
+    output: str, preview: PreviewInfo, *, abort: bool = False
+) -> PreviewAction:
     return PreviewAction(
-        operation="transaction.abort" if abort else "transaction.commit", output=output,
-        token=preview.token, manifest_sha256=preview.manifest_sha256,
+        operation="transaction.abort" if abort else "transaction.commit",
+        output=output,
+        token=preview.token,
+        manifest_sha256=preview.manifest_sha256,
     )
 
 
@@ -98,7 +104,9 @@ def test_abort(tmp_path: Path) -> None:
 def test_stale_manifest(tmp_path: Path) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
-    request = approval(plan.output, preview).model_copy(update={"manifest_sha256": "0" * 64})
+    request = approval(plan.output, preview).model_copy(
+        update={"manifest_sha256": "0" * 64}
+    )
     with pytest.raises(EPUBError, match="manifest digest"):
         action(request)
     assert Path(preview.candidate).exists()
@@ -130,7 +138,9 @@ def test_expired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_failed_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (False, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (False, {"messages": []})
+    )
     with pytest.raises(EPUBError, match="did not pass"):
         action(approval(plan.output, preview))
     assert not Path(plan.output).exists()
@@ -160,10 +170,18 @@ def create_plan(tmp_path: Path) -> CreateRequest:
     source = tmp_path / "chapter.txt"
     source.write_text("Chapter text", encoding="utf-8")
     return CreateRequest(
-        operation="publication.create", output=str(tmp_path / "new.epub"), title="Book",
-        language="en", chapters=[CreateChapter(
-            title="Chapter", source=str(source), sha256=path_digest(source), format="txt",
-        )],
+        operation="publication.create",
+        output=str(tmp_path / "new.epub"),
+        title="Book",
+        language="en",
+        chapters=[
+            CreateChapter(
+                title="Chapter",
+                source=str(source),
+                sha256=path_digest(source),
+                format="txt",
+            )
+        ],
     )
 
 
@@ -181,20 +199,26 @@ def test_create_preview_with_epubcheck(tmp_path: Path) -> None:
 def test_cli_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = make_plan(tmp_path)
     path = tmp_path / "request.json"
-    path.write_text(PreviewPrepare(operation="transaction.prepare", plan=plan).model_dump_json())
+    path.write_text(
+        PreviewPrepare(operation="transaction.prepare", plan=plan).model_dump_json()
+    )
     runner = CliRunner()
     response = runner.invoke(app, ["execute", str(path)])
     assert response.exit_code == 0, response.output
     result = EditResult.model_validate_json(response.output)
     assert result.preview is not None
     path.write_text(approval(plan.output, result.preview).model_dump_json())
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     response = runner.invoke(app, ["execute", str(path)])
     assert response.exit_code == 0, response.output
     assert json.loads(response.output)["validated"]
 
 
-def test_candidate_changes_during_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_candidate_changes_during_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
 
@@ -225,7 +249,9 @@ def test_source_symlink_retargeted(tmp_path: Path) -> None:
     assert not Path(preview.candidate).parent.exists()
 
 
-def test_output_created_during_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_output_created_during_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
 
@@ -240,10 +266,14 @@ def test_output_created_during_validation(tmp_path: Path, monkeypatch: pytest.Mo
     assert not Path(preview.candidate).parent.exists()
 
 
-def test_commit_cleanup_failure_reports_published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_commit_cleanup_failure_reports_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
 
     def fail_cleanup(directory: Path) -> None:
         raise OSError("Cleanup failure")
@@ -254,10 +284,14 @@ def test_commit_cleanup_failure_reports_published(tmp_path: Path, monkeypatch: p
     assert path_digest(Path(plan.output)) == preview.candidate_sha256
 
 
-def test_failed_commit_preserves_original_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_failed_commit_preserves_original_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (False, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (False, {"messages": []})
+    )
 
     def fail_cleanup(directory: Path) -> None:
         raise OSError("Cleanup failure")
@@ -265,14 +299,18 @@ def test_failed_commit_preserves_original_error(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr("epubkit.preview.cleanup", fail_cleanup)
     with pytest.raises(EPUBError, match="did not pass") as error:
         action(approval(plan.output, preview))
-    assert any("cleanup incomplete" in note for note in getattr(error.value, "__notes__", []))
+    assert any(
+        "cleanup incomplete" in note for note in getattr(error.value, "__notes__", [])
+    )
     assert not Path(plan.output).exists()
 
 
 def test_prune_only_expired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
-    prune = approval(plan.output, preview).model_copy(update={"operation": "transaction.prune"})
+    prune = approval(plan.output, preview).model_copy(
+        update={"operation": "transaction.prune"}
+    )
     with pytest.raises(EPUBError, match="unexpired"):
         action(prune)
     monkeypatch.setattr("epubkit.preview.time", lambda: preview.expires_at + 1)
@@ -283,12 +321,20 @@ def test_prune_only_expired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 def test_recover_published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
-    monkeypatch.setattr("epubkit.preview.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    monkeypatch.setattr(
+        "epubkit.preview.validate", lambda path: (True, {"messages": []})
+    )
     assert action(approval(plan.output, preview)).published
-    result = recover(PreviewRecover(
-        operation="transaction.recover", output=plan.output, candidate_sha256=preview.candidate_sha256,
-    ))
+    result = recover(
+        PreviewRecover(
+            operation="transaction.recover",
+            output=plan.output,
+            candidate_sha256=preview.candidate_sha256,
+        )
+    )
     assert result.validated and result.published
 
 
@@ -296,7 +342,9 @@ def test_overwrite_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     plan = make_plan(tmp_path)
     plan.output = plan.source
     plan.overwrite_source = True
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     result = execute(plan)
     assert result.published and result.validated
     assert inspect_book(Path(plan.source)).metadata["title"] == ["New"]
@@ -309,9 +357,14 @@ def test_overwrite_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     result = execute(plan, prepare=True)
     assert result.preview is not None and not result.published
     assert path_digest(Path(plan.source)) == plan.source_sha256
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     committed = action(approval(plan.output, result.preview))
-    assert committed.published and path_digest(Path(plan.source)) == result.preview.candidate_sha256
+    assert (
+        committed.published
+        and path_digest(Path(plan.source)) == result.preview.candidate_sha256
+    )
 
 
 def test_overwrite_requires_source_identity(tmp_path: Path) -> None:
@@ -322,7 +375,9 @@ def test_overwrite_requires_source_identity(tmp_path: Path) -> None:
         execute(plan)
 
 
-def test_overwrite_rejects_stale_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_overwrite_rejects_stale_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     plan = make_plan(tmp_path)
     plan.output = plan.source
     plan.overwrite_source = True
@@ -340,14 +395,22 @@ def test_overwrite_rejects_stale_input(tmp_path: Path, monkeypatch: pytest.Monke
 def test_recover_rejects_wrong_hash(tmp_path: Path) -> None:
     plan = make_plan(tmp_path)
     with pytest.raises(EPUBError, match="does not match"):
-        recover(PreviewRecover(
-            operation="transaction.recover", output=plan.source, candidate_sha256="0" * 64,
-        ))
+        recover(
+            PreviewRecover(
+                operation="transaction.recover",
+                output=plan.source,
+                candidate_sha256="0" * 64,
+            )
+        )
 
 
-def test_directory_sync_failure_preserves_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_directory_sync_failure_preserves_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     plan = make_plan(tmp_path)
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     original = os.fsync
 
     def fsync(fd: int) -> None:
@@ -362,11 +425,15 @@ def test_directory_sync_failure_preserves_success(tmp_path: Path, monkeypatch: p
     assert result.output_sha256 == path_digest(Path(plan.output))
 
 
-def test_locked_preview_cannot_be_pruned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_locked_preview_cannot_be_pruned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
     monkeypatch.setattr("epubkit.preview.time", lambda: preview.expires_at + 1)
-    prune = approval(plan.output, preview).model_copy(update={"operation": "transaction.prune"})
+    prune = approval(plan.output, preview).model_copy(
+        update={"operation": "transaction.prune"}
+    )
     with (Path(preview.candidate).parent / "manifest.json").open("rb") as stream:
         flock(stream.fileno(), LOCK_EX | LOCK_NB)
         with pytest.raises(EPUBError, match="Another process"):
@@ -375,11 +442,15 @@ def test_locked_preview_cannot_be_pruned(tmp_path: Path, monkeypatch: pytest.Mon
     assert not action(prune).published
 
 
-def test_overwrite_locked_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_overwrite_locked_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     plan = make_plan(tmp_path)
     plan.output = plan.source
     plan.overwrite_source = True
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     with Path(plan.source).open("rb") as stream:
         flock(stream.fileno(), LOCK_EX | LOCK_NB)
         with pytest.raises(EPUBError, match="locked"):

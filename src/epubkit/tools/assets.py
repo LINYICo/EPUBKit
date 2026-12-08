@@ -16,16 +16,23 @@ from epubkit.tools.images import verify_image
 from epubkit.tools.resources import IMAGE_MEDIA, ReferenceScan, css
 
 ASSET_EXTENSIONS = {
-    "image/png": {".png"}, "image/jpeg": {".jpg", ".jpeg"},
-    "image/gif": {".gif"}, "image/webp": {".webp"},
-    "image/svg+xml": {".svg"}, "text/css": {".css"},
+    "image/png": {".png"},
+    "image/jpeg": {".jpg", ".jpeg"},
+    "image/gif": {".gif"},
+    "image/webp": {".webp"},
+    "image/svg+xml": {".svg"},
+    "text/css": {".css"},
 }
 
 
 def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or package.protected:
-        raise EPUBError("INVALID_TARGET", "Byte query requires an unprotected declared resource")
-    matches = [item for item in package.resources() if item.resource == request.resource]
+        raise EPUBError(
+            "INVALID_TARGET", "Byte query requires an unprotected declared resource"
+        )
+    matches = [
+        item for item in package.resources() if item.resource == request.resource
+    ]
     if len(matches) != 1:
         raise EPUBError("INVALID_TARGET", "Expected one declared resource")
     info = package.archive.getinfo(request.resource)
@@ -35,12 +42,18 @@ def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
         stream.seek(request.byte_offset)
         data = stream.read(request.byte_limit)
     end = request.byte_offset + len(data)
-    return QueryResult(bytes=ResourceBytes(
-        resource=request.resource, size=info.file_size, offset=request.byte_offset,
-        data_base64=b64encode(data).decode("ascii"),
-        next_byte_offset=end if end < info.file_size else None,
-        sha256=member_digest(package.archive, request.resource) if request.include_digest else None,
-    ))
+    return QueryResult(
+        bytes=ResourceBytes(
+            resource=request.resource,
+            size=info.file_size,
+            offset=request.byte_offset,
+            data_base64=b64encode(data).decode("ascii"),
+            next_byte_offset=end if end < info.file_size else None,
+            sha256=member_digest(package.archive, request.resource)
+            if request.include_digest
+            else None,
+        )
+    )
 
 
 def verify_asset(data: bytes, media_type: str) -> None:
@@ -60,29 +73,54 @@ def verify_asset(data: bytes, media_type: str) -> None:
 
 
 def edit_asset(
-    package: Package, operation: AssetEdit, overlay: dict[str, bytes],
-    additions: dict[str, bytes], deletions: set[str], inputs: list[tuple[Path, str]],
+    package: Package,
+    operation: AssetEdit,
+    overlay: dict[str, bytes],
+    additions: dict[str, bytes],
+    deletions: set[str],
+    inputs: list[tuple[Path, str]],
 ) -> Change | None:
     resource = operation.resource
     if operation.operation == "resource.add":
-        if operation.id is None or operation.media_type is None or operation.expected_sha256 is not None:
-            raise EPUBError("INVALID_TARGET", "Addition requires ID and media type only")
-        if any(name.casefold() == resource.casefold() for name in package.archive.NameToInfo):
+        if (
+            operation.id is None
+            or operation.media_type is None
+            or operation.expected_sha256 is not None
+        ):
+            raise EPUBError(
+                "INVALID_TARGET", "Addition requires ID and media type only"
+            )
+        if any(
+            name.casefold() == resource.casefold()
+            for name in package.archive.NameToInfo
+        ):
             raise EPUBError("OUTPUT_CONFLICT", "Resource path conflicts with archive")
         media_type = operation.media_type
         before = None
     else:
-        if operation.id is not None or operation.media_type is not None or operation.expected_sha256 is None:
+        if (
+            operation.id is not None
+            or operation.media_type is not None
+            or operation.expected_sha256 is None
+        ):
             raise EPUBError("INVALID_TARGET", "Existing asset requires its digest")
         matches = [item for item in package.resources() if item.resource == resource]
         if len(matches) != 1 or matches[0].media_type not in ASSET_EXTENSIONS:
-            raise EPUBError("INVALID_TARGET", "Expected one declared image or stylesheet")
+            raise EPUBError(
+                "INVALID_TARGET", "Expected one declared image or stylesheet"
+            )
         item = matches[0]
         media_type = item.media_type
         node = package.manifest_items()[item.id]
         cover = package.cover()
-        if (cover is not None and cover.resource == resource) or set(node.attrib) != {"id", "href", "media-type"} or len(node):
-            raise EPUBError("UNSUPPORTED_TARGET", "Asset has special manifest or cover semantics")
+        if (
+            (cover is not None and cover.resource == resource)
+            or set(node.attrib) != {"id", "href", "media-type"}
+            or len(node)
+        ):
+            raise EPUBError(
+                "UNSUPPORTED_TARGET", "Asset has special manifest or cover semantics"
+            )
         before = member_digest(package.archive, resource)
         if before != operation.expected_sha256:
             raise EPUBError("STALE_TARGET", "Asset digest differs from expectation")
@@ -92,21 +130,38 @@ def edit_asset(
             for other in package.tree.iter():
                 if other is node or not isinstance(other.tag, str):
                     continue
-                if any(item.id in value.replace("#", " ").split() for value in other.attrib.values()):
-                    raise EPUBError("REFERENCED_RESOURCE", "Asset has package ID references")
-            scan = ReferenceScan(package, reject_external=True, count_targets={resource})
+                if any(
+                    item.id in value.replace("#", " ").split()
+                    for value in other.attrib.values()
+                ):
+                    raise EPUBError(
+                        "REFERENCED_RESOURCE", "Asset has package ID references"
+                    )
+            scan = ReferenceScan(
+                package, reject_external=True, count_targets={resource}
+            )
             scan.run()
             if scan.issues or scan.counts[resource] != 1:
-                raise EPUBError("REFERENCED_RESOURCE", "Asset has references or incomplete coverage", {"issues": scan.issues})
+                raise EPUBError(
+                    "REFERENCED_RESOURCE",
+                    "Asset has references or incomplete coverage",
+                    {"issues": scan.issues},
+                )
             node.getparent().remove(node)
             package.dirty = True
             deletions.add(resource)
-            return Change(field=operation.operation, before=before, after=None, resource=resource)
+            return Change(
+                field=operation.operation, before=before, after=None, resource=resource
+            )
     if Path(resource).suffix.lower() not in ASSET_EXTENSIONS[media_type]:
-        raise EPUBError("MEDIA_TYPE_MISMATCH", "Resource extension differs from media type")
+        raise EPUBError(
+            "MEDIA_TYPE_MISMATCH", "Resource extension differs from media type"
+        )
     if operation.source is None or operation.sha256 is None:
         raise EPUBError("INVALID_TARGET", "Asset write requires input path and digest")
-    source, data = read_input(operation.source, operation.sha256, MAX_XML_BYTES, "Asset")
+    source, data = read_input(
+        operation.source, operation.sha256, MAX_XML_BYTES, "Asset"
+    )
     verify_asset(data, media_type)
     inputs.append((source, operation.sha256))
     after = hashlib.sha256(data).hexdigest()
@@ -119,4 +174,10 @@ def edit_asset(
         additions[resource] = data
     else:
         overlay[resource] = data
-    return Change(field=operation.operation, before=before, after=after, resource=resource, after_bytes=len(data))
+    return Change(
+        field=operation.operation,
+        before=before,
+        after=after,
+        resource=resource,
+        after_bytes=len(data),
+    )

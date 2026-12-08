@@ -23,9 +23,13 @@ def book(tmp_path: Path) -> Path:
     return path
 
 
-def edit_request(book: Path, output: Path, value: str = "New", expected: str = "Old") -> EditRequest:
+def edit_request(
+    book: Path, output: Path, value: str = "New", expected: str = "Old"
+) -> EditRequest:
     return EditRequest(
-        source=str(book), output=str(output), source_sha256=path_digest(book),
+        source=str(book),
+        output=str(output),
+        source_sha256=path_digest(book),
         operations=[MetadataReplace(field="title", expected=expected, value=value)],
     )
 
@@ -38,7 +42,9 @@ def test_inspect(book: Path) -> None:
 
 
 def test_replace(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     before = book.read_bytes()
     output = tmp_path / "output.epub"
     result = execute(edit_request(book, output))
@@ -49,8 +55,12 @@ def test_replace(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         assert archive.read("text.xhtml") == b"unchanged"
 
 
-def test_failed_validation(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (False, {"messages": []}))
+def test_failed_validation(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (False, {"messages": []})
+    )
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="did not pass"):
         execute(edit_request(book, output))
@@ -78,6 +88,7 @@ def test_output_collision(book: Path, tmp_path: Path) -> None:
         execute(edit_request(book, output))
     assert output.read_bytes() == b"existing"
 
+
 def test_stale_source(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     plan = edit_request(book, output)
@@ -88,7 +99,9 @@ def test_stale_source(book: Path, tmp_path: Path) -> None:
 
 
 def test_ambiguous_target(book: Path, tmp_path: Path) -> None:
-    replacement = PACKAGE.replace(b"<dc:title>Old</dc:title>", b"<dc:title>Old</dc:title>" * 2)
+    replacement = PACKAGE.replace(
+        b"<dc:title>Old</dc:title>", b"<dc:title>Old</dc:title>" * 2
+    )
     with ZipFile(book, "w") as archive:
         archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
         archive.writestr("META-INF/container.xml", CONTAINER)

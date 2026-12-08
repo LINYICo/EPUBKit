@@ -40,8 +40,10 @@ def publication(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
         b'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
         b'<rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>'
     )
-    cover_meta = '<meta name="cover" content="cover"/>' if version == "2.0" else (
-        '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>'
+    cover_meta = (
+        '<meta name="cover" content="cover"/>'
+        if version == "2.0"
+        else ('<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>')
     )
     properties = ' properties="cover-image"' if version == "3.0" else ""
     package = (
@@ -49,10 +51,10 @@ def publication(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
         'xmlns:dc="http://purl.org/dc/elements/1.1/" '
         f'version="{version}"><metadata><dc:title>Old</dc:title>'
         '<dc:language>en</dc:language><dc:creator id="author">Author</dc:creator>'
-        '<dc:subject>Old subject</dc:subject>'
+        "<dc:subject>Old subject</dc:subject>"
         f'{cover_meta}</metadata><manifest><item id="cover" '
         f'href="Images/cover%20art.png" media-type="image/png"{properties}/>'
-        '</manifest><spine/></package>'
+        "</manifest><spine/></package>"
     )
     with ZipFile(path, "w") as archive:
         archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
@@ -67,13 +69,18 @@ def cover_operation(publication: Path, image: Path) -> CoverReplace:
     cover = inspect_book(publication, cover_digest=True).cover
     assert cover is not None and cover.sha256 is not None
     return CoverReplace(
-        operation="cover.replace", resource=cover.resource,
-        expected_sha256=cover.sha256, image=str(image), image_sha256=path_digest(image),
+        operation="cover.replace",
+        resource=cover.resource,
+        expected_sha256=cover.sha256,
+        image=str(image),
+        image_sha256=path_digest(image),
     )
 
 
 def test_mixed_transaction(
-    publication: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    publication: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     original = path_digest(publication)
     replacement = tmp_path / "replacement.png"
@@ -86,16 +93,26 @@ def test_mixed_transaction(
         return True, {"messages": []}
 
     monkeypatch.setattr("epubkit.transaction.validate", validate)
-    result = execute(EditRequest(
-        source=str(publication), output=str(output), source_sha256=original,
-        operations=[
-            MetadataAdd(operation="metadata.add", field="publisher",
-                        expected_count=0, value="Publisher"),
-            MetadataRemove(operation="metadata.remove", field="subject", expected="Old subject"),
-            MetadataReplace(field="title", expected="Old", value="New"),
-            cover_operation(publication, replacement),
-        ],
-    ))
+    result = execute(
+        EditRequest(
+            source=str(publication),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                MetadataAdd(
+                    operation="metadata.add",
+                    field="publisher",
+                    expected_count=0,
+                    value="Publisher",
+                ),
+                MetadataRemove(
+                    operation="metadata.remove", field="subject", expected="Old subject"
+                ),
+                MetadataReplace(field="title", expected="Old", value="New"),
+                cover_operation(publication, replacement),
+            ],
+        )
+    )
     assert result.validated and len(calls) == 1
     assert path_digest(publication) == original
     inspection = inspect_book(output, cover_digest=True)
@@ -115,10 +132,14 @@ def test_reject_wrong_media_type(publication: Path, tmp_path: Path) -> None:
     make_image(image, "blue", "JPEG")
     output = tmp_path / "edited.epub"
     with pytest.raises(EPUBError, match="preserve cover media type"):
-        execute(EditRequest(
-            source=str(publication), output=str(output), source_sha256=path_digest(publication),
-            operations=[cover_operation(publication, image)],
-        ))
+        execute(
+            EditRequest(
+                source=str(publication),
+                output=str(output),
+                source_sha256=path_digest(publication),
+                operations=[cover_operation(publication, image)],
+            )
+        )
     assert not output.exists()
 
 
@@ -126,12 +147,18 @@ def test_reject_stale_cover(publication: Path, tmp_path: Path) -> None:
     image = tmp_path / "replacement.png"
     make_image(image, "blue")
     output = tmp_path / "edited.epub"
-    operation = cover_operation(publication, image).model_copy(update={"expected_sha256": "0" * 64})
+    operation = cover_operation(publication, image).model_copy(
+        update={"expected_sha256": "0" * 64}
+    )
     with pytest.raises(EPUBError, match="Cover digest"):
-        execute(EditRequest(
-            source=str(publication), output=str(output), source_sha256=path_digest(publication),
-            operations=[operation],
-        ))
+        execute(
+            EditRequest(
+                source=str(publication),
+                output=str(output),
+                source_sha256=path_digest(publication),
+                operations=[operation],
+            )
+        )
     assert not output.exists()
 
 
@@ -139,13 +166,19 @@ def test_reject_referenced_metadata(publication: Path, tmp_path: Path) -> None:
     output = tmp_path / "edited.epub"
     original = path_digest(publication)
     with pytest.raises(EPUBError, match="reference analysis"):
-        execute(EditRequest(
-            source=str(publication), output=str(output), source_sha256=original,
-            operations=[
-                MetadataReplace(field="title", expected="Old", value="New"),
-                MetadataRemove(operation="metadata.remove", field="creator", expected="Author"),
-            ],
-        ))
+        execute(
+            EditRequest(
+                source=str(publication),
+                output=str(output),
+                source_sha256=original,
+                operations=[
+                    MetadataReplace(field="title", expected="Old", value="New"),
+                    MetadataRemove(
+                        operation="metadata.remove", field="creator", expected="Author"
+                    ),
+                ],
+            )
+        )
     assert path_digest(publication) == original
     assert not output.exists()
 
@@ -153,22 +186,47 @@ def test_reject_referenced_metadata(publication: Path, tmp_path: Path) -> None:
 def test_reject_last_title(publication: Path, tmp_path: Path) -> None:
     output = tmp_path / "edited.epub"
     with pytest.raises(EPUBError, match="last required"):
-        execute(EditRequest(
-            source=str(publication), output=str(output), source_sha256=path_digest(publication),
-            operations=[MetadataRemove(operation="metadata.remove", field="title", expected="Old")],
-        ))
+        execute(
+            EditRequest(
+                source=str(publication),
+                output=str(output),
+                source_sha256=path_digest(publication),
+                operations=[
+                    MetadataRemove(
+                        operation="metadata.remove", field="title", expected="Old"
+                    )
+                ],
+            )
+        )
     assert not output.exists()
 
 
-@pytest.mark.parametrize("href", ["../../outside.png", "%2fetc", "http://example.com/a", "a%ZZ", "a#b", " a.png", "a b.png", "Images/"])
+@pytest.mark.parametrize(
+    "href",
+    [
+        "../../outside.png",
+        "%2fetc",
+        "http://example.com/a",
+        "a%ZZ",
+        "a#b",
+        " a.png",
+        "a b.png",
+        "Images/",
+    ],
+)
 def test_invalid_resource_uri(href: str) -> None:
     with pytest.raises(EPUBError):
         resolve_resource("OPS/book.opf", href)
 
 
-@given(st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789", min_size=1, max_size=20))
+@given(
+    st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789", min_size=1, max_size=20)
+)
 def test_relative_resource(name: str) -> None:
-    assert resolve_resource("OPS/package.opf", f"Images/{name}.png") == f"OPS/Images/{name}.png"
+    assert (
+        resolve_resource("OPS/package.opf", f"Images/{name}.png")
+        == f"OPS/Images/{name}.png"
+    )
 
 
 def test_cli_tools_contract() -> None:
@@ -176,21 +234,54 @@ def test_cli_tools_contract() -> None:
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
     assert set(payload["operations"]) == {
-        "metadata.replace", "metadata.add", "metadata.remove", "cover.replace", "content.replace_text",
-        "spine.reorder", "navigation.rename", "resource.rename", "style.replace", "font.subset", "font.replace", "font.embed",
-        "chapter.add", "chapter.remove", "chapter.split", "chapter.merge", "resource.remove_unused",
-        "content.node_add", "content.node_replace", "content.node_remove",
-        "style.rule_add", "style.rule_replace", "style.rule_remove",
-        "style.declaration_add", "style.declaration_remove",
-        "resource.add", "resource.replace", "resource.remove",
+        "metadata.replace",
+        "metadata.add",
+        "metadata.remove",
+        "cover.replace",
+        "content.replace_text",
+        "spine.reorder",
+        "navigation.rename",
+        "resource.rename",
+        "style.replace",
+        "font.subset",
+        "font.replace",
+        "font.embed",
+        "chapter.add",
+        "chapter.remove",
+        "chapter.split",
+        "chapter.merge",
+        "resource.remove_unused",
+        "content.node_add",
+        "content.node_replace",
+        "content.node_remove",
+        "style.rule_add",
+        "style.rule_replace",
+        "style.rule_remove",
+        "style.declaration_add",
+        "style.declaration_remove",
+        "resource.add",
+        "resource.replace",
+        "resource.remove",
     }
     assert "request_schema" in payload
 
 
 def test_reject_unknown_operation() -> None:
     with pytest.raises(ValidationError):
-        EditRequest.model_validate_json(json.dumps({
-            "source": "a.epub", "output": "b.epub", "source_sha256": "0" * 64,
-            "operations": [{"operation": "metadata.unknown", "field": "title",
-                            "expected": "Old", "value": "New"}],
-        }))
+        EditRequest.model_validate_json(
+            json.dumps(
+                {
+                    "source": "a.epub",
+                    "output": "b.epub",
+                    "source_sha256": "0" * 64,
+                    "operations": [
+                        {
+                            "operation": "metadata.unknown",
+                            "field": "title",
+                            "expected": "Old",
+                            "value": "New",
+                        }
+                    ],
+                }
+            )
+        )

@@ -8,8 +8,20 @@ class Contract(BaseModel):
 
 
 MetadataField = Literal[
-    "title", "creator", "description", "publisher", "subject", "rights",
-    "contributor", "date", "language", "type", "format", "source", "relation", "coverage",
+    "title",
+    "creator",
+    "description",
+    "publisher",
+    "subject",
+    "rights",
+    "contributor",
+    "date",
+    "language",
+    "type",
+    "format",
+    "source",
+    "relation",
+    "coverage",
 ]
 SHA256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
@@ -44,7 +56,9 @@ class CoverReplace(Contract):
 
 class TextLocation(Contract):
     resource: str
-    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)]
+    path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
     slot: Literal["text", "tail"]
 
 
@@ -66,7 +80,9 @@ class SpineReorder(Contract):
 class NavigationRename(Contract):
     operation: Literal["navigation.rename"]
     resource: str
-    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)]
+    path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
     expected_href: str | None
     expected: Annotated[str, Field(max_length=100_000)]
     value: Annotated[str, Field(min_length=1, max_length=100_000)]
@@ -173,9 +189,13 @@ class ResourceRemove(Contract):
 
 
 class NodeEdit(Contract):
-    operation: Literal["content.node_add", "content.node_replace", "content.node_remove"]
+    operation: Literal[
+        "content.node_add", "content.node_replace", "content.node_remove"
+    ]
     resource: str
-    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)]
+    path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
     expected_sha256: SHA256
     markup: Annotated[str, Field(max_length=100_000)] | None = None
     position: Annotated[int, Field(ge=0)] | None = None
@@ -202,26 +222,76 @@ class AssetEdit(Contract):
     operation: Literal["resource.add", "resource.replace", "resource.remove"]
     resource: str
     expected_sha256: SHA256 | None = None
-    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)] | None = None
-    media_type: Literal["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "text/css"] | None = None
+    id: (
+        Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+        | None
+    ) = None
+    media_type: (
+        Literal[
+            "image/png",
+            "image/jpeg",
+            "image/gif",
+            "image/webp",
+            "image/svg+xml",
+            "text/css",
+        ]
+        | None
+    ) = None
     source: str | None = None
     sha256: SHA256 | None = None
 
 
 Operation = (
-    MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
-    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed | ChapterAdd | ChapterRemove | ChapterSplit | ChapterMerge | ResourceRemove | NodeEdit | RuleEdit | DeclarationEdit | AssetEdit
+    MetadataReplace
+    | MetadataAdd
+    | MetadataRemove
+    | CoverReplace
+    | TextReplace
+    | SpineReorder
+    | NavigationRename
+    | ResourceRename
+    | StyleReplace
+    | FontSubset
+    | FontReplace
+    | FontEmbed
+    | ChapterAdd
+    | ChapterRemove
+    | ChapterSplit
+    | ChapterMerge
+    | ResourceRemove
+    | NodeEdit
+    | RuleEdit
+    | DeclarationEdit
+    | AssetEdit
 )
 
 
 class QueryRequest(Contract):
     source: str
     repairable: bool = False
-    kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector", "fonts", "unused", "nodes", "rules", "bytes"] = "content"
+    kind: Literal[
+        "content",
+        "spine",
+        "navigation",
+        "resources",
+        "references",
+        "styles",
+        "selector",
+        "fonts",
+        "unused",
+        "nodes",
+        "rules",
+        "bytes",
+    ] = "content"
     resource: str | None = None
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     xpath: Annotated[str, Field(min_length=1, max_length=512)] | None = None
-    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)] | None = None
+    path: (
+        Annotated[
+            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+        ]
+        | None
+    ) = None
     characters: Annotated[str, Field(max_length=10_000)] | None = None
     text: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     offset: Annotated[int, Field(ge=0)] = 0
@@ -379,19 +449,32 @@ class CreateChapter(Contract):
     source: str
     sha256: SHA256
     format: Literal["txt", "xhtml", "html"]
-    filename: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.xhtml$", max_length=128)] | None = None
+    filename: (
+        Annotated[
+            str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.xhtml$", max_length=128)
+        ]
+        | None
+    ) = None
 
 
 class CreateImage(Contract):
     source: str
     sha256: SHA256
-    filename: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(png|jpg|jpeg|gif|webp)$", max_length=128)]
+    filename: Annotated[
+        str,
+        Field(
+            pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(png|jpg|jpeg|gif|webp)$",
+            max_length=128,
+        ),
+    ]
 
 
 class CreateStylesheet(Contract):
     source: str
     sha256: SHA256
-    filename: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.css$", max_length=128)]
+    filename: Annotated[
+        str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.css$", max_length=128)
+    ]
 
 
 class CreateCover(Contract):
@@ -406,11 +489,18 @@ class CreateRequest(Contract):
     title: Annotated[str, Field(min_length=1, max_length=1000)]
     language: Annotated[str, Field(min_length=1, max_length=128)]
     identifier: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
-    creators: Annotated[list[Annotated[str, Field(min_length=1, max_length=1000)]], Field(max_length=100)] = Field(default_factory=list)
+    creators: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=1000)]],
+        Field(max_length=100),
+    ] = Field(default_factory=list)
     chapters: Annotated[list[CreateChapter], Field(min_length=1, max_length=1000)]
-    images: Annotated[list[CreateImage], Field(max_length=1000)] = Field(default_factory=list)
+    images: Annotated[list[CreateImage], Field(max_length=1000)] = Field(
+        default_factory=list
+    )
     cover: CreateCover | None = None
-    stylesheets: Annotated[list[CreateStylesheet], Field(max_length=1000)] = Field(default_factory=list)
+    stylesheets: Annotated[list[CreateStylesheet], Field(max_length=1000)] = Field(
+        default_factory=list
+    )
 
 
 class Change(Contract):
@@ -503,7 +593,9 @@ class PreviewManifest(Contract):
 
 
 class EPUBError(Exception):
-    def __init__(self, code: str, message: str, details: dict[str, object] | None = None):
+    def __init__(
+        self, code: str, message: str, details: dict[str, object] | None = None
+    ):
         super().__init__(message)
         self.code = code
         self.details = details

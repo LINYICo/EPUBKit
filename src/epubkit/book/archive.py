@@ -42,8 +42,11 @@ def path_digest(path: Path) -> str:
 def check_name(name: str) -> None:
     parts = name.removesuffix("/").split("/")
     if (
-        not name or "\\" in name or "\x00" in name
-        or len(name) > 4096 or any(ord(char) < 32 or ord(char) == 127 for char in name)
+        not name
+        or "\\" in name
+        or "\x00" in name
+        or len(name) > 4096
+        or any(ord(char) < 32 or ord(char) == 127 for char in name)
         or any(part in ("", ".", "..") for part in parts)
     ):
         raise EPUBError("UNSAFE_PATH", f"Unsafe ZIP member: {name}")
@@ -64,7 +67,11 @@ def check_archive(archive: ZipFile, *, repairable: bool = False) -> str | None:
         if total > MAX_TOTAL_BYTES:
             raise EPUBError("ARCHIVE_LIMIT", "Expanded archive exceeds limit")
         mode = stat.S_IFMT(info.external_attr >> 16) if info.create_system == 3 else 0
-        if info.flag_bits & 1 or stat.S_ISLNK(info.external_attr >> 16) or mode not in {0, stat.S_IFREG, stat.S_IFDIR}:
+        if (
+            info.flag_bits & 1
+            or stat.S_ISLNK(info.external_attr >> 16)
+            or mode not in {0, stat.S_IFREG, stat.S_IFDIR}
+        ):
             raise EPUBError("UNSUPPORTED_ARCHIVE", "Encrypted or special ZIP member")
         if info.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
             raise EPUBError("UNSUPPORTED_ARCHIVE", "Unsupported compression")
@@ -88,8 +95,11 @@ def check_archive(archive: ZipFile, *, repairable: bool = False) -> str | None:
 def check_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
     first = infos[0]
     if (
-        first.filename != "mimetype" or first.header_offset != 0 or first.compress_type != ZIP_STORED
-        or first.file_size != len(MIMETYPE) or first.extra
+        first.filename != "mimetype"
+        or first.header_offset != 0
+        or first.compress_type != ZIP_STORED
+        or first.file_size != len(MIMETYPE)
+        or first.extra
         or archive.read(first) != MIMETYPE
     ):
         raise EPUBError("INVALID_MIMETYPE", "Invalid EPUB mimetype member")
@@ -104,13 +114,16 @@ def check_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
             raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype header")
         flags, compression = unpack("<HH", header[6:10])
         if flags & 9 or compression != ZIP_STORED:
-            raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype flags or compression")
+            raise EPUBError(
+                "INVALID_MIMETYPE", "Invalid local mimetype flags or compression"
+            )
         name_length, extra_length = unpack("<HH", header[26:30])
         if name_length != 8 or extra_length or stream.read(name_length) != b"mimetype":
-            raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype name or extra field")
+            raise EPUBError(
+                "INVALID_MIMETYPE", "Invalid local mimetype name or extra field"
+            )
     finally:
         stream.seek(position)
-
 
 
 def check_repairable_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
@@ -131,8 +144,11 @@ def check_repairable_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
         flags, compression = unpack("<HH", header[6:10])
         name_length, extra_length = unpack("<HH", header[26:30])
         if (
-            flags != mime.flag_bits or flags & 1 or compression != mime.compress_type
-            or name_length != 8 or stream.read(name_length) != b"mimetype"
+            flags != mime.flag_bits
+            or flags & 1
+            or compression != mime.compress_type
+            or name_length != 8
+            or stream.read(name_length) != b"mimetype"
             or len(stream.read(extra_length)) != extra_length
         ):
             raise EPUBError("INVALID_MIMETYPE", "Inconsistent local mimetype header")
@@ -153,7 +169,12 @@ def read_bounded(stream: BufferedReader, limit: int, label: str) -> bytes:
 
 
 def read_input(
-    path: str, expected: str, limit: int, label: str, *, stale_code: str = "STALE_SOURCE",
+    path: str,
+    expected: str,
+    limit: int,
+    label: str,
+    *,
+    stale_code: str = "STALE_SOURCE",
 ) -> tuple[Path, bytes]:
     source = Path(path).absolute()
     with open_regular(source) as stream:
@@ -183,7 +204,9 @@ def member_digest(archive: ZipFile | ArchiveView, name: str) -> str:
 
 
 def write_candidate(
-    archive: ZipFile | None, candidate: Path, overlay: dict[str, bytes],
+    archive: ZipFile | None,
+    candidate: Path,
+    overlay: dict[str, bytes],
     renames: dict[str, str] | None = None,
     additions: dict[str, bytes] | None = None,
     deletions: set[str] | None = None,
@@ -195,9 +218,13 @@ def write_candidate(
         if archive is not None:
             output.comment = archive.comment
         for item in archive.infolist() if archive is not None else ():
-            if item.filename == "mimetype" or (deletions is not None and item.filename in deletions):
+            if item.filename == "mimetype" or (
+                deletions is not None and item.filename in deletions
+            ):
                 continue
-            name = renames.get(item.filename, item.filename) if renames else item.filename
+            name = (
+                renames.get(item.filename, item.filename) if renames else item.filename
+            )
             info = ZipInfo(name, item.date_time)
             info.compress_type = item.compress_type
             info.external_attr = item.external_attr
@@ -212,7 +239,9 @@ def write_candidate(
         for name, data in (additions or {}).items():
             check_name(name)
             if name in output.NameToInfo or name.endswith("/"):
-                raise EPUBError("OUTPUT_CONFLICT", "New resource collides with archive member")
+                raise EPUBError(
+                    "OUTPUT_CONFLICT", "New resource collides with archive member"
+                )
             output.writestr(name, data, compress_type=ZIP_DEFLATED)
 
 
@@ -242,8 +271,11 @@ class ArchiveView:
         return self.source.open(origin)
 
     def apply(
-        self, overlay: dict[str, bytes], renames: dict[str, str],
-        additions: dict[str, bytes], deletions: set[str],
+        self,
+        overlay: dict[str, bytes],
+        renames: dict[str, str],
+        additions: dict[str, bytes],
+        deletions: set[str],
     ) -> None:
         for name, data in overlay.items():
             info = copy(self.getinfo(name))
@@ -272,9 +304,13 @@ class ArchiveView:
             self.origins[name] = None
             self.data[name] = data
         if sum(map(len, self.data.values())) > 128 * 1024**2:
-            raise EPUBError("RESOURCE_LIMIT", "Staged resource bytes exceed transaction limit")
+            raise EPUBError(
+                "RESOURCE_LIMIT", "Staged resource bytes exceed transaction limit"
+            )
         if len(self.NameToInfo) > MAX_ENTRIES:
-            raise EPUBError("ARCHIVE_LIMIT", "Staged archive member count exceeds limit")
+            raise EPUBError(
+                "ARCHIVE_LIMIT", "Staged archive member count exceeds limit"
+            )
 
     def write(self, candidate: Path) -> None:
         overlay = {}

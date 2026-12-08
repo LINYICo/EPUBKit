@@ -29,6 +29,8 @@ jobs:
           uv sync --upgrade
           .venv/bin/python --version
           epubcheck --version
+      - name: Format
+        run: .venv/bin/ruff format --check
       - name: Lint
         run: .venv/bin/ruff check
       - name: Type check

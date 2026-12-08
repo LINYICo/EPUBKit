@@ -23,15 +23,29 @@ def main() -> None:
     with TemporaryDirectory() as temporary:
         root = Path(temporary)
         chapter = root / "chapter.txt"
-        chapter.write_text(("Synthetic chapter 猫 repeated text.\n" * 1000), encoding="utf-8")
+        chapter.write_text(
+            ("Synthetic chapter 猫 repeated text.\n" * 1000), encoding="utf-8"
+        )
         digest = path_digest(chapter)
         book = root / "sample.epub"
-        build_publication(CreateRequest(
-            operation="publication.create", output=str(book), title="Benchmark", language="en",
-            chapters=[CreateChapter(
-                title=f"Chapter {index}", source=str(chapter), sha256=digest, format="txt",
-            ) for index in range(50)],
-        ), book)
+        build_publication(
+            CreateRequest(
+                operation="publication.create",
+                output=str(book),
+                title="Benchmark",
+                language="en",
+                chapters=[
+                    CreateChapter(
+                        title=f"Chapter {index}",
+                        source=str(chapter),
+                        sha256=digest,
+                        format="txt",
+                    )
+                    for index in range(50)
+                ],
+            ),
+            book,
+        )
         metrics: dict[str, object] = {}
         for kind in ("inspect", "content", "references"):
             times = []
@@ -40,24 +54,57 @@ def main() -> None:
                 if kind == "inspect":
                     inspect_book(book)
                 else:
-                    query_book(QueryRequest(source=str(book), kind=kind, text="猫" if kind == "content" else None))
+                    query_book(
+                        QueryRequest(
+                            source=str(book),
+                            kind=kind,
+                            text="猫" if kind == "content" else None,
+                        )
+                    )
                 times.append(perf_counter() - start)
-            metrics[kind] = {"median_seconds": median(times), "p95_seconds": quantiles(times, n=20, method="inclusive")[-1]}
+            metrics[kind] = {
+                "median_seconds": median(times),
+                "p95_seconds": quantiles(times, n=20, method="inclusive")[-1],
+            }
         startup = []
         for _ in range(7):
             start = perf_counter()
-            subprocess.run([sys.executable, "-m", "epubkit", "--help"], check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+            subprocess.run(
+                [sys.executable, "-m", "epubkit", "--help"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+            )
             startup.append(perf_counter() - start)
-        metrics["cli_help"] = {"median_seconds": median(startup), "p95_seconds": quantiles(startup, n=20, method="inclusive")[-1]}
+        metrics["cli_help"] = {
+            "median_seconds": median(startup),
+            "p95_seconds": quantiles(startup, n=20, method="inclusive")[-1],
+        }
         start = perf_counter()
-        result = execute(EditRequest(
-            source=str(book), output=str(root / "edited.epub"), source_sha256=path_digest(book),
-            operations=[MetadataReplace(field="title", expected="Benchmark", value="Edited")],
-        ))
+        result = execute(
+            EditRequest(
+                source=str(book),
+                output=str(root / "edited.epub"),
+                source_sha256=path_digest(book),
+                operations=[
+                    MetadataReplace(field="title", expected="Benchmark", value="Edited")
+                ],
+            )
+        )
         metrics["edit_seconds_with_epubcheck"] = perf_counter() - start
-        print(json.dumps({"chapters": 50, "paragraphs_per_chapter": 1001, "archive_bytes": book.stat().st_size,
-                          "validated": result.validated, "metrics": metrics}, ensure_ascii=False))
+        print(
+            json.dumps(
+                {
+                    "chapters": 50,
+                    "paragraphs_per_chapter": 1001,
+                    "archive_bytes": book.stat().st_size,
+                    "validated": result.validated,
+                    "metrics": metrics,
+                },
+                ensure_ascii=False,
+            )
+        )
 
 
 if __name__ == "__main__":

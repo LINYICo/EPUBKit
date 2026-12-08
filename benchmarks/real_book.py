@@ -15,15 +15,21 @@ from epubkit.validation import validate
 
 
 def failure(exc: Exception) -> dict[str, object]:
-    return {"ok": False, "code": exc.code if isinstance(exc, EPUBError) else type(exc).__name__,
-            "message": str(exc)[:500]}
+    return {
+        "ok": False,
+        "code": exc.code if isinstance(exc, EPUBError) else type(exc).__name__,
+        "message": str(exc)[:500],
+    }
 
 
 def profile(book: Path) -> dict[str, object]:
     digest = path_digest(book)
     report: dict[str, object] = {
-        "sample": book.name, "sha256": digest, "archive_bytes": book.stat().st_size,
-        "python": sys.version, "platform": sys.platform,
+        "sample": book.name,
+        "sha256": digest,
+        "archive_bytes": book.stat().st_size,
+        "python": sys.version,
+        "platform": sys.platform,
     }
     with ZipFile(book) as archive:
         check_archive(archive)
@@ -45,15 +51,21 @@ def profile(book: Path) -> dict[str, object]:
                 if kind == "inspect":
                     inspect_book(book)
                 else:
-                    result = query_book(QueryRequest(
-                        source=str(book), kind=kind, text="the" if kind == "content" else None,
-                    ))
+                    result = query_book(
+                        QueryRequest(
+                            source=str(book),
+                            kind=kind,
+                            text="the" if kind == "content" else None,
+                        )
+                    )
                     issues = result.issues
                 times.append(perf_counter() - start)
             metrics[kind] = {
-                "ok": True, "median_seconds": median(times),
+                "ok": True,
+                "median_seconds": median(times),
                 "p95_seconds": quantiles(times, n=20, method="inclusive")[-1],
-                "coverage_issues": len(issues), "issue_examples": issues[:5],
+                "coverage_issues": len(issues),
+                "issue_examples": issues[:5],
             }
         except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
             metrics[kind] = failure(exc)
@@ -62,24 +74,44 @@ def profile(book: Path) -> dict[str, object]:
         accepted, diagnostic_report = validate(book)
         payload = diagnostic_report.get("report")
         messages = payload.get("messages", []) if isinstance(payload, dict) else []
-        errors = [message for message in messages if isinstance(message, dict)
-                  and str(message.get("severity", "")).lower() in {"error", "fatal"}]
+        errors = [
+            message
+            for message in messages
+            if isinstance(message, dict)
+            and str(message.get("severity", "")).lower() in {"error", "fatal"}
+        ]
         report["baseline_validation"] = {
-            "accepted": accepted, "seconds": perf_counter() - start,
-            "error_count": len(errors), "error_examples": errors[:10],
+            "accepted": accepted,
+            "seconds": perf_counter() - start,
+            "error_count": len(errors),
+            "error_examples": errors[:10],
         }
         titles = inspection.metadata.get("title", [])
         if not inspection.protected and len(titles) == 1:
             with TemporaryDirectory() as temporary:
                 start = perf_counter()
-                edited = execute(EditRequest(
-                    source=str(book), output=str(Path(temporary) / "edited.epub"), source_sha256=digest,
-                    operations=[MetadataReplace(field="title", expected=titles[0], value=titles[0] + " (benchmark)")],
-                    allow_existing_errors=not accepted and inspection.version == "3.0",
-                ))
+                edited = execute(
+                    EditRequest(
+                        source=str(book),
+                        output=str(Path(temporary) / "edited.epub"),
+                        source_sha256=digest,
+                        operations=[
+                            MetadataReplace(
+                                field="title",
+                                expected=titles[0],
+                                value=titles[0] + " (benchmark)",
+                            )
+                        ],
+                        allow_existing_errors=not accepted
+                        and inspection.version == "3.0",
+                    )
+                )
                 report["edit"] = {
-                    "ok": edited.published, "validated": edited.validated,
-                    "baseline_exception": bool((edited.validation or {}).get("baseline_errors_preserved")),
+                    "ok": edited.published,
+                    "validated": edited.validated,
+                    "baseline_exception": bool(
+                        (edited.validation or {}).get("baseline_errors_preserved")
+                    ),
                     "seconds": perf_counter() - start,
                 }
         else:

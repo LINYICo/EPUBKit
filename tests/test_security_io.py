@@ -81,15 +81,27 @@ def test_mimetype_local_compression(tmp_path: Path) -> None:
         check_archive(archive)
 
 
-@pytest.mark.parametrize(("severity", "accepted"), [
-    ("WARNING", True), ("INFO", True), ("ERROR", False), ("FATAL", False), ("UNKNOWN", False),
-])
+@pytest.mark.parametrize(
+    ("severity", "accepted"),
+    [
+        ("WARNING", True),
+        ("INFO", True),
+        ("ERROR", False),
+        ("FATAL", False),
+        ("UNKNOWN", False),
+    ],
+)
 def test_validator_severity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, severity: str, accepted: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    severity: str,
+    accepted: bool,
 ) -> None:
     candidate = tmp_path / "candidate.epub"
     candidate.write_bytes(b"candidate")
-    monkeypatch.setattr("epubkit.validation.shutil.which", lambda name: "/test/epubcheck")
+    monkeypatch.setattr(
+        "epubkit.validation.shutil.which", lambda name: "/test/epubcheck"
+    )
 
     def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
         Path(args[2]).write_text(json.dumps({"messages": [{"severity": severity}]}))

@@ -18,7 +18,12 @@ from epubkit.models import (
 )
 
 
-def inspect_book(source: Path, include_digest: bool = False, cover_digest: bool = False, repairable: bool = False) -> Inspection:
+def inspect_book(
+    source: Path,
+    include_digest: bool = False,
+    cover_digest: bool = False,
+    repairable: bool = False,
+) -> Inspection:
     from epubkit.book.package import Package
 
     with open_regular(source) as stream:
@@ -42,36 +47,62 @@ def query_book(request: QueryRequest) -> QueryResult:
         with ZipFile(stream) as archive:
             check_archive(archive, repairable=request.repairable)
             package = Package(archive)
-            if request.kind != "bytes" and (request.byte_offset != 0 or request.byte_limit != 65536):
-                raise EPUBError("INVALID_QUERY", "Byte ranges are only supported by byte queries")
-            if request.xpath is not None and (request.kind != "nodes" or request.path is not None):
-                raise EPUBError("INVALID_QUERY", "XPath requires a node query without path")
+            if request.kind != "bytes" and (
+                request.byte_offset != 0 or request.byte_limit != 65536
+            ):
+                raise EPUBError(
+                    "INVALID_QUERY", "Byte ranges are only supported by byte queries"
+                )
+            if request.xpath is not None and (
+                request.kind != "nodes" or request.path is not None
+            ):
+                raise EPUBError(
+                    "INVALID_QUERY", "XPath requires a node query without path"
+                )
             if request.path is not None and request.kind != "nodes":
-                raise EPUBError("INVALID_QUERY", "Path is only supported by node queries")
+                raise EPUBError(
+                    "INVALID_QUERY", "Path is only supported by node queries"
+                )
             if request.characters is not None and request.kind != "fonts":
-                raise EPUBError("INVALID_QUERY", "Characters are only supported by font queries")
-            if request.selector is not None and request.kind not in {"styles", "selector"}:
-                raise EPUBError("INVALID_QUERY", "Selector is only supported by style queries")
+                raise EPUBError(
+                    "INVALID_QUERY", "Characters are only supported by font queries"
+                )
+            if request.selector is not None and request.kind not in {
+                "styles",
+                "selector",
+            }:
+                raise EPUBError(
+                    "INVALID_QUERY", "Selector is only supported by style queries"
+                )
             if request.kind == "content":
                 result = query_content(package, request)
             else:
                 if request.text is not None:
-                    raise EPUBError("INVALID_QUERY", "Text is only supported by content queries")
+                    raise EPUBError(
+                        "INVALID_QUERY", "Text is only supported by content queries"
+                    )
                 if request.kind == "spine":
                     if request.resource is not None:
-                        raise EPUBError("INVALID_QUERY", "Spine queries do not accept a resource filter")
+                        raise EPUBError(
+                            "INVALID_QUERY",
+                            "Spine queries do not accept a resource filter",
+                        )
                     values = package.reading_order()
                     end = request.offset + request.limit
                     result = QueryResult(
-                        spine=values[request.offset:end],
+                        spine=values[request.offset : end],
                         next_offset=end if end < len(values) else None,
                     )
                 elif request.kind == "resources":
                     resources = package.resources()
                     if request.resource is not None:
-                        resources = [item for item in resources if item.resource == request.resource]
+                        resources = [
+                            item
+                            for item in resources
+                            if item.resource == request.resource
+                        ]
                     end = request.offset + request.limit
-                    page = resources[request.offset:end]
+                    page = resources[request.offset : end]
                     if request.include_digest:
                         from epubkit.book.archive import member_digest
 
@@ -85,7 +116,11 @@ def query_book(request: QueryRequest) -> QueryResult:
                 elif request.kind in {"styles", "selector"}:
                     from epubkit.tools.styles import query_selector, query_styles
 
-                    result = query_styles(package, request) if request.kind == "styles" else query_selector(package, request)
+                    result = (
+                        query_styles(package, request)
+                        if request.kind == "styles"
+                        else query_selector(package, request)
+                    )
                 elif request.kind == "bytes":
                     from epubkit.tools.assets import query_bytes
 
@@ -116,7 +151,9 @@ def query_book(request: QueryRequest) -> QueryResult:
                     navs = navigation_resources(package)
                     if request.resource is not None:
                         if request.resource not in navs:
-                            raise EPUBError("INVALID_TARGET", "Unknown navigation resource")
+                            raise EPUBError(
+                                "INVALID_TARGET", "Unknown navigation resource"
+                            )
                         navs = {request.resource: navs[request.resource]}
                     edits = ContentEdits(package)
                     matches = []
@@ -134,7 +171,8 @@ def query_book(request: QueryRequest) -> QueryResult:
                         if more:
                             break
                     result = QueryResult(
-                        navigation=matches, next_offset=request.offset + request.limit if more else None,
+                        navigation=matches,
+                        next_offset=request.offset + request.limit if more else None,
                     )
         if sha256 is not None and path_digest(source) != sha256:
             raise EPUBError("STALE_SOURCE", "Source changed during query")
@@ -144,10 +182,20 @@ def query_book(request: QueryRequest) -> QueryResult:
 
 def tool_specs(schema: bool) -> dict[str, object]:
     result: dict[str, object] = {
-        "operations": [tag for model in get_args(Operation) for tag in get_args(model.model_fields["operation"].annotation)],
+        "operations": [
+            tag
+            for model in get_args(Operation)
+            for tag in get_args(model.model_fields["operation"].annotation)
+        ],
         "implemented_fields": list(get_args(MetadataField)),
         "publication_operations": ["publication.create"],
-        "transaction_operations": ["transaction.prepare", "transaction.commit", "transaction.abort", "transaction.prune", "transaction.recover"],
+        "transaction_operations": [
+            "transaction.prepare",
+            "transaction.commit",
+            "transaction.abort",
+            "transaction.prune",
+            "transaction.recover",
+        ],
     }
     if schema:
         result["request_schema"] = EditRequest.model_json_schema()

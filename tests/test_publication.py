@@ -26,7 +26,7 @@ from epubkit.tools.publication import create
 XHTML = (
     '<?xml version="1.0" encoding="UTF-8"?>'
     '<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">'
-    '<head><title>Second</title></head><body><h1>Second</h1>'
+    "<head><title>Second</title></head><body><h1>Second</h1>"
     '<p id="p1">猫 &amp; dog</p><p><a href="first.xhtml">First</a></p></body></html>'
 )
 
@@ -37,14 +37,26 @@ def plan(tmp_path: Path, xhtml: str = XHTML) -> CreateRequest:
     first.write_bytes("A & B\r\n<literal>\r\n\r\n猫".encode())
     second.write_bytes(xhtml.encode())
     return CreateRequest(
-        operation="publication.create", output=str(tmp_path / "book.epub"),
-        title="A & B", language="en", creators=["Author"],
+        operation="publication.create",
+        output=str(tmp_path / "book.epub"),
+        title="A & B",
+        language="en",
+        creators=["Author"],
         identifier="urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13",
         chapters=[
-            CreateChapter(title="First", source=str(first), sha256=path_digest(first),
-                          format="txt", filename="first.xhtml"),
-            CreateChapter(title="Second", source=str(second), sha256=path_digest(second),
-                          format="xhtml"),
+            CreateChapter(
+                title="First",
+                source=str(first),
+                sha256=path_digest(first),
+                format="txt",
+                filename="first.xhtml",
+            ),
+            CreateChapter(
+                title="Second",
+                source=str(second),
+                sha256=path_digest(second),
+                format="xhtml",
+            ),
         ],
     )
 
@@ -59,7 +71,8 @@ def assert_creation(request: CreateRequest) -> None:
     assert inspection.metadata["identifier"] == [request.identifier]
     spine = query_book(QueryRequest(source=str(path), kind="spine")).spine
     assert [item.resource for item in spine] == [
-        "EPUB/text/first.xhtml", "EPUB/text/chapter-0002.xhtml",
+        "EPUB/text/first.xhtml",
+        "EPUB/text/chapter-0002.xhtml",
     ]
     nav = query_book(QueryRequest(source=str(path), kind="navigation")).navigation
     assert [item.label for item in nav] == ["First", "Second"]
@@ -69,12 +82,21 @@ def assert_creation(request: CreateRequest) -> None:
         assert not any(name.endswith(".css") for name in archive.namelist())
         assert archive.read("EPUB/text/chapter-0002.xhtml") == XHTML.encode()
         root = etree.fromstring(archive.read("EPUB/text/first.xhtml"))
-        assert root.xpath("//*[local-name()='p']/text()") == ["A & B", "<literal>", "猫"]
-    assert all(path_digest(Path(chapter.source)) == chapter.sha256 for chapter in request.chapters)
+        assert root.xpath("//*[local-name()='p']/text()") == [
+            "A & B",
+            "<literal>",
+            "猫",
+        ]
+    assert all(
+        path_digest(Path(chapter.source)) == chapter.sha256
+        for chapter in request.chapters
+    )
 
 
 def test_create(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     assert_creation(plan(tmp_path))
 
 
@@ -94,7 +116,9 @@ def test_output_collision(tmp_path: Path) -> None:
 
 def test_duplicate_chapter(tmp_path: Path) -> None:
     request = plan(tmp_path)
-    request.chapters[1] = request.chapters[1].model_copy(update={"filename": "FIRST.xhtml"})
+    request.chapters[1] = request.chapters[1].model_copy(
+        update={"filename": "FIRST.xhtml"}
+    )
     with pytest.raises(EPUBError, match="Duplicate chapter"):
         create(request)
     assert not Path(request.output).exists()
@@ -108,11 +132,14 @@ def test_stale_source(tmp_path: Path) -> None:
     assert not Path(request.output).exists()
 
 
-@pytest.mark.parametrize("markup", [
-    '<img src="missing.png" alt="missing"/>',
-    '<script>1</script>',
-    '<a href="https://example.com">External</a>',
-])
+@pytest.mark.parametrize(
+    "markup",
+    [
+        '<img src="missing.png" alt="missing"/>',
+        "<script>1</script>",
+        '<a href="https://example.com">External</a>',
+    ],
+)
 def test_unsafe_import(tmp_path: Path, markup: str) -> None:
     request = plan(tmp_path, XHTML.replace("</body>", markup + "</body>"))
     with pytest.raises(EPUBError, match="unresolved references"):
@@ -122,13 +149,17 @@ def test_unsafe_import(tmp_path: Path, markup: str) -> None:
 
 def test_failed_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     request = plan(tmp_path)
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (False, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (False, {"messages": []})
+    )
     with pytest.raises(EPUBError, match="did not pass"):
         create(request)
     assert not Path(request.output).exists()
 
 
-def test_source_change_during_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_source_change_during_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     request = plan(tmp_path)
 
     def validate(path: Path) -> tuple[bool, dict[str, object]]:
@@ -145,7 +176,9 @@ def test_cli_creation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     request = plan(tmp_path)
     path = tmp_path / "request.json"
     path.write_text(request.model_dump_json())
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     runner = CliRunner()
     schema = runner.invoke(app, ["tools", "--schema"])
     assert schema.exit_code == 0
@@ -160,18 +193,26 @@ def illustrated_plan(tmp_path: Path) -> CreateRequest:
     source = tmp_path / "chapter.html"
     source.write_text(
         '<!doctype html><html lang="en"><head><title>HTML chapter</title></head>'
-        '<body><p>Text &amp; 猫 <strong>bold</strong></p>'
-        '<img src="../images/art.png" alt="Art"></body></html>', encoding="utf-8",
+        "<body><p>Text &amp; 猫 <strong>bold</strong></p>"
+        '<img src="../images/art.png" alt="Art"></body></html>',
+        encoding="utf-8",
     )
     request.chapters[1] = CreateChapter(
-        title="HTML chapter", source=str(source), sha256=path_digest(source), format="html",
+        title="HTML chapter",
+        source=str(source),
+        sha256=path_digest(source),
+        format="html",
     )
     picture = tmp_path / "art.png"
     buffer = BytesIO()
     with Image.new("RGB", (40, 60), "blue") as image:
         image.save(buffer, format="PNG")
     picture.write_bytes(buffer.getvalue())
-    request.images = [CreateImage(source=str(picture), sha256=path_digest(picture), filename="art.png")]
+    request.images = [
+        CreateImage(
+            source=str(picture), sha256=path_digest(picture), filename="art.png"
+        )
+    ]
     request.cover = CreateCover(filename="art.png", title="Cover", alt="Blue cover")
     return request
 
@@ -187,7 +228,10 @@ def assert_illustrated(request: CreateRequest) -> None:
     nav = query_book(QueryRequest(source=str(path), kind="navigation")).navigation
     assert [entry.label for entry in nav] == ["Cover", "First", "HTML chapter"]
     with ZipFile(path) as archive:
-        assert archive.read("EPUB/images/art.png") == Path(request.images[0].source).read_bytes()
+        assert (
+            archive.read("EPUB/images/art.png")
+            == Path(request.images[0].source).read_bytes()
+        )
         assert b'src="images/art.png"' in archive.read("EPUB/cover.xhtml")
         root = etree.fromstring(archive.read("EPUB/text/chapter-0002.xhtml"))
         assert root.tag == "{http://www.w3.org/1999/xhtml}html"
@@ -196,7 +240,9 @@ def assert_illustrated(request: CreateRequest) -> None:
 
 
 def test_illustrated_creation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     assert_illustrated(illustrated_plan(tmp_path))
 
 
@@ -241,7 +287,9 @@ def test_unsupported_html(tmp_path: Path) -> None:
     request = illustrated_plan(tmp_path)
     source = Path(request.chapters[1].source)
     source.write_text("<html><body><script>1</script></body></html>")
-    request.chapters[1] = request.chapters[1].model_copy(update={"sha256": path_digest(source)})
+    request.chapters[1] = request.chapters[1].model_copy(
+        update={"sha256": path_digest(source)}
+    )
     with pytest.raises(EPUBError, match="Unsupported HTML element"):
         create(request)
     assert not Path(request.output).exists()
@@ -250,10 +298,15 @@ def test_unsupported_html(tmp_path: Path) -> None:
 def styled_plan(tmp_path: Path) -> CreateRequest:
     request = illustrated_plan(tmp_path)
     source = Path(request.chapters[1].source)
-    source.write_text(source.read_text().replace(
-        "</head>", '<link rel="stylesheet" href="../styles/main.css"></head>',
-    ))
-    request.chapters[1] = request.chapters[1].model_copy(update={"sha256": path_digest(source)})
+    source.write_text(
+        source.read_text().replace(
+            "</head>",
+            '<link rel="stylesheet" href="../styles/main.css"></head>',
+        )
+    )
+    request.chapters[1] = request.chapters[1].model_copy(
+        update={"sha256": path_digest(source)}
+    )
     css = tmp_path / "main.css"
     css.write_text('p { color: black; background-image: url("../images/art.png"); }')
     request.stylesheets = [
@@ -266,17 +319,26 @@ def assert_styled(request: CreateRequest) -> None:
     result = create(request)
     assert result.validated
     with ZipFile(request.output) as archive:
-        assert archive.read("EPUB/styles/main.css") == Path(request.stylesheets[0].source).read_bytes()
-        assert b'../styles/main.css' in archive.read("EPUB/text/chapter-0002.xhtml")
-    references = query_book(QueryRequest(
-        source=request.output, kind="references", resource="EPUB/images/art.png",
-    ))
+        assert (
+            archive.read("EPUB/styles/main.css")
+            == Path(request.stylesheets[0].source).read_bytes()
+        )
+        assert b"../styles/main.css" in archive.read("EPUB/text/chapter-0002.xhtml")
+    references = query_book(
+        QueryRequest(
+            source=request.output,
+            kind="references",
+            resource="EPUB/images/art.png",
+        )
+    )
     assert not references.issues
     assert any(ref.source == "EPUB/styles/main.css" for ref in references.references)
 
 
 def test_stylesheet_import(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     assert_styled(styled_plan(tmp_path))
 
 
@@ -289,7 +351,9 @@ def test_stylesheet_external_import(tmp_path: Path) -> None:
     request = styled_plan(tmp_path)
     source = Path(request.stylesheets[0].source)
     source.write_text('@import "https://example.com/style.css";')
-    request.stylesheets[0] = request.stylesheets[0].model_copy(update={"sha256": path_digest(source)})
+    request.stylesheets[0] = request.stylesheets[0].model_copy(
+        update={"sha256": path_digest(source)}
+    )
     with pytest.raises(EPUBError, match="unresolved references"):
         create(request)
     assert not Path(request.output).exists()

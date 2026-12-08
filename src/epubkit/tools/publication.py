@@ -29,18 +29,100 @@ EPUB_NS = "http://www.idpf.org/2007/ops"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 PACKAGE_PATH = "EPUB/book.opf"
 MAX_IMPORT_BYTES = 128 * 1024**2
-IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
+IMAGE_TYPES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
 HTML_TAGS = {
-    "html", "head", "title", "meta", "link", "style", "body", "div", "span", "p", "br", "hr",
-    "h1", "h2", "h3", "h4", "h5", "h6", "a", "img", "ul", "ol", "li", "dl", "dt", "dd",
-    "em", "strong", "b", "i", "u", "s", "small", "sub", "sup", "blockquote", "pre", "code",
-    "table", "caption", "thead", "tbody", "tfoot", "tr", "th", "td", "col", "colgroup",
-    "section", "article", "header", "footer", "main", "aside", "figure", "figcaption",
+    "html",
+    "head",
+    "title",
+    "meta",
+    "link",
+    "style",
+    "body",
+    "div",
+    "span",
+    "p",
+    "br",
+    "hr",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "a",
+    "img",
+    "ul",
+    "ol",
+    "li",
+    "dl",
+    "dt",
+    "dd",
+    "em",
+    "strong",
+    "b",
+    "i",
+    "u",
+    "s",
+    "small",
+    "sub",
+    "sup",
+    "blockquote",
+    "pre",
+    "code",
+    "table",
+    "caption",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "th",
+    "td",
+    "col",
+    "colgroup",
+    "section",
+    "article",
+    "header",
+    "footer",
+    "main",
+    "aside",
+    "figure",
+    "figcaption",
 }
 HTML_ATTRIBUTES = {
-    "id", "class", "style", "title", "lang", "dir", "href", "src", "alt", "width", "height",
-    "rel", "type", "media", "charset", "name", "content", "colspan", "rowspan", "scope",
-    "start", "reversed", "value", "cite", "headers", "role", "hidden", "span",
+    "id",
+    "class",
+    "style",
+    "title",
+    "lang",
+    "dir",
+    "href",
+    "src",
+    "alt",
+    "width",
+    "height",
+    "rel",
+    "type",
+    "media",
+    "charset",
+    "name",
+    "content",
+    "colspan",
+    "rowspan",
+    "scope",
+    "start",
+    "reversed",
+    "value",
+    "cite",
+    "headers",
+    "role",
+    "hidden",
+    "span",
 }
 
 
@@ -61,7 +143,9 @@ def document(title: str, language: str, *, nav: bool = False) -> tuple[Any, Any]
     ns = {None: XHTML[1:-1]}
     if nav:
         ns["epub"] = EPUB_NS
-    root = etree.Element(XHTML + "html", nsmap=ns, attrib={XML_LANG: language, "lang": language})
+    root = etree.Element(
+        XHTML + "html", nsmap=ns, attrib={XML_LANG: language, "lang": language}
+    )
     head = element(root, XHTML + "head")
     element(head, XHTML + "title", title)
     return root, element(root, XHTML + "body")
@@ -71,7 +155,10 @@ def import_html(data: bytes, title: str, language: str) -> bytes:
     try:
         text = data.decode("utf-8-sig")
         parser = etree.HTMLParser(
-            encoding="UTF-8", no_network=True, recover=False, huge_tree=False,
+            encoding="UTF-8",
+            no_network=True,
+            recover=False,
+            huge_tree=False,
             remove_comments=False,
         )
         tree = etree.fromstring(text.encode("utf-8"), parser)
@@ -92,7 +179,9 @@ def import_html(data: bytes, title: str, language: str) -> bytes:
         ):
             raise EPUBError("UNSUPPORTED_HTML", "Unsupported HTML attribute")
         node.tag = XHTML + node.tag
-    root = etree.Element(XHTML + "html", nsmap={None: XHTML[1:-1]}, attrib=dict(tree.attrib))
+    root = etree.Element(
+        XHTML + "html", nsmap={None: XHTML[1:-1]}, attrib=dict(tree.attrib)
+    )
     root.text = tree.text
     for child in list(tree):
         root.append(child)
@@ -134,13 +223,17 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
     if root.tag != XHTML + "html" or len(root.findall(XHTML + "body")) != 1:
         raise EPUBError("INVALID_XHTML", "Expected XHTML html and one body")
     if tree.docinfo.doctype and (tree.docinfo.public_id or tree.docinfo.system_url):
-        raise EPUBError("UNSUPPORTED_XML", "EPUB 3 creation does not import legacy external DTDs")
+        raise EPUBError(
+            "UNSUPPORTED_XML", "EPUB 3 creation does not import legacy external DTDs"
+        )
     if tree.xpath("//processing-instruction()"):
         raise EPUBError("UNSUPPORTED_XML", "Processing instructions are unsupported")
     return data
 
 
-def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Path, str]]:
+def build_publication(
+    request: CreateRequest, candidate: Path
+) -> list[tuple[Path, str]]:
     if not request.title.strip() or not request.language.strip():
         raise EPUBError("INVALID_METADATA", "Title and language must not be blank")
     if request.identifier is not None and not request.identifier.strip():
@@ -149,24 +242,49 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
         raise EPUBError("INVALID_METADATA", "Creator must not be blank")
     container = etree.Element(OCF + "container", nsmap={None: OCF[1:-1]}, version="1.0")
     roots = element(container, OCF + "rootfiles")
-    element(roots, OCF + "rootfile", **{
-        "full-path": PACKAGE_PATH, "media-type": "application/oebps-package+xml",
-    })
+    element(
+        roots,
+        OCF + "rootfile",
+        **{
+            "full-path": PACKAGE_PATH,
+            "media-type": "application/oebps-package+xml",
+        },
+    )
     root = etree.Element(
-        OPF + "package", nsmap={None: OPF[1:-1], "dc": DC[1:-1]},
-        attrib={"version": "3.0", "unique-identifier": "uid", XML_LANG: request.language},
+        OPF + "package",
+        nsmap={None: OPF[1:-1], "dc": DC[1:-1]},
+        attrib={
+            "version": "3.0",
+            "unique-identifier": "uid",
+            XML_LANG: request.language,
+        },
     )
     metadata = element(root, OPF + "metadata")
-    element(metadata, DC + "identifier", request.identifier or f"urn:uuid:{uuid4()}", id="uid")
+    element(
+        metadata,
+        DC + "identifier",
+        request.identifier or f"urn:uuid:{uuid4()}",
+        id="uid",
+    )
     element(metadata, DC + "title", request.title)
     element(metadata, DC + "language", request.language)
     for creator in request.creators:
         element(metadata, DC + "creator", creator)
-    element(metadata, OPF + "meta", datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            property="dcterms:modified")
+    element(
+        metadata,
+        OPF + "meta",
+        datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        property="dcterms:modified",
+    )
     manifest = element(root, OPF + "manifest")
-    element(manifest, OPF + "item", id="nav", href="nav.xhtml",
-            properties="nav", **{"media-type": "application/xhtml+xml"})
+    element(
+        manifest,
+        OPF + "item",
+        id="nav",
+        href="nav.xhtml",
+        properties="nav",
+        **{"media-type": "application/xhtml+xml"},
+    )
     spine = element(root, OPF + "spine")
     nav_root, nav_body = document(request.title, request.language, nav=True)
     nav = element(nav_body, XHTML + "nav", **{f"{{{EPUB_NS}}}type": "toc"})
@@ -191,10 +309,16 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
         href = "images/" + image.filename
         properties = (
             {"properties": "cover-image"}
-            if request.cover is not None and request.cover.filename == image.filename else {}
+            if request.cover is not None and request.cover.filename == image.filename
+            else {}
         )
-        element(manifest, OPF + "item", id=f"image-{len(image_names)}", href=href,
-                **{"media-type": media, **properties})
+        element(
+            manifest,
+            OPF + "item",
+            id=f"image-{len(image_names)}",
+            href=href,
+            **{"media-type": media, **properties},
+        )
         resources["EPUB/" + href] = data
     if request.stylesheets:
         css: Any = import_module("tinycss2")
@@ -203,7 +327,9 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
             if stylesheet.filename.casefold() in stylesheet_names:
                 raise EPUBError("OUTPUT_CONFLICT", "Duplicate stylesheet filename")
             stylesheet_names.add(stylesheet.filename.casefold())
-            source, data = read_input(stylesheet.source, stylesheet.sha256, MAX_XML_BYTES, "Stylesheet")
+            source, data = read_input(
+                stylesheet.source, stylesheet.sha256, MAX_XML_BYTES, "Stylesheet"
+            )
             try:
                 data.decode("utf-8-sig")
             except UnicodeError as exc:
@@ -213,23 +339,39 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
                 raise EPUBError("INVALID_CSS", "Stylesheet must be valid UTF-8 CSS")
             total += len(data)
             if total > MAX_IMPORT_BYTES:
-                raise EPUBError("RESOURCE_LIMIT", "Publication import exceeds byte limit")
+                raise EPUBError(
+                    "RESOURCE_LIMIT", "Publication import exceeds byte limit"
+                )
             inputs.append((source, stylesheet.sha256))
             href = "styles/" + stylesheet.filename
-            element(manifest, OPF + "item", id=f"stylesheet-{index}", href=href,
-                    **{"media-type": "text/css"})
+            element(
+                manifest,
+                OPF + "item",
+                id=f"stylesheet-{index}",
+                href=href,
+                **{"media-type": "text/css"},
+            )
             resources["EPUB/" + href] = data
     if request.cover is not None:
         cover = request.cover
         if image_names.get(cover.filename.casefold()) != cover.filename:
-            raise EPUBError("INVALID_COVER", "Cover must name an imported image exactly")
+            raise EPUBError(
+                "INVALID_COVER", "Cover must name an imported image exactly"
+            )
         if not cover.title.strip():
             raise EPUBError("INVALID_METADATA", "Cover title must not be blank")
         cover_root, cover_body = document(cover.title, request.language)
-        element(cover_body, XHTML + "img", src="images/" + cover.filename, alt=cover.alt)
+        element(
+            cover_body, XHTML + "img", src="images/" + cover.filename, alt=cover.alt
+        )
         resources["EPUB/cover.xhtml"] = xml_bytes(cover_root)
-        element(manifest, OPF + "item", id="cover-page", href="cover.xhtml",
-                **{"media-type": "application/xhtml+xml"})
+        element(
+            manifest,
+            OPF + "item",
+            id="cover-page",
+            href="cover.xhtml",
+            **{"media-type": "application/xhtml+xml"},
+        )
         element(spine, OPF + "itemref", idref="cover-page")
         item = element(ordered, XHTML + "li")
         element(item, XHTML + "a", cover.title, href="cover.xhtml")
@@ -240,7 +382,9 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
         if filename.casefold() in filenames:
             raise EPUBError("OUTPUT_CONFLICT", "Duplicate chapter filename")
         filenames.add(filename.casefold())
-        source, data = read_input(chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter")
+        source, data = read_input(
+            chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter"
+        )
         imported = import_chapter(chapter, data, request.language)
         total += len(data) + len(imported)
         if total > MAX_IMPORT_BYTES:
@@ -249,8 +393,13 @@ def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Pat
         href = f"text/{filename}"
         identifier = f"chapter-{index}"
         resources[f"EPUB/{href}"] = imported
-        element(manifest, OPF + "item", id=identifier, href=href,
-                **{"media-type": "application/xhtml+xml"})
+        element(
+            manifest,
+            OPF + "item",
+            id=identifier,
+            href=href,
+            **{"media-type": "application/xhtml+xml"},
+        )
         element(spine, OPF + "itemref", idref=identifier)
         item = element(ordered, XHTML + "li")
         element(item, XHTML + "a", chapter.title, href=href)
@@ -273,17 +422,27 @@ def create(request: CreateRequest, *, prepare: bool = False) -> EditResult:
             scan = ReferenceScan(Package(archive), reject_external=True)
             scan.run()
             if scan.issues:
-                raise EPUBError("INCOMPLETE_REFERENCES", "Imported content contains unresolved references",
-                                {"issues": scan.issues})
+                raise EPUBError(
+                    "INCOMPLETE_REFERENCES",
+                    "Imported content contains unresolved references",
+                    {"issues": scan.issues},
+                )
 
         def verify_inputs() -> None:
             for source, expected in dict.fromkeys(inputs):
                 if path_digest(source) != expected:
-                    raise EPUBError("STALE_SOURCE", "Input source changed during creation")
+                    raise EPUBError(
+                        "STALE_SOURCE", "Input source changed during creation"
+                    )
 
         result = EditResult(
-            path=str(output), changed=True, version="3.0", validated=False,
-            changes=[Change(field="publication.create", before=None, after=request.title)],
+            path=str(output),
+            changed=True,
+            version="3.0",
+            validated=False,
+            changes=[
+                Change(field="publication.create", before=None, after=request.title)
+            ],
         )
         if prepare:
             from epubkit.preview import store_preview

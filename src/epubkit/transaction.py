@@ -17,11 +17,11 @@ from epubkit.book.archive import (
 from epubkit.book.package import Package
 from epubkit.models import (
     AssetEdit,
+    Change,
     ChapterAdd,
     ChapterMerge,
     ChapterRemove,
     ChapterSplit,
-    Change,
     CoverReplace,
     DeclarationEdit,
     EditRequest,
@@ -54,8 +54,13 @@ def output_path(value: str, overwrite_sha256: str | None = None) -> Path:
         raise EPUBError("INVALID_OUTPUT", "Output directory does not exist")
     output = raw.parent.resolve(strict=True) / raw.name
     if output.is_symlink() or (overwrite_sha256 is None and output.exists()):
-        raise EPUBError("OUTPUT_CONFLICT", "Output must be a new file or explicitly authorized regular file")
-    if overwrite_sha256 is not None and (not output.is_file() or path_digest(output) != overwrite_sha256):
+        raise EPUBError(
+            "OUTPUT_CONFLICT",
+            "Output must be a new file or explicitly authorized regular file",
+        )
+    if overwrite_sha256 is not None and (
+        not output.is_file() or path_digest(output) != overwrite_sha256
+    ):
         raise EPUBError("STALE_OUTPUT", "Authorized output digest differs")
     if output.suffix.lower() != ".epub":
         raise EPUBError("INVALID_OUTPUT", "Output must have an .epub extension")
@@ -72,64 +77,109 @@ def sync_directory(path: Path) -> None:
 
 
 def validate_and_publish(
-    candidate: Path, output: Path, verify_inputs: Callable[[], None],
-    expected_digest: str | None = None, *, overwrite_sha256: str | None = None,
+    candidate: Path,
+    output: Path,
+    verify_inputs: Callable[[], None],
+    expected_digest: str | None = None,
+    *,
+    overwrite_sha256: str | None = None,
     baseline_source: Path | None = None,
 ) -> dict[str, object]:
     candidate_digest = path_digest(candidate)
     if expected_digest is not None and candidate_digest != expected_digest:
-        raise EPUBError("STALE_CANDIDATE", "Candidate digest differs from approved preview")
+        raise EPUBError(
+            "STALE_CANDIDATE", "Candidate digest differs from approved preview"
+        )
     accepted, report = validate(candidate)
     if not accepted:
         if baseline_source is None:
-            raise EPUBError("VALIDATION_FAILED", "Candidate did not pass EPUBCheck", report)
+            raise EPUBError(
+                "VALIDATION_FAILED", "Candidate did not pass EPUBCheck", report
+            )
         verify_inputs()
         baseline_accepted, baseline = validate(baseline_source)
         if baseline_accepted:
-            raise EPUBError("VALIDATION_FAILED", "Candidate introduced validation errors", report)
+            raise EPUBError(
+                "VALIDATION_FAILED", "Candidate introduced validation errors", report
+            )
         report = compare_existing_errors(baseline_source, candidate, baseline, report)
     verify_inputs()
     directory_fd = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        candidate_fd = os.open(candidate.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        candidate_fd = os.open(
+            candidate.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        )
     except BaseException:
         os.close(directory_fd)
         raise
     try:
         with open_regular(candidate) as candidate_stream:
             if digest(candidate_stream) != candidate_digest:
-                raise EPUBError("STALE_CANDIDATE", "Candidate changed before publication")
+                raise EPUBError(
+                    "STALE_CANDIDATE", "Candidate changed before publication"
+                )
             os.fsync(candidate_stream.fileno())
             info = os.fstat(candidate_stream.fileno())
-            current = os.stat(candidate.name, dir_fd=candidate_fd, follow_symlinks=False)
+            current = os.stat(
+                candidate.name, dir_fd=candidate_fd, follow_symlinks=False
+            )
             if (info.st_dev, info.st_ino) != (current.st_dev, current.st_ino):
                 raise EPUBError("STALE_CANDIDATE", "Candidate identity changed")
             if overwrite_sha256 is None:
                 try:
-                    os.link(candidate.name, output.name, src_dir_fd=candidate_fd,
-                            dst_dir_fd=directory_fd, follow_symlinks=False)
+                    os.link(
+                        candidate.name,
+                        output.name,
+                        src_dir_fd=candidate_fd,
+                        dst_dir_fd=directory_fd,
+                        follow_symlinks=False,
+                    )
                 except FileExistsError as exc:
                     raise EPUBError("OUTPUT_CONFLICT", "Output already exists") from exc
             else:
-                fd = os.open(output.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+                fd = os.open(
+                    output.name,
+                    os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                    dir_fd=directory_fd,
+                )
                 with os.fdopen(fd, "rb") as destination:
                     original = os.fstat(destination.fileno())
                     if not stat.S_ISREG(original.st_mode):
-                        raise EPUBError("STALE_OUTPUT", "Authorized output is not regular")
+                        raise EPUBError(
+                            "STALE_OUTPUT", "Authorized output is not regular"
+                        )
                     try:
                         flock(destination.fileno(), LOCK_EX | LOCK_NB)
                     except BlockingIOError as exc:
-                        raise EPUBError("OUTPUT_BUSY", "Authorized output is locked") from exc
+                        raise EPUBError(
+                            "OUTPUT_BUSY", "Authorized output is locked"
+                        ) from exc
                     if digest(destination) != overwrite_sha256:
-                        raise EPUBError("STALE_OUTPUT", "Authorized output digest differs")
-                    actual = os.stat(output.name, dir_fd=directory_fd, follow_symlinks=False)
-                    if (original.st_dev, original.st_ino) != (actual.st_dev, actual.st_ino):
-                        raise EPUBError("STALE_OUTPUT", "Authorized output identity changed")
-                    os.replace(candidate.name, output.name, src_dir_fd=candidate_fd, dst_dir_fd=directory_fd)
+                        raise EPUBError(
+                            "STALE_OUTPUT", "Authorized output digest differs"
+                        )
+                    actual = os.stat(
+                        output.name, dir_fd=directory_fd, follow_symlinks=False
+                    )
+                    if (original.st_dev, original.st_ino) != (
+                        actual.st_dev,
+                        actual.st_ino,
+                    ):
+                        raise EPUBError(
+                            "STALE_OUTPUT", "Authorized output identity changed"
+                        )
+                    os.replace(
+                        candidate.name,
+                        output.name,
+                        src_dir_fd=candidate_fd,
+                        dst_dir_fd=directory_fd,
+                    )
             try:
                 os.fsync(directory_fd)
             except OSError as exc:
-                report["durability_issue"] = f"Published, but destination directory sync failed: {exc}"
+                report["durability_issue"] = (
+                    f"Published, but destination directory sync failed: {exc}"
+                )
     finally:
         os.close(candidate_fd)
         os.close(directory_fd)
@@ -140,8 +190,13 @@ def validate_and_publish(
 def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
     source = Path(request.source).absolute()
     overwrite_sha256 = request.source_sha256 if request.overwrite_source else None
-    if request.overwrite_source and (source.is_symlink() or source.resolve() != Path(request.output).resolve()):
-        raise EPUBError("INVALID_OUTPUT", "Overwrite authorization is restricted to the original source path")
+    if request.overwrite_source and (
+        source.is_symlink() or source.resolve() != Path(request.output).resolve()
+    ):
+        raise EPUBError(
+            "INVALID_OUTPUT",
+            "Overwrite authorization is restricted to the original source path",
+        )
     output = output_path(request.output, overwrite_sha256)
 
     inputs: list[tuple[Path, str]] = []
@@ -151,7 +206,9 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             raise EPUBError("STALE_SOURCE", "Source changed during execution")
         for path, expected in dict.fromkeys(inputs):
             if path_digest(path) != expected:
-                raise EPUBError("STALE_SOURCE", "Chapter input changed during execution")
+                raise EPUBError(
+                    "STALE_SOURCE", "Chapter input changed during execution"
+                )
 
     with open_regular(source) as stream:
         if digest(stream) != request.source_sha256:
@@ -161,13 +218,26 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             view = ArchiveView(archive)
             package = Package(view)
             if package.protected:
-                raise EPUBError("PROTECTED_BOOK", "Signed or encrypted book is not editable yet")
+                raise EPUBError(
+                    "PROTECTED_BOOK", "Signed or encrypted book is not editable yet"
+                )
             upgrading = package.version == "2.0"
-            if (upgrading or container_issue is not None) and request.allow_existing_errors:
-                raise EPUBError("UPGRADE_REQUIRED_REPAIR", "Migration or container repair requires strict EPUB 3.3 validation")
+            if (
+                upgrading or container_issue is not None
+            ) and request.allow_existing_errors:
+                raise EPUBError(
+                    "UPGRADE_REQUIRED_REPAIR",
+                    "Migration or container repair requires strict EPUB 3.3 validation",
+                )
             changes: list[Change] = []
             if container_issue is not None:
-                changes.append(Change(field="container.mimetype", before=container_issue, after="Canonical stored first member"))
+                changes.append(
+                    Change(
+                        field="container.mimetype",
+                        before=container_issue,
+                        after="Canonical stored first member",
+                    )
+                )
             overlay: dict[str, bytes] = {}
             content: ContentEdits | None = None
             renames: dict[str, str] = {}
@@ -191,10 +261,22 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 deletions.clear()
 
             for operation in request.operations:
-                resource_operation = isinstance(operation, (
-                    CoverReplace, ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge,
-                    AssetEdit, ResourceRemove, ResourceRename, FontEmbed, FontReplace, FontSubset,
-                ))
+                resource_operation = isinstance(
+                    operation,
+                    (
+                        CoverReplace,
+                        ChapterAdd,
+                        ChapterRemove,
+                        ChapterSplit,
+                        ChapterMerge,
+                        AssetEdit,
+                        ResourceRemove,
+                        ResourceRename,
+                        FontEmbed,
+                        FontReplace,
+                        FontSubset,
+                    ),
+                )
                 if resource_operation:
                     flush()
                 if isinstance(operation, MetadataAdd):
@@ -205,8 +287,12 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     from epubkit.tools.images import replace_cover
 
                     change = replace_cover(package, overlay, operation)
-                    inputs.append((Path(operation.image).absolute(), operation.image_sha256))
-                elif isinstance(operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)):
+                    inputs.append(
+                        (Path(operation.image).absolute(), operation.image_sha256)
+                    )
+                elif isinstance(
+                    operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)
+                ):
                     from epubkit.tools.chapters import (
                         add_chapter,
                         merge_chapters,
@@ -216,7 +302,9 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
 
                     structural = True
                     if isinstance(operation, ChapterAdd):
-                        change = add_chapter(package, operation, overlay, additions, inputs)
+                        change = add_chapter(
+                            package, operation, overlay, additions, inputs
+                        )
                     elif isinstance(operation, ChapterSplit):
                         change = split_chapter(package, operation, overlay, additions)
                     elif isinstance(operation, ChapterMerge):
@@ -227,7 +315,9 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     from epubkit.tools.assets import edit_asset
 
                     structural = True
-                    change = edit_asset(package, operation, overlay, additions, deletions, inputs)
+                    change = edit_asset(
+                        package, operation, overlay, additions, deletions, inputs
+                    )
                 elif isinstance(operation, ResourceRemove):
                     from epubkit.tools.resources import remove_unused
 
@@ -245,7 +335,9 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         change = embed_font(package, operation, overlay, additions)
                     else:
                         change = replace_font(package, operation, overlay)
-                    inputs.append((Path(operation.font).absolute(), operation.font_sha256))
+                    inputs.append(
+                        (Path(operation.font).absolute(), operation.font_sha256)
+                    )
                 elif isinstance(operation, FontSubset):
                     from epubkit.tools.fonts import subset_font
 
@@ -291,8 +383,11 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             if not changes:
                 verify_source()
                 return EditResult(
-                    path=str(source), version=package.version,
-                    changed=False, changes=[], validated=False,
+                    path=str(source),
+                    version=package.version,
+                    changed=False,
+                    changes=[],
+                    validated=False,
                 )
 
             flush()
@@ -312,19 +407,32 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
 
                         check_references(Package(changed_archive))
                 result = EditResult(
-                    path=str(output), version=package.version, changed=True,
-                    changes=changes, validated=False,
+                    path=str(output),
+                    version=package.version,
+                    changed=True,
+                    changes=changes,
+                    validated=False,
                 )
                 if prepare:
                     from epubkit.preview import store_preview
 
                     verify_source()
-                    return store_preview(candidate, result, request, [(source, request.source_sha256), *inputs])
+                    return store_preview(
+                        candidate,
+                        result,
+                        request,
+                        [(source, request.source_sha256), *inputs],
+                    )
                 result.validation = validate_and_publish(
-                    candidate, output, verify_source, overwrite_sha256=overwrite_sha256,
+                    candidate,
+                    output,
+                    verify_source,
+                    overwrite_sha256=overwrite_sha256,
                     baseline_source=source if request.allow_existing_errors else None,
                 )
-                result.validated = not bool(result.validation.get("baseline_errors_preserved"))
+                result.validated = not bool(
+                    result.validation.get("baseline_errors_preserved")
+                )
                 result.published = True
                 result.output_sha256 = str(result.validation["output_sha256"])
                 return result

@@ -10,9 +10,14 @@ from zipfile import BadZipFile
 from epubkit.models import EPUBError
 
 RUNTIME = {
-    "pydantic": "pydantic", "typer": "typer", "lxml": "lxml.etree",
-    "tinycss2": "tinycss2", "cssselect2": "cssselect2",
-    "fonttools": "fontTools.ttLib", "brotli": "brotli", "pillow": "PIL.Image",
+    "pydantic": "pydantic",
+    "typer": "typer",
+    "lxml": "lxml.etree",
+    "tinycss2": "tinycss2",
+    "cssselect2": "cssselect2",
+    "fonttools": "fontTools.ttLib",
+    "brotli": "brotli",
+    "pillow": "PIL.Image",
 }
 DEVELOPMENT = ("ruff", "ty", "pytest", "hypothesis", "memray")
 
@@ -29,10 +34,18 @@ def command_version(path: str | None, args: list[str]) -> dict[str, object]:
         return {"available": False, "version": None}
     try:
         result = subprocess.run(
-            [path, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=15, check=False, text=True, errors="replace",
+            [path, *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=15,
+            check=False,
+            text=True,
+            errors="replace",
         )
-        return {"available": result.returncode == 0, "version": result.stdout.strip()[:2000]}
+        return {
+            "available": result.returncode == 0,
+            "version": result.stdout.strip()[:2000],
+        }
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"available": False, "error": str(exc)}
 
@@ -48,15 +61,29 @@ def smoke_test() -> dict[str, object]:
         source = root / "chapter.txt"
         source.write_text("EPUBKit smoke test 猫", encoding="utf-8")
         output = root / "test.epub"
-        result = create(CreateRequest(
-            operation="publication.create", output=str(output), title="Smoke test", language="en",
-            chapters=[CreateChapter(
-                title="Chapter", source=str(source), sha256=path_digest(source), format="txt",
-            )],
-        ))
+        result = create(
+            CreateRequest(
+                operation="publication.create",
+                output=str(output),
+                title="Smoke test",
+                language="en",
+                chapters=[
+                    CreateChapter(
+                        title="Chapter",
+                        source=str(source),
+                        sha256=path_digest(source),
+                        format="txt",
+                    )
+                ],
+            )
+        )
         inspection = inspect_book(output)
         query = query_book(QueryRequest(source=str(output), text="猫"))
-        return {"passed": result.validated and inspection.version == "3.0" and len(query.matches) == 1}
+        return {
+            "passed": result.validated
+            and inspection.version == "3.0"
+            and len(query.matches) == 1
+        }
 
 
 def doctor(smoke: bool = False) -> dict[str, object]:
@@ -66,9 +93,11 @@ def doctor(smoke: bool = False) -> dict[str, object]:
         try:
             import_module(module)
             imports[name] = True
-        except (ImportError, OSError, RuntimeError, ValueError):
+        except ImportError, OSError, RuntimeError, ValueError:
             imports[name] = False
-    commands = {name: shutil.which(name) for name in ("brew", "uv", "epubcheck", "java")}
+    commands = {
+        name: shutil.which(name) for name in ("brew", "uv", "epubcheck", "java")
+    }
     versions = {
         "uv": command_version(commands["uv"], ["--version"]),
         "epubcheck": command_version(commands["epubcheck"], ["--version"]),
@@ -76,8 +105,12 @@ def doctor(smoke: bool = False) -> dict[str, object]:
     }
     python_ok = sys.version_info[:3] >= (3, 15, 2)
     isolated = sys.prefix != sys.base_prefix
-    ready = python_ok and isolated and all(packages.values()) and all(imports.values()) and bool(
-        versions["epubcheck"]["available"]
+    ready = (
+        python_ok
+        and isolated
+        and all(packages.values())
+        and all(imports.values())
+        and bool(versions["epubcheck"]["available"])
     )
     smoke_result = None
     if smoke and ready:
@@ -89,9 +122,16 @@ def doctor(smoke: bool = False) -> dict[str, object]:
     elif smoke:
         smoke_result = {"passed": False, "error": "Runtime prerequisites are not ready"}
     return {
-        "ready": ready, "python": sys.version, "python_supported": python_ok,
-        "executable": sys.executable, "prefix": sys.prefix, "isolated": isolated,
-        "commands": commands, "command_versions": versions, "packages": packages,
-        "imports": imports, "development_packages": {name: installed(name) for name in DEVELOPMENT},
+        "ready": ready,
+        "python": sys.version,
+        "python_supported": python_ok,
+        "executable": sys.executable,
+        "prefix": sys.prefix,
+        "isolated": isolated,
+        "commands": commands,
+        "command_versions": versions,
+        "packages": packages,
+        "imports": imports,
+        "development_packages": {name: installed(name) for name in DEVELOPMENT},
         "smoke": smoke_result,
     }

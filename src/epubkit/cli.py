@@ -15,8 +15,19 @@ def run(operation: Callable[[], object]) -> None:
 
     try:
         result = operation()
-        typer.echo(result.model_dump_json() if isinstance(result, BaseModel) else json.dumps(result, ensure_ascii=False))
-    except (EPUBError, OSError, ValueError, KeyError, BadZipFile, ValidationError) as exc:
+        typer.echo(
+            result.model_dump_json()
+            if isinstance(result, BaseModel)
+            else json.dumps(result, ensure_ascii=False)
+        )
+    except (
+        EPUBError,
+        OSError,
+        ValueError,
+        KeyError,
+        BadZipFile,
+        ValidationError,
+    ) as exc:
         code = exc.code if isinstance(exc, EPUBError) else "INVALID_INPUT"
         error = {"code": code, "message": str(exc)}
         payload: dict[str, object] = {"error": error}
@@ -36,7 +47,9 @@ def doctor(smoke: bool = False) -> None:
     def check() -> dict[str, object]:
         report = detect(smoke)
         if not report["ready"]:
-            raise EPUBError("ENV_NOT_READY", "Runtime prerequisites or smoke test failed", report)
+            raise EPUBError(
+                "ENV_NOT_READY", "Runtime prerequisites or smoke test failed", report
+            )
         return report
 
     run(check)
@@ -50,7 +63,12 @@ def tools(schema: bool = False) -> None:
 
 
 @app.command()
-def inspect(source: Path, digest: bool = False, cover_digest: bool = False, repairable: bool = False) -> None:
+def inspect(
+    source: Path,
+    digest: bool = False,
+    cover_digest: bool = False,
+    repairable: bool = False,
+) -> None:
     from epubkit.engine import inspect_book
 
     run(lambda: inspect_book(source, digest, cover_digest, repairable))
@@ -85,7 +103,13 @@ def execute(request: Path) -> None:
     from epubkit.transaction import execute as apply
 
     def dispatch() -> object:
-        submitted = TypeAdapter(EditRequest | CreateRequest | PreviewPrepare | PreviewAction | PreviewRecover).validate_json(read_request(request))
+        submitted = TypeAdapter(
+            EditRequest
+            | CreateRequest
+            | PreviewPrepare
+            | PreviewAction
+            | PreviewRecover
+        ).validate_json(read_request(request))
         if isinstance(submitted, PreviewRecover):
             from epubkit.preview import recover
 

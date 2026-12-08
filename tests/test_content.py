@@ -37,13 +37,13 @@ CHAPTER = (
     '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" '
     '"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">'
     '<html xmlns="http://www.w3.org/1999/xhtml">'
-    '<head><title>猫</title><style>猫</style></head>'
+    "<head><title>猫</title><style>猫</style></head>"
     '<body><p id="p1">猫猫<em>猫</em>猫 &amp; dog</p>'
-    '<script>猫</script><p>Other</p></body></html>'
+    "<script>猫</script><p>Other</p></body></html>"
 )
 SECOND = (
     '<html xmlns="http://www.w3.org/1999/xhtml">'
-    '<head><title>Two</title></head><body><p>猫</p></body></html>'
+    "<head><title>Two</title></head><body><p>猫</p></body></html>"
 )
 RESOURCE = "OPS/Text/one.xhtml"
 
@@ -61,16 +61,25 @@ def publication(tmp_path: Path) -> Path:
 
 
 def find(source: Path, text: str = "猫", **kwargs: object) -> QueryResult:
-    return query_book(QueryRequest.model_validate({
-        "source": str(source), "text": text, **kwargs,
-    }))
+    return query_book(
+        QueryRequest.model_validate(
+            {
+                "source": str(source),
+                "text": text,
+                **kwargs,
+            }
+        )
+    )
 
 
 def operation(match: TextMatch, value: str) -> TextReplace:
     return TextReplace(
-        operation="content.replace_text", target=match.target,
-        slot_sha256=match.slot_sha256, offset=match.offset,
-        expected=match.expected, value=value,
+        operation="content.replace_text",
+        target=match.target,
+        slot_sha256=match.slot_sha256,
+        offset=match.offset,
+        expected=match.expected,
+        value=value,
     )
 
 
@@ -98,22 +107,33 @@ def test_manifest_listing(publication: Path) -> None:
 
 
 def test_batch_preserves_markup_and_other_resources(
-    publication: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    publication: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     matches = find(publication, resource=RESOURCE).matches
     before = path_digest(publication)
     output = tmp_path / "output.epub"
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
-    result = execute(EditRequest(
-        source=str(publication), output=str(output), source_sha256=before,
-        operations=[
-            operation(matches[0], "bird"),
-            operation(matches[2], "<literal>"),
-            operation(matches[3], ""),
-        ],
-    ))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    result = execute(
+        EditRequest(
+            source=str(publication),
+            output=str(output),
+            source_sha256=before,
+            operations=[
+                operation(matches[0], "bird"),
+                operation(matches[2], "<literal>"),
+                operation(matches[3], ""),
+            ],
+        )
+    )
     assert result.validated
-    assert len([change for change in result.changes if change.field != "dcterms:modified"]) == 3
+    assert (
+        len([change for change in result.changes if change.field != "dcterms:modified"])
+        == 3
+    )
     assert path_digest(publication) == before
     with ZipFile(output) as archive:
         data = archive.read(RESOURCE)
@@ -121,7 +141,9 @@ def test_batch_preserves_markup_and_other_resources(
         assert b"&lt;literal&gt;" in data
         assert b'version="3.0"' in archive.read("OPS/book.opf")
         assert archive.read("OPS/Text/two.xhtml") == SECOND.encode()
-        root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
+        root = etree.fromstring(
+            data, etree.XMLParser(resolve_entities=False, no_network=True)
+        )
         ns = {"h": "http://www.w3.org/1999/xhtml"}
         paragraph = root.xpath("//h:p[@id='p1']", namespaces=ns)[0]
         assert paragraph.text == "bird猫"
@@ -135,27 +157,45 @@ def test_stale_slot_aborts_entire_batch(publication: Path, tmp_path: Path) -> No
     output = tmp_path / "output.epub"
     before = path_digest(publication)
     with pytest.raises(EPUBError, match="Text slot digest"):
-        execute(EditRequest(
-            source=str(publication), output=str(output), source_sha256=before,
-            operations=[operation(matches[0], "bird"), operation(matches[1], "dog")],
-        ))
+        execute(
+            EditRequest(
+                source=str(publication),
+                output=str(output),
+                source_sha256=before,
+                operations=[
+                    operation(matches[0], "bird"),
+                    operation(matches[1], "dog"),
+                ],
+            )
+        )
     assert not output.exists()
     assert path_digest(publication) == before
 
 
 def test_current_slot_allows_sequential_edit(
-    publication: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    publication: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     matches = find(publication, resource=RESOURCE).matches
     output = tmp_path / "output.epub"
-    updated = operation(matches[1], "dog").model_copy(update={
-        "slot_sha256": slot_digest("bird猫"), "offset": 4,
-    })
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
-    execute(EditRequest(
-        source=str(publication), output=str(output), source_sha256=path_digest(publication),
-        operations=[operation(matches[0], "bird"), updated],
-    ))
+    updated = operation(matches[1], "dog").model_copy(
+        update={
+            "slot_sha256": slot_digest("bird猫"),
+            "offset": 4,
+        }
+    )
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    execute(
+        EditRequest(
+            source=str(publication),
+            output=str(output),
+            source_sha256=path_digest(publication),
+            operations=[operation(matches[0], "bird"), updated],
+        )
+    )
     assert len(find(output, text="birddog", resource=RESOURCE).matches) == 1
 
 
@@ -164,19 +204,31 @@ def test_reject_script_location(publication: Path, tmp_path: Path) -> None:
     target = match.target.model_copy(update={"path": [2, 2], "slot": "text"})
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="outside editable"):
-        execute(EditRequest(
-            source=str(publication), output=str(output), source_sha256=path_digest(publication),
-            operations=[TextReplace(
-                operation="content.replace_text", target=target, slot_sha256=slot_digest("猫"),
-                offset=0, expected="猫", value="bad",
-            )],
-        ))
+        execute(
+            EditRequest(
+                source=str(publication),
+                output=str(output),
+                source_sha256=path_digest(publication),
+                operations=[
+                    TextReplace(
+                        operation="content.replace_text",
+                        target=target,
+                        slot_sha256=slot_digest("猫"),
+                        offset=0,
+                        expected="猫",
+                        value="bad",
+                    )
+                ],
+            )
+        )
     assert not output.exists()
 
 
 def test_cli_query(publication: Path, tmp_path: Path) -> None:
     request = tmp_path / "query.json"
-    request.write_text(json.dumps({"source": str(publication), "text": "猫"}), encoding="utf-8")
+    request.write_text(
+        json.dumps({"source": str(publication), "text": "猫"}), encoding="utf-8"
+    )
     result = CliRunner().invoke(app, ["query", str(request)])
     assert result.exit_code == 0, result.output
     assert len(json.loads(result.output)["matches"]) == 5
@@ -186,7 +238,7 @@ def test_unsafe_dtd_rejected(publication: Path) -> None:
     bad = (
         '<!DOCTYPE html [<!ENTITY custom SYSTEM "file:///etc/passwd">]>'
         '<html xmlns="http://www.w3.org/1999/xhtml">'
-        '<head><title>Unsafe</title></head><body><p>&custom;</p></body></html>'
+        "<head><title>Unsafe</title></head><body><p>&custom;</p></body></html>"
     )
     with ZipFile(publication) as source:
         entries = [(info, source.read(info)) for info in source.infolist()]
@@ -200,10 +252,14 @@ def test_unsafe_dtd_rejected(publication: Path) -> None:
 def test_noop_text_edit(publication: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     match = find(publication, resource=RESOURCE).matches[0]
-    result = execute(EditRequest(
-        source=str(publication), output=str(output), source_sha256=path_digest(publication),
-        operations=[operation(match, match.expected)],
-    ))
+    result = execute(
+        EditRequest(
+            source=str(publication),
+            output=str(output),
+            source_sha256=path_digest(publication),
+            operations=[operation(match, match.expected)],
+        )
+    )
     assert not result.changed
     assert not result.validated
     assert not output.exists()

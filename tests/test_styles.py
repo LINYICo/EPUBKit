@@ -25,13 +25,13 @@ CHAPTER = "OPS/chapter.xhtml"
 CONTAINER = (
     '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
     '<rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/>'
-    '</rootfiles></container>'
+    "</rootfiles></container>"
 )
 PACKAGE = (
     '<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" '
     'version="3.0" unique-identifier="uid" xml:lang="en">'
     '<metadata><dc:identifier id="uid">urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13</dc:identifier>'
-    '<dc:title>Book</dc:title><dc:language>en</dc:language>'
+    "<dc:title>Book</dc:title><dc:language>en</dc:language>"
     '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>'
     '<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
     '<item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>'
@@ -42,18 +42,18 @@ NAV = (
     '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" '
     'xml:lang="en" lang="en"><head><title>Contents</title></head><body>'
     '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="chapter.xhtml">Chapter</a></li>'
-    '</ol></nav></body></html>'
+    "</ol></nav></body></html>"
 )
 XHTML = (
     '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">'
     '<head><title>Chapter</title><link rel="stylesheet" href="styles.css" type="text/css"/></head>'
     '<body><h1>Chapter</h1><p id="a" class="lead">One</p><p class="lead">Two</p>'
-    '<p>Three</p></body></html>'
+    "<p>Three</p></body></html>"
 )
 CSS = (
-    '/*keep*/\np.lead { font-size: 1em; color: black; font-size: 1.2em !important; }\n'
-    '@media print { p { color: red; } }\n'
-    'h1 { margin: 0; }\n'
+    "/*keep*/\np.lead { font-size: 1em; color: black; font-size: 1.2em !important; }\n"
+    "@media print { p { color: red; } }\n"
+    "h1 { margin: 0; }\n"
 )
 
 
@@ -71,50 +71,85 @@ def book(tmp_path: Path) -> Path:
 
 
 def rows(book: Path) -> list[StyleDeclaration]:
-    return query_book(QueryRequest(source=str(book), kind="styles", resource=RESOURCE)).styles
+    return query_book(
+        QueryRequest(source=str(book), kind="styles", resource=RESOURCE)
+    ).styles
 
 
 def edit(row: StyleDeclaration, value: str, important: bool = False) -> StyleReplace:
     return StyleReplace(
-        operation="style.replace", resource=row.resource, rule=row.rule,
-        selector=row.selector, declaration=row.declaration, property=row.property,
-        expected=row.value, expected_important=row.important, value=value, important=important,
+        operation="style.replace",
+        resource=row.resource,
+        rule=row.rule,
+        selector=row.selector,
+        declaration=row.declaration,
+        property=row.property,
+        expected=row.value,
+        expected_important=row.important,
+        value=value,
+        important=important,
     )
 
 
 def plan(book: Path, output: Path, *operations: StyleReplace) -> EditRequest:
     return EditRequest(
-        source=str(book), output=str(output), source_sha256=path_digest(book),
+        source=str(book),
+        output=str(output),
+        source_sha256=path_digest(book),
         operations=list(operations),
     )
 
 
 def test_style_query(book: Path) -> None:
-    result = query_book(QueryRequest(
-        source=str(book), kind="styles", selector="p.lead", limit=2, include_digest=True,
-    ))
+    result = query_book(
+        QueryRequest(
+            source=str(book),
+            kind="styles",
+            selector="p.lead",
+            limit=2,
+            include_digest=True,
+        )
+    )
     assert result.source_sha256 == path_digest(book)
     assert [(row.property, row.value) for row in result.styles] == [
-        ("font-size", "1em"), ("color", "black"),
+        ("font-size", "1em"),
+        ("color", "black"),
     ]
     assert result.next_offset == 2
-    remaining = query_book(QueryRequest(
-        source=str(book), kind="styles", selector="p.lead", offset=2,
-    ))
+    remaining = query_book(
+        QueryRequest(
+            source=str(book),
+            kind="styles",
+            selector="p.lead",
+            offset=2,
+        )
+    )
     assert len(remaining.styles) == 1
     assert remaining.styles[0].important
     assert remaining.next_offset is None
 
 
 def test_static_selector(book: Path) -> None:
-    result = query_book(QueryRequest(
-        source=str(book), kind="selector", resource=CHAPTER, selector="body > p.lead", limit=1,
-    ))
+    result = query_book(
+        QueryRequest(
+            source=str(book),
+            kind="selector",
+            resource=CHAPTER,
+            selector="body > p.lead",
+            limit=1,
+        )
+    )
     assert result.selector_matches[0].id == "a"
     assert result.next_offset == 1
-    remaining = query_book(QueryRequest(
-        source=str(book), kind="selector", resource=CHAPTER, selector="body > p.lead", offset=1,
-    ))
+    remaining = query_book(
+        QueryRequest(
+            source=str(book),
+            kind="selector",
+            resource=CHAPTER,
+            selector="body > p.lead",
+            offset=1,
+        )
+    )
     assert len(remaining.selector_matches) == 1
     assert remaining.selector_matches[0].classes == ["lead"]
     assert remaining.next_offset is None
@@ -123,7 +158,14 @@ def test_static_selector(book: Path) -> None:
 def assert_edit(book: Path, output: Path) -> None:
     declarations = rows(book)
     original = path_digest(book)
-    result = execute(plan(book, output, edit(declarations[0], "1.1em"), edit(declarations[2], "1.4em", True)))
+    result = execute(
+        plan(
+            book,
+            output,
+            edit(declarations[0], "1.1em"),
+            edit(declarations[2], "1.4em", True),
+        )
+    )
     assert result.validated
     assert path_digest(book) == original
     changed = rows(output)
@@ -136,8 +178,12 @@ def assert_edit(book: Path, output: Path) -> None:
         assert archive.read(CHAPTER) == XHTML.encode()
 
 
-def test_batch_styles(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+def test_batch_styles(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     assert_edit(book, tmp_path / "output.epub")
 
 
@@ -148,7 +194,9 @@ def test_styles_with_epubcheck(book: Path, tmp_path: Path) -> None:
     assert_edit(book, tmp_path / "output.epub")
 
 
-@pytest.mark.parametrize("value", ["red; color: blue", "red !important", " ", "red } p { color: blue"])
+@pytest.mark.parametrize(
+    "value", ["red; color: blue", "red !important", " ", "red } p { color: blue"]
+)
 def test_invalid_value(book: Path, tmp_path: Path, value: str) -> None:
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="Replacement"):
@@ -173,32 +221,49 @@ def test_noop_style(book: Path, tmp_path: Path) -> None:
 
 def test_reject_pseudo_element(book: Path) -> None:
     with pytest.raises(EPUBError, match="Pseudo-elements"):
-        query_book(QueryRequest(source=str(book), kind="selector", selector="p::before"))
+        query_book(
+            QueryRequest(source=str(book), kind="selector", selector="p::before")
+        )
 
 
-def test_mixed_css_batch(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+def test_mixed_css_batch(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     with ZipFile(book) as archive:
         sheet = Stylesheet(Package(archive), RESOURCE)
         first = next(sheet.rows())
         replace = edit(first, "2em")
         sheet.replace(replace)
         add = DeclarationEdit(
-            operation="style.declaration_add", resource=RESOURCE, expected_sha256=sheet.snapshot(),
-            rule=first.rule, index=0, css="line-height: 1.5",
+            operation="style.declaration_add",
+            resource=RESOURCE,
+            expected_sha256=sheet.snapshot(),
+            rule=first.rule,
+            index=0,
+            css="line-height: 1.5",
         )
         sheet.edit(add)
         rule = RuleEdit(
-            operation="style.rule_add", resource=RESOURCE, expected_sha256=sheet.snapshot(),
-            index=len(sheet.rules), css="h2 { color: red; }",
+            operation="style.rule_add",
+            resource=RESOURCE,
+            expected_sha256=sheet.snapshot(),
+            index=len(sheet.rules),
+            css="h2 { color: red; }",
         )
         sheet.edit(rule)
         expected = sheet.serialize()
     output = tmp_path / "batch.epub"
-    result = execute(EditRequest(
-        source=str(book), output=str(output), source_sha256=path_digest(book),
-        operations=[replace, add, rule],
-    ))
+    result = execute(
+        EditRequest(
+            source=str(book),
+            output=str(output),
+            source_sha256=path_digest(book),
+            operations=[replace, add, rule],
+        )
+    )
     assert result.validated
     with ZipFile(output) as archive:
         assert archive.read(RESOURCE) == expected

@@ -18,16 +18,23 @@ from epubkit.validation import compare_existing_errors, validate
 
 
 def report(
-    path: str = "EPUB/chapter.xhtml", message: str = "Existing problem",
-    severity: str = "ERROR", version: str = "5.4.0", count: int = 1,
+    path: str = "EPUB/chapter.xhtml",
+    message: str = "Existing problem",
+    severity: str = "ERROR",
+    version: str = "5.4.0",
+    count: int = 1,
 ) -> dict[str, object]:
     return {
         "exit_code": 1,
         "report": {
             "checker": {"checkerVersion": version},
             "messages": [
-                {"ID": "TEST-001", "severity": severity, "message": message,
-                 "locations": [{"path": path, "line": 1, "column": 1}]}
+                {
+                    "ID": "TEST-001",
+                    "severity": severity,
+                    "message": message,
+                    "locations": [{"path": path, "line": 1, "column": 1}],
+                }
                 for _ in range(count)
             ],
         },
@@ -49,11 +56,20 @@ def test_same_error(books: tuple[Path, Path]) -> None:
     assert result["baseline_errors_preserved"] is True
 
 
-@pytest.mark.parametrize("candidate_report", [
-    report(message="New problem"), report(severity="FATAL"), report(severity="UNKNOWN"),
-    report(version="different"), report(count=2), report(path="/unknown/path"),
-])
-def test_unsafe_baseline(books: tuple[Path, Path], candidate_report: dict[str, object]) -> None:
+@pytest.mark.parametrize(
+    "candidate_report",
+    [
+        report(message="New problem"),
+        report(severity="FATAL"),
+        report(severity="UNKNOWN"),
+        report(version="different"),
+        report(count=2),
+        report(path="/unknown/path"),
+    ],
+)
+def test_unsafe_baseline(
+    books: tuple[Path, Path], candidate_report: dict[str, object]
+) -> None:
     with pytest.raises(EPUBError):
         compare_existing_errors(*books, report(), candidate_report)
 
@@ -71,22 +87,36 @@ def test_real_epubcheck_baseline(tmp_path: Path) -> None:
     text = tmp_path / "chapter.txt"
     text.write_text("Chapter text", encoding="utf-8")
     good = tmp_path / "valid.epub"
-    create(CreateRequest(
-        operation="publication.create", output=str(good), title="Book", language="en",
-        chapters=[CreateChapter(
-            title="Chapter", source=str(text), sha256=path_digest(text), format="txt",
-        )],
-    ))
+    create(
+        CreateRequest(
+            operation="publication.create",
+            output=str(good),
+            title="Book",
+            language="en",
+            chapters=[
+                CreateChapter(
+                    title="Chapter",
+                    source=str(text),
+                    sha256=path_digest(text),
+                    format="txt",
+                )
+            ],
+        )
+    )
     source = tmp_path / "invalid.epub"
     resource = "EPUB/text/chapter-0001.xhtml"
     with ZipFile(good) as archive:
-        content = archive.read(resource).replace(b"<p>", b'<p invalid-test-attribute="x">', 1)
+        content = archive.read(resource).replace(
+            b"<p>", b'<p invalid-test-attribute="x">', 1
+        )
         write_candidate(archive, source, {resource: content})
     accepted, original_report = validate(source)
     assert not accepted, original_report
     output = tmp_path / "edited.epub"
     request = EditRequest(
-        source=str(source), output=str(output), source_sha256=path_digest(source),
+        source=str(source),
+        output=str(output),
+        source_sha256=path_digest(source),
         operations=[MetadataReplace(field="title", expected="Book", value="New title")],
     )
     with pytest.raises(EPUBError, match="did not pass"):
@@ -95,7 +125,10 @@ def test_real_epubcheck_baseline(tmp_path: Path) -> None:
     request.allow_existing_errors = True
     result = execute(request)
     assert result.published and not result.validated
-    assert result.validation is not None and result.validation["baseline_errors_preserved"] is True
+    assert (
+        result.validation is not None
+        and result.validation["baseline_errors_preserved"] is True
+    )
     assert path_digest(source) == request.source_sha256
     with ZipFile(output) as archive:
         assert archive.read(resource) == content

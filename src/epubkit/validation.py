@@ -24,28 +24,42 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
         try:
             process = subprocess.run(
                 [command, "--json", str(report_path), str(path.resolve())],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=180, check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=180,
+                check=False,
             )
             with open_regular(report_path) as stream:
-                report: Any = json.loads(read_bounded(stream, MAX_REPORT_BYTES, "Validation report"))
+                report: Any = json.loads(
+                    read_bounded(stream, MAX_REPORT_BYTES, "Validation report")
+                )
         except (EPUBError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
-            raise EPUBError("VALIDATOR_FAILED", "EPUBCheck did not return a valid report") from exc
+            raise EPUBError(
+                "VALIDATOR_FAILED", "EPUBCheck did not return a valid report"
+            ) from exc
         if not isinstance(report, dict) or not isinstance(report.get("messages"), list):
             raise EPUBError("VALIDATOR_FAILED", "Unexpected EPUBCheck report format")
         messages = report["messages"]
-        if any(not isinstance(message, dict) or "severity" not in message for message in messages):
+        if any(
+            not isinstance(message, dict) or "severity" not in message
+            for message in messages
+        ):
             raise EPUBError("VALIDATOR_FAILED", "Malformed EPUBCheck messages")
         accepted = process.returncode == 0 and not any(
-            str(message["severity"]).lower() not in {"info", "warning", "usage", "hint"} for message in messages
+            str(message["severity"]).lower() not in {"info", "warning", "usage", "hint"}
+            for message in messages
         )
         return accepted, {"exit_code": process.returncode, "report": report}
 
 
-def existing_error_keys(report: dict[str, object]) -> tuple[str, Counter[str], set[str]]:
+def existing_error_keys(
+    report: dict[str, object],
+) -> tuple[str, Counter[str], set[str]]:
     payload = report.get("report")
     if report.get("exit_code") != 1 or not isinstance(payload, dict):
-        raise EPUBError("VALIDATION_FAILED", "Cannot compare nonstandard validator failure")
+        raise EPUBError(
+            "VALIDATION_FAILED", "Cannot compare nonstandard validator failure"
+        )
     checker = payload.get("checker")
     version = checker.get("checkerVersion") if isinstance(checker, dict) else None
     if not isinstance(version, str) or not version:
@@ -63,20 +77,30 @@ def existing_error_keys(report: dict[str, object]) -> tuple[str, Counter[str], s
             continue
         locations = message.get("locations")
         if (
-            severity != "error" or not isinstance(message.get("ID"), str)
+            severity != "error"
+            or not isinstance(message.get("ID"), str)
             or not isinstance(message.get("message"), str)
-            or not isinstance(locations, list) or not locations
+            or not isinstance(locations, list)
+            or not locations
             or message.get("additionalLocations", 0) != 0
         ):
-            raise EPUBError("VALIDATION_FAILED", "Diagnostic cannot be safely matched to an existing error")
+            raise EPUBError(
+                "VALIDATION_FAILED",
+                "Diagnostic cannot be safely matched to an existing error",
+            )
         for location in locations:
             if (
-                not isinstance(location, dict) or not isinstance(location.get("path"), str)
-                or not location["path"] or not isinstance(location.get("line"), int)
+                not isinstance(location, dict)
+                or not isinstance(location.get("path"), str)
+                or not location["path"]
+                or not isinstance(location.get("line"), int)
                 or not isinstance(location.get("column"), int)
-                or location["line"] < 1 or location["column"] < 1
+                or location["line"] < 1
+                or location["column"] < 1
             ):
-                raise EPUBError("VALIDATION_FAILED", "Diagnostic location cannot be matched")
+                raise EPUBError(
+                    "VALIDATION_FAILED", "Diagnostic location cannot be matched"
+                )
             paths.add(location["path"])
         keys[json.dumps(message, sort_keys=True, ensure_ascii=False)] += 1
     if not keys:
@@ -85,21 +109,34 @@ def existing_error_keys(report: dict[str, object]) -> tuple[str, Counter[str], s
 
 
 def compare_existing_errors(
-    source: Path, candidate: Path, baseline: dict[str, object], report: dict[str, object],
+    source: Path,
+    candidate: Path,
+    baseline: dict[str, object],
+    report: dict[str, object],
 ) -> dict[str, object]:
     old_version, old_keys, _ = existing_error_keys(baseline)
     new_version, new_keys, paths = existing_error_keys(report)
     if old_version != new_version or new_keys - old_keys:
-        raise EPUBError("VALIDATION_FAILED", "Candidate has new or changed diagnostics", report)
+        raise EPUBError(
+            "VALIDATION_FAILED", "Candidate has new or changed diagnostics", report
+        )
     with (
-        open_regular(source) as source_stream, open_regular(candidate) as candidate_stream,
-        ZipFile(source_stream) as original, ZipFile(candidate_stream) as changed,
+        open_regular(source) as source_stream,
+        open_regular(candidate) as candidate_stream,
+        ZipFile(source_stream) as original,
+        ZipFile(candidate_stream) as changed,
     ):
         for path in paths:
             if (
-                path not in original.NameToInfo or path not in changed.NameToInfo
-                or original.getinfo(path).is_dir() or changed.getinfo(path).is_dir()
+                path not in original.NameToInfo
+                or path not in changed.NameToInfo
+                or original.getinfo(path).is_dir()
+                or changed.getinfo(path).is_dir()
                 or member_digest(original, path) != member_digest(changed, path)
             ):
-                raise EPUBError("VALIDATION_FAILED", "Existing error refers to changed or unknown resource", report)
+                raise EPUBError(
+                    "VALIDATION_FAILED",
+                    "Existing error refers to changed or unknown resource",
+                    report,
+                )
     return {**report, "baseline_errors_preserved": True, "baseline": baseline}

@@ -24,7 +24,8 @@ selectors: Any = import_module("cssselect2")
 
 def stylesheet_paths(package: Package) -> set[str]:
     return {
-        item.resource for item in package.resources()
+        item.resource
+        for item in package.resources()
         if item.media_type == "text/css" and item.resource is not None
     }
 
@@ -41,7 +42,9 @@ def valid_tokens(tokens: list[Any], depth: int = 0) -> bool:
             return False
         if token.type == "function" and not valid_tokens(token.arguments, depth + 1):
             return False
-        if token.type in {"[] block", "() block"} and not valid_tokens(token.content, depth + 1):
+        if token.type in {"[] block", "() block"} and not valid_tokens(
+            token.content, depth + 1
+        ):
             return False
     return True
 
@@ -59,7 +62,9 @@ class Stylesheet:
 
     def declarations_for(self, index: int) -> list[Any]:
         if index not in self.declarations:
-            self.declarations[index] = css.parse_declaration_list(self.rules[index].content)
+            self.declarations[index] = css.parse_declaration_list(
+                self.rules[index].content
+            )
         return self.declarations[index]
 
     def rows(self) -> Iterator[StyleDeclaration]:
@@ -71,9 +76,13 @@ class Stylesheet:
                 if declaration.type != "declaration":
                     continue
                 yield StyleDeclaration(
-                    resource=self.resource, rule=index, selector=selector,
-                    declaration=position, property=declaration.name,
-                    value=value_text(declaration), important=declaration.important,
+                    resource=self.resource,
+                    rule=index,
+                    selector=selector,
+                    declaration=position,
+                    property=declaration.name,
+                    value=value_text(declaration),
+                    important=declaration.important,
                 )
 
     def replace(self, operation: StyleReplace) -> Change | None:
@@ -84,30 +93,47 @@ class Stylesheet:
         if operation.rule >= len(self.rules):
             raise EPUBError("STALE_TARGET", "CSS rule no longer exists")
         rule = self.rules[operation.rule]
-        if rule.type != "qualified-rule" or css.serialize(rule.prelude).strip() != operation.selector:
+        if (
+            rule.type != "qualified-rule"
+            or css.serialize(rule.prelude).strip() != operation.selector
+        ):
             raise EPUBError("STALE_TARGET", "CSS rule selector differs")
         declarations = self.declarations_for(operation.rule)
-        if any(item.type not in {"declaration", "whitespace", "comment"} for item in declarations):
-            raise EPUBError("UNSUPPORTED_CSS", "Rule contains nested or unsupported syntax")
+        if any(
+            item.type not in {"declaration", "whitespace", "comment"}
+            for item in declarations
+        ):
+            raise EPUBError(
+                "UNSUPPORTED_CSS", "Rule contains nested or unsupported syntax"
+            )
         if operation.declaration >= len(declarations):
             raise EPUBError("STALE_TARGET", "CSS declaration no longer exists")
         target = declarations[operation.declaration]
         if (
-            target.type != "declaration" or target.name != operation.property
+            target.type != "declaration"
+            or target.name != operation.property
             or value_text(target) != operation.expected
             or target.important != operation.expected_important
         ):
             raise EPUBError("STALE_TARGET", "CSS declaration differs from expectation")
         if not operation.value.strip():
             raise EPUBError("INVALID_CSS", "Replacement value must not be blank")
-        if operation.value.strip() == operation.expected and operation.important == target.important:
+        if (
+            operation.value.strip() == operation.expected
+            and operation.important == target.important
+        ):
             return None
         new = css.parse_declaration_list(
-            target.name + ":" + operation.value + (" !important" if operation.important else "")
+            target.name
+            + ":"
+            + operation.value
+            + (" !important" if operation.important else "")
         )
         if (
-            len(new) != 1 or new[0].type != "declaration"
-            or new[0].name != target.name or new[0].important != operation.important
+            len(new) != 1
+            or new[0].type != "declaration"
+            or new[0].name != target.name
+            or new[0].important != operation.important
             or value_text(new[0]) != operation.value.strip()
         ):
             raise EPUBError("INVALID_CSS", "Replacement must be one declaration value")
@@ -117,9 +143,13 @@ class Stylesheet:
         target.important = operation.important
         self.dirty.add(operation.rule)
         return Change(
-            field="style." + target.name, before=operation.expected + (" !important" if operation.expected_important else ""),
+            field="style." + target.name,
+            before=operation.expected
+            + (" !important" if operation.expected_important else ""),
             after=value_text(target) + (" !important" if target.important else ""),
-            resource=self.resource, rule=operation.rule, declaration=operation.declaration,
+            resource=self.resource,
+            rule=operation.rule,
+            declaration=operation.declaration,
         )
 
     def snapshot(self) -> str:
@@ -143,7 +173,10 @@ class Stylesheet:
                     raise EPUBError("UNSUPPORTED_CSS", "Expected a qualified rule")
                 self.rules.insert(index, new)
             else:
-                if index >= len(self.rules) or self.rules[index].type != "qualified-rule":
+                if (
+                    index >= len(self.rules)
+                    or self.rules[index].type != "qualified-rule"
+                ):
                     raise EPUBError("INVALID_CSS", "Expected existing qualified rule")
                 if operation.operation == "style.rule_remove":
                     if operation.css is not None:
@@ -166,20 +199,36 @@ class Stylesheet:
                 ):
                     raise EPUBError("INVALID_CSS", "Expected a simple declaration rule")
         else:
-            if operation.rule >= len(self.rules) or self.rules[operation.rule].type != "qualified-rule":
+            if (
+                operation.rule >= len(self.rules)
+                or self.rules[operation.rule].type != "qualified-rule"
+            ):
                 raise EPUBError("INVALID_CSS", "Expected existing qualified rule")
             declarations = self.declarations_for(operation.rule)
-            if any(item.type not in {"declaration", "comment", "whitespace"} for item in declarations):
+            if any(
+                item.type not in {"declaration", "comment", "whitespace"}
+                for item in declarations
+            ):
                 raise EPUBError("INVALID_CSS", "Unsupported declaration list")
             if operation.operation == "style.declaration_add":
                 if operation.css is None or operation.index > len(declarations):
                     raise EPUBError("INVALID_CSS", "Invalid declaration insertion")
-                parsed = css.parse_declaration_list(operation.css, skip_whitespace=True, skip_comments=True)
-                if len(parsed) != 1 or parsed[0].type != "declaration" or not valid_tokens(parsed[0].value):
+                parsed = css.parse_declaration_list(
+                    operation.css, skip_whitespace=True, skip_comments=True
+                )
+                if (
+                    len(parsed) != 1
+                    or parsed[0].type != "declaration"
+                    or not valid_tokens(parsed[0].value)
+                ):
                     raise EPUBError("INVALID_CSS", "Expected one declaration")
                 declarations.insert(operation.index, parsed[0])
             else:
-                if operation.css is not None or operation.index >= len(declarations) or declarations[operation.index].type != "declaration":
+                if (
+                    operation.css is not None
+                    or operation.index >= len(declarations)
+                    or declarations[operation.index].type != "declaration"
+                ):
                     raise EPUBError("INVALID_CSS", "Expected existing declaration")
                 declarations.pop(operation.index)
             self.dirty.add(operation.rule)
@@ -187,7 +236,12 @@ class Stylesheet:
         if before == after:
             return None
         self.structure_dirty = True
-        return Change(field=operation.operation, before=before, after=after, resource=self.resource)
+        return Change(
+            field=operation.operation,
+            before=before,
+            after=after,
+            resource=self.resource,
+        )
 
     def synchronize(self) -> None:
         for index in self.dirty:
@@ -213,11 +267,15 @@ class StyleEdits:
         self.paths = stylesheet_paths(package)
         self.sheets: dict[str, Stylesheet] = {}
 
-    def replace(self, operation: StyleReplace | RuleEdit | DeclarationEdit) -> Change | None:
+    def replace(
+        self, operation: StyleReplace | RuleEdit | DeclarationEdit
+    ) -> Change | None:
         if operation.resource not in self.paths:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared stylesheet")
         if operation.resource not in self.sheets:
-            self.sheets[operation.resource] = Stylesheet(self.package, operation.resource)
+            self.sheets[operation.resource] = Stylesheet(
+                self.package, operation.resource
+            )
         sheet = self.sheets[operation.resource]
         if isinstance(operation, StyleReplace):
             return sheet.replace(operation)
@@ -246,7 +304,9 @@ def query_styles(package: Package, request: QueryRequest) -> QueryResult:
                 skipped += 1
                 continue
             if len(matches) == request.limit:
-                return QueryResult(styles=matches, next_offset=request.offset + request.limit)
+                return QueryResult(
+                    styles=matches, next_offset=request.offset + request.limit
+                )
             matches.append(row)
     return QueryResult(styles=matches)
 
@@ -255,24 +315,33 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
     if request.selector is None:
         raise EPUBError("INVALID_QUERY", "Selector query requires selector")
     try:
-        compiled = selectors.compile_selector_list(request.selector, namespaces={
-            None: "http://www.w3.org/1999/xhtml",
-            "h": "http://www.w3.org/1999/xhtml",
-            "svg": "http://www.w3.org/2000/svg",
-        })
+        compiled = selectors.compile_selector_list(
+            request.selector,
+            namespaces={
+                None: "http://www.w3.org/1999/xhtml",
+                "h": "http://www.w3.org/1999/xhtml",
+                "svg": "http://www.w3.org/2000/svg",
+            },
+        )
     except selectors.SelectorError as exc:
         raise EPUBError("INVALID_SELECTOR", str(exc)) from exc
     if any(item.pseudo_element is not None for item in compiled):
-        raise EPUBError("UNSUPPORTED_SELECTOR", "Pseudo-elements are not actual DOM elements")
+        raise EPUBError(
+            "UNSUPPORTED_SELECTOR", "Pseudo-elements are not actual DOM elements"
+        )
     documents = package.documents()
     if request.resource is not None:
         documents = [doc for doc in documents if doc.resource == request.resource]
         if not documents:
-            raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
+            raise EPUBError(
+                "INVALID_TARGET", "Resource is not a declared XHTML document"
+            )
     matches = []
     skipped = 0
     for doc in documents:
-        root = selectors.ElementWrapper.from_xml_root(read_document(package, doc.resource).getroot())
+        root = selectors.ElementWrapper.from_xml_root(
+            read_document(package, doc.resource).getroot()
+        )
         for element in root.iter_subtree():
             if not any(item.test(element) for item in compiled):
                 continue
@@ -280,12 +349,19 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
                 skipped += 1
                 continue
             if len(matches) == request.limit:
-                return QueryResult(selector_matches=matches, next_offset=request.offset + request.limit)
+                return QueryResult(
+                    selector_matches=matches, next_offset=request.offset + request.limit
+                )
             node = element.etree_element
-            matches.append(SelectorMatch(
-                resource=doc.resource, path=element_path(node), tag=node.tag,
-                id=node.get("id"), classes=node.get("class", "").split(),
-            ))
+            matches.append(
+                SelectorMatch(
+                    resource=doc.resource,
+                    path=element_path(node),
+                    tag=node.tag,
+                    id=node.get("id"),
+                    classes=node.get("class", "").split(),
+                )
+            )
     return QueryResult(selector_matches=matches)
 
 
@@ -303,9 +379,17 @@ def query_rules(package: Package, request: QueryRequest) -> QueryResult:
         if rule.type == "error":
             continue
         text = css.serialize([rule])
-        rows.append(RuleInfo(
-            resource=request.resource, index=index, type=rule.type,
-            css=text if len(text) <= 100_000 else None, stylesheet_sha256=checksum,
-        ))
-    return QueryResult(rules=rows, stylesheet_sha256=checksum,
-                       next_offset=end if end < len(sheet.rules) else None)
+        rows.append(
+            RuleInfo(
+                resource=request.resource,
+                index=index,
+                type=rule.type,
+                css=text if len(text) <= 100_000 else None,
+                stylesheet_sha256=checksum,
+            )
+        )
+    return QueryResult(
+        rules=rows,
+        stylesheet_sha256=checksum,
+        next_offset=end if end < len(sheet.rules) else None,
+    )

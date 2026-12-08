@@ -28,13 +28,33 @@ XML_MEDIA = {"application/xhtml+xml", "image/svg+xml", "application/x-dtbncx+xml
 IMAGE_MEDIA = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 PASSIVE_MEDIA = IMAGE_MEDIA | FONT_MEDIA
 URI_ATTRIBUTES = {
-    "href", "src", "data", "poster", "longdesc", "cite", "background", "action",
-    "formaction", "profile", "usemap", "manifest", "icon", "classid", "codebase",
-    "archive", "code", "lowsrc", "dynsrc", XLINK,
+    "href",
+    "src",
+    "data",
+    "poster",
+    "longdesc",
+    "cite",
+    "background",
+    "action",
+    "formaction",
+    "profile",
+    "usemap",
+    "manifest",
+    "icon",
+    "classid",
+    "codebase",
+    "archive",
+    "code",
+    "lowsrc",
+    "dynsrc",
+    XLINK,
 }
 KNOWN_NAMESPACES = {
-    XHTML, SVG, "http://www.w3.org/1998/Math/MathML",
-    "http://www.idpf.org/2007/opf", "http://purl.org/dc/elements/1.1/",
+    XHTML,
+    SVG,
+    "http://www.w3.org/1998/Math/MathML",
+    "http://www.idpf.org/2007/opf",
+    "http://purl.org/dc/elements/1.1/",
     "http://www.daisy.org/z3986/2005/ncx/",
 }
 MAX_REFERENCES = 100_000
@@ -44,7 +64,9 @@ MAX_ISSUES = 200
 
 class ReferenceScan:
     def __init__(
-        self, package: Package, rename: ResourceRename | None = None,
+        self,
+        package: Package,
+        rename: ResourceRename | None = None,
         request: QueryRequest | None = None,
         collect_text: Callable[[str], None] | None = None,
         reject_external: bool = False,
@@ -83,23 +105,41 @@ class ReferenceScan:
                     self.issue(source, "External or embedded URI is unsupported")
                 if attribute == "css.import":
                     self.issue(source, "External CSS import")
-                if parsed.scheme.lower() == "data" and not href.lower().startswith((
-                    "data:image/png;", "data:image/jpeg;", "data:image/gif;", "data:image/webp;",
-                )):
+                if parsed.scheme.lower() == "data" and not href.lower().startswith(
+                    (
+                        "data:image/png;",
+                        "data:image/jpeg;",
+                        "data:image/gif;",
+                        "data:image/webp;",
+                    )
+                ):
                     self.issue(source, "Unscanned embedded data URI")
-                if parsed.scheme.lower() not in {"http", "https", "mailto", "tel", "data", ""}:
+                if parsed.scheme.lower() not in {
+                    "http",
+                    "https",
+                    "mailto",
+                    "tel",
+                    "data",
+                    "",
+                }:
                     self.issue(source, "Unsupported external URI scheme")
             else:
                 if parsed.query:
                     raise ValueError("Unsupported local URI query")
-                target = resolve_resource(source, parsed.path) if parsed.path else source
-                status = "local" if (
-                    target in self.package.archive.NameToInfo
-                    and not self.package.archive.getinfo(target).is_dir()
-                ) else "missing"
+                target = (
+                    resolve_resource(source, parsed.path) if parsed.path else source
+                )
+                status = (
+                    "local"
+                    if (
+                        target in self.package.archive.NameToInfo
+                        and not self.package.archive.getinfo(target).is_dir()
+                    )
+                    else "missing"
+                )
                 if status == "missing":
                     self.issue(source, f"Missing local resource: {target}")
-        except (EPUBError, ValueError):
+        except EPUBError, ValueError:
             self.issue(source, f"Unsupported URI in {attribute}")
         if target is not None and target in self.counts and status == "local":
             self.counts[target] += 1
@@ -107,17 +147,31 @@ class ReferenceScan:
         if self.scanned_count > MAX_REFERENCES:
             raise EPUBError("RESOURCE_LIMIT", "Reference count exceeds limit")
         request = self.request
-        if request is not None and (request.resource is None or target == request.resource):
+        if request is not None and (
+            request.resource is None or target == request.resource
+        ):
             if request.offset <= self.matched_count < request.offset + request.limit:
-                self.references.append(ReferenceInfo(
-                    source=source, attribute=attribute, href=href, target=target,
-                    fragment=fragment, status=status,
-                ))
+                self.references.append(
+                    ReferenceInfo(
+                        source=source,
+                        attribute=attribute,
+                        href=href,
+                        target=target,
+                        fragment=fragment,
+                        status=status,
+                    )
+                )
             self.matched_count += 1
-        if self.rename is not None and target == self.rename.resource and status == "local":
+        if (
+            self.rename is not None
+            and target == self.rename.resource
+            and status == "local"
+        ):
             self.count += 1
-            relative = posixpath.relpath(self.rename.destination, posixpath.dirname(source) or ".")
-            suffix = href[len(urlsplit(href).path):]
+            relative = posixpath.relpath(
+                self.rename.destination, posixpath.dirname(source) or "."
+            )
+            suffix = href[len(urlsplit(href).path) :]
             return quote(relative, safe="/-._~") + suffix
         return href
 
@@ -144,7 +198,9 @@ class ReferenceScan:
                 continue
             if kind == "url" or (kind == "string" and import_pending):
                 old = token.value
-                new = self.uri(source, "css.import" if import_pending else "css.url", old)
+                new = self.uri(
+                    source, "css.import" if import_pending else "css.url", old
+                )
                 if new != old:
                     quoted = '"' + css_serializer.serialize_string_value(new) + '"'
                     syntax = quoted if kind == "string" else "url(" + quoted + ")"
@@ -152,23 +208,47 @@ class ReferenceScan:
                     changed = True
             elif kind == "function":
                 if token.lower_name == "url":
-                    args = [arg for arg in token.arguments if arg.type not in {"whitespace", "comment"}]
+                    args = [
+                        arg
+                        for arg in token.arguments
+                        if arg.type not in {"whitespace", "comment"}
+                    ]
                     if len(args) != 1 or args[0].type != "string":
                         self.issue(source, "Unsupported CSS url() form")
                     else:
                         old = args[0].value
-                        new = self.uri(source, "css.import" if import_pending else "css.url", old)
+                        new = self.uri(
+                            source, "css.import" if import_pending else "css.url", old
+                        )
                         if new != old:
-                            quoted = '"' + css_serializer.serialize_string_value(new) + '"'
-                            tokens[index] = css.parse_one_component_value("url(" + quoted + ")")
+                            quoted = (
+                                '"' + css_serializer.serialize_string_value(new) + '"'
+                            )
+                            tokens[index] = css.parse_one_component_value(
+                                "url(" + quoted + ")"
+                            )
                             changed = True
                 else:
-                    if token.lower_name in {"image-set", "-webkit-image-set", "image", "src", "attr", "var"}:
-                        self.issue(source, f"Unsupported dynamic or string CSS reference: {token.lower_name}")
-                    changed = self.css_tokens(source, token.arguments, depth + 1) or changed
+                    if token.lower_name in {
+                        "image-set",
+                        "-webkit-image-set",
+                        "image",
+                        "src",
+                        "attr",
+                        "var",
+                    }:
+                        self.issue(
+                            source,
+                            f"Unsupported dynamic or string CSS reference: {token.lower_name}",
+                        )
+                    changed = (
+                        self.css_tokens(source, token.arguments, depth + 1) or changed
+                    )
             elif kind in {"[] block", "{} block", "() block"}:
                 if kind == "[] block":
-                    self.issue(source, "CSS attribute selector may depend on resource URI")
+                    self.issue(
+                        source, "CSS attribute selector may depend on resource URI"
+                    )
                 changed = self.css_tokens(source, token.content, depth + 1) or changed
             elif import_pending:
                 self.issue(source, "Unsupported CSS import")
@@ -211,7 +291,11 @@ class ReferenceScan:
     def xml(self, source: str, tree: Any) -> bool:
         if tree.xpath("//processing-instruction()"):
             self.issue(source, "XML processing instructions are not analyzed")
-        if any(node.get(XML_BASE) is not None for node in tree.iter() if isinstance(node.tag, str)):
+        if any(
+            node.get(XML_BASE) is not None
+            for node in tree.iter()
+            if isinstance(node.tag, str)
+        ):
             self.issue(source, "xml:base is not supported")
             return False
         if any(node.tag == f"{{{XHTML}}}base" for node in tree.iter()):
@@ -229,7 +313,17 @@ class ReferenceScan:
             namespace, _, name = node.tag.lstrip("{").partition("}")
             if namespace not in KNOWN_NAMESPACES:
                 self.issue(source, "Unknown XML namespace")
-            if name in {"script", "iframe", "embed", "object", "foreignObject", "animate", "set", "animateMotion", "animateTransform"}:
+            if name in {
+                "script",
+                "iframe",
+                "embed",
+                "object",
+                "foreignObject",
+                "animate",
+                "set",
+                "animateMotion",
+                "animateTransform",
+            }:
                 self.issue(source, f"Unsupported dynamic XML element: {name}")
             if name == "style" and namespace in {XHTML, SVG}:
                 if len(node):
@@ -243,10 +337,19 @@ class ReferenceScan:
                 if self.collect_text is not None:
                     self.collect_text(value)
                 local = attribute.rsplit("}", 1)[-1].lower()
-                if local.startswith("on") or local in {"srcset", "imagesrcset", "ping", "srcdoc", "http-equiv"}:
+                if local.startswith("on") or local in {
+                    "srcset",
+                    "imagesrcset",
+                    "ping",
+                    "srcdoc",
+                    "http-equiv",
+                }:
                     self.issue(source, f"Unsupported XML attribute: {local}")
                 if attribute in URI_ATTRIBUTES:
-                    if name == "link" and "stylesheet" in node.get("rel", "").lower().split():
+                    if (
+                        name == "link"
+                        and "stylesheet" in node.get("rel", "").lower().split()
+                    ):
                         try:
                             parsed = urlsplit(value)
                         except ValueError:
@@ -255,7 +358,9 @@ class ReferenceScan:
                             if parsed.scheme or parsed.netloc:
                                 self.issue(source, "External stylesheet")
                     new = self.uri(source, attribute, value)
-                elif attribute == "style" or (namespace == SVG and ("(" in value or "\\" in value)):
+                elif attribute == "style" or (
+                    namespace == SVG and ("(" in value or "\\" in value)
+                ):
                     new = self.inline_css(source, value)
                 else:
                     continue
@@ -287,15 +392,20 @@ class ReferenceScan:
                 if item.media_type in XML_MEDIA | {"text/css"}:
                     text_bytes += package.archive.getinfo(resource).file_size
                     if text_bytes > MAX_SCAN_BYTES:
-                        raise EPUBError("RESOURCE_LIMIT", "Publication text exceeds scan limit")
+                        raise EPUBError(
+                            "RESOURCE_LIMIT", "Publication text exceeds scan limit"
+                        )
                 if item.media_type in XML_MEDIA:
                     tree = parse_xml(
                         read_xml(package.archive, resource),
                         xhtml=item.media_type == "application/xhtml+xml",
-                        ncx=item.media_type == "application/x-dtbncx+xml", parser=parser,
+                        ncx=item.media_type == "application/x-dtbncx+xml",
+                        parser=parser,
                     )
                     if self.xml(resource, tree):
-                        self.overlay[resource] = etree.tostring(tree, encoding="UTF-8", xml_declaration=True)
+                        self.overlay[resource] = etree.tostring(
+                            tree, encoding="UTF-8", xml_declaration=True
+                        )
                 elif item.media_type == "text/css":
                     self.stylesheet(resource, read_xml(package.archive, resource))
                 elif item.media_type not in PASSIVE_MEDIA:
@@ -313,41 +423,59 @@ def query_references(package: Package, request: QueryRequest) -> QueryResult:
     scan.run()
     end = request.offset + request.limit
     return QueryResult(
-        references=scan.references, issues=scan.issues,
+        references=scan.references,
+        issues=scan.issues,
         next_offset=end if end < scan.matched_count else None,
     )
 
 
 def rename_resource(
-    package: Package, operation: ResourceRename, overlay: dict[str, bytes],
+    package: Package,
+    operation: ResourceRename,
+    overlay: dict[str, bytes],
     renames: dict[str, str],
 ) -> Change | None:
     source, destination = operation.resource, operation.destination
     check_name(destination)
     matches = [item for item in package.resources() if item.resource == source]
     if len(matches) != 1 or matches[0].media_type not in IMAGE_MEDIA:
-        raise EPUBError("UNSUPPORTED_TARGET", "Only uniquely declared raster images can be renamed")
+        raise EPUBError(
+            "UNSUPPORTED_TARGET", "Only uniquely declared raster images can be renamed"
+        )
     if member_digest(package.archive, source) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
     if (
-        destination.endswith("/") or destination == "mimetype"
-        or destination.startswith("META-INF/") or destination == package.path
+        destination.endswith("/")
+        or destination == "mimetype"
+        or destination.startswith("META-INF/")
+        or destination == package.path
         or any(ord(char) < 32 or ord(char) == 127 for char in destination)
-        or posixpath.splitext(source)[1].lower() != posixpath.splitext(destination)[1].lower()
+        or posixpath.splitext(source)[1].lower()
+        != posixpath.splitext(destination)[1].lower()
     ):
-        raise EPUBError("INVALID_TARGET", "Destination must preserve the image extension and avoid reserved paths")
+        raise EPUBError(
+            "INVALID_TARGET",
+            "Destination must preserve the image extension and avoid reserved paths",
+        )
     if destination != source and any(
-        name.rstrip("/") == destination or name.startswith(destination + "/")
+        name.rstrip("/") == destination
+        or name.startswith(destination + "/")
         or (not name.endswith("/") and destination.startswith(name + "/"))
         for name in package.archive.NameToInfo
     ):
-        raise EPUBError("OUTPUT_CONFLICT", "Destination conflicts with an archive member")
+        raise EPUBError(
+            "OUTPUT_CONFLICT", "Destination conflicts with an archive member"
+        )
     scan = ReferenceScan(package, operation)
     scan.run()
     if scan.issues:
-        raise EPUBError("INCOMPLETE_REFERENCES", "Cannot safely rename with unresolved reference coverage", {
-            "issues": scan.issues,
-        })
+        raise EPUBError(
+            "INCOMPLETE_REFERENCES",
+            "Cannot safely rename with unresolved reference coverage",
+            {
+                "issues": scan.issues,
+            },
+        )
     if scan.count != operation.expected_references:
         raise EPUBError("STALE_TARGET", "Reference count differs from expectation")
     if source == destination:
@@ -355,8 +483,11 @@ def rename_resource(
     overlay.update(scan.overlay)
     renames[source] = destination
     return Change(
-        field="resource.path", before=source, after=destination,
-        resource=source, reference_count=scan.count,
+        field="resource.path",
+        before=source,
+        after=destination,
+        resource=source,
+        reference_count=scan.count,
     )
 
 
@@ -376,7 +507,8 @@ def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
     }
     for item in package.resources():
         if (
-            item.resource is not None and item.media_type in IMAGE_MEDIA
+            item.resource is not None
+            and item.media_type in IMAGE_MEDIA
             and item.id not in referenced_ids
             and (cover is None or cover.resource != item.resource)
             and set(items[item.id].attrib) == {"id", "href", "media-type"}
@@ -384,14 +516,18 @@ def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
         ):
             candidates.append(item)
     scan = ReferenceScan(
-        package, reject_external=True,
-        count_targets={item.resource for item in candidates if item.resource is not None},
+        package,
+        reject_external=True,
+        count_targets={
+            item.resource for item in candidates if item.resource is not None
+        },
     )
     scan.run()
     if scan.issues:
         return [], scan.issues
     return [
-        item for item in candidates
+        item
+        for item in candidates
         if item.resource is not None and scan.counts[item.resource] == 1
     ], []
 
@@ -401,23 +537,33 @@ def query_unused(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is not None:
         items = [item for item in items if item.resource == request.resource]
     end = request.offset + request.limit
-    page = items[request.offset:end]
+    page = items[request.offset : end]
     if request.include_digest:
         for item in page:
             if item.resource is not None:
                 item.sha256 = member_digest(package.archive, item.resource)
     return QueryResult(
-        resources=page, issues=issues, next_offset=end if end < len(items) else None,
+        resources=page,
+        issues=issues,
+        next_offset=end if end < len(items) else None,
     )
 
 
-def remove_unused(package: Package, operation: ResourceRemove, deletions: set[str]) -> Change:
+def remove_unused(
+    package: Package, operation: ResourceRemove, deletions: set[str]
+) -> Change:
     items, issues = unused_images(package)
     if issues:
-        raise EPUBError("INCOMPLETE_REFERENCES", "Cannot establish unused resource coverage", {"issues": issues})
+        raise EPUBError(
+            "INCOMPLETE_REFERENCES",
+            "Cannot establish unused resource coverage",
+            {"issues": issues},
+        )
     matches = [item for item in items if item.resource == operation.resource]
     if len(matches) != 1:
-        raise EPUBError("REFERENCED_RESOURCE", "Resource is not an eligible unused raster image")
+        raise EPUBError(
+            "REFERENCED_RESOURCE", "Resource is not an eligible unused raster image"
+        )
     if member_digest(package.archive, operation.resource) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
     node = package.manifest_items()[matches[0].id]
@@ -425,6 +571,9 @@ def remove_unused(package: Package, operation: ResourceRemove, deletions: set[st
     package.dirty = True
     deletions.add(operation.resource)
     return Change(
-        field="resource.remove_unused", before=operation.expected_sha256, after=None,
-        resource=operation.resource, before_bytes=package.archive.getinfo(operation.resource).file_size,
+        field="resource.remove_unused",
+        before=operation.expected_sha256,
+        after=None,
+        resource=operation.resource,
+        before_bytes=package.archive.getinfo(operation.resource).file_size,
     )

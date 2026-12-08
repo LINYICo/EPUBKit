@@ -27,13 +27,13 @@ CHAPTER = "OPS/chapter.xhtml"
 CONTAINER = (
     '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
     '<rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/>'
-    '</rootfiles></container>'
+    "</rootfiles></container>"
 )
 PACKAGE = (
     '<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" '
     'version="3.0" unique-identifier="uid" xml:lang="en">'
     '<metadata><dc:identifier id="uid">urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13</dc:identifier>'
-    '<dc:title>Book</dc:title><dc:language>en</dc:language>'
+    "<dc:title>Book</dc:title><dc:language>en</dc:language>"
     '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>'
     '<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
     '<item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>'
@@ -45,18 +45,20 @@ NAV = (
     '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" '
     'xml:lang="en" lang="en"><head><title>Contents</title></head><body>'
     '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="chapter.xhtml">Chapter</a></li>'
-    '</ol></nav></body></html>'
+    "</ol></nav></body></html>"
 )
 XHTML = (
     '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">'
     '<head><title>Chapter</title><link rel="stylesheet" href="style.css"/></head>'
-    '<body><h1>Chapter</h1><p>ABC 猫 é</p></body></html>'
+    "<body><h1>Chapter</h1><p>ABC 猫 é</p></body></html>"
 )
 CSS = '@font-face { font-family: Test; src: url("fonts/test.ttf"); } p { font-family: Test; }'
 
 
 def synthetic_font(fs_type: int = 0) -> bytes:
-    codepoints = sorted(set(range(32, 127)) | set(range(0x4e00, 0x5200)) | {0x732b, 0xe9, 0x301})
+    codepoints = sorted(
+        set(range(32, 127)) | set(range(0x4E00, 0x5200)) | {0x732B, 0xE9, 0x301}
+    )
     mapping = {point: f"uni{point:04X}" for point in codepoints}
     names = [".notdef", *mapping.values()]
     builder = FontBuilder(1000, isTTF=True)
@@ -74,13 +76,23 @@ def synthetic_font(fs_type: int = 0) -> bytes:
     builder.setupGlyf(glyphs)
     builder.setupHorizontalMetrics({name: (500, 20) for name in names})
     builder.setupHorizontalHeader(ascent=800, descent=-200)
-    builder.setupNameTable({
-        "familyName": "EPUBKit Test", "styleName": "Regular",
-        "uniqueFontIdentifier": "EPUBKit Test Regular", "fullName": "EPUBKit Test Regular",
-        "psName": "EPUBKitTest-Regular", "licenseDescription": "Synthetic test font",
-    })
-    builder.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=800,
-                     usWinDescent=200, fsType=fs_type)
+    builder.setupNameTable(
+        {
+            "familyName": "EPUBKit Test",
+            "styleName": "Regular",
+            "uniqueFontIdentifier": "EPUBKit Test Regular",
+            "fullName": "EPUBKit Test Regular",
+            "psName": "EPUBKitTest-Regular",
+            "licenseDescription": "Synthetic test font",
+        }
+    )
+    builder.setupOS2(
+        sTypoAscender=800,
+        sTypoDescender=-200,
+        usWinAscent=800,
+        usWinDescent=200,
+        fsType=fs_type,
+    )
     builder.setupPost()
     output = BytesIO()
     builder.save(output)
@@ -105,18 +117,29 @@ def book(tmp_path: Path) -> Path:
 
 
 def plan(book: Path, output: Path, extra: str = "一") -> EditRequest:
-    row = query_book(QueryRequest(source=str(book), kind="fonts", resource=FONT)).fonts[0]
+    row = query_book(QueryRequest(source=str(book), kind="fonts", resource=FONT)).fonts[
+        0
+    ]
     return EditRequest(
-        source=str(book), output=str(output), source_sha256=path_digest(book),
-        operations=[FontSubset(
-            operation="font.subset", resource=FONT, expected_sha256=row.sha256,
-            retain_text=extra, license_confirmed=True,
-        )],
+        source=str(book),
+        output=str(output),
+        source_sha256=path_digest(book),
+        operations=[
+            FontSubset(
+                operation="font.subset",
+                resource=FONT,
+                expected_sha256=row.sha256,
+                retain_text=extra,
+                license_confirmed=True,
+            )
+        ],
     )
 
 
 def test_font_query(book: Path) -> None:
-    result = query_book(QueryRequest(source=str(book), kind="fonts", characters="A猫🙂"))
+    result = query_book(
+        QueryRequest(source=str(book), kind="fonts", characters="A猫🙂")
+    )
     assert not result.issues
     row = result.fonts[0]
     assert row.family == "EPUBKit Test"
@@ -133,7 +156,9 @@ def assert_subset(book: Path, output: Path) -> None:
     assert change.before_bytes is not None and change.after_bytes is not None
     assert change.after_bytes < change.before_bytes
     assert path_digest(book) == before
-    result = query_book(QueryRequest(source=str(output), kind="fonts", characters="ABC猫é一丁"))
+    result = query_book(
+        QueryRequest(source=str(output), kind="fonts", characters="ABC猫é一丁")
+    )
     row = result.fonts[0]
     assert row.missing_characters == ["丁"]
     with ZipFile(output) as archive:
@@ -142,7 +167,9 @@ def assert_subset(book: Path, output: Path) -> None:
 
 
 def test_subset(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     assert_subset(book, tmp_path / "output.epub")
 
 
@@ -165,14 +192,19 @@ def test_restricted_font(tmp_path: Path, fs_type: int) -> None:
 def test_stale_font(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     request = plan(book, output)
-    request.operations[0] = request.operations[0].model_copy(update={"expected_sha256": "0" * 64})
+    request.operations[0] = request.operations[0].model_copy(
+        update={"expected_sha256": "0" * 64}
+    )
     with pytest.raises(EPUBError, match="Font digest"):
         execute(request)
     assert not output.exists()
 
 
 def test_dynamic_content_blocks_subset(tmp_path: Path) -> None:
-    book = make_book(tmp_path / "source.epub", chapter=XHTML.replace("</body>", "<script>1</script></body>"))
+    book = make_book(
+        tmp_path / "source.epub",
+        chapter=XHTML.replace("</body>", "<script>1</script></body>"),
+    )
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="Unresolved publication references"):
         execute(plan(book, output))
@@ -191,7 +223,9 @@ def test_webfont_inspection(flavor: str) -> None:
     assert not result.missing_characters
 
 
-def replacement_file(tmp_path: Path, *, remove_character: bool = False, fs_type: int = 0) -> Path:
+def replacement_file(
+    tmp_path: Path, *, remove_character: bool = False, fs_type: int = 0
+) -> Path:
     path = tmp_path / "replacement.ttf"
     with TTFont(BytesIO(synthetic_font(fs_type))) as font:
         font["name"].setName("Replacement", 1, 3, 1, 0x409)
@@ -203,21 +237,35 @@ def replacement_file(tmp_path: Path, *, remove_character: bool = False, fs_type:
 
 
 def replacement_plan(book: Path, output: Path, font: Path) -> EditRequest:
-    row = query_book(QueryRequest(source=str(book), kind="fonts", resource=FONT)).fonts[0]
+    row = query_book(QueryRequest(source=str(book), kind="fonts", resource=FONT)).fonts[
+        0
+    ]
     return EditRequest(
-        source=str(book), output=str(output), source_sha256=path_digest(book),
-        operations=[FontReplace(
-            operation="font.replace", resource=FONT, expected_sha256=row.sha256,
-            font=str(font), font_sha256=path_digest(font), license_confirmed=True,
-        )],
+        source=str(book),
+        output=str(output),
+        source_sha256=path_digest(book),
+        operations=[
+            FontReplace(
+                operation="font.replace",
+                resource=FONT,
+                expected_sha256=row.sha256,
+                font=str(font),
+                font_sha256=path_digest(font),
+                license_confirmed=True,
+            )
+        ],
     )
 
 
-def test_font_replacement(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_font_replacement(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     font = replacement_file(tmp_path)
     output = tmp_path / "replaced.epub"
     before = path_digest(book)
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     result = execute(replacement_plan(book, output, font))
     assert result.validated and result.changes[0].field == "font.replace"
     assert path_digest(book) == before
@@ -230,7 +278,11 @@ def test_font_replacement(book: Path, tmp_path: Path, monkeypatch: pytest.Monkey
 def test_replacement_rejects_missing_glyph(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "replaced.epub"
     with pytest.raises(EPUBError, match="original Unicode coverage"):
-        execute(replacement_plan(book, output, replacement_file(tmp_path, remove_character=True)))
+        execute(
+            replacement_plan(
+                book, output, replacement_file(tmp_path, remove_character=True)
+            )
+        )
     assert not output.exists()
 
 
@@ -255,19 +307,36 @@ def test_font_conversion(flavor: str) -> None:
 
 
 def embed_plan(book: Path, output: Path, font: Path) -> EditRequest:
-    page = query_book(QueryRequest(
-        source=str(book), kind="resources", resource="OPS/style.css", include_digest=True,
-    ))
+    page = query_book(
+        QueryRequest(
+            source=str(book),
+            kind="resources",
+            resource="OPS/style.css",
+            include_digest=True,
+        )
+    )
     stylesheet_digest = page.resources[0].sha256
     assert stylesheet_digest is not None
     return EditRequest(
-        source=str(book), output=str(output), source_sha256=path_digest(book),
-        operations=[FontEmbed(
-            operation="font.embed", resource="OPS/fonts/new font.woff2", id="new-font",
-            font=str(font), font_sha256=path_digest(font), format="woff2",
-            stylesheet="OPS/style.css", stylesheet_sha256=stylesheet_digest,
-            family="New Family", weight=400, style="normal", license_confirmed=True,
-        )],
+        source=str(book),
+        output=str(output),
+        source_sha256=path_digest(book),
+        operations=[
+            FontEmbed(
+                operation="font.embed",
+                resource="OPS/fonts/new font.woff2",
+                id="new-font",
+                font=str(font),
+                font_sha256=path_digest(font),
+                format="woff2",
+                stylesheet="OPS/style.css",
+                stylesheet_sha256=stylesheet_digest,
+                family="New Family",
+                weight=400,
+                style="normal",
+                license_confirmed=True,
+            )
+        ],
     )
 
 
@@ -279,9 +348,14 @@ def assert_embed(book: Path, tmp_path: Path) -> None:
     assert result.validated
     assert path_digest(book) == before
     resource = "OPS/fonts/new font.woff2"
-    row = query_book(QueryRequest(
-        source=str(output), kind="fonts", resource=resource, characters="ABC猫",
-    )).fonts[0]
+    row = query_book(
+        QueryRequest(
+            source=str(output),
+            kind="fonts",
+            resource=resource,
+            characters="ABC猫",
+        )
+    ).fonts[0]
     assert row.format == "woff2" and not row.missing_characters
     with ZipFile(book) as original, ZipFile(output) as archive:
         assert archive.read(CHAPTER) == original.read(CHAPTER)
@@ -293,7 +367,9 @@ def assert_embed(book: Path, tmp_path: Path) -> None:
 
 
 def test_embed(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     assert_embed(book, tmp_path)
 
 
@@ -316,7 +392,9 @@ def test_embed_id_collision(book: Path, tmp_path: Path) -> None:
 def test_embed_stale_stylesheet(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "embedded.epub"
     request = embed_plan(book, output, replacement_file(tmp_path))
-    request.operations[0] = request.operations[0].model_copy(update={"stylesheet_sha256": "0" * 64})
+    request.operations[0] = request.operations[0].model_copy(
+        update={"stylesheet_sha256": "0" * 64}
+    )
     with pytest.raises(EPUBError, match="Stylesheet digest"):
         execute(request)
     assert not output.exists()
