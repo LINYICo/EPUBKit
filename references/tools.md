@@ -22,3 +22,5 @@ Request example:
 ```
 
 An unchanged plan returns the source without creating an output. The report states that it was not validated. The first slice does not support durable preview or overwrite.
+
+Validation failures return a nonzero exit code and include the structured EPUBCheck report when available. An EPUB 3 integration test runs when EPUBCheck is installed; the unit tests use a simulated validator to isolate transaction behavior.

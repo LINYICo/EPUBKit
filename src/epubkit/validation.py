@@ -1,4 +1,5 @@
 import json
+from typing import Any
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,9 +17,10 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
         try:
             process = subprocess.run(
                 [command, "--json", str(report_path), str(path.resolve())],
-                capture_output=True, timeout=180, check=False,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=180, check=False,
             )
-            report = json.loads(report_path.read_text(encoding="utf-8"))
+            report: Any = json.loads(report_path.read_text(encoding="utf-8"))
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             raise EPUBError("VALIDATOR_FAILED", "EPUBCheck did not return a valid report") from exc
         if not isinstance(report, dict) or not isinstance(report.get("messages"), list):
@@ -29,4 +31,4 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
         accepted = process.returncode == 0 and not any(
             str(message["severity"]).lower() in {"error", "fatal"} for message in messages
         )
-        return accepted, report
+        return accepted, {"exit_code": process.returncode, "report": report}

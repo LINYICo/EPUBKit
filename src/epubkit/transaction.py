@@ -49,7 +49,7 @@ def execute(request: EditRequest) -> EditResult:
                 candidate_digest = path_digest(candidate)
                 accepted, report = validate(candidate)
                 if not accepted:
-                    raise EPUBError("VALIDATION_FAILED", "Candidate did not pass EPUBCheck")
+                    raise EPUBError("VALIDATION_FAILED", "Candidate did not pass EPUBCheck", report)
                 if path_digest(candidate) != candidate_digest:
                     raise EPUBError("STALE_CANDIDATE", "Candidate changed during validation")
                 if path_digest(source) != request.source_sha256:

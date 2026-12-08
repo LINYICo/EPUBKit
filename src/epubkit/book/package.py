@@ -18,7 +18,10 @@ def parse_xml(data: bytes) -> etree._ElementTree:
         recover=False, huge_tree=False, remove_blank_text=False,
         remove_comments=False, remove_pis=False, strip_cdata=False,
     )
-    tree = etree.parse(BytesIO(data), parser)
+    try:
+        tree = etree.parse(BytesIO(data), parser)
+    except etree.XMLSyntaxError as exc:
+        raise EPUBError("INVALID_XML", str(exc)) from exc
     if tree.docinfo.doctype:
         raise EPUBError("UNSUPPORTED_XML", "DTD-bearing package XML is not supported")
     return tree
@@ -46,9 +49,8 @@ class Package:
         if len(metadata) != 1:
             raise EPUBError("INVALID_PACKAGE", "Exactly one metadata element is required")
         self.metadata = metadata[0]
-        self.protected = any(
-            name in archive.namelist()
-            for name in ("META-INF/encryption.xml", "META-INF/signatures.xml")
+        self.protected = bool(
+            {"META-INF/encryption.xml", "META-INF/signatures.xml"} & set(archive.namelist())
         )
 
     def inspect(self, sha256: str | None = None) -> Inspection:

@@ -17,7 +17,11 @@ def run(operation: Callable[[], object]) -> None:
         typer.echo(result.model_dump_json() if isinstance(result, BaseModel) else json.dumps(result, ensure_ascii=False))
     except (EPUBError, OSError, ValueError, KeyError, BadZipFile, ValidationError) as exc:
         code = exc.code if isinstance(exc, EPUBError) else "INVALID_INPUT"
-        typer.echo(json.dumps({"error": {"code": code, "message": str(exc)}}, ensure_ascii=False))
+        error = {"code": code, "message": str(exc)}
+        payload: dict[str, object] = {"error": error}
+        if isinstance(exc, EPUBError) and exc.details is not None:
+            payload["details"] = exc.details
+        typer.echo(json.dumps(payload, ensure_ascii=False))
         raise typer.Exit(1) from exc
 
 
@@ -56,6 +60,8 @@ def validate(source: Path) -> None:
 
     def result() -> dict[str, object]:
         accepted, report = check(source)
+        if not accepted:
+            raise EPUBError("VALIDATION_FAILED", "Publication failed EPUBCheck", report)
         return {"accepted": accepted, "report": report}
 
     run(result)

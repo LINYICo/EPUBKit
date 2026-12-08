@@ -1,12 +1,14 @@
 from pathlib import Path
 from zipfile import ZipFile
+from typing import get_args
 
 from epubkit.book.archive import check_archive, digest
-from epubkit.book.package import Package
 from epubkit.models import Inspection, MetadataReplace
 
 
 def inspect_book(source: Path, include_digest: bool = False) -> Inspection:
+    from epubkit.book.package import Package
+
     with source.open("rb") as stream:
         sha256 = digest(stream) if include_digest else None
         with ZipFile(stream) as archive:
@@ -17,7 +19,7 @@ def inspect_book(source: Path, include_digest: bool = False) -> Inspection:
 def tool_specs(schema: bool) -> dict[str, object]:
     result: dict[str, object] = {
         "operations": ["metadata.replace"],
-        "implemented_fields": list(MetadataReplace.model_fields["field"].annotation.__args__),
+        "implemented_fields": list(get_args(MetadataReplace.model_fields["field"].annotation)),
     }
     if schema:
         from epubkit.models import EditRequest

@@ -23,7 +23,7 @@ def book(tmp_path: Path) -> Path:
     return path
 
 
-def request(book: Path, output: Path, value: str = "New", expected: str = "Old") -> EditRequest:
+def edit_request(book: Path, output: Path, value: str = "New", expected: str = "Old") -> EditRequest:
     return EditRequest(
         source=str(book), output=str(output), source_sha256=path_digest(book),
         operations=[MetadataReplace(field="title", expected=expected, value=value)],
@@ -41,7 +41,7 @@ def test_replace(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
     before = book.read_bytes()
     output = tmp_path / "output.epub"
-    result = execute(request(book, output))
+    result = execute(edit_request(book, output))
     assert result.changed and result.validated
     assert book.read_bytes() == before
     assert inspect_book(output).metadata["title"] == ["New"]
@@ -53,13 +53,13 @@ def test_failed_validation(book: Path, tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr("epubkit.transaction.validate", lambda path: (False, {"messages": []}))
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="did not pass"):
-        execute(request(book, output))
+        execute(edit_request(book, output))
     assert not output.exists()
 
 
 def test_noop(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
-    result = execute(request(book, output, value="Old"))
+    result = execute(edit_request(book, output, value="Old"))
     assert not result.changed and not result.validated
     assert not output.exists()
 
@@ -67,7 +67,7 @@ def test_noop(book: Path, tmp_path: Path) -> None:
 def test_wrong_expected(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="exactly one"):
-        execute(request(book, output, expected="Wrong"))
+        execute(edit_request(book, output, expected="Wrong"))
     assert not output.exists()
 
 
@@ -75,5 +75,32 @@ def test_output_collision(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     output.write_bytes(b"existing")
     with pytest.raises(EPUBError, match="new file"):
-        execute(request(book, output))
+        execute(edit_request(book, output))
     assert output.read_bytes() == b"existing"
+
+def test_stale_source(book: Path, tmp_path: Path) -> None:
+    output = tmp_path / "output.epub"
+    plan = edit_request(book, output)
+    book.write_bytes(book.read_bytes() + b"changed")
+    with pytest.raises(EPUBError, match="SHA-256"):
+        execute(plan)
+    assert not output.exists()
+
+
+def test_ambiguous_target(book: Path, tmp_path: Path) -> None:
+    replacement = PACKAGE.replace(b"<dc:title>Old</dc:title>", b"<dc:title>Old</dc:title>" * 2)
+    with ZipFile(book, "w") as archive:
+        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
+        archive.writestr("META-INF/container.xml", CONTAINER)
+        archive.writestr("book.opf", replacement)
+    output = tmp_path / "output.epub"
+    with pytest.raises(EPUBError, match="exactly one"):
+        execute(edit_request(book, output))
+    assert not output.exists()
+
+
+def test_unsafe_archive(book: Path) -> None:
+    with ZipFile(book, "a") as archive:
+        archive.writestr("../outside.xhtml", b"unsafe")
+    with pytest.raises(EPUBError, match="Unsafe ZIP member"):
+        inspect_book(book)

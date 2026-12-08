@@ -44,6 +44,7 @@ class EditResult(Contract):
 
 
 class EPUBError(Exception):
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, details: dict[str, object] | None = None):
         super().__init__(message)
         self.code = code
+        self.details = details

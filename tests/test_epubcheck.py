@@ -1,0 +1,56 @@
+from pathlib import Path
+from shutil import which
+from zipfile import ZipFile, ZIP_STORED
+
+import pytest
+
+from epubkit.book.archive import path_digest
+from epubkit.engine import inspect_book
+from epubkit.models import EditRequest, MetadataReplace
+from epubkit.transaction import execute
+from epubkit.validation import validate
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
+    source = tmp_path / "source.epub"
+    output = tmp_path / "output.epub"
+    container = """<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+<rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"""
+    package = """<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"
+ version="3.0" unique-identifier="uid" xml:lang="en">
+<metadata><dc:identifier id="uid">urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13</dc:identifier>
+<dc:title>Old</dc:title><dc:language>en</dc:language>
+<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="chapter"/></spine></package>"""
+    nav = """<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"
+ xml:lang="en" lang="en"><head><title>Contents</title></head><body>
+<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="chapter.xhtml">Chapter</a></li></ol></nav>
+</body></html>"""
+    chapter = """<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">
+<head><title>Chapter</title></head><body><h1>Chapter</h1><p>Unchanged text.</p></body></html>"""
+    with ZipFile(source, "w") as archive:
+        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
+        archive.writestr("META-INF/container.xml", container)
+        archive.writestr("book.opf", package)
+        archive.writestr("nav.xhtml", nav)
+        archive.writestr("chapter.xhtml", chapter)
+    accepted, report = validate(source)
+    assert accepted, report
+    before = path_digest(source)
+    result = execute(EditRequest(
+        source=str(source), output=str(output), source_sha256=before,
+        operations=[MetadataReplace(field="title", expected="Old", value="New")],
+    ))
+    assert result.validated
+    assert path_digest(source) == before
+    assert inspect_book(output).metadata["title"] == ["New"]
+    with ZipFile(output) as archive:
+        assert archive.read("chapter.xhtml") == chapter.encode()
