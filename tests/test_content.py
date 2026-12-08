@@ -1,0 +1,175 @@
+import json
+from pathlib import Path
+from zipfile import ZIP_STORED, ZipFile
+
+import pytest
+from typer.testing import CliRunner
+
+from epubkit.book.archive import path_digest
+from epubkit.book.package import etree
+from epubkit.cli import app
+from epubkit.engine import query_book
+from epubkit.models import EditRequest, EPUBError, QueryRequest, QueryResult, TextMatch, TextReplace
+from epubkit.tools.content import slot_digest
+from epubkit.transaction import execute
+
+CONTAINER = (
+    b'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+    b'<rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>'
+)
+PACKAGE = (
+    '<package xmlns="http://www.idpf.org/2007/opf" '
+    'xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0">'
+    '<metadata><dc:title>Book</dc:title><dc:language>en</dc:language></metadata>'
+    '<manifest><item id="one" href="Text/one.xhtml" media-type="application/xhtml+xml"/>'
+    '<item id="two" href="Text/two.xhtml" media-type="application/xhtml+xml"/></manifest>'
+    '<spine><itemref idref="one"/><itemref idref="two"/></spine></package>'
+)
+CHAPTER = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" '
+    '"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">'
+    '<html xmlns="http://www.w3.org/1999/xhtml">'
+    '<head><title>猫</title><style>猫</style></head>'
+    '<body><p id="p1">猫猫<em>猫</em>猫 &amp; dog</p>'
+    '<script>猫</script><p>Other</p></body></html>'
+)
+SECOND = (
+    '<html xmlns="http://www.w3.org/1999/xhtml">'
+    '<head><title>Two</title></head><body><p>猫</p></body></html>'
+)
+RESOURCE = "OPS/Text/one.xhtml"
+
+
+@pytest.fixture
+def publication(tmp_path: Path) -> Path:
+    source = tmp_path / "source.epub"
+    with ZipFile(source, "w") as archive:
+        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
+        archive.writestr("META-INF/container.xml", CONTAINER)
+        archive.writestr("OPS/book.opf", PACKAGE)
+        archive.writestr(RESOURCE, CHAPTER)
+        archive.writestr("OPS/Text/two.xhtml", SECOND)
+    return source
+
+
+def find(source: Path, text: str = "猫", **kwargs: object) -> QueryResult:
+    return query_book(QueryRequest.model_validate({
+        "source": str(source), "text": text, **kwargs,
+    }))
+
+
+def operation(match: TextMatch, value: str) -> TextReplace:
+    return TextReplace(
+        operation="content.replace_text", target=match.target,
+        slot_sha256=match.slot_sha256, offset=match.offset,
+        expected=match.expected, value=value,
+    )
+
+
+def test_query_pagination_and_order(publication: Path) -> None:
+    first = find(publication, limit=2, include_digest=True)
+    assert first.source_sha256 == path_digest(publication)
+    assert first.next_offset == 2
+    assert [match.offset for match in first.matches] == [0, 1]
+    second = find(publication, offset=2, limit=2)
+    assert second.next_offset == 4
+    assert [match.target.slot for match in second.matches] == ["text", "tail"]
+    final = find(publication, offset=4, limit=2)
+    assert final.next_offset is None
+    assert len(final.matches) == 1
+    assert final.matches[0].target.resource == "OPS/Text/two.xhtml"
+    assert len(find(publication, resource=RESOURCE).matches) == 4
+
+
+def test_manifest_listing(publication: Path) -> None:
+    result = query_book(QueryRequest(source=str(publication), limit=1))
+    assert result.documents[0].resource == RESOURCE
+    assert result.next_offset == 1
+    with pytest.raises(EPUBError, match="declared XHTML"):
+        query_book(QueryRequest(source=str(publication), resource="OPS/book.opf"))
+
+
+def test_batch_preserves_markup_and_other_resources(
+    publication: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    matches = find(publication, resource=RESOURCE).matches
+    before = path_digest(publication)
+    output = tmp_path / "output.epub"
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    result = execute(EditRequest(
+        source=str(publication), output=str(output), source_sha256=before,
+        operations=[
+            operation(matches[0], "bird"),
+            operation(matches[2], "<literal>"),
+            operation(matches[3], ""),
+        ],
+    ))
+    assert result.validated
+    assert len(result.changes) == 3
+    assert path_digest(publication) == before
+    with ZipFile(output) as archive:
+        data = archive.read(RESOURCE)
+        assert b"<!DOCTYPE html PUBLIC" in data
+        assert b"&lt;literal&gt;" in data
+        assert archive.read("OPS/book.opf") == PACKAGE.encode()
+        assert archive.read("OPS/Text/two.xhtml") == SECOND.encode()
+        root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
+        ns = {"h": "http://www.w3.org/1999/xhtml"}
+        paragraph = root.xpath("//h:p[@id='p1']", namespaces=ns)[0]
+        assert paragraph.text == "bird猫"
+        assert paragraph[0].text == "<literal>"
+        assert paragraph[0].tail == " & dog"
+        assert root.xpath("//h:script", namespaces=ns)[0].text == "猫"
+
+
+def test_stale_slot_aborts_entire_batch(publication: Path, tmp_path: Path) -> None:
+    matches = find(publication, resource=RESOURCE).matches
+    output = tmp_path / "output.epub"
+    before = path_digest(publication)
+    with pytest.raises(EPUBError, match="Text slot digest"):
+        execute(EditRequest(
+            source=str(publication), output=str(output), source_sha256=before,
+            operations=[operation(matches[0], "bird"), operation(matches[1], "dog")],
+        ))
+    assert not output.exists()
+    assert path_digest(publication) == before
+
+
+def test_current_slot_allows_sequential_edit(
+    publication: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    matches = find(publication, resource=RESOURCE).matches
+    output = tmp_path / "output.epub"
+    updated = operation(matches[1], "dog").model_copy(update={
+        "slot_sha256": slot_digest("bird猫"), "offset": 4,
+    })
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    execute(EditRequest(
+        source=str(publication), output=str(output), source_sha256=path_digest(publication),
+        operations=[operation(matches[0], "bird"), updated],
+    ))
+    assert len(find(output, text="birddog", resource=RESOURCE).matches) == 1
+
+
+def test_reject_script_location(publication: Path, tmp_path: Path) -> None:
+    match = find(publication, resource=RESOURCE).matches[0]
+    target = match.target.model_copy(update={"path": [2, 2], "slot": "text"})
+    output = tmp_path / "output.epub"
+    with pytest.raises(EPUBError, match="outside editable"):
+        execute(EditRequest(
+            source=str(publication), output=str(output), source_sha256=path_digest(publication),
+            operations=[TextReplace(
+                operation="content.replace_text", target=target, slot_sha256=slot_digest("猫"),
+                offset=0, expected="猫", value="bad",
+            )],
+        ))
+    assert not output.exists()
+
+
+def test_cli_query(publication: Path, tmp_path: Path) -> None:
+    request = tmp_path / "query.json"
+    request.write_text(json.dumps({"source": str(publication), "text": "猫"}), encoding="utf-8")
+    result = CliRunner().invoke(app, ["query", str(request)])
+    assert result.exit_code == 0, result.output
+    assert len(json.loads(result.output)["matches"]) == 5

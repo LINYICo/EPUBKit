@@ -134,6 +134,7 @@ def test_epub2_cover_with_real_validator(tmp_path: Path) -> None:
         archive.write(original_cover, "OPS/cover.png")
     accepted, report = validate(source)
     assert accepted, report
+    assert len(query_book(QueryRequest(source=str(source), text="Chapter")).matches) == 1
     before = path_digest(source)
     result = execute(EditRequest(
         source=str(source), output=str(output), source_sha256=before,

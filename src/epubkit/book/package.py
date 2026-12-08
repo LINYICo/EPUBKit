@@ -45,7 +45,7 @@ def parse_xml(data: bytes, *, xhtml: bool = False) -> Any:
             not xhtml or info.root_name != "html"
             or (info.public_id, info.system_url) not in allowed
             or (info.internalDTD is not None and info.internalDTD.entities())
-            or any(tree.iter(etree.Entity))
+            or next(tree.iter(etree.Entity), None) is not None
         ):
             raise EPUBError("UNSUPPORTED_XML", "Unsupported DTD or unresolved entity")
     return tree

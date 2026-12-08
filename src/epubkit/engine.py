@@ -3,7 +3,15 @@ from typing import get_args
 from zipfile import ZipFile
 
 from epubkit.book.archive import check_archive, digest, path_digest
-from epubkit.models import EditRequest, EPUBError, Inspection, MetadataField, Operation, QueryRequest, QueryResult
+from epubkit.models import (
+    EditRequest,
+    EPUBError,
+    Inspection,
+    MetadataField,
+    Operation,
+    QueryRequest,
+    QueryResult,
+)
 
 
 def inspect_book(source: Path, include_digest: bool = False, cover_digest: bool = False) -> Inspection:
