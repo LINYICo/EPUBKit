@@ -541,9 +541,7 @@ def assert_staged_relocation(tmp_path: Path) -> None:
         assert before.read(CSS) == after.read(CSS)
 
 
-def test_staged_relocation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_staged_relocation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "epubkit.transaction.validate", lambda path: (True, {"messages": []})
     )

@@ -234,11 +234,9 @@ def upgrade(package: Package, additions: dict[str, bytes]) -> Change | None:
         index += 1
         destination = posixpath.join(directory, f"epubkit-nav-{index}.xhtml")
     language = next(
-        (
-            node.text
-            for node in package.metadata.findall(DC + "language")
-            if (node.text or "").strip()
-        )
+        node.text
+        for node in package.metadata.findall(DC + "language")
+        if (node.text or "").strip()
     )
     root = etree.Element(
         XHTML + "html", nsmap={None: XHTML[1:-1], "epub": EPUB_TYPE[1:].split("}")[0]}

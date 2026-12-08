@@ -33,9 +33,11 @@ jobs:
       - name: Static verification
         if: matrix.task == 'static'
         run: |
-          .venv/bin/ruff check
-          .venv/bin/ruff format --check
-          .venv/bin/ty check
+          status=0
+          .venv/bin/ruff check || status=1
+          .venv/bin/ruff format --check || status=1
+          .venv/bin/ty check || status=1
+          exit "$status"
       - name: Install verified EPUBCheck
         if: matrix.task != 'static'
         run: |
