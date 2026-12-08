@@ -1,0 +1,69 @@
+name: Cloud verification
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/cloud-verification.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [static, regression, performance]
+    env:
+      UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.python
+      UV_PYTHON_BIN_DIR: ${{ github.workspace }}/.python-bin
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
+      UV_CACHE_DIR: ${{ github.workspace }}/.uv-cache
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+      - run: uv python install && uv sync --upgrade
+      - name: Static verification
+        if: matrix.task == 'static'
+        run: |
+          .venv/bin/ruff check
+          .venv/bin/ruff format --check
+          .venv/bin/ty check
+      - name: Install verified EPUBCheck
+        if: matrix.task != 'static'
+        run: |
+          java -version
+          curl --fail --location --silent --show-error --max-time 120 https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip -o "$RUNNER_TEMP/epubcheck.zip"
+          echo "33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c  $RUNNER_TEMP/epubcheck.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/epubcheck.zip" -d "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/epubcheck-bin"
+          printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$RUNNER_TEMP/epubcheck-5.4.0/epubcheck.jar" > "$RUNNER_TEMP/epubcheck-bin/epubcheck"
+          chmod +x "$RUNNER_TEMP/epubcheck-bin/epubcheck"
+          echo "$RUNNER_TEMP/epubcheck-bin" >> "$GITHUB_PATH"
+      - name: Independent Linux regression
+        if: matrix.task == 'regression'
+        run: |
+          epubcheck --version
+          .venv/bin/pytest -q tests/test_upgrade.py tests/test_acceptance_properties.py tests/test_crud.py tests/test_epubcheck.py
+          .venv/bin/pytest -q
+      - name: Same-runner baseline comparison
+        if: matrix.task == 'performance'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/baseline" 996931d88436caf873501ffb1f8261e6d53999ce9490ceb28f4a473c5fd49bb4
+          for version in baseline current; do
+            if [ "$version" = baseline ]; then
+              source_path="$RUNNER_TEMP/baseline/src"
+            else
+              source_path="$GITHUB_WORKSPACE/src"
+            fi
+            echo "PROFILE $version"
+            PYTHONPATH="$source_path" .venv/bin/python -m memray run -o "$RUNNER_TEMP/$version.bin" benchmarks/profile.py
+            .venv/bin/python -m memray stats "$RUNNER_TEMP/$version.bin"
+          done

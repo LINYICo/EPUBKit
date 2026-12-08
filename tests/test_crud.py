@@ -4,6 +4,7 @@ from shutil import which
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
 import pytest
+from PIL import Image
 
 from epubkit.book.archive import check_archive, path_digest
 from epubkit.engine import query_book
@@ -19,6 +20,7 @@ from epubkit.models import (
     NodeInfo,
     Operation,
     QueryRequest,
+    ResourceRename,
     RuleEdit,
 )
 from epubkit.tools.publication import create
@@ -470,3 +472,126 @@ def test_xpath_nodes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 source=str(book), kind="nodes", resource=CHAPTER, xpath="count(//h:p)"
             )
         )
+
+
+def assert_staged_relocation(tmp_path: Path) -> None:
+    book = publication(tmp_path)
+    original = path_digest(book)
+    image = tmp_path / "asset.png"
+    with Image.new("RGB", (4, 4), "red") as bitmap:
+        bitmap.save(image)
+    checksum = path_digest(image)
+    first = "EPUB/images/one.png"
+    second = "EPUB/images/two.png"
+    third = "EPUB/images/three.png"
+    output = tmp_path / "batch.epub"
+    operations: list[Operation] = [
+        AssetEdit(
+            operation="resource.add",
+            resource=first,
+            id="asset",
+            media_type="image/png",
+            source=str(image),
+            sha256=checksum,
+        ),
+        ResourceRename(
+            operation="resource.rename",
+            resource=first,
+            expected_sha256=checksum,
+            destination=second,
+            expected_references=1,
+        ),
+        ResourceRename(
+            operation="resource.rename",
+            resource=second,
+            expected_sha256=checksum,
+            destination=third,
+            expected_references=1,
+        ),
+        AssetEdit(
+            operation="resource.remove",
+            resource=third,
+            expected_sha256=checksum,
+        ),
+        AssetEdit(
+            operation="resource.add",
+            resource=first,
+            id="asset",
+            media_type="image/png",
+            source=str(image),
+            sha256=checksum,
+        ),
+    ]
+    result = execute(
+        EditRequest(
+            source=str(book),
+            output=str(output),
+            source_sha256=original,
+            operations=operations,
+        )
+    )
+    assert result.validated and result.published
+    assert path_digest(book) == original
+    with ZipFile(book) as before, ZipFile(output) as after:
+        assert first in after.namelist()
+        assert second not in after.namelist()
+        assert third not in after.namelist()
+        assert after.read(first) == image.read_bytes()
+        assert before.read(CHAPTER) == after.read(CHAPTER)
+        assert before.read(CSS) == after.read(CSS)
+
+
+def test_staged_relocation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    assert_staged_relocation(tmp_path)
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_staged_relocation_with_epubcheck(tmp_path: Path) -> None:
+    assert_staged_relocation(tmp_path)
+
+
+def test_staged_asset_failure_rolls_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    book = publication(tmp_path)
+    original = path_digest(book)
+    image = tmp_path / "asset.png"
+    with Image.new("RGB", (4, 4), "red") as bitmap:
+        bitmap.save(image)
+    resource = "EPUB/images/asset.png"
+    output = tmp_path / "failed.epub"
+    with pytest.raises(EPUBError, match="digest differs"):
+        execute(
+            EditRequest(
+                source=str(book),
+                output=str(output),
+                source_sha256=original,
+                operations=[
+                    AssetEdit(
+                        operation="resource.add",
+                        resource=resource,
+                        id="asset",
+                        media_type="image/png",
+                        source=str(image),
+                        sha256=path_digest(image),
+                    ),
+                    ResourceRename(
+                        operation="resource.rename",
+                        resource=resource,
+                        expected_sha256="0" * 64,
+                        destination="EPUB/images/renamed.png",
+                        expected_references=1,
+                    ),
+                ],
+            )
+        )
+    assert not output.exists()
+    assert path_digest(book) == original

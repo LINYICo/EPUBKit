@@ -21,6 +21,8 @@ jobs:
             url: https://www.gutenberg.org/ebooks/10.epub3.images
           - id: illustrated
             url: https://www.gutenberg.org/ebooks/56588.epub3.images
+          - id: frankenstein-epub2
+            url: https://www.gutenberg.org/ebooks/84.epub.images
           - id: moby-dick
             url: https://github.com/IDPF/epub3-samples/releases/download/20230704/moby-dick.epub
           - id: childrens-literature
