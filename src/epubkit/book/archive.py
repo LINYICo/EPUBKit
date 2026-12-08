@@ -49,7 +49,7 @@ def check_name(name: str) -> None:
         raise EPUBError("UNSAFE_PATH", f"Unsafe ZIP member: {name}")
 
 
-def check_archive(archive: ZipFile) -> None:
+def check_archive(archive: ZipFile, *, repairable: bool = False) -> str | None:
     infos = archive.infolist()
     if not infos or len(infos) > MAX_ENTRIES:
         raise EPUBError("ARCHIVE_LIMIT", "Invalid ZIP member count")
@@ -75,6 +75,17 @@ def check_archive(archive: ZipFile) -> None:
             "/".join(parts[:index]) in files for index in range(1, len(parts))
         ):
             raise EPUBError("UNSAFE_PATH", "File and directory member collision")
+    try:
+        check_mimetype(archive, infos)
+    except EPUBError as exc:
+        if not repairable or exc.code != "INVALID_MIMETYPE":
+            raise
+        check_repairable_mimetype(archive, infos)
+        return str(exc)
+    return None
+
+
+def check_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
     first = infos[0]
     if (
         first.filename != "mimetype" or first.header_offset != 0 or first.compress_type != ZIP_STORED
@@ -99,6 +110,36 @@ def check_archive(archive: ZipFile) -> None:
             raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype name or extra field")
     finally:
         stream.seek(position)
+
+
+
+def check_repairable_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
+    mime = archive.NameToInfo.get("mimetype")
+    if mime is None or mime.is_dir() or mime.file_size != len(MIMETYPE):
+        raise EPUBError("INVALID_MIMETYPE", "Missing or invalid mimetype content")
+    if min(info.header_offset for info in infos) != 0:
+        raise EPUBError("INVALID_MIMETYPE", "Archive contains an unsupported prefix")
+    stream = archive.fp
+    if stream is None:
+        raise EPUBError("INVALID_MIMETYPE", "Archive stream is closed")
+    position = stream.tell()
+    try:
+        stream.seek(mime.header_offset)
+        header = stream.read(30)
+        if len(header) != 30 or header[:4] != b"PK\x03\x04":
+            raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype header")
+        flags, compression = unpack("<HH", header[6:10])
+        name_length, extra_length = unpack("<HH", header[26:30])
+        if (
+            flags != mime.flag_bits or flags & 1 or compression != mime.compress_type
+            or name_length != 8 or stream.read(name_length) != b"mimetype"
+            or len(stream.read(extra_length)) != extra_length
+        ):
+            raise EPUBError("INVALID_MIMETYPE", "Inconsistent local mimetype header")
+    finally:
+        stream.seek(position)
+    if archive.read(mime) != MIMETYPE:
+        raise EPUBError("INVALID_MIMETYPE", "Incorrect mimetype bytes")
 
 
 def read_bounded(stream: BufferedReader, limit: int, label: str) -> bytes:

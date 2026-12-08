@@ -93,11 +93,11 @@ def migrate_metadata(package: Package) -> None:
                 if local == "role":
                     refinement.set("scheme", "marc:relators")
                 refinement.text = value
-            elif local == "scheme" and node.tag == DC + "identifier" and value.lower() == "isbn":
+            elif local == "scheme" and node.tag == DC + "identifier" and isinstance(value, str) and value.lower() == "isbn":
                 if node.get("id") is None:
                     node.set("id", identifier(package, "legacy-meta"))
                 digits = (node.text or "").removeprefix("urn:isbn:").replace("-", "").replace(" ", "")
-                require(len(digits) in {10, 13}, "Unrecognized ISBN identifier scheme")
+                require((len(digits) == 10 and digits[:9].isdigit() and (digits[-1].isdigit() or digits[-1].upper() == "X")) or (len(digits) == 13 and digits.isdigit()), "Unrecognized ISBN identifier scheme")
                 refinement = etree.SubElement(package.metadata, OPF + "meta", property="identifier-type",
                                               refines="#" + node.get("id"), scheme="onix:codelist5")
                 refinement.text = "02" if len(digits) == 10 else "15"

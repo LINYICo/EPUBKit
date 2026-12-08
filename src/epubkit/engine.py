@@ -18,14 +18,15 @@ from epubkit.models import (
 )
 
 
-def inspect_book(source: Path, include_digest: bool = False, cover_digest: bool = False) -> Inspection:
+def inspect_book(source: Path, include_digest: bool = False, cover_digest: bool = False, repairable: bool = False) -> Inspection:
     from epubkit.book.package import Package
 
     with open_regular(source) as stream:
         sha256 = digest(stream) if include_digest else None
         with ZipFile(stream) as archive:
-            check_archive(archive)
+            issue = check_archive(archive, repairable=repairable)
             result = Package(archive).inspect(sha256, cover_digest)
+            result.container_issue = issue
         if sha256 is not None and path_digest(source) != sha256:
             raise EPUBError("STALE_SOURCE", "Source changed during inspection")
         return result
@@ -39,7 +40,7 @@ def query_book(request: QueryRequest) -> QueryResult:
     with open_regular(source) as stream:
         sha256 = digest(stream) if request.include_digest else None
         with ZipFile(stream) as archive:
-            check_archive(archive)
+            check_archive(archive, repairable=request.repairable)
             package = Package(archive)
             if request.kind != "bytes" and (request.byte_offset != 0 or request.byte_limit != 65536):
                 raise EPUBError("INVALID_QUERY", "Byte ranges are only supported by byte queries")

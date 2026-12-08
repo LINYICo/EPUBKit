@@ -32,3 +32,5 @@ Use overwrite_source only with explicit user authorization to replace the origin
 Keep output_sha256 (or the prepared candidate hash) when recording a publication outcome. A durability_issue or cleanup_issue requires reporting the uncertain durability or cleanup status, not repeating an already successful publication.
 
 EPUB 3.3 is the only write target. Inspect legacy input; use an empty operations list to request migration alone, then re-query the resulting EPUB 3 before applying EPUB 3-specific operations. Routine source-located edits automatically migrate EPUB 2 before publication. Do not retry a migration with allow_existing_errors: repair the explicit reported issues instead. OPF version remains 3.0; never set it to 3.3. Preserve original books and migration diagnostics.
+
+If inspection reports INVALID_MIMETYPE, use inspect --repairable to identify the narrow repairable packaging case, and repairable=true for queries. An authorized edit repairs safe mimetype order/compression/extra-field issues by default. Never guess missing or wrong MIME bytes; a repaired candidate must strictly validate.

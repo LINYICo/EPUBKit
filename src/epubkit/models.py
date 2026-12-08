@@ -216,6 +216,7 @@ Operation = (
 
 class QueryRequest(Contract):
     source: str
+    repairable: bool = False
     kind: Literal["content", "spine", "navigation", "resources", "references", "styles", "selector", "fonts", "unused", "nodes", "rules", "bytes"] = "content"
     resource: str | None = None
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
@@ -369,6 +370,7 @@ class EditRequest(Contract):
     operations: Annotated[list[Operation], Field(max_length=1000)]
     overwrite_source: bool = False
     allow_existing_errors: bool = False
+    repair_mimetype: bool = True
 
 
 class CreateChapter(Contract):
@@ -439,6 +441,7 @@ class Inspection(Contract):
     protected: bool
     cover: CoverInfo | None = None
     cover_issue: str | None = None
+    container_issue: str | None = None
 
 
 class PreviewInfo(Contract):

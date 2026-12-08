@@ -50,10 +50,10 @@ def tools(schema: bool = False) -> None:
 
 
 @app.command()
-def inspect(source: Path, digest: bool = False, cover_digest: bool = False) -> None:
+def inspect(source: Path, digest: bool = False, cover_digest: bool = False, repairable: bool = False) -> None:
     from epubkit.engine import inspect_book
 
-    run(lambda: inspect_book(source, digest, cover_digest))
+    run(lambda: inspect_book(source, digest, cover_digest, repairable))
 
 
 def read_request(path: Path) -> bytes:

@@ -21,6 +21,7 @@ from epubkit.models import (
     ChapterMerge,
     ChapterRemove,
     ChapterSplit,
+    Change,
     CoverReplace,
     DeclarationEdit,
     EditRequest,
@@ -156,15 +157,17 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
         if digest(stream) != request.source_sha256:
             raise EPUBError("STALE_SOURCE", "Source SHA-256 differs from request")
         with ZipFile(stream) as archive:
-            check_archive(archive)
+            container_issue = check_archive(archive, repairable=request.repair_mimetype)
             view = ArchiveView(archive)
             package = Package(view)
             if package.protected:
                 raise EPUBError("PROTECTED_BOOK", "Signed or encrypted book is not editable yet")
             upgrading = package.version == "2.0"
-            if upgrading and request.allow_existing_errors:
-                raise EPUBError("UPGRADE_REQUIRED_REPAIR", "EPUB 2 migration requires strict EPUB 3.3 validation")
-            changes = []
+            if (upgrading or container_issue is not None) and request.allow_existing_errors:
+                raise EPUBError("UPGRADE_REQUIRED_REPAIR", "Migration or container repair requires strict EPUB 3.3 validation")
+            changes: list[Change] = []
+            if container_issue is not None:
+                changes.append(Change(field="container.mimetype", before=container_issue, after="Canonical stored first member"))
             overlay: dict[str, bytes] = {}
             content: ContentEdits | None = None
             renames: dict[str, str] = {}

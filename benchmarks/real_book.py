@@ -75,7 +75,7 @@ def profile(book: Path) -> dict[str, object]:
                 edited = execute(EditRequest(
                     source=str(book), output=str(Path(temporary) / "edited.epub"), source_sha256=digest,
                     operations=[MetadataReplace(field="title", expected=titles[0], value=titles[0] + " (benchmark)")],
-                    allow_existing_errors=not accepted,
+                    allow_existing_errors=not accepted and inspection.version == "3.0",
                 ))
                 report["edit"] = {
                     "ok": edited.published, "validated": edited.validated,
