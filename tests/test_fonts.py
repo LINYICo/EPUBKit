@@ -10,8 +10,15 @@ from fontTools.ttLib import TTFont
 
 from epubkit.book.archive import path_digest
 from epubkit.engine import query_book
-from epubkit.models import EditRequest, EPUBError, FontSubset, QueryRequest
-from epubkit.tools.fonts import inspect_font
+from epubkit.models import (
+    EditRequest,
+    EPUBError,
+    FontEmbed,
+    FontReplace,
+    FontSubset,
+    QueryRequest,
+)
+from epubkit.tools.fonts import convert_font, inspect_font
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -182,3 +189,131 @@ def test_webfont_inspection(flavor: str) -> None:
     assert result.format == flavor
     assert result.covered_characters == 2
     assert not result.missing_characters
+
+
+def replacement_file(tmp_path: Path, *, remove_character: bool = False, fs_type: int = 0) -> Path:
+    path = tmp_path / "replacement.ttf"
+    with TTFont(BytesIO(synthetic_font(fs_type))) as font:
+        font["name"].setName("Replacement", 1, 3, 1, 0x409)
+        if remove_character:
+            for table in font["cmap"].tables:
+                table.cmap.pop(ord("猫"), None)
+        font.save(path)
+    return path
+
+
+def replacement_plan(book: Path, output: Path, font: Path) -> EditRequest:
+    row = query_book(QueryRequest(source=str(book), kind="fonts", resource=FONT)).fonts[0]
+    return EditRequest(
+        source=str(book), output=str(output), source_sha256=path_digest(book),
+        operations=[FontReplace(
+            operation="font.replace", resource=FONT, expected_sha256=row.sha256,
+            font=str(font), font_sha256=path_digest(font), license_confirmed=True,
+        )],
+    )
+
+
+def test_font_replacement(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    font = replacement_file(tmp_path)
+    output = tmp_path / "replaced.epub"
+    before = path_digest(book)
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    result = execute(replacement_plan(book, output, font))
+    assert result.validated and result.changes[0].field == "font.replace"
+    assert path_digest(book) == before
+    with ZipFile(output) as archive:
+        assert archive.read(FONT) == font.read_bytes()
+        assert archive.read("OPS/style.css") == CSS.encode()
+        assert archive.read(CHAPTER) == XHTML.encode()
+
+
+def test_replacement_rejects_missing_glyph(book: Path, tmp_path: Path) -> None:
+    output = tmp_path / "replaced.epub"
+    with pytest.raises(EPUBError, match="original Unicode coverage"):
+        execute(replacement_plan(book, output, replacement_file(tmp_path, remove_character=True)))
+    assert not output.exists()
+
+
+def test_replacement_rejects_restricted_font(book: Path, tmp_path: Path) -> None:
+    output = tmp_path / "replaced.epub"
+    with pytest.raises(EPUBError, match="embedding permissions"):
+        execute(replacement_plan(book, output, replacement_file(tmp_path, fs_type=2)))
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("flavor", ["woff", "woff2"])
+def test_font_conversion(flavor: str) -> None:
+    original = synthetic_font()
+    converted = convert_font(original, flavor)
+    restored = convert_font(converted, "ttf")
+    with TTFont(BytesIO(original)) as first, TTFont(BytesIO(restored)) as last:
+        assert first.getBestCmap().keys() == last.getBestCmap().keys()
+        assert len(first.getGlyphOrder()) == len(last.getGlyphOrder())
+
+
+def embed_plan(book: Path, output: Path, font: Path) -> EditRequest:
+    page = query_book(QueryRequest(
+        source=str(book), kind="resources", resource="OPS/style.css", include_digest=True,
+    ))
+    stylesheet_digest = page.resources[0].sha256
+    assert stylesheet_digest is not None
+    return EditRequest(
+        source=str(book), output=str(output), source_sha256=path_digest(book),
+        operations=[FontEmbed(
+            operation="font.embed", resource="OPS/fonts/new font.woff2", id="new-font",
+            font=str(font), font_sha256=path_digest(font), format="woff2",
+            stylesheet="OPS/style.css", stylesheet_sha256=stylesheet_digest,
+            family="New Family", weight=400, style="normal", license_confirmed=True,
+        )],
+    )
+
+
+def assert_embed(book: Path, tmp_path: Path) -> None:
+    before = path_digest(book)
+    font = replacement_file(tmp_path)
+    output = tmp_path / "embedded.epub"
+    result = execute(embed_plan(book, output, font))
+    assert result.validated
+    assert path_digest(book) == before
+    resource = "OPS/fonts/new font.woff2"
+    row = query_book(QueryRequest(
+        source=str(output), kind="fonts", resource=resource, characters="ABC猫",
+    )).fonts[0]
+    assert row.format == "woff2" and not row.missing_characters
+    with ZipFile(book) as original, ZipFile(output) as archive:
+        assert archive.read(CHAPTER) == original.read(CHAPTER)
+        assert archive.read(FONT) == original.read(FONT)
+        data = archive.read("OPS/style.css")
+        assert data.startswith(CSS.encode())
+        assert b'url("fonts/new%20font.woff2")' in data
+        assert b'font-family: "New Family"' in data
+
+
+def test_embed(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    assert_embed(book, tmp_path)
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_embed_with_epubcheck(book: Path, tmp_path: Path) -> None:
+    accepted, report = validate(book)
+    assert accepted, report
+    assert_embed(book, tmp_path)
+
+
+def test_embed_id_collision(book: Path, tmp_path: Path) -> None:
+    output = tmp_path / "embedded.epub"
+    request = embed_plan(book, output, replacement_file(tmp_path))
+    request.operations[0] = request.operations[0].model_copy(update={"id": "font"})
+    with pytest.raises(EPUBError, match="ID already exists"):
+        execute(request)
+    assert not output.exists()
+
+
+def test_embed_stale_stylesheet(book: Path, tmp_path: Path) -> None:
+    output = tmp_path / "embedded.epub"
+    request = embed_plan(book, output, replacement_file(tmp_path))
+    request.operations[0] = request.operations[0].model_copy(update={"stylesheet_sha256": "0" * 64})
+    with pytest.raises(EPUBError, match="Stylesheet digest"):
+        execute(request)
+    assert not output.exists()

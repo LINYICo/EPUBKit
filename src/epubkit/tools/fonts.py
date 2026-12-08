@@ -309,15 +309,14 @@ def embed_font(
     stylesheet = read_xml(package.archive, operation.stylesheet)
     if hashlib.sha256(stylesheet).hexdigest() != operation.stylesheet_sha256:
         raise EPUBError("STALE_TARGET", "Stylesheet digest differs from expectation")
-    css = import_module("tinycss2")
-    serializer = import_module("tinycss2.serializer")
+    css: Any = import_module("tinycss2")
+    serializer: Any = import_module("tinycss2.serializer")
     rules, encoding = css.parse_stylesheet_bytes(stylesheet)
     if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
         raise EPUBError("UNSUPPORTED_CSS", "Embedding requires a valid UTF-8 stylesheet")
     if not operation.family.strip() or any(ord(char) < 32 or ord(char) == 127 for char in operation.family):
         raise EPUBError("INVALID_CSS", "Invalid font family")
     font_bytes = convert_font(external_font(operation.font, operation.font_sha256), operation.format)
-    package.add_manifest_resource(operation.resource, operation.id, FONT_FORMAT_MEDIA[operation.format])
     family = serializer.serialize_string_value(operation.family)
     href = serializer.serialize_string_value(relative_href(operation.stylesheet, operation.resource))
     rule = (
@@ -325,7 +324,19 @@ def embed_font(
         + '") format("' + CSS_FORMAT[operation.format] + '"); font-weight: '
         + str(operation.weight) + '; font-style: ' + operation.style + '; }\n'
     )
-    overlay[operation.stylesheet] = stylesheet + rule.encode("utf-8")
+    updated = stylesheet + rule.encode("utf-8")
+    parsed, _ = css.parse_stylesheet_bytes(updated)
+    significant = [item for item in parsed if item.type not in {"whitespace", "comment"}]
+    original = [item for item in rules if item.type not in {"whitespace", "comment"}]
+    expected = css.parse_one_rule(rule.strip())
+    if (
+        len(significant) != len(original) + 1
+        or css.serialize(significant[:-1]) != css.serialize(original)
+        or css.serialize([significant[-1]]) != css.serialize([expected])
+    ):
+        raise EPUBError("INVALID_CSS", "Cannot append a separate font-face rule safely")
+    package.add_manifest_resource(operation.resource, operation.id, FONT_FORMAT_MEDIA[operation.format])
+    overlay[operation.stylesheet] = updated
     additions[operation.resource] = font_bytes
     return Change(
         field="font.embed", before=None, after=hashlib.sha256(font_bytes).hexdigest(),
