@@ -1,0 +1,225 @@
+from base64 import b64decode
+from pathlib import Path
+from shutil import which
+from zipfile import ZIP_STORED, BadZipFile, ZipFile
+
+import pytest
+
+from epubkit.book.archive import check_archive, path_digest
+from epubkit.engine import query_book
+from epubkit.models import (
+    AssetEdit,
+    CreateChapter,
+    CreateRequest,
+    CreateStylesheet,
+    DeclarationEdit,
+    EditRequest,
+    EPUBError,
+    NodeEdit,
+    NodeInfo,
+    Operation,
+    QueryRequest,
+    RuleEdit,
+)
+from epubkit.tools.publication import create
+from epubkit.transaction import execute
+
+CHAPTER = "EPUB/text/chapter-0001.xhtml"
+CSS = "EPUB/styles/main.css"
+NS = "http://www.w3.org/1999/xhtml"
+
+
+def publication(tmp_path: Path) -> Path:
+    source = tmp_path / "chapter.xhtml"
+    source.write_text(
+        f'<html xmlns="{NS}" lang="en" xml:lang="en"><head><title>Chapter</title>'
+        '<link rel="stylesheet" href="../styles/main.css"/></head>'
+        '<body><div><p id="a">One</p>tail<p>Two</p></div></body></html>', encoding="utf-8",
+    )
+    sheet = tmp_path / "main.css"
+    sheet.write_text("p { color: black; }", encoding="utf-8")
+    book = tmp_path / "source.epub"
+    create(CreateRequest(
+        operation="publication.create", output=str(book), title="Book", language="en",
+        chapters=[CreateChapter(
+            title="Chapter", source=str(source), sha256=path_digest(source), format="xhtml",
+        )],
+        stylesheets=[CreateStylesheet(source=str(sheet), sha256=path_digest(sheet), filename=sheet.name)],
+    ))
+    return book
+
+
+def apply(book: Path, output: Path, operation: Operation) -> Path:
+    result = execute(EditRequest(
+        source=str(book), output=str(output), source_sha256=path_digest(book), operations=[operation],
+    ))
+    assert result.validated
+    return Path(result.path)
+
+
+def node(book: Path, path: list[int]) -> NodeInfo:
+    return query_book(QueryRequest(
+        source=str(book), kind="nodes", resource=CHAPTER, path=path,
+    )).nodes[0]
+
+
+def snapshot(book: Path) -> str:
+    result = query_book(QueryRequest(source=str(book), kind="rules", resource=CSS))
+    assert result.stylesheet_sha256 is not None
+    return result.stylesheet_sha256
+
+
+def assert_crud(tmp_path: Path) -> None:
+    book = publication(tmp_path)
+    original = path_digest(book)
+    body = node(book, [2, 1])
+    added = apply(book, tmp_path / "added.epub", NodeEdit(
+        operation="content.node_add", resource=CHAPTER, path=body.path,
+        expected_sha256=body.sha256, position=2, markup=f'<p xmlns="{NS}">Three</p>',
+    ))
+    assert node(added, [2, 1, 3]).markup is not None
+    target = node(added, [2, 1, 1])
+    replaced = apply(added, tmp_path / "replaced.epub", NodeEdit(
+        operation="content.node_replace", resource=CHAPTER, path=target.path,
+        expected_sha256=target.sha256, markup=f'<p xmlns="{NS}" id="a">New</p>',
+    ))
+    target = node(replaced, [2, 1, 1])
+    removed = apply(replaced, tmp_path / "removed.epub", NodeEdit(
+        operation="content.node_remove", resource=CHAPTER, path=target.path,
+        expected_sha256=target.sha256,
+    ))
+    with ZipFile(removed) as archive:
+        data = archive.read(CHAPTER)
+        assert b"tail" in data and b"Three" in data and b">New<" not in data
+    added_rule = apply(removed, tmp_path / "rule.epub", RuleEdit(
+        operation="style.rule_add", resource=CSS, expected_sha256=snapshot(removed),
+        index=1, css="h1 { margin: 0; }",
+    ))
+    declared = apply(added_rule, tmp_path / "decl.epub", DeclarationEdit(
+        operation="style.declaration_add", resource=CSS, expected_sha256=snapshot(added_rule),
+        rule=0, index=0, css="font-size: 1em",
+    ))
+    result = query_book(QueryRequest(source=str(declared), kind="styles", resource=CSS))
+    inserted = next(row for row in result.styles if row.property == "font-size")
+    removed_decl = apply(declared, tmp_path / "decl-removed.epub", DeclarationEdit(
+        operation="style.declaration_remove", resource=CSS, expected_sha256=snapshot(declared),
+        rule=inserted.rule, index=inserted.declaration,
+    ))
+    rules = query_book(QueryRequest(source=str(removed_decl), kind="rules", resource=CSS)).rules
+    h1 = next(row for row in rules if row.css and "h1" in row.css)
+    updated = apply(removed_decl, tmp_path / "rule-replaced.epub", RuleEdit(
+        operation="style.rule_replace", resource=CSS, expected_sha256=snapshot(removed_decl),
+        index=h1.index, css="h2 { margin: 0; }",
+    ))
+    final = apply(updated, tmp_path / "rule-removed.epub", RuleEdit(
+        operation="style.rule_remove", resource=CSS, expected_sha256=snapshot(updated), index=h1.index,
+    ))
+    assert [row.property for row in query_book(QueryRequest(
+        source=str(final), kind="styles", resource=CSS,
+    )).styles] == ["color"]
+    assert path_digest(book) == original
+
+
+def test_crud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    assert_crud(tmp_path)
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_crud_with_epubcheck(tmp_path: Path) -> None:
+    assert_crud(tmp_path)
+
+
+@pytest.mark.parametrize("markup", [
+    f'<script xmlns="{NS}">1</script>',
+    f'<p xmlns="{NS}" id="a">Duplicate</p>',
+    f'<p xmlns="{NS}" onclick="alert(1)">Unsafe</p>',
+])
+def test_bad_fragment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, markup: str) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    body = node(book, [2])
+    output = tmp_path / "invalid.epub"
+    with pytest.raises(EPUBError):
+        apply(book, output, NodeEdit(
+            operation="content.node_add", resource=CHAPTER, path=body.path,
+            expected_sha256=body.sha256, position=0, markup=markup,
+        ))
+    assert not output.exists()
+
+
+def test_stale_node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    output = tmp_path / "invalid.epub"
+    with pytest.raises(EPUBError, match="digest differs"):
+        apply(book, output, NodeEdit(
+            operation="content.node_remove", resource=CHAPTER, path=[2, 1, 1], expected_sha256="0" * 64,
+        ))
+    assert not output.exists()
+
+
+def test_declaration_injection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    output = tmp_path / "invalid.epub"
+    with pytest.raises(EPUBError, match="one declaration"):
+        apply(book, output, DeclarationEdit(
+            operation="style.declaration_add", resource=CSS, expected_sha256=snapshot(book),
+            rule=0, index=0, css="color: red; display: none",
+        ))
+    assert not output.exists()
+
+
+def test_asset_crud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    sheet = tmp_path / "extra.css"
+    sheet.write_text("p { margin: 0; }")
+    resource = "EPUB/styles/extra.css"
+    added = apply(book, tmp_path / "added.epub", AssetEdit(
+        operation="resource.add", resource=resource, id="extra", media_type="text/css",
+        source=str(sheet), sha256=path_digest(sheet),
+    ))
+    result = query_book(QueryRequest(
+        source=str(added), kind="bytes", resource=resource, byte_limit=5, include_digest=True,
+    )).bytes
+    assert result is not None and result.sha256 == path_digest(sheet)
+    assert b64decode(result.data_base64) == sheet.read_bytes()[:5]
+    assert result.next_byte_offset == 5
+    before = path_digest(sheet)
+    sheet.write_text("p { margin: 1em; }")
+    replaced = apply(added, tmp_path / "replaced.epub", AssetEdit(
+        operation="resource.replace", resource=resource, expected_sha256=before,
+        source=str(sheet), sha256=path_digest(sheet),
+    ))
+    removed = apply(replaced, tmp_path / "removed.epub", AssetEdit(
+        operation="resource.remove", resource=resource, expected_sha256=path_digest(sheet),
+    ))
+    with ZipFile(removed) as archive:
+        assert resource not in archive.namelist()
+    with pytest.raises(EPUBError, match="references"):
+        apply(book, tmp_path / "invalid.epub", AssetEdit(
+            operation="resource.remove", resource=CSS, expected_sha256=path_digest(tmp_path / "main.css"),
+        ))
+
+
+def test_zip_member_collision(tmp_path: Path) -> None:
+    path = tmp_path / "bad.epub"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
+        archive.writestr("file", b"file")
+        archive.writestr("file/child", b"child")
+    with ZipFile(path) as archive, pytest.raises(EPUBError, match="directory member collision"):
+        check_archive(archive)
+
+
+def test_local_mimetype_extra(tmp_path: Path) -> None:
+    path = tmp_path / "bad.epub"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
+    data = bytearray(path.read_bytes())
+    data[28:30] = b"\x01\x00"
+    path.write_bytes(data)
+    with ZipFile(path) as archive, pytest.raises((EPUBError, BadZipFile, ValueError, OSError)):
+        check_archive(archive)

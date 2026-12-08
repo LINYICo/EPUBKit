@@ -6,7 +6,13 @@ from time import perf_counter
 
 from epubkit.book.archive import path_digest
 from epubkit.engine import inspect_book, query_book
-from epubkit.models import CreateChapter, CreateRequest, EditRequest, MetadataReplace, QueryRequest
+from epubkit.models import (
+    CreateChapter,
+    CreateRequest,
+    EditRequest,
+    MetadataReplace,
+    QueryRequest,
+)
 from epubkit.tools.publication import build_publication
 from epubkit.transaction import execute
 

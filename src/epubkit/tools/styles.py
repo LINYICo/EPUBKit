@@ -291,6 +291,8 @@ def query_rules(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or request.resource not in stylesheet_paths(package):
         raise EPUBError("INVALID_QUERY", "Rule query requires a declared stylesheet")
     sheet = Stylesheet(package, request.resource)
+    if any(rule.type == "error" for rule in sheet.rules):
+        raise EPUBError("INVALID_CSS", "Stylesheet contains parse errors")
     checksum = sheet.snapshot()
     end = request.offset + request.limit
     rows = []

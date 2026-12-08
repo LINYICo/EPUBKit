@@ -1,8 +1,8 @@
 import hashlib
 import stat
-from struct import unpack
 from io import BufferedReader
 from pathlib import Path
+from struct import unpack
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from epubkit.models import EPUBError
