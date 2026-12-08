@@ -4,28 +4,30 @@ from importlib import import_module
 from io import BytesIO
 from typing import Any
 
-from epubkit.book.archive import read_xml
-from epubkit.book.package import Package, parse_xml
-from epubkit.models import Change, EPUBError, FontInfo, FontSubset, QueryRequest, QueryResult
+from epubkit.book.package import Package
+from epubkit.models import (
+    Change,
+    EPUBError,
+    FontInfo,
+    FontSubset,
+    QueryRequest,
+    QueryResult,
+)
 
 tt: Any = import_module("fontTools.ttLib")
 subset: Any = import_module("fontTools.subset")
-css: Any = import_module("tinycss2")
 
 FONT_MEDIA = {
     "font/ttf", "font/otf", "font/woff", "font/woff2", "application/font-woff",
     "application/vnd.ms-opentype", "application/x-font-ttf", "application/x-font-opentype",
     "application/font-sfnt",
 }
-TEXT_XML = {"application/xhtml+xml", "image/svg+xml", "application/x-dtbncx+xml"}
-PASSIVE_MEDIA = FONT_MEDIA | {"image/jpeg", "image/png", "image/gif", "image/webp"}
 SUBSET_TABLES = {
     "GlyphOrder", "head", "hhea", "maxp", "OS/2", "hmtx", "cmap", "loca", "glyf",
     "name", "post", "gasp", "cvt ", "fpgm", "prep", "GSUB", "GPOS", "GDEF",
-    "kern", "BASE", "vhea", "vmtx",
+    "kern", "vhea", "vmtx",
 }
 MAX_FONT_BYTES = 32 * 1024**2
-MAX_TEXT_BYTES = 128 * 1024**2
 
 
 def font_data(package: Package, resource: str) -> bytes:
@@ -120,85 +122,23 @@ def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
 
 
 def retain_characters(package: Package, extra: str) -> set[int]:
+    from epubkit.tools.resources import ReferenceScan
+
     result = set(range(32, 127))
-    total = 0
 
     def add(text: str) -> None:
+        result.update(map(ord, text))
         for form in ("NFC", "NFD", "NFKC", "NFKD"):
             result.update(map(ord, unicodedata.normalize(form, text)))
-        result.update(map(ord, text))
         result.update(map(ord, text.upper()))
         result.update(map(ord, text.lower()))
         result.update(map(ord, text.title()))
 
-    def tokens(values: list[Any]) -> None:
-        for token in values:
-            if token.type == "error":
-                raise EPUBError("INCOMPLETE_COVERAGE", "Malformed CSS")
-            value = getattr(token, "value", None)
-            if isinstance(value, str):
-                add(value)
-            if token.type == "function":
-                tokens(token.arguments)
-            elif token.type in {"[] block", "{} block", "() block"}:
-                tokens(token.content)
-
-    def xml(tree: Any) -> None:
-        if tree.xpath("//processing-instruction()"):
-            raise EPUBError("INCOMPLETE_COVERAGE", "Unanalyzed XML processing instruction")
-        for node in tree.iter():
-            if not isinstance(node.tag, str):
-                if node.tail:
-                    add(node.tail)
-                continue
-            name = node.tag.rsplit("}", 1)[-1]
-            if name in {"script", "iframe", "object", "embed", "foreignObject", "animate", "set"}:
-                raise EPUBError("INCOMPLETE_COVERAGE", "Dynamic or embedded content is unsupported")
-            if node.text:
-                add(node.text)
-                if name == "style":
-                    tokens(css.parse_component_value_list(node.text))
-            if node.tail:
-                add(node.tail)
-            for key, value in node.attrib.items():
-                local = key.rsplit("}", 1)[-1].lower()
-                if local.startswith("on") or local in {"srcdoc", "srcset"}:
-                    raise EPUBError("INCOMPLETE_COVERAGE", "Dynamic or embedded attributes are unsupported")
-                add(value)
-                if local == "style":
-                    tokens(css.parse_component_value_list(value))
-
     add(extra)
-    xml(package.tree)
-    from epubkit.tools.resources import ReferenceScan
-
-    scan = ReferenceScan(package)
+    scan = ReferenceScan(package, collect_text=add)
     scan.run()
     if scan.issues:
         raise EPUBError("INCOMPLETE_COVERAGE", "Unresolved publication references", {"issues": scan.issues})
-    for item in package.resources():
-        if item.resource is None:
-            raise EPUBError("INCOMPLETE_COVERAGE", "Unresolved manifest resource")
-        if item.media_type in PASSIVE_MEDIA:
-            continue
-        total += package.archive.getinfo(item.resource).file_size
-        if total > MAX_TEXT_BYTES:
-            raise EPUBError("RESOURCE_LIMIT", "Publication text exceeds scan limit")
-        data = read_xml(package.archive, item.resource)
-        if item.media_type in TEXT_XML:
-            xml(parse_xml(data, xhtml=item.media_type == "application/xhtml+xml",
-                          ncx=item.media_type == "application/x-dtbncx+xml"))
-        elif item.media_type == "text/css":
-            rules, _ = css.parse_stylesheet_bytes(data)
-            for rule in rules:
-                if rule.type == "error":
-                    raise EPUBError("INCOMPLETE_COVERAGE", "Malformed CSS")
-                if rule.type in {"qualified-rule", "at-rule"}:
-                    tokens(rule.prelude)
-                    if rule.content is not None:
-                        tokens(rule.content)
-        else:
-            raise EPUBError("INCOMPLETE_COVERAGE", "Unsupported textual resource")
     return result
 
 
@@ -210,16 +150,20 @@ def subset_font(package: Package, operation: FontSubset, overlay: dict[str, byte
     before = hashlib.sha256(data).hexdigest()
     if before != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
-    characters = retain_characters(package, operation.retain_text)
     try:
         with open_font(data) as font:
             if not subset_allowed(font):
                 raise EPUBError("UNSUPPORTED_FONT", "Font tables or embedding permissions prohibit supported subsetting")
+            characters = retain_characters(package, operation.retain_text)
             original_cmap = font.getBestCmap() or {}
             retained = characters.intersection(original_cmap)
             if not retained:
                 raise EPUBError("INCOMPLETE_COVERAGE", "No covered publication characters")
-            if len(retained) == len(original_cmap):
+            all_mapped = set().union(*(table.cmap for table in font["cmap"].tables))
+            requested = characters.intersection(all_mapped)
+            if not requested.issubset(original_cmap):
+                raise EPUBError("UNSUPPORTED_FONT", "Inconsistent Unicode cmap coverage")
+            if len(retained) == len(all_mapped):
                 return None
             options = subset.Options()
             options.layout_features = ["*"]
@@ -228,6 +172,7 @@ def subset_font(package: Package, operation: FontSubset, overlay: dict[str, byte
             options.name_legacy = True
             options.glyph_names = True
             options.legacy_cmap = True
+            options.legacy_kern = True
             options.notdef_outline = True
             worker = subset.Subsetter(options=options)
             worker.populate(unicodes=retained)

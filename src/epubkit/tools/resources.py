@@ -1,4 +1,5 @@
 import posixpath
+from collections.abc import Callable
 from importlib import import_module
 from typing import Any, Literal
 from urllib.parse import quote, urlsplit
@@ -45,10 +46,12 @@ class ReferenceScan:
     def __init__(
         self, package: Package, rename: ResourceRename | None = None,
         request: QueryRequest | None = None,
+        collect_text: Callable[[str], None] | None = None,
     ):
         self.package = package
         self.rename = rename
         self.request = request
+        self.collect_text = collect_text
         self.scanned_count = 0
         self.matched_count = 0
         self.references: list[ReferenceInfo] = []
@@ -110,6 +113,10 @@ class ReferenceScan:
         import_pending = False
         for index, token in enumerate(tokens):
             kind = token.type
+            if self.collect_text is not None:
+                value = getattr(token, "value", None)
+                if isinstance(value, str):
+                    self.collect_text(value)
             if kind in {"whitespace", "comment"}:
                 continue
             if kind == "error":
@@ -196,6 +203,11 @@ class ReferenceScan:
             return False
         changed = False
         for node in tree.iter():
+            if self.collect_text is not None:
+                if node.tail:
+                    self.collect_text(node.tail)
+                if isinstance(node.tag, str) and node.text:
+                    self.collect_text(node.text)
             if not isinstance(node.tag, str):
                 continue
             namespace, _, name = node.tag.lstrip("{").partition("}")
@@ -212,6 +224,8 @@ class ReferenceScan:
                         node.text = new
                         changed = True
             for attribute, value in list(node.attrib.items()):
+                if self.collect_text is not None:
+                    self.collect_text(value)
                 local = attribute.rsplit("}", 1)[-1].lower()
                 if local.startswith("on") or local in {"srcset", "imagesrcset", "ping", "srcdoc", "http-equiv"}:
                     self.issue(source, f"Unsupported XML attribute: {local}")
@@ -237,6 +251,7 @@ class ReferenceScan:
         if self.xml(package.path, package.tree):
             package.dirty = True
         declared = set()
+        text_bytes = 0
         for item in resources:
             if item.resource is None:
                 self.issue(package.path, f"Unresolved manifest item: {item.id}")
@@ -249,6 +264,10 @@ class ReferenceScan:
             if "scripted" in item.properties or "remote-resources" in item.properties:
                 self.issue(resource, "Scripted or remote resource declaration")
             try:
+                if self.collect_text is not None and item.media_type in XML_MEDIA | {"text/css"}:
+                    text_bytes += package.archive.getinfo(resource).file_size
+                    if text_bytes > 128 * 1024**2:
+                        raise EPUBError("RESOURCE_LIMIT", "Publication text exceeds scan limit")
                 if item.media_type in XML_MEDIA:
                     tree = parse_xml(
                         read_xml(package.archive, resource),
