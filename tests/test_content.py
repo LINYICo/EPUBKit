@@ -9,7 +9,14 @@ from epubkit.book.archive import path_digest
 from epubkit.book.package import etree
 from epubkit.cli import app
 from epubkit.engine import query_book
-from epubkit.models import EditRequest, EPUBError, QueryRequest, QueryResult, TextMatch, TextReplace
+from epubkit.models import (
+    EditRequest,
+    EPUBError,
+    QueryRequest,
+    QueryResult,
+    TextMatch,
+    TextReplace,
+)
 from epubkit.tools.content import slot_digest
 from epubkit.transaction import execute
 
@@ -173,3 +180,30 @@ def test_cli_query(publication: Path, tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["query", str(request)])
     assert result.exit_code == 0, result.output
     assert len(json.loads(result.output)["matches"]) == 5
+
+
+def test_unsafe_dtd_rejected(publication: Path) -> None:
+    bad = (
+        '<!DOCTYPE html [<!ENTITY custom SYSTEM "file:///etc/passwd">]>'
+        '<html xmlns="http://www.w3.org/1999/xhtml">'
+        '<head><title>Unsafe</title></head><body><p>&custom;</p></body></html>'
+    )
+    with ZipFile(publication) as source:
+        entries = [(info, source.read(info)) for info in source.infolist()]
+    with ZipFile(publication, "w") as target:
+        for info, data in entries:
+            target.writestr(info, bad.encode() if info.filename == RESOURCE else data)
+    with pytest.raises(EPUBError, match="Unsupported DTD"):
+        find(publication, resource=RESOURCE)
+
+
+def test_noop_text_edit(publication: Path, tmp_path: Path) -> None:
+    output = tmp_path / "output.epub"
+    match = find(publication, resource=RESOURCE).matches[0]
+    result = execute(EditRequest(
+        source=str(publication), output=str(output), source_sha256=path_digest(publication),
+        operations=[operation(match, match.expected)],
+    ))
+    assert not result.changed
+    assert not result.validated
+    assert not output.exists()
