@@ -5,7 +5,13 @@ from zipfile import ZipFile
 import pytest
 
 from epubkit.book.archive import path_digest, write_candidate
-from epubkit.models import CreateChapter, CreateRequest, EditRequest, EPUBError, MetadataReplace
+from epubkit.models import (
+    CreateChapter,
+    CreateRequest,
+    EditRequest,
+    EPUBError,
+    MetadataReplace,
+)
 from epubkit.tools.publication import create
 from epubkit.transaction import execute
 from epubkit.validation import compare_existing_errors, validate
