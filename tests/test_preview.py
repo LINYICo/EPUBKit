@@ -309,3 +309,34 @@ def test_overwrite_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
     committed = action(approval(plan.output, result.preview))
     assert committed.published and path_digest(Path(plan.source)) == result.preview.candidate_sha256
+
+
+def test_overwrite_requires_source_identity(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    Path(plan.output).write_bytes(Path(plan.source).read_bytes())
+    plan.overwrite_source = True
+    with pytest.raises(EPUBError, match="original source path"):
+        execute(plan)
+
+
+def test_overwrite_rejects_stale_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    plan.output = plan.source
+    plan.overwrite_source = True
+
+    def validator(path: Path) -> tuple[bool, dict[str, object]]:
+        Path(plan.source).write_bytes(b"other writer")
+        return True, {"messages": []}
+
+    monkeypatch.setattr("epubkit.transaction.validate", validator)
+    with pytest.raises(EPUBError, match="Source changed"):
+        execute(plan)
+    assert Path(plan.source).read_bytes() == b"other writer"
+
+
+def test_recover_rejects_wrong_hash(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    with pytest.raises(EPUBError, match="does not match"):
+        recover(PreviewRecover(
+            operation="transaction.recover", output=plan.source, candidate_sha256="0" * 64,
+        ))

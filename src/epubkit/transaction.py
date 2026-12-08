@@ -83,13 +83,18 @@ def validate_and_publish(
     if not accepted:
         if baseline_source is None:
             raise EPUBError("VALIDATION_FAILED", "Candidate did not pass EPUBCheck", report)
+        verify_inputs()
         baseline_accepted, baseline = validate(baseline_source)
         if baseline_accepted:
             raise EPUBError("VALIDATION_FAILED", "Candidate introduced validation errors", report)
         report = compare_existing_errors(baseline_source, candidate, baseline, report)
     verify_inputs()
     directory_fd = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    candidate_fd = os.open(candidate.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        candidate_fd = os.open(candidate.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except BaseException:
+        os.close(directory_fd)
+        raise
     try:
         with open_regular(candidate) as candidate_stream:
             if digest(candidate_stream) != candidate_digest:

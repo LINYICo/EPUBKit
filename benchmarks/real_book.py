@@ -59,8 +59,15 @@ def profile(book: Path) -> dict[str, object]:
             metrics[kind] = failure(exc)
     try:
         start = perf_counter()
-        accepted, _ = validate(book)
-        report["baseline_validation"] = {"accepted": accepted, "seconds": perf_counter() - start}
+        accepted, diagnostic_report = validate(book)
+        payload = diagnostic_report.get("report")
+        messages = payload.get("messages", []) if isinstance(payload, dict) else []
+        errors = [message for message in messages if isinstance(message, dict)
+                  and str(message.get("severity", "")).lower() in {"error", "fatal"}]
+        report["baseline_validation"] = {
+            "accepted": accepted, "seconds": perf_counter() - start,
+            "error_count": len(errors), "error_examples": errors[:10],
+        }
         titles = inspection.metadata.get("title", [])
         if accepted and not inspection.protected and len(titles) == 1:
             with TemporaryDirectory() as temporary:

@@ -89,7 +89,10 @@ def compare_existing_errors(
     new_version, new_keys, paths = existing_error_keys(report)
     if old_version != new_version or new_keys - old_keys:
         raise EPUBError("VALIDATION_FAILED", "Candidate has new or changed diagnostics", report)
-    with ZipFile(source) as original, ZipFile(candidate) as changed:
+    with (
+        open_regular(source) as source_stream, open_regular(candidate) as candidate_stream,
+        ZipFile(source_stream) as original, ZipFile(candidate_stream) as changed,
+    ):
         for path in paths:
             if (
                 path not in original.NameToInfo or path not in changed.NameToInfo

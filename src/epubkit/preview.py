@@ -116,7 +116,8 @@ def action(request: PreviewAction) -> EditResult:
         manifest = PreviewManifest.model_validate_json(data)
         if (
             manifest.token != request.token or manifest.result.path != str(output)
-            or not manifest.result.changed or manifest.result.validated or manifest.result.preview is not None
+            or not manifest.result.changed or manifest.result.validated or manifest.result.published
+            or manifest.result.preview is not None
         ):
             raise EPUBError("INVALID_PREVIEW", "Preview identity differs from request")
         candidate = directory / "candidate.epub"

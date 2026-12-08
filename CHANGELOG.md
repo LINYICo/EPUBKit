@@ -35,3 +35,10 @@
 - Real-publication benchmark workflow introduced; do not infer sample compatibility or release readiness until its actual results are recorded.
 
 No release tag has been created. Known limitations are documented in references/tools.md.
+
+### Transaction integration (unreleased)
+
+- Ordered structural, asset and font edits share a bounded staged archive view and one final package write.
+- Added explicit source overwrite authorization, directory sync, hash-based recovery and targeted expired-preview pruning.
+- Added opt-in exact existing-error comparison with unchanged resource checks; baseline exceptions never claim full validation.
+- First real-book benchmarks completed read-only queries; both Gutenberg originals failed EPUBCheck, so actual write compatibility remains unverified.
