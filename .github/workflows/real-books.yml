@@ -21,6 +21,10 @@ jobs:
             url: https://www.gutenberg.org/ebooks/10.epub3.images
           - id: illustrated
             url: https://www.gutenberg.org/ebooks/56588.epub3.images
+          - id: moby-dick
+            url: https://github.com/IDPF/epub3-samples/releases/download/20230704/moby-dick.epub
+          - id: childrens-literature
+            url: https://github.com/IDPF/epub3-samples/releases/download/20230704/childrens-literature.epub
     runs-on: macos-latest
     timeout-minutes: 20
     env:
@@ -42,7 +46,7 @@ jobs:
           uv sync --upgrade
           .venv/bin/python --version
           epubcheck --version
-      - name: Download public domain sample
+      - name: Download public sample
         run: |
           curl --fail --location --silent --show-error --max-time 120 --max-filesize 67108864 "$SAMPLE_URL" -o "$RUNNER_TEMP/$SAMPLE_ID.epub"
           shasum -a 256 "$RUNNER_TEMP/$SAMPLE_ID.epub"

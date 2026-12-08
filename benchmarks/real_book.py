@@ -69,16 +69,21 @@ def profile(book: Path) -> dict[str, object]:
             "error_count": len(errors), "error_examples": errors[:10],
         }
         titles = inspection.metadata.get("title", [])
-        if accepted and not inspection.protected and len(titles) == 1:
+        if not inspection.protected and len(titles) == 1:
             with TemporaryDirectory() as temporary:
                 start = perf_counter()
                 edited = execute(EditRequest(
                     source=str(book), output=str(Path(temporary) / "edited.epub"), source_sha256=digest,
                     operations=[MetadataReplace(field="title", expected=titles[0], value=titles[0] + " (benchmark)")],
+                    allow_existing_errors=not accepted,
                 ))
-                report["edit"] = {"ok": edited.validated, "seconds": perf_counter() - start}
+                report["edit"] = {
+                    "ok": edited.published, "validated": edited.validated,
+                    "baseline_exception": bool((edited.validation or {}).get("baseline_errors_preserved")),
+                    "seconds": perf_counter() - start,
+                }
         else:
-            report["edit"] = {"skipped": "Baseline invalid, protected, or ambiguous title"}
+            report["edit"] = {"skipped": "Protected publication or ambiguous title"}
     except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
         report["edit"] = failure(exc)
     report["source_unchanged"] = path_digest(book) == digest

@@ -1,10 +1,14 @@
 from pathlib import Path
+from shutil import which
 from zipfile import ZipFile
 
 import pytest
 
-from epubkit.models import EPUBError
-from epubkit.validation import compare_existing_errors
+from epubkit.book.archive import path_digest, write_candidate
+from epubkit.models import CreateChapter, CreateRequest, EditRequest, EPUBError, MetadataReplace
+from epubkit.tools.publication import create
+from epubkit.transaction import execute
+from epubkit.validation import compare_existing_errors, validate
 
 
 def report(
@@ -54,3 +58,38 @@ def test_changed_error_resource(books: tuple[Path, Path]) -> None:
         archive.writestr("EPUB/chapter.xhtml", b"changed")
     with pytest.raises(EPUBError, match="changed or unknown resource"):
         compare_existing_errors(source, candidate, report(), report())
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_real_epubcheck_baseline(tmp_path: Path) -> None:
+    text = tmp_path / "chapter.txt"
+    text.write_text("Chapter text", encoding="utf-8")
+    good = tmp_path / "valid.epub"
+    create(CreateRequest(
+        operation="publication.create", output=str(good), title="Book", language="en",
+        chapters=[CreateChapter(
+            title="Chapter", source=str(text), sha256=path_digest(text), format="txt",
+        )],
+    ))
+    source = tmp_path / "invalid.epub"
+    resource = "EPUB/text/chapter-0001.xhtml"
+    with ZipFile(good) as archive:
+        content = archive.read(resource).replace(b"<p>", b'<p invalid-test-attribute="x">', 1)
+        write_candidate(archive, source, {resource: content})
+    accepted, original_report = validate(source)
+    assert not accepted, original_report
+    output = tmp_path / "edited.epub"
+    request = EditRequest(
+        source=str(source), output=str(output), source_sha256=path_digest(source),
+        operations=[MetadataReplace(field="title", expected="Book", value="New title")],
+    )
+    with pytest.raises(EPUBError, match="did not pass"):
+        execute(request)
+    assert not output.exists()
+    request.allow_existing_errors = True
+    result = execute(request)
+    assert result.published and not result.validated
+    assert result.validation is not None and result.validation["baseline_errors_preserved"] is True
+    assert path_digest(source) == request.source_sha256
+    with ZipFile(output) as archive:
+        assert archive.read(resource) == content
