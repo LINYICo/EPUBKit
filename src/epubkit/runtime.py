@@ -5,6 +5,9 @@ from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import BadZipFile
+
+from epubkit.models import EPUBError
 
 RUNTIME = {
     "pydantic": "pydantic", "typer": "typer", "lxml": "lxml.etree",
@@ -63,7 +66,7 @@ def doctor(smoke: bool = False) -> dict[str, object]:
         try:
             import_module(module)
             imports[name] = True
-        except Exception:
+        except (ImportError, OSError, RuntimeError, ValueError):
             imports[name] = False
     commands = {name: shutil.which(name) for name in ("brew", "uv", "epubcheck", "java")}
     versions = {
@@ -80,7 +83,7 @@ def doctor(smoke: bool = False) -> dict[str, object]:
     if smoke and ready:
         try:
             smoke_result = smoke_test()
-        except Exception as exc:
+        except (EPUBError, OSError, ValueError, RuntimeError, BadZipFile) as exc:
             smoke_result = {"passed": False, "error": str(exc)}
         ready = ready and bool(smoke_result["passed"])
     elif smoke:
