@@ -1,0 +1,172 @@
+from pathlib import Path
+from shutil import which
+from zipfile import ZIP_STORED, ZipFile
+
+import pytest
+
+from epubkit.book.archive import path_digest
+from epubkit.engine import query_book
+from epubkit.models import (
+    EditRequest,
+    EPUBError,
+    QueryRequest,
+    StyleDeclaration,
+    StyleReplace,
+)
+from epubkit.transaction import execute
+from epubkit.validation import validate
+
+RESOURCE = "OPS/styles.css"
+CHAPTER = "OPS/chapter.xhtml"
+CONTAINER = (
+    '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+    '<rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/>'
+    '</rootfiles></container>'
+)
+PACKAGE = (
+    '<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" '
+    'version="3.0" unique-identifier="uid" xml:lang="en">'
+    '<metadata><dc:identifier id="uid">urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13</dc:identifier>'
+    '<dc:title>Book</dc:title><dc:language>en</dc:language>'
+    '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>'
+    '<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+    '<item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>'
+    '<item id="css" href="styles.css" media-type="text/css"/></manifest>'
+    '<spine><itemref idref="chapter"/></spine></package>'
+)
+NAV = (
+    '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" '
+    'xml:lang="en" lang="en"><head><title>Contents</title></head><body>'
+    '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="chapter.xhtml">Chapter</a></li>'
+    '</ol></nav></body></html>'
+)
+XHTML = (
+    '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">'
+    '<head><title>Chapter</title><link rel="stylesheet" href="styles.css" type="text/css"/></head>'
+    '<body><h1>Chapter</h1><p id="a" class="lead">One</p><p class="lead">Two</p>'
+    '<p>Three</p></body></html>'
+)
+CSS = (
+    '/*keep*/\np.lead { font-size: 1em; color: black; font-size: 1.2em !important; }\n'
+    '@media print { p { color: red; } }\n'
+    'h1 { margin: 0; }\n'
+)
+
+
+@pytest.fixture
+def book(tmp_path: Path) -> Path:
+    source = tmp_path / "source.epub"
+    with ZipFile(source, "w") as archive:
+        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
+        archive.writestr("META-INF/container.xml", CONTAINER)
+        archive.writestr("OPS/book.opf", PACKAGE)
+        archive.writestr("OPS/nav.xhtml", NAV)
+        archive.writestr(CHAPTER, XHTML)
+        archive.writestr(RESOURCE, CSS)
+    return source
+
+
+def rows(book: Path) -> list[StyleDeclaration]:
+    return query_book(QueryRequest(source=str(book), kind="styles", resource=RESOURCE)).styles
+
+
+def edit(row: StyleDeclaration, value: str, important: bool = False) -> StyleReplace:
+    return StyleReplace(
+        operation="style.replace", resource=row.resource, rule=row.rule,
+        selector=row.selector, declaration=row.declaration, property=row.property,
+        expected=row.value, expected_important=row.important, value=value, important=important,
+    )
+
+
+def plan(book: Path, output: Path, *operations: StyleReplace) -> EditRequest:
+    return EditRequest(
+        source=str(book), output=str(output), source_sha256=path_digest(book),
+        operations=list(operations),
+    )
+
+
+def test_style_query(book: Path) -> None:
+    result = query_book(QueryRequest(
+        source=str(book), kind="styles", selector="p.lead", limit=2, include_digest=True,
+    ))
+    assert result.source_sha256 == path_digest(book)
+    assert [(row.property, row.value) for row in result.styles] == [
+        ("font-size", "1em"), ("color", "black"),
+    ]
+    assert result.next_offset == 2
+    remaining = query_book(QueryRequest(
+        source=str(book), kind="styles", selector="p.lead", offset=2,
+    ))
+    assert len(remaining.styles) == 1
+    assert remaining.styles[0].important
+    assert remaining.next_offset is None
+
+
+def test_static_selector(book: Path) -> None:
+    result = query_book(QueryRequest(
+        source=str(book), kind="selector", resource=CHAPTER, selector="body > p.lead", limit=1,
+    ))
+    assert result.selector_matches[0].id == "a"
+    assert result.next_offset == 1
+    remaining = query_book(QueryRequest(
+        source=str(book), kind="selector", resource=CHAPTER, selector="body > p.lead", offset=1,
+    ))
+    assert len(remaining.selector_matches) == 1
+    assert remaining.selector_matches[0].classes == ["lead"]
+    assert remaining.next_offset is None
+
+
+def assert_edit(book: Path, output: Path) -> None:
+    declarations = rows(book)
+    original = path_digest(book)
+    result = execute(plan(book, output, edit(declarations[0], "1.1em"), edit(declarations[2], "1.4em", True)))
+    assert result.validated
+    assert path_digest(book) == original
+    changed = rows(output)
+    assert [row.value for row in changed] == ["1.1em", "black", "1.4em", "0"]
+    assert changed[2].important
+    with ZipFile(output) as archive:
+        data = archive.read(RESOURCE)
+        assert b"/*keep*/" in data
+        assert b"@media print { p { color: red; } }" in data
+        assert archive.read(CHAPTER) == XHTML.encode()
+
+
+def test_batch_styles(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    assert_edit(book, tmp_path / "output.epub")
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_styles_with_epubcheck(book: Path, tmp_path: Path) -> None:
+    accepted, report = validate(book)
+    assert accepted, report
+    assert_edit(book, tmp_path / "output.epub")
+
+
+@pytest.mark.parametrize("value", ["red; color: blue", "red !important", " ", "red } p { color: blue"])
+def test_invalid_value(book: Path, tmp_path: Path, value: str) -> None:
+    output = tmp_path / "output.epub"
+    with pytest.raises(EPUBError, match="Replacement"):
+        execute(plan(book, output, edit(rows(book)[1], value)))
+    assert not output.exists()
+
+
+def test_stale_style_rolls_back(book: Path, tmp_path: Path) -> None:
+    row = rows(book)[0]
+    output = tmp_path / "output.epub"
+    with pytest.raises(EPUBError, match="declaration differs"):
+        execute(plan(book, output, edit(row, "2em"), edit(row, "3em")))
+    assert not output.exists()
+
+
+def test_noop_style(book: Path, tmp_path: Path) -> None:
+    row = rows(book)[0]
+    output = tmp_path / "output.epub"
+    result = execute(plan(book, output, edit(row, row.value, row.important)))
+    assert not result.changed and not output.exists()
+
+
+def test_reject_pseudo_element(book: Path) -> None:
+    with pytest.raises(EPUBError, match="Pseudo-elements"):
+        query_book(QueryRequest(source=str(book), kind="selector", selector="p::before"))

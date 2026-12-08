@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from importlib import import_module
 from typing import Any
 
@@ -29,6 +30,17 @@ def value_text(declaration: Any) -> str:
     return css.serialize(declaration.value).strip()
 
 
+def valid_tokens(tokens: list[Any]) -> bool:
+    for token in tokens:
+        if token.type in {"error", "{} block", "at-keyword"}:
+            return False
+        if token.type == "function" and not valid_tokens(token.arguments):
+            return False
+        if token.type in {"[] block", "() block"} and not valid_tokens(token.content):
+            return False
+    return True
+
+
 class Stylesheet:
     def __init__(self, package: Package, resource: str):
         self.resource = resource
@@ -44,7 +56,7 @@ class Stylesheet:
             self.declarations[index] = css.parse_declaration_list(self.rules[index].content)
         return self.declarations[index]
 
-    def rows(self) -> Any:
+    def rows(self) -> Iterator[StyleDeclaration]:
         for index, rule in enumerate(self.rules):
             if rule.type != "qualified-rule":
                 continue
@@ -80,10 +92,12 @@ class Stylesheet:
             or target.important != operation.expected_important
         ):
             raise EPUBError("STALE_TARGET", "CSS declaration differs from expectation")
+        if not operation.value.strip():
+            raise EPUBError("INVALID_CSS", "Replacement value must not be blank")
         if operation.value.strip() == operation.expected and operation.important == target.important:
             return None
         new = css.parse_declaration_list(
-            operation.property + ":" + operation.value + (" !important" if operation.important else "")
+            target.name + ":" + operation.value + (" !important" if operation.important else "")
         )
         if (
             len(new) != 1 or new[0].type != "declaration"
@@ -91,7 +105,7 @@ class Stylesheet:
             or value_text(new[0]) != operation.value.strip()
         ):
             raise EPUBError("INVALID_CSS", "Replacement must be one declaration value")
-        if any(token.type == "error" for token in new[0].value):
+        if not valid_tokens(new[0].value):
             raise EPUBError("INVALID_CSS", "Replacement contains a CSS parse error")
         target.value = new[0].value
         target.important = operation.important
