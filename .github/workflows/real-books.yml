@@ -1,0 +1,52 @@
+name: Real EPUB benchmarks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - benchmarks/real_book.py
+      - .github/workflows/real-books.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sample:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: bible
+            url: https://www.gutenberg.org/ebooks/10.epub3.images
+          - id: illustrated
+            url: https://www.gutenberg.org/ebooks/56588.epub3.images
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.python
+      UV_PYTHON_BIN_DIR: ${{ github.workspace }}/.python-bin
+      UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
+      UV_CACHE_DIR: ${{ github.workspace }}/.uv-cache
+      SAMPLE_URL: ${{ matrix.url }}
+      SAMPLE_ID: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install system tools
+        run: brew install uv epubcheck
+      - name: Sync latest project environment
+        run: |
+          uv python install
+          uv sync --upgrade
+          .venv/bin/python --version
+          epubcheck --version
+      - name: Download public domain sample
+        run: |
+          curl --fail --location --silent --show-error --max-time 120 --max-filesize 67108864 "$SAMPLE_URL" -o "$RUNNER_TEMP/$SAMPLE_ID.epub"
+          shasum -a 256 "$RUNNER_TEMP/$SAMPLE_ID.epub"
+      - name: Profile real publication
+        run: |
+          .venv/bin/python -m memray run -o "$RUNNER_TEMP/$SAMPLE_ID.bin" benchmarks/real_book.py "$RUNNER_TEMP/$SAMPLE_ID.epub"
+          .venv/bin/python -m memray stats "$RUNNER_TEMP/$SAMPLE_ID.bin"

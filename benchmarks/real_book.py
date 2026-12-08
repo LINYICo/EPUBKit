@@ -1,0 +1,95 @@
+import json
+import sys
+from pathlib import Path
+from resource import RUSAGE_SELF, getrusage
+from statistics import median, quantiles
+from tempfile import TemporaryDirectory
+from time import perf_counter
+from zipfile import BadZipFile, ZipFile
+
+from epubkit.book.archive import check_archive, path_digest
+from epubkit.engine import inspect_book, query_book
+from epubkit.models import EditRequest, EPUBError, MetadataReplace, QueryRequest
+from epubkit.transaction import execute
+from epubkit.validation import validate
+
+
+def failure(exc: Exception) -> dict[str, object]:
+    return {"ok": False, "code": exc.code if isinstance(exc, EPUBError) else type(exc).__name__,
+            "message": str(exc)[:500]}
+
+
+def profile(book: Path) -> dict[str, object]:
+    digest = path_digest(book)
+    report: dict[str, object] = {
+        "sample": book.name, "sha256": digest, "archive_bytes": book.stat().st_size,
+        "python": sys.version, "platform": sys.platform,
+    }
+    with ZipFile(book) as archive:
+        check_archive(archive)
+        infos = archive.infolist()
+        report["members"] = len(infos)
+        report["expanded_bytes"] = sum(info.file_size for info in infos)
+    inspection = inspect_book(book)
+    report["version"] = inspection.version
+    report["protected"] = inspection.protected
+    report["titles"] = inspection.metadata.get("title", [])
+    metrics: dict[str, object] = {}
+    report["metrics"] = metrics
+    for kind in ("inspect", "content", "navigation", "references"):
+        times = []
+        issues: list[str] = []
+        try:
+            for _ in range(7):
+                start = perf_counter()
+                if kind == "inspect":
+                    inspect_book(book)
+                else:
+                    result = query_book(QueryRequest(
+                        source=str(book), kind=kind, text="the" if kind == "content" else None,
+                    ))
+                    issues = result.issues
+                times.append(perf_counter() - start)
+            metrics[kind] = {
+                "ok": True, "median_seconds": median(times),
+                "p95_seconds": quantiles(times, n=20, method="inclusive")[-1],
+                "coverage_issues": len(issues), "issue_examples": issues[:5],
+            }
+        except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
+            metrics[kind] = failure(exc)
+    try:
+        start = perf_counter()
+        accepted, _ = validate(book)
+        report["baseline_validation"] = {"accepted": accepted, "seconds": perf_counter() - start}
+        titles = inspection.metadata.get("title", [])
+        if accepted and not inspection.protected and len(titles) == 1:
+            with TemporaryDirectory() as temporary:
+                start = perf_counter()
+                edited = execute(EditRequest(
+                    source=str(book), output=str(Path(temporary) / "edited.epub"), source_sha256=digest,
+                    operations=[MetadataReplace(field="title", expected=titles[0], value=titles[0] + " (benchmark)")],
+                ))
+                report["edit"] = {"ok": edited.validated, "seconds": perf_counter() - start}
+        else:
+            report["edit"] = {"skipped": "Baseline invalid, protected, or ambiguous title"}
+    except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
+        report["edit"] = failure(exc)
+    report["source_unchanged"] = path_digest(book) == digest
+    if not report["source_unchanged"]:
+        raise RuntimeError("Benchmark source changed")
+    rss = getrusage(RUSAGE_SELF).ru_maxrss
+    report["process_peak_rss_bytes"] = rss if sys.platform == "darwin" else rss * 1024
+    return report
+
+
+def main() -> None:
+    book = Path(sys.argv[1])
+    try:
+        result = profile(book)
+    except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
+        result = {"sample": book.name, "profile": failure(exc)}
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
