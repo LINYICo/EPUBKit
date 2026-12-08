@@ -5,7 +5,7 @@ from typing import Any, Literal
 from urllib.parse import quote, urlsplit
 
 from epubkit.book.archive import check_name, member_digest, read_xml
-from epubkit.book.package import FONT_MEDIA, Package, etree, parse_xml
+from epubkit.book.package import FONT_MEDIA, Package, etree, parse_xml, xml_parser
 from epubkit.book.paths import resolve_resource
 from epubkit.models import (
     Change,
@@ -271,6 +271,7 @@ class ReferenceScan:
             package.dirty = True
         declared = set()
         text_bytes = 0
+        parser = xml_parser()
         for item in resources:
             if item.resource is None:
                 self.issue(package.path, f"Unresolved manifest item: {item.id}")
@@ -291,7 +292,7 @@ class ReferenceScan:
                     tree = parse_xml(
                         read_xml(package.archive, resource),
                         xhtml=item.media_type == "application/xhtml+xml",
-                        ncx=item.media_type == "application/x-dtbncx+xml",
+                        ncx=item.media_type == "application/x-dtbncx+xml", parser=parser,
                     )
                     if self.xml(resource, tree):
                         self.overlay[resource] = etree.tostring(tree, encoding="UTF-8", xml_declaration=True)

@@ -4,15 +4,15 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 import typer
-from pydantic import BaseModel, TypeAdapter, ValidationError
-
-from epubkit.book.archive import MAX_XML_BYTES, open_regular, read_bounded
-from epubkit.models import EPUBError
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 
 def run(operation: Callable[[], object]) -> None:
+    from pydantic import BaseModel, ValidationError
+
+    from epubkit.models import EPUBError
+
     try:
         result = operation()
         typer.echo(result.model_dump_json() if isinstance(result, BaseModel) else json.dumps(result, ensure_ascii=False))
@@ -30,6 +30,7 @@ def run(operation: Callable[[], object]) -> None:
 
 @app.command()
 def doctor(smoke: bool = False) -> None:
+    from epubkit.models import EPUBError
     from epubkit.runtime import doctor as detect
 
     def check() -> dict[str, object]:
@@ -56,6 +57,8 @@ def inspect(source: Path, digest: bool = False, cover_digest: bool = False) -> N
 
 
 def read_request(path: Path) -> bytes:
+    from epubkit.book.archive import MAX_XML_BYTES, open_regular, read_bounded
+
     with open_regular(path) as stream:
         return read_bounded(stream, MAX_XML_BYTES, "Request")
 
@@ -70,6 +73,8 @@ def query(request: Path) -> None:
 
 @app.command()
 def execute(request: Path) -> None:
+    from pydantic import TypeAdapter
+
     from epubkit.models import (
         CreateRequest,
         EditRequest,
@@ -102,6 +107,7 @@ def execute(request: Path) -> None:
 
 @app.command()
 def validate(source: Path) -> None:
+    from epubkit.models import EPUBError
     from epubkit.validation import validate as check
 
     def result() -> dict[str, object]:

@@ -46,7 +46,7 @@ NCX = (
 )
 
 
-@pytest.fixture(params=["2.0", "3.0"])
+@pytest.fixture(params=["3.0"])
 def book(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
     version = request.param
     nav_item = (

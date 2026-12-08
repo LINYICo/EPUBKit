@@ -155,7 +155,9 @@ def test_epub2_cover_with_real_validator(tmp_path: Path) -> None:
     assert result.validated
     assert path_digest(source) == before
     with ZipFile(output) as archive:
-        assert archive.read("OPS/book.opf") == package.encode()
+        assert b'version="3.0"' in archive.read("OPS/book.opf")
+        assert b"New chapter" in archive.read("OPS/epubkit-nav.xhtml")
+        assert b"cover-image" in archive.read("OPS/book.opf")
         assert b"New chapter" in archive.read("OPS/toc.ncx")
         assert archive.read("OPS/chapter.xhtml") == chapter.encode()
         assert archive.read("OPS/cover.png") == replacement_cover.read_bytes()

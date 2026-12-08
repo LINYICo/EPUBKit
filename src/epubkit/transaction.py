@@ -161,6 +161,9 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             package = Package(view)
             if package.protected:
                 raise EPUBError("PROTECTED_BOOK", "Signed or encrypted book is not editable yet")
+            upgrading = package.version == "2.0"
+            if upgrading and request.allow_existing_errors:
+                raise EPUBError("UPGRADE_REQUIRED_REPAIR", "EPUB 2 migration requires strict EPUB 3.3 validation")
             changes = []
             overlay: dict[str, bytes] = {}
             content: ContentEdits | None = None
@@ -274,6 +277,14 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     changes.append(change)
                 if resource_operation:
                     flush()
+            if upgrading:
+                from epubkit.tools.upgrade import upgrade
+
+                flush()
+                migration = upgrade(package, additions)
+                if migration is not None:
+                    changes.append(migration)
+                flush()
             if not changes:
                 verify_source()
                 return EditResult(

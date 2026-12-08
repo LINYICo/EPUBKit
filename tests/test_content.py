@@ -26,8 +26,8 @@ CONTAINER = (
 )
 PACKAGE = (
     '<package xmlns="http://www.idpf.org/2007/opf" '
-    'xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0">'
-    '<metadata><dc:title>Book</dc:title><dc:language>en</dc:language></metadata>'
+    'xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0">'
+    '<metadata><dc:title>Book</dc:title><dc:language>en</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>'
     '<manifest><item id="one" href="Text/one.xhtml" media-type="application/xhtml+xml"/>'
     '<item id="two" href="Text/two.xhtml" media-type="application/xhtml+xml"/></manifest>'
     '<spine><itemref idref="one"/><itemref idref="two"/></spine></package>'
@@ -113,13 +113,13 @@ def test_batch_preserves_markup_and_other_resources(
         ],
     ))
     assert result.validated
-    assert len(result.changes) == 3
+    assert len([change for change in result.changes if change.field != "dcterms:modified"]) == 3
     assert path_digest(publication) == before
     with ZipFile(output) as archive:
         data = archive.read(RESOURCE)
         assert b"<!DOCTYPE html PUBLIC" in data
         assert b"&lt;literal&gt;" in data
-        assert archive.read("OPS/book.opf") == PACKAGE.encode()
+        assert b'version="3.0"' in archive.read("OPS/book.opf")
         assert archive.read("OPS/Text/two.xhtml") == SECOND.encode()
         root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
         ns = {"h": "http://www.w3.org/1999/xhtml"}

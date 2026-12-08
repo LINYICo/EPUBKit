@@ -31,7 +31,7 @@ def make_image(path: Path, color: str, image_format: str = "PNG") -> bytes:
     return path.read_bytes()
 
 
-@pytest.fixture(params=["2.0", "3.0"])
+@pytest.fixture(params=["3.0"])
 def publication(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
     version = request.param
     path = tmp_path / "book.epub"

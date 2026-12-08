@@ -366,7 +366,7 @@ class EditRequest(Contract):
     source: str
     output: str
     source_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-    operations: Annotated[list[Operation], Field(min_length=1, max_length=1000)]
+    operations: Annotated[list[Operation], Field(max_length=1000)]
     overwrite_source: bool = False
     allow_existing_errors: bool = False
 
@@ -451,6 +451,7 @@ class PreviewInfo(Contract):
 
 
 class EditResult(Contract):
+    target_standard: Literal["EPUB 3.3"] = "EPUB 3.3"
     path: str
     changed: bool
     version: str

@@ -32,12 +32,17 @@ FONT_MEDIA = {
 etree: Any = import_module("lxml.etree")
 
 
-def parse_xml(data: bytes, *, xhtml: bool = False, ncx: bool = False) -> Any:
-    parser = etree.XMLParser(
+def xml_parser() -> Any:
+    return etree.XMLParser(
         resolve_entities=False, load_dtd=False, no_network=True,
         recover=False, huge_tree=False, remove_blank_text=False,
         remove_comments=False, remove_pis=False, strip_cdata=False,
     )
+    
+
+def parse_xml(data: bytes, *, xhtml: bool = False, ncx: bool = False, parser: Any = None) -> Any:
+    if parser is None:
+        parser = xml_parser()
     try:
         tree = etree.parse(BytesIO(data), parser)
     except etree.XMLSyntaxError as exc:

@@ -9,7 +9,7 @@ from epubkit.models import EditRequest, EPUBError, MetadataReplace
 from epubkit.transaction import execute
 
 CONTAINER = b'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>'
-PACKAGE = b'<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0"><metadata><dc:title>Old</dc:title><dc:creator>Author</dc:creator></metadata><manifest/><spine/></package>'
+PACKAGE = b'<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0"><metadata><dc:title>Old</dc:title><dc:creator>Author</dc:creator><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest/><spine/></package>'
 
 
 @pytest.fixture
@@ -32,7 +32,7 @@ def edit_request(book: Path, output: Path, value: str = "New", expected: str = "
 
 def test_inspect(book: Path) -> None:
     result = inspect_book(book, True)
-    assert result.version == "2.0"
+    assert result.version == "3.0"
     assert result.metadata["title"] == ["Old"]
     assert result.sha256 == path_digest(book)
 

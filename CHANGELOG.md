@@ -42,3 +42,8 @@ No release tag has been created. Known limitations are documented in references/
 - Added explicit source overwrite authorization, directory sync, hash-based recovery and targeted expired-preview pruning.
 - Added opt-in exact existing-error comparison with unchanged resource checks; baseline exceptions never claim full validation.
 - First real-book benchmarks completed read-only queries; both Gutenberg originals failed EPUBCheck, so actual write compatibility remains unverified.
+
+### EPUB 3.3 target policy
+
+- EPUB 2 retained only as a migration input; writes target EPUB 3.3 (OPF 3.0). Added guarded NCX-to-NAV and selected metadata migration. Strict candidate validation required for upgrade. Empty edit list supports migration-only requests.
+- Reuse hardened XML parser within a reference scan and defer CLI model imports until command execution. Performance impact requires same-environment measurement.

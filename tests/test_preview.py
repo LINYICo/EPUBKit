@@ -41,8 +41,8 @@ def make_plan(tmp_path: Path) -> EditRequest:
         archive.writestr(
             "book.opf",
             '<package xmlns="http://www.idpf.org/2007/opf" '
-            'xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0">'
-            '<metadata><dc:title>Old</dc:title></metadata><manifest/><spine/></package>',
+            'xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0">'
+            '<metadata><dc:title>Old</dc:title><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest/><spine/></package>',
         )
     return EditRequest(
         source=str(path), output=str(tmp_path / "result.epub"), source_sha256=path_digest(path),
