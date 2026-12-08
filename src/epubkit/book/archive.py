@@ -83,6 +83,7 @@ def write_candidate(
     archive: ZipFile | None, candidate: Path, overlay: dict[str, bytes],
     renames: dict[str, str] | None = None,
     additions: dict[str, bytes] | None = None,
+    deletions: set[str] | None = None,
 ) -> None:
     from shutil import copyfileobj
 
@@ -91,7 +92,7 @@ def write_candidate(
         if archive is not None:
             output.comment = archive.comment
         for item in archive.infolist() if archive is not None else ():
-            if item.filename == "mimetype":
+            if item.filename == "mimetype" or (deletions is not None and item.filename in deletions):
                 continue
             name = renames.get(item.filename, item.filename) if renames else item.filename
             info = ZipInfo(name, item.date_time)

@@ -33,3 +33,5 @@ Font replacement and EPUB 3 embedding support explicit font files, digest and pe
 New EPUB 3 publications can be built from ordered UTF-8 text and static XHTML chapters via the execute command.
 
 Creation supports conservative static HTML conversion, explicitly imported raster images and CSS, and optional cover pages.
+
+Chapter structure operations support insertion and guarded deletion in simple EPUB 3 publications.

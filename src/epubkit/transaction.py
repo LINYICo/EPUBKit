@@ -8,6 +8,8 @@ from zipfile import ZipFile
 from epubkit.book.archive import check_archive, digest, path_digest, write_candidate
 from epubkit.book.package import Package
 from epubkit.models import (
+    ChapterAdd,
+    ChapterRemove,
     CoverReplace,
     EditRequest,
     EditResult,
@@ -65,9 +67,14 @@ def execute(request: EditRequest) -> EditResult:
     source = Path(request.source).resolve(strict=True)
     output = output_path(request.output)
 
+    inputs: list[tuple[Path, str]] = []
+
     def verify_source() -> None:
         if path_digest(source) != request.source_sha256:
             raise EPUBError("STALE_SOURCE", "Source changed during execution")
+        for path, expected in inputs:
+            if path_digest(path) != expected:
+                raise EPUBError("STALE_SOURCE", "Chapter input changed during execution")
 
     with source.open("rb") as stream:
         if digest(stream) != request.source_sha256:
@@ -82,6 +89,8 @@ def execute(request: EditRequest) -> EditResult:
             content: ContentEdits | None = None
             renames: dict[str, str] = {}
             additions: dict[str, bytes] = {}
+            deletions: set[str] = set()
+            structural = False
             styles: StyleEdits | None = None
             for operation in request.operations:
                 if isinstance(operation, MetadataAdd):
@@ -92,6 +101,16 @@ def execute(request: EditRequest) -> EditResult:
                     from epubkit.tools.images import replace_cover
 
                     change = replace_cover(package, overlay, operation)
+                elif isinstance(operation, (ChapterAdd, ChapterRemove)):
+                    from epubkit.tools.chapters import add_chapter, remove_chapter
+
+                    if len(request.operations) != 1:
+                        raise EPUBError("UNSUPPORTED_BATCH", "Chapter structure edit requires its own transaction")
+                    structural = True
+                    if isinstance(operation, ChapterAdd):
+                        change = add_chapter(package, operation, overlay, additions, inputs)
+                    else:
+                        change = remove_chapter(package, operation, overlay, deletions)
                 elif isinstance(operation, ResourceRename):
                     from epubkit.tools.resources import rename_resource
 
@@ -152,7 +171,13 @@ def execute(request: EditRequest) -> EditResult:
                     changes.append(modified)
             with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
                 candidate = Path(temporary) / "candidate.epub"
-                write_candidate(archive, candidate, overlay, renames, additions)
+                write_candidate(archive, candidate, overlay, renames, additions, deletions)
+                if structural:
+                    from epubkit.tools.chapters import check_references
+
+                    with ZipFile(candidate) as changed_archive:
+                        check_archive(changed_archive)
+                        check_references(Package(changed_archive))
                 report = validate_and_publish(candidate, output, verify_source)
                 return EditResult(
                     path=str(output), version=package.version, changed=True,

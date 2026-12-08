@@ -125,9 +125,30 @@ class FontEmbed(Contract):
     license_confirmed: Literal[True]
 
 
+class ChapterAdd(Contract):
+    operation: Literal["chapter.add"]
+    resource: str
+    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    title: Annotated[str, Field(min_length=1, max_length=1000)]
+    language: Annotated[str, Field(min_length=1, max_length=128)]
+    source: str
+    sha256: SHA256
+    format: Literal["txt", "html", "xhtml"]
+    expected_order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
+    position: Annotated[int, Field(ge=0)]
+
+
+class ChapterRemove(Contract):
+    operation: Literal["chapter.remove"]
+    resource: str
+    expected_sha256: SHA256
+    expected_order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
+    expected_label: str
+
+
 Operation = (
     MetadataReplace | MetadataAdd | MetadataRemove | CoverReplace | TextReplace
-    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed
+    | SpineReorder | NavigationRename | ResourceRename | StyleReplace | FontSubset | FontReplace | FontEmbed | ChapterAdd | ChapterRemove
 )
 
 
