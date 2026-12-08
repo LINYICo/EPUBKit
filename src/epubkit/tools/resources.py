@@ -38,6 +38,7 @@ KNOWN_NAMESPACES = {
     "http://www.daisy.org/z3986/2005/ncx/",
 }
 MAX_REFERENCES = 100_000
+MAX_SCAN_BYTES = 128 * 1024**2
 MAX_ISSUES = 200
 
 
@@ -282,9 +283,9 @@ class ReferenceScan:
             if "scripted" in item.properties or "remote-resources" in item.properties:
                 self.issue(resource, "Scripted or remote resource declaration")
             try:
-                if self.collect_text is not None and item.media_type in XML_MEDIA | {"text/css"}:
+                if item.media_type in XML_MEDIA | {"text/css"}:
                     text_bytes += package.archive.getinfo(resource).file_size
-                    if text_bytes > 128 * 1024**2:
+                    if text_bytes > MAX_SCAN_BYTES:
                         raise EPUBError("RESOURCE_LIMIT", "Publication text exceeds scan limit")
                 if item.media_type in XML_MEDIA:
                     tree = parse_xml(

@@ -62,7 +62,7 @@ def check_archive(archive: ZipFile) -> None:
         if total > MAX_TOTAL_BYTES:
             raise EPUBError("ARCHIVE_LIMIT", "Expanded archive exceeds limit")
         mode = stat.S_IFMT(info.external_attr >> 16) if info.create_system == 3 else 0
-        if info.flag_bits & 1 or mode not in {0, stat.S_IFREG, stat.S_IFDIR}:
+        if info.flag_bits & 1 or stat.S_ISLNK(info.external_attr >> 16) or mode not in {0, stat.S_IFREG, stat.S_IFDIR}:
             raise EPUBError("UNSUPPORTED_ARCHIVE", "Encrypted or special ZIP member")
         if info.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
             raise EPUBError("UNSUPPORTED_ARCHIVE", "Unsupported compression")

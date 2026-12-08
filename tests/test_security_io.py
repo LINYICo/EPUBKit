@@ -1,6 +1,8 @@
 import hashlib
+import json
 import os
 from pathlib import Path
+from subprocess import CompletedProcess
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 import pytest
@@ -8,6 +10,7 @@ import pytest
 from epubkit.book.archive import check_archive, open_regular, path_digest, read_bounded, read_input
 from epubkit.cli import read_request
 from epubkit.models import EPUBError
+from epubkit.validation import validate
 
 
 def test_small_input(tmp_path: Path) -> None:
@@ -70,3 +73,22 @@ def test_mimetype_local_compression(tmp_path: Path) -> None:
     path.write_bytes(data)
     with ZipFile(path) as archive, pytest.raises(EPUBError, match="local mimetype"):
         check_archive(archive)
+
+
+@pytest.mark.parametrize(("severity", "accepted"), [
+    ("WARNING", True), ("INFO", True), ("ERROR", False), ("FATAL", False), ("UNKNOWN", False),
+])
+def test_validator_severity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, severity: str, accepted: bool,
+) -> None:
+    candidate = tmp_path / "candidate.epub"
+    candidate.write_bytes(b"candidate")
+    monkeypatch.setattr("epubkit.validation.shutil.which", lambda name: "/test/epubcheck")
+
+    def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
+        Path(args[2]).write_text(json.dumps({"messages": [{"severity": severity}]}))
+        return CompletedProcess(args, 0)
+
+    monkeypatch.setattr("epubkit.validation.subprocess.run", run)
+    actual, _ = validate(candidate)
+    assert actual is accepted

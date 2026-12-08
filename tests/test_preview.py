@@ -188,3 +188,18 @@ def test_cli_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     response = runner.invoke(app, ["execute", str(path)])
     assert response.exit_code == 0, response.output
     assert json.loads(response.output)["validated"]
+
+
+def test_candidate_changes_during_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+
+    def validate(candidate: Path) -> tuple[bool, dict[str, object]]:
+        candidate.write_bytes(candidate.read_bytes() + b"changed")
+        return True, {"messages": []}
+
+    monkeypatch.setattr("epubkit.transaction.validate", validate)
+    with pytest.raises(EPUBError, match="Candidate changed before publication"):
+        action(approval(plan.output, preview))
+    assert not Path(plan.output).exists()
+    assert not Path(preview.candidate).parent.exists()

@@ -213,9 +213,12 @@ class ContentEdits:
     def edit_node(self, operation: NodeEdit) -> Change | None:
         tree = self.document(operation.resource)
         node = locate_element(tree, operation.path)
-        if not eligible(node) or node_sha256(node) != operation.expected_sha256:
+        if not eligible(node):
             raise EPUBError("STALE_TARGET", "Node is ineligible or digest differs")
         before = node_markup(node)
+        before_digest = slot_digest(before)
+        if before_digest != operation.expected_sha256:
+            raise EPUBError("STALE_TARGET", "Node digest differs")
         parent = node.getparent()
         if operation.operation == "content.node_add":
             if operation.markup is None or operation.position is None or operation.position > len(node):
@@ -251,7 +254,7 @@ class ContentEdits:
             return None
         self.dirty.add(operation.resource)
         return Change(
-            field=operation.operation, before=slot_digest(before),
+            field=operation.operation, before=before_digest,
             after=slot_digest(after) if after is not None else None,
             resource=operation.resource, path=operation.path,
         )

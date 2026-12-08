@@ -192,7 +192,7 @@ class Stylesheet:
     def synchronize(self) -> None:
         for index in self.dirty:
             self.rules[index].content = css.parse_component_value_list(
-                css.serialize(self.declarations[index]),
+                css.serialize(self.declarations.pop(index)),
             )
         if self.dirty:
             self.structure_dirty = True

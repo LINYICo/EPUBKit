@@ -62,12 +62,10 @@ def validate_and_publish(
     accepted, report = validate(candidate)
     if not accepted:
         raise EPUBError("VALIDATION_FAILED", "Candidate did not pass EPUBCheck", report)
-    if path_digest(candidate) != candidate_digest:
-        raise EPUBError("STALE_CANDIDATE", "Candidate changed during validation")
     verify_inputs()
-    if path_digest(candidate) != candidate_digest:
-        raise EPUBError("STALE_CANDIDATE", "Candidate changed before publication")
-    with candidate.open("rb") as candidate_stream:
+    with open_regular(candidate) as candidate_stream:
+        if digest(candidate_stream) != candidate_digest:
+            raise EPUBError("STALE_CANDIDATE", "Candidate changed before publication")
         os.fsync(candidate_stream.fileno())
     try:
         os.link(candidate, output)

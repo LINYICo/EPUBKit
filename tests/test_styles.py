@@ -5,14 +5,18 @@ from zipfile import ZIP_STORED, ZipFile
 import pytest
 
 from epubkit.book.archive import path_digest
+from epubkit.book.package import Package
 from epubkit.engine import query_book
 from epubkit.models import (
+    DeclarationEdit,
     EditRequest,
     EPUBError,
     QueryRequest,
+    RuleEdit,
     StyleDeclaration,
     StyleReplace,
 )
+from epubkit.tools.styles import Stylesheet
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -170,3 +174,32 @@ def test_noop_style(book: Path, tmp_path: Path) -> None:
 def test_reject_pseudo_element(book: Path) -> None:
     with pytest.raises(EPUBError, match="Pseudo-elements"):
         query_book(QueryRequest(source=str(book), kind="selector", selector="p::before"))
+
+
+def test_mixed_css_batch(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    with ZipFile(book) as archive:
+        sheet = Stylesheet(Package(archive), RESOURCE)
+        first = next(sheet.rows())
+        replace = edit(first, "2em")
+        sheet.replace(replace)
+        add = DeclarationEdit(
+            operation="style.declaration_add", resource=RESOURCE, expected_sha256=sheet.snapshot(),
+            rule=first.rule, index=0, css="line-height: 1.5",
+        )
+        sheet.edit(add)
+        rule = RuleEdit(
+            operation="style.rule_add", resource=RESOURCE, expected_sha256=sheet.snapshot(),
+            index=len(sheet.rules), css="h2 { color: red; }",
+        )
+        sheet.edit(rule)
+        expected = sheet.serialize()
+    output = tmp_path / "batch.epub"
+    result = execute(EditRequest(
+        source=str(book), output=str(output), source_sha256=path_digest(book),
+        operations=[replace, add, rule],
+    ))
+    assert result.validated
+    with ZipFile(output) as archive:
+        assert archive.read(RESOURCE) == expected
+        assert archive.read(CHAPTER) == XHTML.encode()
