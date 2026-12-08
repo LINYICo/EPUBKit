@@ -61,8 +61,9 @@ def check_archive(archive: ZipFile) -> None:
         total += info.file_size
         if total > MAX_TOTAL_BYTES:
             raise EPUBError("ARCHIVE_LIMIT", "Expanded archive exceeds limit")
-        if info.flag_bits & 1 or stat.S_ISLNK(info.external_attr >> 16):
-            raise EPUBError("UNSUPPORTED_ARCHIVE", "Encrypted or linked ZIP member")
+        mode = stat.S_IFMT(info.external_attr >> 16) if info.create_system == 3 else 0
+        if info.flag_bits & 1 or mode not in {0, stat.S_IFREG, stat.S_IFDIR}:
+            raise EPUBError("UNSUPPORTED_ARCHIVE", "Encrypted or special ZIP member")
         if info.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
             raise EPUBError("UNSUPPORTED_ARCHIVE", "Unsupported compression")
     files = {info.filename for info in infos if not info.is_dir()}
@@ -88,6 +89,9 @@ def check_archive(archive: ZipFile) -> None:
         header = stream.read(30)
         if len(header) != 30 or header[:4] != b"PK\x03\x04":
             raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype header")
+        flags, compression = unpack("<HH", header[6:10])
+        if flags & 9 or compression != ZIP_STORED:
+            raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype flags or compression")
         name_length, extra_length = unpack("<HH", header[26:30])
         if name_length != 8 or extra_length or stream.read(name_length) != b"mimetype":
             raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype name or extra field")
@@ -97,7 +101,7 @@ def check_archive(archive: ZipFile) -> None:
 
 def read_bounded(stream: BufferedReader, limit: int, label: str) -> bytes:
     size = os.fstat(stream.fileno()).st_size
-    if size > limit:
+    if size < 0 or size > limit:
         raise EPUBError("RESOURCE_LIMIT", f"{label} exceeds byte limit")
     data = stream.read(size + 1)
     if len(data) != size or stream.read(1):

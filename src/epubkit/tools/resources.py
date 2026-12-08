@@ -89,6 +89,8 @@ class ReferenceScan:
                 if parsed.scheme.lower() not in {"http", "https", "mailto", "tel", "data", ""}:
                     self.issue(source, "Unsupported external URI scheme")
             else:
+                if parsed.query:
+                    raise ValueError("Unsupported local URI query")
                 target = resolve_resource(source, parsed.path) if parsed.path else source
                 status = "local" if (
                     target in self.package.archive.NameToInfo
@@ -243,11 +245,14 @@ class ReferenceScan:
                 if local.startswith("on") or local in {"srcset", "imagesrcset", "ping", "srcdoc", "http-equiv"}:
                     self.issue(source, f"Unsupported XML attribute: {local}")
                 if attribute in URI_ATTRIBUTES:
-                    if (
-                        name == "link" and "stylesheet" in node.get("rel", "").lower().split()
-                        and (urlsplit(value).scheme or urlsplit(value).netloc)
-                    ):
-                        self.issue(source, "External stylesheet")
+                    if name == "link" and "stylesheet" in node.get("rel", "").lower().split():
+                        try:
+                            parsed = urlsplit(value)
+                        except ValueError:
+                            self.issue(source, "Malformed stylesheet URI")
+                        else:
+                            if parsed.scheme or parsed.netloc:
+                                self.issue(source, "External stylesheet")
                     new = self.uri(source, attribute, value)
                 elif attribute == "style" or (namespace == SVG and ("(" in value or "\\" in value)):
                     new = self.inline_css(source, value)

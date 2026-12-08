@@ -21,6 +21,7 @@ from epubkit.models import (
     ResourceRemove,
 )
 from epubkit.tools.publication import create
+from epubkit.tools.resources import ReferenceScan
 from epubkit.transaction import execute
 
 FIRST = "EPUB/text/first.xhtml"
@@ -318,3 +319,25 @@ def test_used_image_removal_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyP
             )],
         ))
     assert not output.exists()
+
+
+def test_merge_scans_source_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    scans = []
+    original = ReferenceScan.run
+
+    def counted(scan: ReferenceScan) -> None:
+        scans.append(scan.package.path)
+        original(scan)
+
+    monkeypatch.setattr(ReferenceScan, "run", counted)
+    execute(EditRequest(
+        source=str(book), output=str(tmp_path / "merged.epub"), source_sha256=path_digest(book),
+        operations=[ChapterMerge(
+            operation="chapter.merge", resource=FIRST, expected_sha256=resource_digest(book, FIRST),
+            following=SECOND, following_sha256=resource_digest(book, SECOND),
+            expected_order=["chapter-1", "chapter-2"],
+        )],
+    ))
+    assert len(scans) == 2

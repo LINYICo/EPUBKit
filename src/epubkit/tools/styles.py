@@ -33,13 +33,15 @@ def value_text(declaration: Any) -> str:
     return css.serialize(declaration.value).strip()
 
 
-def valid_tokens(tokens: list[Any]) -> bool:
+def valid_tokens(tokens: list[Any], depth: int = 0) -> bool:
+    if depth > 64:
+        return False
     for token in tokens:
         if token.type in {"error", "{} block", "at-keyword"}:
             return False
-        if token.type == "function" and not valid_tokens(token.arguments):
+        if token.type == "function" and not valid_tokens(token.arguments, depth + 1):
             return False
-        if token.type in {"[] block", "() block"} and not valid_tokens(token.content):
+        if token.type in {"[] block", "() block"} and not valid_tokens(token.content, depth + 1):
             return False
     return True
 
@@ -131,6 +133,7 @@ class Stylesheet:
         if before != operation.expected_sha256:
             raise EPUBError("STALE_TARGET", "Stylesheet snapshot differs")
         if isinstance(operation, RuleEdit):
+            self.declarations.clear()
             index = operation.index
             if operation.operation == "style.rule_add":
                 if index > len(self.rules) or operation.css is None:
@@ -194,7 +197,6 @@ class Stylesheet:
         if self.dirty:
             self.structure_dirty = True
         self.dirty.clear()
-        self.declarations.clear()
 
     def serialize(self) -> bytes:
         self.synchronize()
