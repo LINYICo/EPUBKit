@@ -71,11 +71,20 @@ def read_xml(archive: ZipFile, name: str) -> bytes:
     return data
 
 
-def write_candidate(archive: ZipFile, candidate: Path, package: str, data: bytes) -> None:
+def member_digest(archive: ZipFile, name: str) -> str:
+    with archive.open(name) as stream:
+        checksum = hashlib.sha256()
+        while chunk := stream.read(1024 * 1024):
+            checksum.update(chunk)
+        return checksum.hexdigest()
+
+
+def write_candidate(archive: ZipFile, candidate: Path, overlay: dict[str, bytes]) -> None:
     from shutil import copyfileobj
 
     with ZipFile(candidate, "w", allowZip64=True) as output:
         output.writestr("mimetype", MIMETYPE, compress_type=ZIP_STORED)
+        output.comment = archive.comment
         for item in archive.infolist():
             if item.filename == "mimetype":
                 continue
@@ -84,8 +93,8 @@ def write_candidate(archive: ZipFile, candidate: Path, package: str, data: bytes
             info.external_attr = item.external_attr
             info.comment = item.comment
             info.create_system = item.create_system
-            if item.filename == package:
-                output.writestr(info, data)
+            if item.filename in overlay:
+                output.writestr(info, overlay[item.filename])
             else:
                 info.file_size = item.file_size
                 with archive.open(item) as source, output.open(info, "w") as target:

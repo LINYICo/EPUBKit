@@ -5,7 +5,7 @@ from zipfile import ZipFile
 
 from epubkit.book.archive import check_archive, digest, path_digest, write_candidate
 from epubkit.book.package import Package
-from epubkit.models import EditRequest, EditResult, EPUBError
+from epubkit.models import CoverReplace, EditRequest, EditResult, EPUBError, MetadataAdd, MetadataRemove
 from epubkit.validation import validate
 
 
@@ -28,8 +28,18 @@ def execute(request: EditRequest) -> EditResult:
             if package.protected:
                 raise EPUBError("PROTECTED_BOOK", "Signed or encrypted book is not editable yet")
             changes = []
+            overlay: dict[str, bytes] = {}
             for operation in request.operations:
-                change = package.replace(operation)
+                if isinstance(operation, MetadataAdd):
+                    change = package.add(operation)
+                elif isinstance(operation, MetadataRemove):
+                    change = package.remove(operation)
+                elif isinstance(operation, CoverReplace):
+                    from epubkit.tools.images import replace_cover
+
+                    change = replace_cover(package, overlay, operation)
+                else:
+                    change = package.replace(operation)
                 if change is not None:
                     changes.append(change)
             if not changes:
@@ -40,12 +50,14 @@ def execute(request: EditRequest) -> EditResult:
                     changed=False, changes=[], validated=False,
                 )
 
-            data, modified = package.serialize_changed()
-            if modified is not None:
-                changes.append(modified)
+            if package.dirty or package.version == "3.0":
+                data, modified = package.serialize_changed()
+                overlay[package.path] = data
+                if modified is not None:
+                    changes.append(modified)
             with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
                 candidate = Path(temporary) / "candidate.epub"
-                write_candidate(archive, candidate, package.path, data)
+                write_candidate(archive, candidate, overlay)
                 candidate_digest = path_digest(candidate)
                 accepted, report = validate(candidate)
                 if not accepted:

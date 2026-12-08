@@ -5,7 +5,16 @@ from typing import Any
 from zipfile import ZipFile
 
 from epubkit.book.archive import check_name, read_xml
-from epubkit.models import Change, EPUBError, Inspection, MetadataReplace
+from epubkit.book.paths import resolve_resource
+from epubkit.models import (
+    Change,
+    CoverInfo,
+    EPUBError,
+    Inspection,
+    MetadataAdd,
+    MetadataRemove,
+    MetadataReplace,
+)
 
 OCF = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
@@ -50,18 +59,72 @@ class Package:
         if len(metadata) != 1:
             raise EPUBError("INVALID_PACKAGE", "Exactly one metadata element is required")
         self.metadata = metadata[0]
+        self.archive = archive
+        self.dirty = False
         self.protected = bool(
             {"META-INF/encryption.xml", "META-INF/signatures.xml"} & set(archive.namelist())
         )
 
-    def inspect(self, sha256: str | None = None) -> Inspection:
+    def cover(self) -> CoverInfo | None:
+        items = self.tree.getroot().findall(f"{OPF}manifest/{OPF}item")
+        if self.version == "3.0":
+            matches = [
+                item for item in items
+                if "cover-image" in item.get("properties", "").split()
+            ]
+        else:
+            declarations = [
+                node for node in self.metadata.findall(OPF + "meta")
+                if node.get("name") == "cover"
+            ]
+            if not declarations:
+                return None
+            if len(declarations) != 1 or not declarations[0].get("content"):
+                raise EPUBError("AMBIGUOUS_COVER", "Invalid EPUB 2 cover declaration")
+            matches = [
+                item for item in items
+                if item.get("id") == declarations[0].get("content")
+            ]
+            if not matches:
+                raise EPUBError("INVALID_COVER", "Cover manifest item is missing")
+        if not matches:
+            return None
+        if len(matches) != 1:
+            raise EPUBError("AMBIGUOUS_COVER", "Expected one declared cover")
+        item = matches[0]
+        xml_base = "{http://www.w3.org/XML/1998/namespace}base"
+        if item.get(xml_base) is not None or any(
+            node.get(xml_base) is not None for node in item.iterancestors()
+        ):
+            raise EPUBError("UNSUPPORTED_URI", "Cover has or inherits xml:base")
+        href = item.get("href")
+        media_type = item.get("media-type")
+        if not href or not media_type:
+            raise EPUBError("INVALID_COVER", "Cover is missing href or media type")
+        resource = resolve_resource(self.path, href)
+        if resource == self.path or resource not in self.archive.namelist():
+            raise EPUBError("INVALID_COVER", "Invalid or missing cover resource")
+        return CoverInfo(resource=resource, media_type=media_type)
+
+    def inspect(self, sha256: str | None = None, cover_digest: bool = False) -> Inspection:
         fields: dict[str, list[str]] = {}
         for node in self.metadata:
             if isinstance(node.tag, str) and node.tag.startswith(DC):
                 fields.setdefault(node.tag[len(DC):], []).append("".join(node.itertext()))
+        cover = None
+        cover_issue = None
+        try:
+            cover = self.cover()
+            if cover is not None and cover_digest:
+                from epubkit.book.archive import member_digest
+
+                cover.sha256 = member_digest(self.archive, cover.resource)
+        except EPUBError as exc:
+            cover_issue = str(exc)
         return Inspection(
             version=self.version, package=self.path,
             metadata=fields, sha256=sha256, protected=self.protected,
+            cover=cover, cover_issue=cover_issue,
         )
 
     def replace(self, operation: MetadataReplace) -> Change | None:
@@ -74,7 +137,47 @@ class Package:
         if operation.value == operation.expected:
             return None
         nodes[0].text = operation.value
+        self.dirty = True
         return Change(field=operation.field, before=operation.expected, after=operation.value)
+
+    def add(self, operation: MetadataAdd) -> Change:
+        nodes = self.metadata.findall(DC + operation.field)
+        if len(nodes) != operation.expected_count:
+            raise EPUBError("STALE_TARGET", "Metadata count differs from expectation")
+        if any("".join(node.itertext()) == operation.value for node in nodes):
+            raise EPUBError("DUPLICATE_VALUE", "Metadata value already exists")
+        dc_nodes = [
+            node for node in self.metadata
+            if isinstance(node.tag, str) and node.tag.startswith(DC)
+        ]
+        position = self.metadata.index(dc_nodes[-1]) + 1 if dc_nodes else 0
+        node = etree.Element(DC + operation.field)
+        node.text = operation.value
+        self.metadata.insert(position, node)
+        self.dirty = True
+        return Change(field=operation.field, before=None, after=operation.value)
+
+    def remove(self, operation: MetadataRemove) -> Change:
+        nodes = [
+            node for node in self.metadata.findall(DC + operation.field)
+            if "".join(node.itertext()) == operation.expected
+        ]
+        if len(nodes) != 1 or len(nodes[0]):
+            raise EPUBError("AMBIGUOUS_TARGET", "Expected exactly one plain-text metadata match")
+        node = nodes[0]
+        if node.get("id") is not None or node.get("{http://www.w3.org/XML/1998/namespace}id") is not None:
+            raise EPUBError("REFERENCED_METADATA", "Identified metadata requires reference analysis")
+        if operation.field in ("title", "language") and len(self.metadata.findall(DC + operation.field)) == 1:
+            raise EPUBError("REQUIRED_METADATA", "Cannot remove the last required metadata value")
+        previous = node.getprevious()
+        if node.tail:
+            if previous is None:
+                self.metadata.text = (self.metadata.text or "") + node.tail
+            else:
+                previous.tail = (previous.tail or "") + node.tail
+        self.metadata.remove(node)
+        self.dirty = True
+        return Change(field=operation.field, before=operation.expected, after=None)
 
     def serialize_changed(self) -> tuple[bytes, Change | None]:
         change = None

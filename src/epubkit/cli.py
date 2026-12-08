@@ -40,10 +40,10 @@ def tools(schema: bool = False) -> None:
 
 
 @app.command()
-def inspect(source: Path, digest: bool = False) -> None:
+def inspect(source: Path, digest: bool = False, cover_digest: bool = False) -> None:
     from epubkit.engine import inspect_book
 
-    run(lambda: inspect_book(source, digest))
+    run(lambda: inspect_book(source, digest, cover_digest))
 
 
 @app.command()
