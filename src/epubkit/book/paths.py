@@ -6,6 +6,12 @@ from epubkit.book.archive import check_name
 from epubkit.models import EPUBError
 
 
+def decode_fragment(fragment: str) -> str:
+    if re.search(r"%(?![0-9a-fA-F]{2})", fragment):
+        raise ValueError("Invalid fragment percent encoding")
+    return unquote(fragment, errors="strict")
+
+
 def resolve_resource(base: str, href: str) -> str:
     try:
         uri = urlsplit(href)

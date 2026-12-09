@@ -690,3 +690,24 @@ def test_rename_rejects_oversized_css(
     assert error.value.code == "INCOMPLETE_REFERENCES"
     assert "Edited CSS exceeds byte limit" in str(error.value.details)
     assert not output.exists() and path_digest(book) == original
+
+
+@pytest.mark.parametrize("fragment", ["bad%2", "%FF"])
+def test_invalid_fragment_blocks_relocation(
+    book: Path, tmp_path: Path, fragment: str
+) -> None:
+    source = tmp_path / "bad-fragment.epub"
+    resource = "OPS/Text/chapter.xhtml"
+    with ZipFile(book) as archive:
+        changed = archive.read(resource).replace(
+            b"</body>", f'<a href="#{fragment}">Bad</a></body>'.encode()
+        )
+        write_candidate(archive, source, {resource: changed})
+    original = path_digest(source)
+    refs = query_book(QueryRequest(source=str(source), kind="references"))
+    assert refs.issues
+    output = tmp_path / "relocated.epub"
+    with pytest.raises(EPUBError) as error:
+        execute(plan(source, output))
+    assert error.value.code == "INCOMPLETE_REFERENCES"
+    assert not output.exists() and path_digest(source) == original

@@ -624,3 +624,42 @@ def test_cross_block_text_range(tmp_path: Path, valid: bool) -> None:
         assert first.tail == "\n"
         assert first[0].tag.endswith("}em")
         assert second[0].tag.endswith("}strong")
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        b"chapter.xhtml#bad%2",
+        b"chapter.xhtml#%FF",
+        b"chap&#x9;ter.xhtml",
+        b"chapter%ZZ.xhtml",
+        b"//example.com/chapter.xhtml",
+    ],
+)
+def test_legacy_navigation_invalid_uri(tmp_path: Path, href: bytes) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(source, ncx=NCX.replace(b"chapter.xhtml#section", href))
+    original = path_digest(source)
+    with pytest.raises(EPUBError, match="Unsupported legacy navigation URI") as error:
+        execute(upgrade_request(source, output))
+    assert error.value.code == "UPGRADE_REQUIRED_REPAIR"
+    assert not output.exists() and path_digest(source) == original
+
+
+def test_legacy_navigation_encoded_fragment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(
+        source,
+        ncx=NCX.replace(b"chapter.xhtml#section", b"chapter.xhtml#%E7%AB%A0"),
+        xhtml=XHTML.replace(b'id="section"', 'id="章"'.encode()),
+    )
+    original = path_digest(source)
+    assert execute(upgrade_request(source, output)).validated
+    with ZipFile(output) as archive:
+        assert b"chapter.xhtml#%E7%AB%A0" in archive.read("OPS/epubkit-nav.xhtml")
+    assert path_digest(source) == original

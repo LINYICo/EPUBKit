@@ -7,7 +7,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name, member_digest, read_xml
 from epubkit.book.package import FONT_MEDIA, Package, parse_xml, xml_bytes, xml_parser
-from epubkit.book.paths import relative_href, resolve_resource
+from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import (
     AnchorRename,
     Change,
@@ -188,6 +188,7 @@ class ReferenceScan:
     ) -> str:
         target = None
         fragment = None
+        decoded_fragment = None
         status: Literal["local", "external", "missing", "unsupported"] = "unsupported"
         try:
             if any(ord(char) <= 32 or ord(char) == 127 for char in href):
@@ -221,6 +222,8 @@ class ReferenceScan:
             else:
                 if parsed.query:
                     raise ValueError("Unsupported local URI query")
+                if fragment is not None:
+                    decoded_fragment = decode_fragment(fragment)
                 target = (
                     resolve_resource(source, parsed.path)
                     if parsed.path
@@ -270,14 +273,11 @@ class ReferenceScan:
             and status == "local"
             and fragment is not None
         ):
-            try:
-                decoded = unquote(fragment, errors="strict")
-            except ValueError:
-                self.issue(source, "Invalid fragment encoding")
-                return href
-            if decoded.startswith("epubcfi("):
+            if decoded_fragment is not None and decoded_fragment.startswith(
+                "epubcfi("
+            ):
                 self.issue(source, "CFI fragment requires explicit anchor analysis")
-            if decoded == self.anchor.expected_id:
+            if decoded_fragment == self.anchor.expected_id:
                 self.count += 1
                 return (
                     href.rsplit("#", 1)[0] + "#" + quote(self.anchor.value, safe="-._~")
@@ -289,7 +289,7 @@ class ReferenceScan:
             and source != self.anchor.resource
             and fragment is not None
             and source.lower().endswith(".css")
-            and unquote(fragment) in {self.anchor.expected_id, self.anchor.value}
+            and decoded_fragment in {self.anchor.expected_id, self.anchor.value}
         ):
             self.issue(source, "External CSS fragment has uncertain document scope")
         if self.relocate is not None and status == "local" and target is not None:

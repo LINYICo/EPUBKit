@@ -4,12 +4,11 @@ from urllib.parse import urlsplit
 
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import DC, OPF, Package, etree, parse_xml, xml_parser
-from epubkit.book.paths import relative_href, resolve_resource
+from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
 from epubkit.tools.content import XHTML, read_document
 from epubkit.tools.navigation import EPUB_TYPE, NCX
 
-XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 DCTERMS = "http://purl.org/dc/terms/"
@@ -29,12 +28,19 @@ def identifier(package: Package, prefix: str) -> str:
 
 
 def local_link(package: Package, source: str, destination: str, href: str) -> str:
-    parsed = urlsplit(href)
-    require(
-        not (parsed.scheme or parsed.netloc or parsed.query) and bool(parsed.path),
-        "Legacy navigation link is not a supported local document URI",
-    )
-    target = resolve_resource(source, parsed.path)
+    try:
+        if any(ord(char) <= 32 or ord(char) == 127 for char in href):
+            raise ValueError("Whitespace or control character")
+        parsed = urlsplit(href)
+        if parsed.scheme or parsed.netloc or parsed.query or not parsed.path:
+            raise ValueError("Expected a local document URI")
+        decode_fragment(parsed.fragment)
+        target = resolve_resource(source, parsed.path)
+    except (EPUBError, ValueError) as exc:
+        raise EPUBError(
+            "UPGRADE_REQUIRED_REPAIR",
+            f"Unsupported legacy navigation URI in {source}: {href!r}",
+        ) from exc
     require(
         target in package.archive.NameToInfo
         and not package.archive.getinfo(target).is_dir(),

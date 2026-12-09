@@ -3,11 +3,11 @@ from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, urlsplit
 
 from epubkit.book.archive import MAX_XML_BYTES, check_name, member_digest, read_input
 from epubkit.book.package import OPF, Package, etree, xml_bytes
-from epubkit.book.paths import relative_href, resolve_resource
+from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import (
     Change,
     ChapterAdd,
@@ -204,7 +204,12 @@ def sync_ncx_order(
             target = resolve_resource(resource, parsed.path)
             if target not in order:
                 raise EPUBError("UNSUPPORTED_NAVIGATION", "NCX target is outside Spine")
-            fragment = unquote(parsed.fragment, errors="strict")
+            try:
+                fragment = decode_fragment(parsed.fragment)
+            except ValueError as exc:
+                raise EPUBError(
+                    "UNSUPPORTED_NAVIGATION", "Invalid NCX fragment encoding"
+                ) from exc
             position = -1
             if fragment:
                 if target not in positions:
@@ -452,7 +457,7 @@ def anchor_ids(node: Any) -> set[str]:
 
 def fragment_id(fragment: str, known: set[str]) -> str:
     try:
-        value = unquote(fragment, errors="strict")
+        value = decode_fragment(fragment)
     except ValueError as exc:
         raise EPUBError("UNSUPPORTED_URI", "Invalid chapter fragment encoding") from exc
     if value not in known or value.startswith("epubcfi("):

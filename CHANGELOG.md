@@ -14,6 +14,8 @@
 
 ### Changed
 
+- Validate original legacy navigation URIs before parsing and share strict fragment decoding across migration, reference scanning and chapter edits. Preserve valid encoded anchors and report unsupported legacy URIs before publication.
+
 - Shared bounded external stylesheet serialization across direct CSS edits, resource relocation and font reference migration; reject oversized rewrites before publication.
 
 - Broadened Linux and public EPUB benchmark workflow triggers to all source, test, benchmark and dependency changes. Top-level real-book profiling failures now exit nonzero; per-operation coverage diagnostics remain in the report.
