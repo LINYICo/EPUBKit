@@ -219,9 +219,7 @@ class ReferenceScan:
             if decoded == self.anchor.expected_id:
                 self.count += 1
                 return (
-                    href.rsplit("#", 1)[0]
-                    + "#"
-                    + quote(self.anchor.value, safe="-._~")
+                    href.rsplit("#", 1)[0] + "#" + quote(self.anchor.value, safe="-._~")
                 )
         if self.rename is not None and status == "local" and target is not None:
             moving_target = target == self.rename.resource
