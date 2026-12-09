@@ -30,7 +30,9 @@ from epubkit.models import (
     FontEmbed,
     FontReplace,
     FontSubset,
+    IdentifierReplace,
     MetadataAdd,
+    MetadataNodeEdit,
     MetadataRemove,
     NavigationRename,
     NodeEdit,
@@ -283,6 +285,16 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     change = package.add(operation)
                 elif isinstance(operation, MetadataRemove):
                     change = package.remove(operation)
+                elif isinstance(operation, MetadataNodeEdit):
+                    from epubkit.tools.metadata import edit_metadata
+
+                    change = edit_metadata(package, operation)
+                elif isinstance(operation, IdentifierReplace):
+                    from epubkit.tools.metadata import replace_identifier
+
+                    if content is None:
+                        content = ContentEdits(package)
+                    change = replace_identifier(content, operation)
                 elif isinstance(operation, CoverReplace):
                     from epubkit.tools.images import replace_cover
 

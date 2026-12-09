@@ -59,10 +59,12 @@ def query_book(request: QueryRequest) -> QueryResult:
                 raise EPUBError(
                     "INVALID_QUERY", "XPath requires a node query without path"
                 )
-            if request.path is not None and request.kind != "nodes":
+            if request.path is not None and request.kind not in {"nodes", "metadata"}:
                 raise EPUBError(
-                    "INVALID_QUERY", "Path is only supported by node queries"
+                    "INVALID_QUERY", "Path is only supported by node and metadata queries"
                 )
+            if request.navigation_section != "toc" and request.kind != "navigation":
+                raise EPUBError("INVALID_QUERY", "Navigation section requires navigation query")
             if request.characters is not None and request.kind != "fonts":
                 raise EPUBError(
                     "INVALID_QUERY", "Characters are only supported by font queries"
@@ -125,6 +127,10 @@ def query_book(request: QueryRequest) -> QueryResult:
                     from epubkit.tools.assets import query_bytes
 
                     result = query_bytes(package, request)
+                elif request.kind == "metadata":
+                    from epubkit.tools.metadata import query_metadata
+
+                    result = query_metadata(package, request)
                 elif request.kind == "nodes":
                     from epubkit.tools.content import query_nodes
 
@@ -160,7 +166,7 @@ def query_book(request: QueryRequest) -> QueryResult:
                     skipped = 0
                     more = False
                     for resource, format in navs.items():
-                        for entry, _ in entries(edits, resource, format):
+                        for entry, _ in entries(edits, resource, format, request.navigation_section):
                             if skipped < request.offset:
                                 skipped += 1
                                 continue

@@ -46,6 +46,25 @@ class MetadataRemove(Contract):
     expected: str
 
 
+class MetadataNodeEdit(Contract):
+    operation: Literal[
+        "metadata.node_add", "metadata.node_replace", "metadata.node_remove"
+    ]
+    path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=2)
+    ]
+    expected_sha256: SHA256
+    markup: Annotated[str, Field(max_length=100_000)] | None = None
+    position: Annotated[int, Field(ge=0)] | None = None
+
+
+class IdentifierReplace(Contract):
+    operation: Literal["metadata.identifier_replace"]
+    id: str
+    expected: Annotated[str, Field(min_length=1, max_length=100_000)]
+    value: Annotated[str, Field(min_length=1, max_length=100_000)]
+
+
 class CoverReplace(Contract):
     operation: Literal["cover.replace"]
     resource: str
@@ -79,6 +98,7 @@ class SpineReorder(Contract):
 
 class NavigationRename(Contract):
     operation: Literal["navigation.rename"]
+    section: Literal["toc", "landmarks", "page-list"] = "toc"
     resource: str
     path: Annotated[
         list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
@@ -245,6 +265,8 @@ Operation = (
     MetadataReplace
     | MetadataAdd
     | MetadataRemove
+    | MetadataNodeEdit
+    | IdentifierReplace
     | CoverReplace
     | TextReplace
     | SpineReorder
@@ -282,8 +304,10 @@ class QueryRequest(Contract):
         "nodes",
         "rules",
         "bytes",
+        "metadata",
     ] = "content"
     resource: str | None = None
+    navigation_section: Literal["toc", "landmarks", "page-list", "all"] = "toc"
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     xpath: Annotated[str, Field(min_length=1, max_length=512)] | None = None
     path: (
@@ -326,6 +350,7 @@ class SpineEntry(Contract):
 class NavigationEntry(Contract):
     resource: str
     format: Literal["nav", "ncx"]
+    section: Literal["toc", "landmarks", "page-list"] = "toc"
     path: list[int]
     depth: int
     label: str

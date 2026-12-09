@@ -9,6 +9,8 @@ from epubkit.tools.content import XHTML, ContentEdits, element_path
 NCX = "{http://www.daisy.org/z3986/2005/ncx/}"
 EPUB_TYPE = "{http://www.idpf.org/2007/ops}type"
 NavFormat = Literal["nav", "ncx"]
+NavSection = Literal["toc", "landmarks", "page-list"]
+NAV_SECTIONS: tuple[NavSection, ...] = ("toc", "landmarks", "page-list")
 
 
 def navigation_resources(package: Package) -> dict[str, NavFormat]:
@@ -50,15 +52,17 @@ def read_navigation(edits: ContentEdits, resource: str, format: NavFormat) -> An
     return edits.trees[resource]
 
 
-def nav_nodes(tree: Any) -> Iterator[tuple[Any, str | None, int]]:
+def nav_nodes(tree: Any, section: NavSection = "toc") -> Iterator[tuple[Any, str | None, int]]:
     body = tree.getroot().find(XHTML + "body")
     tocs = [
         node
         for node in body.iter(XHTML + "nav")
-        if "toc" in node.get(EPUB_TYPE, "").split()
+        if section in node.get(EPUB_TYPE, "").split()
     ]
+    if not tocs and section != "toc":
+        return
     if len(tocs) != 1:
-        raise EPUBError("INVALID_NAVIGATION", "Expected one toc nav")
+        raise EPUBError("INVALID_NAVIGATION", f"Expected one {section} nav")
     lists = tocs[0].findall(XHTML + "ol")
     if len(lists) != 1:
         raise EPUBError("INVALID_NAVIGATION", "Expected one top-level toc list")
@@ -103,22 +107,27 @@ def entries(
     edits: ContentEdits,
     resource: str,
     format: NavFormat,
+    section: Literal["toc", "landmarks", "page-list", "all"] = "toc",
 ) -> Iterator[tuple[NavigationEntry, Any]]:
     tree = read_navigation(edits, resource, format)
-    nodes = nav_nodes(tree) if format == "nav" else ncx_nodes(tree)
-    for node, href, depth in nodes:
-        yield (
-            NavigationEntry(
-                resource=resource,
-                format=format,
-                path=element_path(node),
-                depth=depth,
-                label="".join(node.itertext()),
-                href=href,
-                editable=len(node) == 0,
-            ),
-            node,
-        )
+    for part in NAV_SECTIONS if section == "all" else (section,):
+        if format == "ncx" and part != "toc":
+            continue
+        nodes = nav_nodes(tree, part) if format == "nav" else ncx_nodes(tree)
+        for node, href, depth in nodes:
+            yield (
+                NavigationEntry(
+                    resource=resource,
+                    format=format,
+                    section=part,
+                    path=element_path(node),
+                    depth=depth,
+                    label="".join(node.itertext()),
+                    href=href,
+                    editable=len(node) == 0,
+                ),
+                node,
+            )
 
 
 def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
@@ -128,7 +137,7 @@ def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
         raise EPUBError(
             "INVALID_TARGET", "Resource is not a declared navigation document"
         )
-    for entry, node in entries(edits, operation.resource, format):
+    for entry, node in entries(edits, operation.resource, format, operation.section):
         if entry.path != operation.path:
             continue
         if entry.href != operation.expected_href or entry.label != operation.expected:
