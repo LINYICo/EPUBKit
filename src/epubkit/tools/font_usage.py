@@ -281,8 +281,7 @@ def best_group_coverage(
                 available.update(supported)
                 known_sources.append((face, coverage.resource, supported))
         composite = len(best) > 1 and all(
-            composite_signature(face) == composite_signature(best[0])
-            for face in best
+            composite_signature(face) == composite_signature(best[0]) for face in best
         )
         if len(best) > 1 and not composite:
             uncertain = True
