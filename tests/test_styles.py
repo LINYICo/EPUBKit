@@ -845,7 +845,8 @@ def test_cascade_font_shorthand(book: Path, tmp_path: Path, prop: str) -> None:
     assert result.cascade.winner is not None
     assert result.cascade.winner.declaration.property == "font"
     assert (
-        result.cascade.winner.declaration.value == 'italic 700 1.5em/1.4 "Book Serif", serif'
+        result.cascade.winner.declaration.value
+        == 'italic 700 1.5em/1.4 "Book Serif", serif'
     )
     assert result.cascade.resolved_value is None
 
