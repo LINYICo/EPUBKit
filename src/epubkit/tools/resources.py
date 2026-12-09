@@ -141,7 +141,7 @@ class ReferenceScan:
         count_targets: set[str] | None = None,
         anchor: AnchorRename | None = None,
         external_selectors: dict[str, str] | None = None,
-        relocate: Callable[[str, str, str, str, str | None], str] | None = None,
+        relocate: Callable[[str, str, str, str, str | None, Any], str] | None = None,
         xml_trees: dict[str, Any] | None = None,
     ):
         self.package = package
@@ -177,6 +177,7 @@ class ReferenceScan:
         selector_owner: str | None = None,
         stylesheet_link: bool = False,
         manifest_href: bool = False,
+        origin: Any = None,
     ) -> str:
         target = None
         fragment = None
@@ -284,7 +285,7 @@ class ReferenceScan:
         if self.relocate is not None and status == "local" and target is not None:
             if manifest_href:
                 return href
-            return self.relocate(source, attribute, href, target, fragment)
+            return self.relocate(source, attribute, href, target, fragment, origin)
         if self.rename is not None and status == "local" and target is not None:
             moving_target = target == self.rename.resource
             moving_source = source == self.rename.resource
@@ -302,13 +303,13 @@ class ReferenceScan:
                 return quote(relative, safe="/-._~") + href[len(parsed.path) :]
         return href
 
-    def idrefs(self, source: str, attribute: str, value: str) -> str:
+    def idrefs(self, source: str, attribute: str, value: str, origin: Any) -> str:
         parts = re.split(r"([ \t\r\n]+)", value)
         for index in range(0, len(parts), 2):
             if not parts[index]:
                 continue
             href = "#" + quote(parts[index], safe="-._~")
-            new = self.uri(source, attribute, href)
+            new = self.uri(source, attribute, href, origin=origin)
             if new != href:
                 parts[index] = unquote(new[1:], errors="strict")
         return "".join(parts)
@@ -655,7 +656,7 @@ class ReferenceScan:
                 elif (
                     namespace in {XHTML, SVG} and attribute in ARIA_IDREF_ATTRIBUTES
                 ) or (namespace == XHTML and attribute in XHTML_IDREF_ATTRIBUTES):
-                    new = self.idrefs(source, attribute, value)
+                    new = self.idrefs(source, attribute, value, node)
                 elif (
                     self.anchor is not None
                     and source == self.anchor.resource

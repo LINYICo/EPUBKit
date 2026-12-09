@@ -73,7 +73,7 @@ jobs:
           echo "$RUNNER_TEMP/epubcheck-bin" >> "$GITHUB_PATH"
       - name: Focused migration integration
         if: matrix.task == 'migration'
-        run: .venv/bin/pytest -q tests/test_upgrade.py tests/test_navigation.py tests/test_resources.py tests/test_epubcheck.py tests/test_fonts.py tests/test_publication.py
+        run: .venv/bin/pytest -q tests/test_upgrade.py tests/test_navigation.py tests/test_resources.py tests/test_epubcheck.py tests/test_fonts.py tests/test_publication.py tests/test_chapters.py
       - name: Independent Linux regression
         if: matrix.task == 'regression'
         run: |

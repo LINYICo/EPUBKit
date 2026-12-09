@@ -33,7 +33,7 @@ def check_references(
     resource: str | None = None,
     *,
     count_targets: set[str] | None = None,
-    relocate: Callable[[str, str, str, str, str | None], str] | None = None,
+    relocate: Callable[[str, str, str, str, str | None, Any], str] | None = None,
     xml_trees: dict[str, Any] | None = None,
 ) -> ReferenceScan:
     request = QueryRequest(source="", kind="references", resource=resource, limit=3)
@@ -357,19 +357,37 @@ def fragment_id(fragment: str, known: set[str]) -> str:
 
 
 def split_relocator(
-    resource: str, destination: str, known: set[str], moved: set[str]
-) -> Callable[[str, str, str, str, str | None], str]:
+    resource: str,
+    destination: str,
+    known: set[str],
+    moved: set[str],
+    body_nodes: set[Any],
+    moved_nodes: set[Any],
+) -> Callable[[str, str, str, str, str | None, Any], str]:
     def relocate(
-        source: str, attribute: str, href: str, target: str, fragment: str | None
+        source: str,
+        attribute: str,
+        href: str,
+        target: str,
+        fragment: str | None,
+        origin: Any,
     ) -> str:
         if target != resource:
             return href
-        if attribute in ARIA_IDREF_ATTRIBUTES | XHTML_IDREF_ATTRIBUTES | {
-            "css.id-selector"
-        }:
+        if attribute in ARIA_IDREF_ATTRIBUTES | XHTML_IDREF_ATTRIBUTES:
+            if (
+                fragment is None
+                or origin not in body_nodes
+                or (origin in moved_nodes) != (fragment_id(fragment, known) in moved)
+            ):
+                raise EPUBError(
+                    "UNSUPPORTED_TARGET", "IDREF crosses the chapter split boundary"
+                )
+            return href
+        if attribute == "css.id-selector":
             raise EPUBError(
                 "UNSUPPORTED_TARGET",
-                "Split requires explicit local IDREF and embedded selector analysis",
+                "Split requires explicit embedded selector analysis",
             )
         if fragment is not None:
             value = fragment_id(fragment, known)
@@ -395,9 +413,14 @@ def merge_relocator(
     following: str,
     known: set[str],
     boundary: str,
-) -> Callable[[str, str, str, str, str | None], str]:
+) -> Callable[[str, str, str, str, str | None, Any], str]:
     def relocate(
-        source: str, attribute: str, href: str, target: str, fragment: str | None
+        source: str,
+        attribute: str,
+        href: str,
+        target: str,
+        fragment: str | None,
+        origin: Any,
     ) -> str:
         if target != following:
             return href
@@ -410,6 +433,11 @@ def merge_relocator(
             if source == following and not urlsplit(href).path:
                 return href
         else:
+            if attribute != "href":
+                raise EPUBError(
+                    "UNSUPPORTED_TARGET",
+                    "Whole-document non-link reference cannot merge",
+                )
             fragment = quote(boundary, safe="-._~")
         return relative_href(source, resource) + "#" + fragment
 
@@ -492,16 +520,30 @@ def split_chapter(
             "INVALID_BOUNDARY", "Split boundary must divide top-level body elements"
         )
     if operation.migrate_references:
-        known = anchor_ids(tree.getroot())
+        ids = tree.getroot().xpath("//@id | //@xml:id")
+        known = set(ids)
+        if len(known) != len(ids):
+            raise EPUBError("DUPLICATE_ID", "Split source has duplicate IDs")
         moved = {
             value
             for child in list(body)[operation.boundary :]
             for value in anchor_ids(child)
         }
+        body_nodes = {node for child in body for node in child.iter()}
+        moved_nodes = {
+            node
+            for child in list(body)[operation.boundary :]
+            for node in child.iter()
+        }
         scan = check_references(
             package,
             relocate=split_relocator(
-                operation.resource, operation.destination, known, moved
+                operation.resource,
+                operation.destination,
+                known,
+                moved,
+                body_nodes,
+                moved_nodes,
             ),
             xml_trees={operation.resource: tree, nav_resource: nav_tree},
         )

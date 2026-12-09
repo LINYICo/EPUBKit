@@ -505,7 +505,8 @@ def test_linked_nested_split_merge(tmp_path: Path) -> None:
         )
         first = first.replace(
             b"<p><img",
-            b'<p id="art"><a href="#start">Back</a><img',
+            b'<p id="art" aria-describedby="caption"><a href="#start">Back</a>'
+            b'<span id="caption">Caption</span><img',
         )
         second = archive.read(SECOND).replace(
             b"<p>Second</p>",
@@ -532,6 +533,8 @@ def test_linked_nested_split_merge(tmp_path: Path) -> None:
         assert b'href="third.xhtml#art"' in archive.read(SECOND)
         assert b"third.xhtml#art" in archive.read(nav)
         assert b'id="art"' in archive.read(THIRD)
+        assert b'aria-describedby="caption"' in archive.read(THIRD)
+        assert b'id="caption"' in archive.read(THIRD)
     merged = tmp_path / "linked-merged.epub"
     result = execute(
         EditRequest(
@@ -591,3 +594,30 @@ def test_linked_merge_requires_boundary_id(
             )
         )
     assert not output.exists() and path_digest(book) == original
+
+
+def test_split_cross_boundary_idref_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    book = publication(tmp_path)
+    source = tmp_path / "idref.epub"
+    with ZipFile(book) as archive:
+        data = (
+            archive.read(FIRST)
+            .replace(b"<p>First</p>", b'<p id="start">First</p>')
+            .replace(b"<p><img", b'<p aria-describedby="start"><img')
+        )
+        write_candidate(archive, source, {FIRST: data})
+    original = path_digest(source)
+    output = tmp_path / "split.epub"
+    request = split_plan(source, output)
+    request.operations[0] = request.operations[0].model_copy(
+        update={"migrate_references": True}
+    )
+    with pytest.raises(EPUBError) as error:
+        execute(request)
+    assert error.value.code == "INCOMPLETE_REFERENCES"
+    assert not output.exists() and path_digest(source) == original
