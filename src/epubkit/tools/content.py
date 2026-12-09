@@ -17,11 +17,26 @@ from epubkit.models import (
     QueryResult,
     TextLocation,
     TextMatch,
+    TextRangeReplace,
     TextReplace,
 )
 
 XHTML = "{http://www.w3.org/1999/xhtml}"
 EXCLUDED = {"script", "style", "textarea", "template", "noscript"}
+RANGE_CONTAINERS = {
+    XHTML + name
+    for name in (
+        "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "div", "blockquote"
+    )
+}
+RANGE_INLINE = {
+    XHTML + name
+    for name in (
+        "span", "em", "strong", "b", "i", "u", "s", "sub", "sup", "small",
+        "mark", "abbr", "cite", "q", "code", "kbd", "samp", "var", "time",
+        "bdi", "bdo", "a", "del", "ins",
+    )
+}
 
 
 def slot_digest(value: str) -> str:
@@ -335,6 +350,80 @@ class ContentEdits:
             resource=resource,
             target=operation.target,
             offset=operation.offset,
+        )
+
+    def replace_range(self, operation: TextRangeReplace) -> Change | None:
+        resource = operation.resource
+        if operation.start.resource != resource or operation.end.resource != resource:
+            raise EPUBError("INVALID_TARGET", "Text range must stay in one document")
+        tree = self.document(resource)
+        container = locate_element(tree, operation.container_path)
+        if not eligible(container) or container.tag not in RANGE_CONTAINERS:
+            raise EPUBError("INVALID_TARGET", "Expected an editable text container")
+        if node_sha256(container) != operation.expected_sha256:
+            raise EPUBError("STALE_TARGET", "Text container digest differs")
+        if any(
+            not isinstance(node.tag, str) or node.tag not in RANGE_INLINE
+            for node in container.iterdescendants()
+        ):
+            raise EPUBError(
+                "UNSUPPORTED_TARGET", "Text container includes non-inline content"
+            )
+        start = locate(tree, operation.start)
+        end = locate(tree, operation.end)
+        parts: list[tuple[Any, Literal["text", "tail"], str]] = []
+        for event, node in etree.iterwalk(container, events=("start", "end")):
+            if event == "start" and node.text:
+                parts.append((node, "text", node.text))
+            elif event == "end" and node is not container and node.tail:
+                parts.append((node, "tail", node.tail))
+        first = next(
+            (
+                i
+                for i, (node, slot, _) in enumerate(parts)
+                if node is start and slot == operation.start.slot
+            ),
+            -1,
+        )
+        last = next(
+            (
+                i for i, (node, slot, _) in enumerate(parts)
+                if node is end and slot == operation.end.slot
+            ),
+            -1,
+        )
+        if (
+            first < 0
+            or last < first
+            or operation.start_offset >= len(parts[first][2])
+            or operation.end_offset > len(parts[last][2])
+            or (first == last and operation.start_offset >= operation.end_offset)
+        ):
+            raise EPUBError("INVALID_TARGET", "Text range boundaries are invalid")
+        selected = parts[first : last + 1]
+        fragments = []
+        for index, (_, _, value) in enumerate(selected):
+            begin = operation.start_offset if index == 0 else 0
+            finish = operation.end_offset if index == len(selected) - 1 else len(value)
+            fragments.append(value[begin:finish])
+        actual = "".join(fragments)
+        if actual != operation.expected:
+            raise EPUBError("STALE_TARGET", "Text range expected value differs")
+        if operation.value == actual:
+            return None
+        for index, (node, slot, value) in enumerate(selected):
+            prefix = value[: operation.start_offset] if index == 0 else ""
+            suffix = value[operation.end_offset :] if index == len(selected) - 1 else ""
+            replacement = operation.value if index == 0 else ""
+            setattr(node, slot, prefix + replacement + suffix)
+        self.dirty.add(resource)
+        return Change(
+            field="content.text_range",
+            before=actual,
+            after=operation.value,
+            resource=resource,
+            target=operation.start,
+            offset=operation.start_offset,
         )
 
     def edit_attribute(self, operation: AttributeEdit) -> Change | None:

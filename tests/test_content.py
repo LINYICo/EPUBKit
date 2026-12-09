@@ -14,10 +14,12 @@ from epubkit.models import (
     EPUBError,
     QueryRequest,
     QueryResult,
+    TextLocation,
     TextMatch,
+    TextRangeReplace,
     TextReplace,
 )
-from epubkit.tools.content import slot_digest
+from epubkit.tools.content import node_sha256, slot_digest
 from epubkit.transaction import execute
 
 CONTAINER = (
@@ -263,3 +265,79 @@ def test_noop_text_edit(publication: Path, tmp_path: Path) -> None:
     assert not result.changed
     assert not result.validated
     assert not output.exists()
+
+
+def range_operation(publication: Path) -> TextRangeReplace:
+    with ZipFile(publication) as archive:
+        root = etree.fromstring(
+            archive.read(RESOURCE),
+            etree.XMLParser(resolve_entities=False, no_network=True),
+        )
+    paragraph = root.xpath("//*[local-name()='p' and @id='p1']")[0]
+    return TextRangeReplace(
+        operation="content.replace_range",
+        resource=RESOURCE,
+        container_path=[2, 1],
+        expected_sha256=node_sha256(paragraph),
+        start=TextLocation(resource=RESOURCE, path=[2, 1], slot="text"),
+        start_offset=1,
+        end=TextLocation(resource=RESOURCE, path=[2, 1, 1], slot="tail"),
+        end_offset=1,
+        expected="猫猫猫",
+        value="bird",
+    )
+
+
+def test_cross_node_text_range(
+    publication: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    original = path_digest(publication)
+    output = tmp_path / "range.epub"
+    result = execute(
+        EditRequest(
+            source=str(publication),
+            output=str(output),
+            source_sha256=original,
+            operations=[range_operation(publication)],
+        )
+    )
+    assert result.validated and path_digest(publication) == original
+    with ZipFile(output) as archive:
+        root = etree.fromstring(
+            archive.read(RESOURCE),
+            etree.XMLParser(resolve_entities=False, no_network=True),
+        )
+        paragraph = root.xpath("//*[local-name()='p' and @id='p1']")[0]
+        assert "".join(paragraph.itertext()) == "猫bird & dog"
+        assert paragraph[0].tag.endswith("}em")
+        assert not paragraph[0].text
+        assert paragraph[0].tail == " & dog"
+        assert archive.read("OPS/Text/two.xhtml") == SECOND.encode()
+
+
+@pytest.mark.parametrize(
+    ("updates", "message"),
+    [
+        ({"expected_sha256": "0" * 64}, "container digest"),
+        ({"expected": "different"}, "expected value"),
+        ({"end_offset": 999}, "boundaries"),
+    ],
+)
+def test_cross_node_text_range_rejects_stale(
+    publication: Path, tmp_path: Path, updates: dict[str, object], message: str
+) -> None:
+    output = tmp_path / "range.epub"
+    original = path_digest(publication)
+    with pytest.raises(EPUBError, match=message):
+        execute(
+            EditRequest(
+                source=str(publication),
+                output=str(output),
+                source_sha256=original,
+                operations=[range_operation(publication).model_copy(update=updates)],
+            )
+        )
+    assert not output.exists() and path_digest(publication) == original

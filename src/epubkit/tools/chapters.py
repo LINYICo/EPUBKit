@@ -171,7 +171,6 @@ def linked_ncx(package: Package, order: list[str]) -> tuple[str | None, Any, lis
     if resource is None:
         return None, None, []
     tree = read_navigation(ContentEdits(package), resource, "ncx")
-    root = tree.getroot()
     resources = [entry.resource for entry in package.reading_order()]
     primary = []
     targets = []

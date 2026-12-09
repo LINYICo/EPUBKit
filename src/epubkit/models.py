@@ -97,6 +97,21 @@ class TextReplace(Contract):
     value: Annotated[str, Field(max_length=100_000)]
 
 
+class TextRangeReplace(Contract):
+    operation: Literal["content.replace_range"]
+    resource: str
+    container_path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
+    expected_sha256: SHA256
+    start: TextLocation
+    start_offset: Annotated[int, Field(ge=0)]
+    end: TextLocation
+    end_offset: Annotated[int, Field(ge=1)]
+    expected: Annotated[str, Field(min_length=1, max_length=100_000)]
+    value: Annotated[str, Field(max_length=100_000)]
+
+
 class SpineReorder(Contract):
     operation: Literal["spine.reorder"]
     expected: Annotated[list[str], Field(min_length=1, max_length=100_000)]
@@ -356,6 +371,7 @@ Operation = (
     | CoverReplace
     | CoverSet
     | TextReplace
+    | TextRangeReplace
     | SpineReorder
     | NavigationRename
     | ResourceRename

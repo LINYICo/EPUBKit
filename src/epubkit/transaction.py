@@ -48,6 +48,7 @@ from epubkit.models import (
     RuleEdit,
     SpineReorder,
     StyleReplace,
+    TextRangeReplace,
     TextReplace,
 )
 from epubkit.tools.content import ContentEdits
@@ -421,6 +422,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     operation,
                     (
                         TextReplace,
+                        TextRangeReplace,
                         NavigationRename,
                         NodeEdit,
                         NodeTransfer,
@@ -443,6 +445,8 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     elif isinstance(operation, NodeEdit):
                         structural = True
                         change = content.edit_node(operation)
+                    elif isinstance(operation, TextRangeReplace):
+                        change = content.replace_range(operation)
                     else:
                         change = content.replace(operation)
                 else:

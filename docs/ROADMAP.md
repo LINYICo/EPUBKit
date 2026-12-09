@@ -115,7 +115,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] XHTML 文档清单、文字槽查询、分页、Unicode 偏移与精确替换。
 - [x] XPath 1.0 元素查询、节点路径、子树摘要与正文节点 CRUD。
 - [x] 批次内复用 DOM，检查重复 ID、保留未修改资源字节。
-- [ ] P1：跨节点文本范围编辑。
+- [ ] P1：跨节点文本范围编辑；单容器内跨 inline 节点范围替换已提交，待新回归；跨块操作仍待完善。
 - [x] 同文档节点移动/复制、常用属性及静态 Head CRUD。
 - [ ] P1：跨文档节点移动及引用迁移。
 - [x] XHTML ID/锚点精确改名及支持的本地 URI fragment 同步。
