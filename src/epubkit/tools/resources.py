@@ -477,9 +477,7 @@ class ReferenceScan:
                             changed = True
                     else:
                         changed = (
-                            self.css_tokens(
-                                source, rule.content, namespaces=namespaces
-                            )
+                            self.css_tokens(source, rule.content, namespaces=namespaces)
                             or changed
                         )
         return changed
