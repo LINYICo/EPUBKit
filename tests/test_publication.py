@@ -364,13 +364,25 @@ def exercise_fixed_json(tmp_path: Path) -> None:
     request = plan(tmp_path)
     request.layout = "pre-paginated"
     content = tmp_path / "blocks.json"
-    content.write_text(json.dumps({"blocks": [
-        {"tag": "h1", "text": "Chapter"},
-        {"tag": "p", "text": "猫 & dog"},
-    ]}, ensure_ascii=False), encoding="utf-8")
+    content.write_text(
+        json.dumps(
+            {
+                "blocks": [
+                    {"tag": "h1", "text": "Chapter"},
+                    {"tag": "p", "text": "猫 & dog"},
+                ]
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
     request.chapters[0] = CreateChapter(
-        title="First", source=str(content), sha256=path_digest(content), format="json",
-        filename="first.xhtml", viewport=Viewport(width=800, height=1200),
+        title="First",
+        source=str(content),
+        sha256=path_digest(content),
+        format="json",
+        filename="first.xhtml",
+        viewport=Viewport(width=800, height=1200),
     )
     request.chapters[1].viewport = Viewport(width=900, height=1200)
     request.chapters[1].nav_depth = 1
@@ -381,13 +393,15 @@ def exercise_fixed_json(tmp_path: Path) -> None:
     assert [(row.label, row.depth) for row in entries] == [("First", 0), ("Second", 1)]
     with ZipFile(output) as archive:
         assert b'rendition:layout">pre-paginated' in archive.read("EPUB/book.opf")
-        assert b'width=800, height=1200' in archive.read("EPUB/text/first.xhtml")
+        assert b"width=800, height=1200" in archive.read("EPUB/text/first.xhtml")
         assert "猫 &amp; dog" in archive.read("EPUB/text/first.xhtml").decode()
-        assert b'width=900, height=1200' in archive.read("EPUB/text/chapter-0002.xhtml")
+        assert b"width=900, height=1200" in archive.read("EPUB/text/chapter-0002.xhtml")
 
 
 def test_fixed_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     exercise_fixed_json(tmp_path)
 
 

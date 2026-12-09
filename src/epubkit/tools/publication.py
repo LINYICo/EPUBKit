@@ -15,8 +15,8 @@ from epubkit.book.archive import (
 )
 from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml
 from epubkit.models import (
-    ChapterJSON,
     Change,
+    ChapterJSON,
     CreateChapter,
     CreateRequest,
     EditResult,
@@ -214,7 +214,9 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
         try:
             content = ChapterJSON.model_validate_json(data)
         except ValidationError as exc:
-            raise EPUBError("INVALID_JSON_CONTENT", "Expected explicit text blocks") from exc
+            raise EPUBError(
+                "INVALID_JSON_CONTENT", "Expected explicit text blocks"
+            ) from exc
         root, body = document(chapter.title, language)
         for block in content.blocks:
             element(body, XHTML + block.tag, block.text)
@@ -251,7 +253,8 @@ def add_viewport(data: bytes, viewport: Viewport) -> bytes:
         raise EPUBError("INVALID_XHTML", "Fixed-layout XHTML requires one head")
     head = heads[0]
     existing = [
-        node for node in head.findall(XHTML + "meta")
+        node
+        for node in head.findall(XHTML + "meta")
         if node.get("name", "").strip().lower() == "viewport"
     ]
     width, height = str(viewport.width), str(viewport.height)
@@ -261,11 +264,13 @@ def add_viewport(data: bytes, viewport: Viewport) -> bytes:
             tuple(part.strip() for part in item.split("=", 1))
             for item in existing[0].get("content", "").split(",")
         ]
-        if (
-            len(existing) != 1
-            or sorted(parts) != [("height", height), ("width", width)]
-        ):
-            raise EPUBError("INVALID_VIEWPORT", "Existing viewport differs from explicit dimensions")
+        if len(existing) != 1 or sorted(parts) != [
+            ("height", height),
+            ("width", width),
+        ]:
+            raise EPUBError(
+                "INVALID_VIEWPORT", "Existing viewport differs from explicit dimensions"
+            )
         return data
     element(head, XHTML + "meta", name="viewport", content=content)
     return xml_bytes(tree)
@@ -286,12 +291,15 @@ def build_publication(
         viewports.append(request.cover.viewport)
     if any((viewport is not None) != fixed for viewport in viewports):
         raise EPUBError(
-            "INVALID_VIEWPORT", "Fixed-layout pages require explicit viewports; reflowable pages do not"
+            "INVALID_VIEWPORT",
+            "Fixed-layout pages require explicit viewports; reflowable pages do not",
         )
     previous_depth = -1
     for chapter in request.chapters:
         if chapter.nav_depth > previous_depth + 1:
-            raise EPUBError("INVALID_NAVIGATION", "Navigation depth must increase by at most one")
+            raise EPUBError(
+                "INVALID_NAVIGATION", "Navigation depth must increase by at most one"
+            )
         previous_depth = chapter.nav_depth
     container = etree.Element(OCF + "container", nsmap={None: OCF[1:-1]}, version="1.0")
     roots = element(container, OCF + "rootfiles")
