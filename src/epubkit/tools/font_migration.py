@@ -10,7 +10,7 @@ from epubkit.models import EPUBError, FontConvert, FontSubset
 from epubkit.tools.content import XHTML, read_document, scoped_node
 from epubkit.tools.css_selectors import css_uri, meaningful, selector_branches
 from epubkit.tools.resources import ReferenceScan
-from epubkit.tools.styles import GROUP_RULES, css, stylesheet_paths
+from epubkit.tools.styles import GROUP_RULES, css, stylesheet_bytes, stylesheet_paths
 
 serializer: Any = import_module("tinycss2.serializer")
 
@@ -177,8 +177,9 @@ def edit_font_sources(
             if encoding.name != "utf-8":
                 raise EPUBError("UNSUPPORTED_CSS", "Font migration requires UTF-8")
             if migration.rules(resource, rules):
-                prefix = b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b""
-                pending[resource] = prefix + css.serialize(rules).encode("utf-8")
+                pending[resource] = stylesheet_bytes(
+                    rules, bom=data.startswith(b"\xef\xbb\xbf")
+                )
         elif resource in documents:
             tree = read_document(package, resource)
             changed = False

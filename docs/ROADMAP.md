@@ -28,6 +28,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 统一章节删除/拆分/合并前置检查，统一正文和元数据节点报告；导航查询归属导航模块。保留现有 QueryRequest/QueryResult 数据契约。03252eb 完整 CI 通过。
 - [ ] 查询参数在打开书籍前完成检查；创建、编辑、预览提交共享输入摘要校验及发布结果处理；共享 XHTML 解析检查，导出复用原始成员字节。3c1f793 Linux 回归、迁移、性能、lint 与 ty 通过；Ruff 格式已修正，待完整 CI。
 
+- [ ] 统一外部 CSS 字节序列化及输出上限；覆盖直接编辑、资源重命名和字体引用迁移，新增超限事务回滚回归。待 CI。
 - [ ] 完善 EPUB 2 到 3.3 的迁移诊断和修复、容器安全与事务完整性。
 - [ ] 完善正文范围及通用节点编辑、章节分合、目录同步、跨文档和跨目录引用迁移。
 - [ ] 完善样式、元数据、封面和资源的精确 CRUD；以真实失败用例为依据。
@@ -278,6 +279,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- 78e0e97：Linux 回归、迁移、性能任务成功；静态任务仅 real_book.py 格式失败。macOS 与四个公开样本任务被取消，Frankenstein 任务成功。修正格式后需重新完整验收。
 
 - 3c1f793（发布公共逻辑与查询参数前置）：[Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48313914689) 的回归、迁移、性能任务成功，静态任务仅格式失败；[macOS Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48313914767) 格式失败。后续提交修正格式，并扩大真实书籍工作流触发范围以覆盖所有生产代码、测试与依赖变更。
 

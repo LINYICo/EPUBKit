@@ -561,8 +561,11 @@ class ReferenceScan:
             if encoding.name != "utf-8":
                 self.issue(source, "Only UTF-8 stylesheets can be rewritten")
                 return
-            prefix = b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b""
-            self.overlay[source] = prefix + css.serialize(rules).encode("utf-8")
+            from epubkit.tools.styles import stylesheet_bytes
+
+            self.overlay[source] = stylesheet_bytes(
+                rules, bom=data.startswith(b"\xef\xbb\xbf")
+            )
 
     def embedded_stylesheet(self, source: str, value: str) -> str:
         rules = css.parse_stylesheet(value)

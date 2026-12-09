@@ -1343,3 +1343,40 @@ def test_font_usage_reports_faces_without_matching(book: Path, tmp_path: Path) -
         4,
         1,
     ]
+
+
+def test_font_migration_rejects_oversized_css(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "font-migration-limit.epub"
+    css = '@font-face { font-family: Test; src: url("fonts/test.ttf"); }'
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {"OPS/style.css": css.encode()})
+    original = path_digest(source)
+    row = query_book(
+        QueryRequest(source=str(source), kind="font_references", resource=FONT)
+    ).font_references[0]
+    output = tmp_path / "oversized.epub"
+    request = EditRequest(
+        source=str(source),
+        output=str(output),
+        source_sha256=original,
+        operations=[
+            FontConvert(
+                operation="font.convert",
+                resource=FONT,
+                expected_sha256=row.sha256,
+                destination="OPS/web/long-converted-font-name.woff2",
+                id="converted",
+                format="woff2",
+                license_confirmed=True,
+                migrate_references=True,
+                expected_references=row.reference_count,
+            )
+        ],
+    )
+    monkeypatch.setattr("epubkit.tools.styles.MAX_XML_BYTES", len(css.encode()))
+    with pytest.raises(EPUBError, match="Edited CSS exceeds byte limit") as error:
+        execute(request)
+    assert error.value.code == "RESOURCE_LIMIT"
+    assert not output.exists() and path_digest(source) == original

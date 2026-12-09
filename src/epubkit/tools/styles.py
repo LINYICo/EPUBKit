@@ -34,6 +34,14 @@ css: Any = import_module("tinycss2")
 selectors: Any = import_module("cssselect2")
 
 
+def stylesheet_bytes(rules: list[Any], *, bom: bool = False) -> bytes:
+    prefix = b"\xef\xbb\xbf" if bom else b""
+    data = prefix + css.serialize(rules).encode("utf-8")
+    if len(data) > MAX_XML_BYTES:
+        raise EPUBError("RESOURCE_LIMIT", "Edited CSS exceeds byte limit")
+    return data
+
+
 def stylesheet_paths(package: Package) -> set[str]:
     return {
         item.resource
@@ -336,11 +344,7 @@ class Stylesheet:
 
     def serialize(self) -> bytes:
         self.synchronize()
-        prefix = b"\xef\xbb\xbf" if self.bom else b""
-        data = prefix + css.serialize(self.rules).encode("utf-8")
-        if len(data) > MAX_XML_BYTES:
-            raise EPUBError("RESOURCE_LIMIT", "Edited CSS exceeds byte limit")
-        return data
+        return stylesheet_bytes(self.rules, bom=self.bom)
 
 
 class StyleEdits:

@@ -676,3 +676,17 @@ def test_reference_scan_collects_ids_only_when_requested(book: Path) -> None:
         assert scoped.document_ids
         checked = check_references(package)
         assert not checked.references and checked.request is None
+
+
+def test_rename_rejects_oversized_css(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = path_digest(book)
+    output = tmp_path / "oversized.epub"
+    request = plan(book, output)
+    monkeypatch.setattr("epubkit.tools.styles.MAX_XML_BYTES", len(CSS.encode()))
+    with pytest.raises(EPUBError) as error:
+        execute(request)
+    assert error.value.code == "INCOMPLETE_REFERENCES"
+    assert "Edited CSS exceeds byte limit" in str(error.value.details)
+    assert not output.exists() and path_digest(book) == original
