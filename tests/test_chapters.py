@@ -533,7 +533,9 @@ def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
             b"third.xhtml" if destination == THIRD else b"../parts/deep/third.xhtml"
         )
         incoming = b"first.xhtml" if destination == THIRD else b"../../text/first.xhtml"
-        image = b"../images/art.png" if destination == THIRD else b"../../images/art.png"
+        image = (
+            b"../images/art.png" if destination == THIRD else b"../../images/art.png"
+        )
         assert b'href="' + outgoing + b'#art"' in archive.read(FIRST)
         assert b'href="' + incoming + b'#start"' in archive.read(destination)
         assert b'href="' + outgoing + b'#art"' in archive.read(SECOND)

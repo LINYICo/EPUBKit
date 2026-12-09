@@ -348,7 +348,9 @@ class ReferenceScan:
                         and self.shared_ids.get(source, set())
                         & {self.anchor.expected_id, self.anchor.value}
                     ):
-                        self.issue(source, "Shared CSS selector has another document ID")
+                        self.issue(
+                            source, "Shared CSS selector has another document ID"
+                        )
                     new = self.uri(
                         source, "css.id-selector", href, selector_owner=owner
                     )
@@ -790,9 +792,7 @@ def stylesheet_scope(
                     *(scopes[parent] for parent in pending[target])
                 )
                 ready.append(target)
-    mapped = {
-        target: owner for target in targets if owner in scopes.get(target, set())
-    }
+    mapped = {target: owner for target in targets if owner in scopes.get(target, set())}
     shared_ids = {
         target: set().union(
             *(inventory.document_ids[doc] for doc in scopes[target] - {owner})

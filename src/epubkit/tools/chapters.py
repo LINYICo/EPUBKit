@@ -407,9 +407,7 @@ def split_relocator(
     return relocate
 
 
-def rebase_chapter(
-    package: Package, tree: Any, source: str, destination: str
-) -> None:
+def rebase_chapter(package: Package, tree: Any, source: str, destination: str) -> None:
     if posixpath.dirname(source) == posixpath.dirname(destination):
         return
 
@@ -684,7 +682,8 @@ def merge_chapters(
         != posixpath.dirname(operation.following)
     ):
         raise EPUBError(
-            "INVALID_TARGET", "Merge requires adjacent chapters; default mode uses the same directory"
+            "INVALID_TARGET",
+            "Merge requires adjacent chapters; default mode uses the same directory",
         )
     root, other = first.getroot(), second.getroot()
     body, next_body = root.find(XHTML + "body"), other.find(XHTML + "body")
