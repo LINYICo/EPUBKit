@@ -531,9 +531,7 @@ def split_chapter(
         }
         body_nodes = {node for child in body for node in child.iter()}
         moved_nodes = {
-            node
-            for child in list(body)[operation.boundary :]
-            for node in child.iter()
+            node for child in list(body)[operation.boundary :] for node in child.iter()
         }
         scan = check_references(
             package,
