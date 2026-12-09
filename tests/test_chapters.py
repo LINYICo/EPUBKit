@@ -504,7 +504,7 @@ def test_linked_nested_split_merge(tmp_path: Path) -> None:
             b'<p id="start">First <a href="#art">Art</a></p>',
         )
         first = first.replace(
-            b'<p><img',
+            b"<p><img",
             b'<p id="art"><a href="#start">Back</a><img',
         )
         second = archive.read(SECOND).replace(

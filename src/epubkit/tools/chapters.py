@@ -375,7 +375,8 @@ def split_relocator(
             value = fragment_id(fragment, known)
             if source == resource and attribute == "css.url":
                 raise EPUBError(
-                    "UNSUPPORTED_TARGET", "Split requires explicit CSS fragment analysis"
+                    "UNSUPPORTED_TARGET",
+                    "Split requires explicit CSS fragment analysis",
                 )
             if value in moved:
                 return relative_href(source, destination) + "#" + fragment
@@ -526,7 +527,9 @@ def split_chapter(
     anchor.text = operation.title
     if operation.migrate_references:
         primary = ordered[index]
-        move_split_navigation_children(primary, item, nav_resource, operation.destination)
+        move_split_navigation_children(
+            primary, item, nav_resource, operation.destination
+        )
         parent = primary.getparent()
         parent.insert(parent.index(primary) + 1, item)
     else:
