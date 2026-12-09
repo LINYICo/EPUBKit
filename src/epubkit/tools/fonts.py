@@ -249,8 +249,7 @@ def inspect_font(
                 if characters is not None
                 else None,
                 subset_supported=subset_allowed(font),
-                instantiate_supported=supported_variable(font)
-                and subset_allowed(font),
+                instantiate_supported=supported_variable(font) and subset_allowed(font),
             )
     except EPUBError:
         raise

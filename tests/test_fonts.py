@@ -1400,24 +1400,27 @@ def test_variable_subset(book: Path, tmp_path: Path) -> None:
         QueryRequest(source=str(source), kind="fonts", resource=FONT)
     ).fonts[0]
     after = query_book(
-        QueryRequest(source=str(output), kind="fonts", resource=FONT, characters="A猫丁")
+        QueryRequest(
+            source=str(output), kind="fonts", resource=FONT, characters="A猫丁"
+        )
     ).fonts[0]
     assert after.variable and after.axes == before.axes
     assert after.instances == before.instances
     assert after.missing_characters == ["丁"]
     assert after.size < before.size
-    with ZipFile(source) as initial, ZipFile(output) as final:
-        with (
-            TTFont(BytesIO(initial.read(FONT))) as old,
-            TTFont(BytesIO(final.read(FONT))) as new,
-        ):
-            for weight in (100, 400, 700, 900):
-                old_pen, new_pen = RecordingPen(), RecordingPen()
-                old_name = (old.getBestCmap() or {})[ord("A")]
-                new_name = (new.getBestCmap() or {})[ord("A")]
-                old.getGlyphSet(location={"wght": weight})[old_name].draw(old_pen)
-                new.getGlyphSet(location={"wght": weight})[new_name].draw(new_pen)
-                assert old_pen.value == new_pen.value
+    with (
+        ZipFile(source) as initial,
+        ZipFile(output) as final,
+        TTFont(BytesIO(initial.read(FONT))) as old,
+        TTFont(BytesIO(final.read(FONT))) as new,
+    ):
+        for weight in (100, 400, 700, 900):
+            old_pen, new_pen = RecordingPen(), RecordingPen()
+            old_name = (old.getBestCmap() or {})[ord("A")]
+            new_name = (new.getBestCmap() or {})[ord("A")]
+            old.getGlyphSet(location={"wght": weight})[old_name].draw(old_pen)
+            new.getGlyphSet(location={"wght": weight})[new_name].draw(new_pen)
+            assert old_pen.value == new_pen.value
 
 
 def instance_plan(
