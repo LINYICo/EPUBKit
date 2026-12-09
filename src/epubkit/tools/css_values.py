@@ -14,6 +14,7 @@ FONT_DEFAULTS = {
     "font-size": "",
     "font-style": "normal",
     "font-weight": "normal",
+    "font-width": "normal",
     "line-height": "normal",
 }
 SIZE_WORDS = {

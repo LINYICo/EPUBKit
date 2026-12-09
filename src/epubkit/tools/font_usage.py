@@ -8,6 +8,7 @@ from epubkit.models import (
     EPUBError,
     FontFaceCoverage,
     FontFaceInfo,
+    FontFamilyCoverage,
     FontUsageInfo,
     QueryRequest,
     QueryResult,
@@ -15,6 +16,7 @@ from epubkit.models import (
 from epubkit.tools.cascade import CascadeScan
 from epubkit.tools.css_selectors import css_uri, meaningful, selector_branches
 from epubkit.tools.css_values import WIDE
+from epubkit.tools.font_matching import descriptor_match, requested_number, style_range
 from epubkit.tools.fonts import query_fonts
 from epubkit.tools.styles import css, value_text
 
@@ -102,7 +104,9 @@ class FontUsageScan(CascadeScan):
             self.issue(resource, "Unsupported font-face declaration")
             return
         descriptors = {
-            item.lower_name: value_text(item)
+            (
+                "font-width" if item.lower_name == "font-stretch" else item.lower_name
+            ): value_text(item)
             for item in declarations
             if not item.important
         }
@@ -146,14 +150,7 @@ class FontUsageScan(CascadeScan):
             ranges = unicode_ranges(descriptors["unicode-range"])
             if ranges is None:
                 problems.append("Unsupported Unicode-range descriptor")
-        if any(
-            descriptor in descriptors
-            for descriptor in ("font-style", "font-weight", "font-stretch")
-        ):
-            problems.append(
-                "Face selection by style, weight or stretch is not evaluated"
-            )
-        self.faces.append(
+         self.faces.append(
             FontFaceInfo(
                 resource=resource,
                 path=path,
@@ -168,6 +165,38 @@ class FontUsageScan(CascadeScan):
         )
         if len(self.faces) > 10_000:
             raise EPUBError("RESOURCE_LIMIT", "Font face limit exceeded")
+
+
+def requested_properties(
+    package: Package, request: QueryRequest, issues: list[str]
+) -> tuple[float | None, str | None, float | None]:
+    assert request.resource is not None and request.path is not None
+    values: dict[str, str | None] = {}
+    for prop in ("font-weight", "font-style", "font-width"):
+        scan = CascadeScan(
+            package, request.resource, request.path, prop, request.media_context
+        )
+        scan.run()
+        winner = scan.winner(scan.ranked())
+        for issue in scan.issues:
+            if issue not in issues and len(issues) < 100:
+                issues.append(issue)
+        value = scan.resolved_value
+        if scan.issues or (winner is not None and value is None):
+            value = None
+        elif winner is None or value == "initial":
+            value = "normal"
+        values[prop] = value
+    weight = requested_number(values["font-weight"], "font-weight")
+    width = requested_number(values["font-width"], "font-width")
+    style = values["font-style"]
+    if style is not None:
+        interval = style_range(style)
+        if interval is None or interval[1] != interval[2]:
+            style = None
+    if None in (weight, style, width) and len(issues) < 100:
+        issues.append("Requested font descriptors are not fully resolved")
+    return weight, style, width
 
 
 def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
@@ -194,13 +223,19 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
     characters = "".join(sorted({char for char in sample if not char.isspace()}))
     if len(characters) > 10_000:
         raise EPUBError("RESOURCE_LIMIT", "Font sample character limit exceeded")
+    issues = list(scan.issues)
+    weight, style, width = requested_properties(package, request, issues)
+    for face in faces:
+        face.descriptor_match = descriptor_match(face.descriptors, weight, style, width)
+        if face.descriptor_match.status == "unknown":
+            face.issues.append("Face descriptor compatibility is unknown")
     end = request.offset + request.limit
     page = faces[request.offset : end]
     result = QueryResult(
         cascade=scan.info(winner),
         font_faces=page,
         next_offset=end if end < len(faces) else None,
-        issues=list(scan.issues),
+        issues=issues,
     )
     total = 0
     paths = sorted({path for face in page for path in face.font_resources})
@@ -252,11 +287,51 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
     )
     if unresolved and len(result.issues) < 100:
         result.issues.append("Generic or non-embedded family fallback requires review")
+    covered: dict[str, set[str]] = {}
+    for face in page:
+        if face.descriptor_match is None or face.descriptor_match.status != "match":
+            continue
+        if face.eligible_characters is None:
+            continue
+        eligible = set(characters) - set(face.excluded_characters)
+        available = covered.setdefault(face.family.casefold(), set())
+        for coverage in face.coverage:
+            available.update(eligible - set(coverage.missing_characters))
+    union: set[str] = set()
+    family_coverage = []
+    for name, generic in families:
+        if generic:
+            continue
+        available = covered.get(name.casefold(), set())
+        union.update(available)
+        family_coverage.append(
+            FontFamilyCoverage(
+                family=name,
+                covered_characters=len(available),
+                missing_characters=sorted(set(characters) - available),
+            )
+        )
+    matching = sum(
+        face.descriptor_match is not None and face.descriptor_match.status == "match"
+        for face in faces
+    )
+    if matching < len(faces) and len(result.issues) < 100:
+        result.issues.append("Nonmatching faces may require font matching or synthesis")
     result.font_usage = FontUsageInfo(
         families=[name for name, _ in families],
         sample_source="provided" if request.characters is not None else "direct_text",
         character_count=len(characters),
         matching_faces=len(faces),
+        requested_weight=weight,
+        requested_style=style,
+        requested_width=width,
+        descriptor_matching_faces=matching,
+        family_coverage=family_coverage,
+        combined_covered_characters=len(union),
+        combined_missing_characters=sorted(set(characters) - union),
+        coverage_scope=(
+            "all_faces" if request.offset == 0 and end >= len(faces) else "page"
+        ),
         status=(
             "partial"
             if result.issues or unresolved or any(face.issues for face in faces)

@@ -170,9 +170,10 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [ ] P1：Adobe 字体混淆、重新混淆及保留混淆的编辑；不处理商业 DRM。
 - [ ] P1：CFF 子集化、可变字体、TTC/OTC 字体集合支持。
 - [x] 已有嵌入字体包装格式转换及未引用字体移除。
-- [ ] P1：指定节点 font-family 候选、加载的 @font-face 及字体 cmap 字符覆盖联合查询已提交，待回归。
-- [ ] P1：字体引用诊断与 Unicode 范围、逐字体声明字符覆盖已提交，待回归。
-- [ ] P1：font.convert 可选静态 @font-face 引用同步已提交，待回归；复杂字体与 CSS 同步任务继续验收。
+- [x] 指定节点 font-family 候选、加载的 @font-face 及字体 cmap 字符覆盖联合查询。
+- [x] 字体引用诊断与 Unicode 范围、逐字体声明字符覆盖（Linux 完整回归）。
+- [x] font.convert 可选静态 @font-face 引用同步（Linux 专项回归）。
+- [ ] P1：字体声明精确兼容性和分页联合覆盖已提交，待回归；完整最近匹配、字体合成及真实渲染仍待分析。
 - [ ] P1：字形 shaping/复杂脚本的实际兼容性与渲染验证。
 
 ### 资源与引用管理
@@ -235,6 +236,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- 8f4fb0a：Linux [48269216950](https://github.com/LINYICo/EPUBKit/actions/runs/48269216950) 336 项完整、223 项专项回归通过；fa72060：Linux [48269843353](https://github.com/LINYICo/EPUBKit/actions/runs/48269843353) 227 项专项回归、静态检查和性能通过；完整回归另行确认。
 
 - 8d7956d：Linux [48266145828](https://github.com/LINYICo/EPUBKit/actions/runs/48266145828) 和 macOS [48266145798](https://github.com/LINYICo/EPUBKit/actions/runs/48266145798) 各 327 项通过、1 项失败（tinycss2 等价 Unicode 区间字符串序列化断言）；已改为区间语义断言，待回归。真实书籍 [48266146281](https://github.com/LINYICo/EPUBKit/actions/runs/48266146281) 完成。
 

@@ -731,3 +731,93 @@ def test_font_migration_rejects_incomplete_sources(
             )
         )
     assert not output.exists() and path_digest(source) == original
+
+
+@pytest.mark.parametrize(
+    ("weight", "style", "width", "expected"),
+    [
+        ("700", "italic", "condensed", "match"),
+        ("400", "italic", "condensed", "mismatch"),
+        ("700", "normal", "condensed", "mismatch"),
+        ("700", "italic", "expanded", "mismatch"),
+        ("bolder", "italic", "condensed", "unknown"),
+    ],
+)
+def test_font_descriptor_matching(
+    book: Path, tmp_path: Path, weight: str, style: str, width: str, expected: str
+) -> None:
+    source = tmp_path / "descriptor.epub"
+    sheet = (
+        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
+        "font-weight: 600 800; font-style: italic; font-stretch: 75%; } "
+        f"p {{ font-family: Test; font-weight: {weight}; font-style: {style}; "
+        f"font-width: {width}; }}"
+    )
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
+    result = query_book(
+        QueryRequest(
+            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+        )
+    )
+    assert result.font_usage is not None
+    face = result.font_faces[0]
+    assert face.descriptor_match is not None
+    assert face.descriptor_match.status == expected
+    assert result.font_usage.descriptor_matching_faces == int(expected == "match")
+    assert result.font_usage.combined_covered_characters == (
+        5 if expected == "match" else 0
+    )
+
+
+def test_font_combined_coverage_and_pagination(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "font-union.epub"
+    sheet = (
+        '@font-face { font-family: Latin; src: url("fonts/test.ttf"); '
+        "unicode-range: U+0-FF; } "
+        '@font-face { font-family: CJK; src: url("fonts/test.ttf"); '
+        "unicode-range: U+4E00-9FFF; } "
+        "p { font-family: Latin, CJK; }"
+    )
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
+    request = QueryRequest(
+        source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+    )
+    result = query_book(request)
+    assert result.font_usage is not None
+    assert result.font_usage.coverage_scope == "all_faces"
+    assert result.font_usage.combined_covered_characters == 5
+    assert result.font_usage.combined_missing_characters == []
+    assert [row.covered_characters for row in result.font_usage.family_coverage] == [4, 1]
+    result = query_book(request.model_copy(update={"limit": 1}))
+    assert result.font_usage is not None
+    assert result.font_usage.coverage_scope == "page"
+    assert result.font_usage.combined_missing_characters == ["猫"]
+    assert result.next_offset == 1
+
+
+def test_font_width_alias_and_shorthand_reset(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "font-width.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {
+                "OPS/style.css": (
+                    CSS + " p { font-stretch: condensed; font: 1em Test; }"
+                ).encode()
+            },
+        )
+    result = query_book(
+        QueryRequest(
+            source=str(source),
+            kind="style_cascade",
+            resource=CHAPTER,
+            path=[2, 2],
+            style_property="font-stretch",
+        )
+    )
+    assert result.cascade is not None
+    assert result.cascade.property == "font-width"
+    assert result.cascade.resolved_value == "normal"

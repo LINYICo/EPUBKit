@@ -44,6 +44,7 @@ INHERITED = {
     "font-size",
     "font-style",
     "font-weight",
+    "font-width",
     "line-height",
     "text-align",
     "text-indent",
@@ -56,8 +57,14 @@ FONT_PROPERTIES = {
     "font-size",
     "font-style",
     "font-weight",
+    "font-width",
     "line-height",
 }
+
+
+def canonical_property(name: str) -> str:
+    name = name.lower()
+    return "font-width" if name == "font-stretch" else name
 
 
 class CascadeScan:
@@ -156,7 +163,7 @@ class CascadeScan:
             if not matches:
                 continue
             custom = row.property.startswith("--")
-            name = row.property if custom else row.property.lower()
+            name = row.property if custom else canonical_property(row.property)
             shorthand = (
                 name == "all"
                 or (name == "font" and self.prop in FONT_PROPERTIES)
@@ -582,7 +589,7 @@ class CascadeScan:
             if len(value) > 100_000:
                 raise EPUBError("RESOURCE_LIMIT", "CSS expanded value exceeds limit")
         if (
-            row.declaration.property.lower() != self.prop
+            canonical_property(row.declaration.property) != self.prop
             and row.effective_value is None
         ):
             value = shorthand_value(row.declaration.property.lower(), self.prop, value)
@@ -647,7 +654,7 @@ class CascadeScan:
 def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or request.path is None:
         raise EPUBError("INVALID_QUERY", "Cascade requires a resource and element path")
-    prop = (request.style_property or "").lower()
+    prop = canonical_property(request.style_property or "")
     if prop not in SUPPORTED:
         raise EPUBError("INVALID_QUERY", "Unsupported static cascade property")
     if request.resource not in {doc.resource for doc in package.documents()}:

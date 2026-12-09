@@ -617,6 +617,19 @@ class FontReferenceInfo(Contract):
     removable_candidate: bool
 
 
+class FontFaceMatch(Contract):
+    weight: Literal["match", "mismatch", "unknown"]
+    style: Literal["match", "mismatch", "unknown"]
+    width: Literal["match", "mismatch", "unknown"]
+    status: Literal["match", "mismatch", "unknown"]
+
+
+class FontFamilyCoverage(Contract):
+    family: str
+    covered_characters: int
+    missing_characters: list[str] = Field(default_factory=list)
+
+
 class FontFaceInfo(Contract):
     resource: str
     path: list[int] | None = None
@@ -630,6 +643,7 @@ class FontFaceInfo(Contract):
     eligible_characters: int | None = None
     excluded_characters: list[str] = Field(default_factory=list)
     coverage: list[FontFaceCoverage] = Field(default_factory=list)
+    descriptor_match: FontFaceMatch | None = None
 
 
 class FontUsageInfo(Contract):
@@ -638,6 +652,14 @@ class FontUsageInfo(Contract):
     character_count: int
     matching_faces: int
     status: Literal["candidate", "partial", "unspecified"]
+    requested_weight: float | None = None
+    requested_style: str | None = None
+    requested_width: float | None = None
+    descriptor_matching_faces: int = 0
+    family_coverage: list[FontFamilyCoverage] = Field(default_factory=list)
+    combined_covered_characters: int = 0
+    combined_missing_characters: list[str] = Field(default_factory=list)
+    coverage_scope: Literal["all_faces", "page"] = "page"
 
 
 class FontInfo(Contract):
