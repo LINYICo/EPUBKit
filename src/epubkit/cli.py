@@ -82,9 +82,11 @@ def read_request(path: Path) -> bytes:
 
 
 def request_object(path: Path) -> dict[str, object]:
+    from epubkit.models import EPUBError
+
     payload = json.loads(read_request(path))
     if not isinstance(payload, dict):
-        raise ValueError("Expected a JSON request object")
+        raise EPUBError("INVALID_INPUT", "Expected a JSON request object")
     return payload
 
 
@@ -118,6 +120,7 @@ def execute(request: Path) -> None:
     from epubkit.models import (
         CreateRequest,
         EditRequest,
+        EPUBError,
         ExportRequest,
         PreviewAction,
         PreviewPrepare,
@@ -131,7 +134,7 @@ def execute(request: Path) -> None:
             return apply(EditRequest.model_validate(payload))
         operation = payload["operation"]
         if not isinstance(operation, str):
-            raise ValueError("Request operation must be a string")
+            raise EPUBError("INVALID_INPUT", "Request operation must be a string")
         contracts = {
             "publication.create": CreateRequest,
             "publication.export": ExportRequest,
