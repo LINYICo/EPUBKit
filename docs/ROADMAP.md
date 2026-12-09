@@ -175,7 +175,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] font.convert 可选静态 @font-face 引用同步（Linux 专项回归）。
 - [x] 字体声明精确兼容性和分页联合覆盖（237 项 Linux 专项回归通过）。
 - [ ] P1：完整最近匹配、字体合成及真实渲染仍待分析。
-- [ ] P1：font.subset 可选 Unicode Range 同步已提交，待回归。
+- [ ] P1：font.subset 可选 Unicode Range 同步及中英混排合成字体优化流水线已提交，待回归。
 - [ ] P1：字形 shaping/复杂脚本的实际兼容性与渲染验证。
 
 ### 资源与引用管理

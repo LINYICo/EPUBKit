@@ -12,6 +12,7 @@ from fontTools.ttLib import TTFont
 from epubkit.book.archive import path_digest, write_candidate
 from epubkit.engine import query_book
 from epubkit.models import (
+    AssetEdit,
     EditRequest,
     EPUBError,
     FontConvert,
@@ -896,9 +897,7 @@ def test_subset_range_synchronization(
                 for point in range(start, end + 1)
             }
             assert declared == {
-                point
-                for point in mapped
-                if point <= 255 or 0x4E00 <= point <= 0x9FFF
+                point for point in mapped if point <= 255 or 0x4E00 <= point <= 0x9FFF
             }
 
 
@@ -913,7 +912,7 @@ def test_subset_range_synchronization(
         ),
         (
             (
-                '@font-face { font-family: Test; src: url(fonts/test.ttf); '
+                "@font-face { font-family: Test; src: url(fonts/test.ttf); "
                 "unicode-range: U+4E01; }"
             ),
             1,
@@ -939,3 +938,75 @@ def test_subset_range_synchronization_rejects(
     with pytest.raises(EPUBError, match=message):
         execute(request)
     assert not output.exists() and path_digest(source) == original
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_mixed_text_font_optimization_pipeline(book: Path, tmp_path: Path) -> None:
+    original = path_digest(book)
+    subset_output = tmp_path / "subset-pipeline.epub"
+    request = plan(book, subset_output)
+    request.operations[0] = request.operations[0].model_copy(
+        update={"synchronize_unicode_range": True, "expected_references": 1}
+    )
+    subset_result = execute(request)
+    assert subset_result.validated
+    subset_digest = path_digest(subset_output)
+    source = query_book(
+        QueryRequest(source=str(subset_output), kind="font_references", resource=FONT)
+    ).font_references[0]
+    destination = "OPS/fonts/optimized.woff2"
+    output = tmp_path / "optimized.epub"
+    result = execute(
+        EditRequest(
+            source=str(subset_output),
+            output=str(output),
+            source_sha256=subset_digest,
+            operations=[
+                FontConvert(
+                    operation="font.convert",
+                    resource=FONT,
+                    expected_sha256=source.sha256,
+                    destination=destination,
+                    id="optimized",
+                    format="woff2",
+                    license_confirmed=True,
+                    migrate_references=True,
+                    expected_references=source.reference_count,
+                ),
+                AssetEdit(
+                    operation="resource.remove",
+                    resource=FONT,
+                    expected_sha256=source.sha256,
+                ),
+            ],
+        )
+    )
+    assert result.validated and len(result.changes) == 2
+    assert path_digest(book) == original
+    assert path_digest(subset_output) == subset_digest
+    with ZipFile(output) as archive, ZipFile(book) as initial:
+        assert FONT not in archive.namelist()
+        assert archive.read(destination).startswith(b"wOF2")
+        assert archive.read(CHAPTER) == initial.read(CHAPTER)
+        assert archive.read("OPS/nav.xhtml") == initial.read("OPS/nav.xhtml")
+        assert b"fonts/optimized.woff2" in archive.read("OPS/style.css")
+        assert b"unicode-range:" in archive.read("OPS/style.css")
+        assert b"fonts/test.ttf" not in archive.read("OPS/style.css")
+        assert len(archive.read(destination)) < len(initial.read(FONT))
+    usage = query_book(
+        QueryRequest(
+            source=str(output),
+            kind="font_usage",
+            resource=CHAPTER,
+            path=[2, 2],
+            characters="ABC猫é一丁",
+        )
+    )
+    assert usage.font_usage is not None
+    assert usage.font_usage.coverage_scope == "all_faces"
+    assert usage.font_usage.combined_covered_characters == 6
+    assert usage.font_usage.combined_missing_characters == ["丁"]
+    assert usage.font_faces[0].font_resources == [destination]
+    refs = query_book(QueryRequest(source=str(output), kind="font_references"))
+    assert [row.resource for row in refs.font_references] == [destination]
+    assert refs.font_references[0].reference_count == 1

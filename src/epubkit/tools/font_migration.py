@@ -113,8 +113,7 @@ class FontSourceMigration(FontFaceEditor):
         dirty = False
         for declaration in declarations:
             if (
-                declaration.type == "declaration"
-                and declaration.lower_name == "src"
+                declaration.type == "declaration" and declaration.lower_name == "src"
             ) and self.source_list(resource, declaration.value):
                 if declaration.important:
                     raise EPUBError("UNSUPPORTED_CSS", "Important font source")
@@ -277,7 +276,9 @@ class FontRangeSync(FontFaceEditor):
             or sources[0].important
             or len(selector_branches(sources[0].value)) != 1
         ):
-            raise EPUBError("UNSUPPORTED_CSS", "Expected one local font source per face")
+            raise EPUBError(
+                "UNSUPPORTED_CSS", "Expected one local font source per face"
+            )
         existing = [
             item
             for item in declarations
