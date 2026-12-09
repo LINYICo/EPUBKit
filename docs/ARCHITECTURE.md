@@ -15,3 +15,18 @@ Each stage should be an independently reviewable commit. Run Ruff, ty, the full 
 ## Dependency direction
 
 CLI dispatches application operations. Existing-book transactions and SQLite drafts reuse native resource editing and shared publication. Publication validation and atomic filesystem output are independent of existing-book transaction dispatch. Pydantic contracts are shared; native EPUB resources remain the only mutable content representation.
+
+## Stage 2 layout
+
+- `models/base.py`: strict base contract, shared types and errors.
+- `models/edit.py`: editing operations and request.
+- `models/query.py`: inspection and query contracts.
+- `models/publication.py`: creation and export contracts.
+- `models/results.py`: publication results, inspection summary and preview contracts.
+- `draft/contracts.py`: workspace requests and editing contracts.
+- `draft/store.py`: SQLite schema, connection lifecycle, revision checks, persistence, integrity and recovery.
+- `draft/native.py`: per-resource import, query and editing through native EPUB operations.
+- `draft/snapshot.py`: consistent snapshots, structural edits, reference diagnostics and publication.
+- `draft/service.py`: draft request orchestration and schema discovery.
+
+Both packages preserve their existing public import paths through explicit exports. SQLite schema version and SQL statements remain unchanged. The first-stage macOS and Linux checks passed; four real EPUB samples passed and the Moby Dick job was cancelled. Stage 2 requires its own verification.

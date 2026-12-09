@@ -30,6 +30,8 @@
 
 ### Changed
 
+- Split draft persistence, native resource operations, snapshots and orchestration into the `draft` package; organize Pydantic contracts into the `models` package while preserving existing public imports and request schemas. No SQLite schema migration.
+
 - Extract shared output safety, validation and atomic publication from existing-book transactions into `publication.atomic`; keep publication behavior and request contracts unchanged.
 
 - Share case-insensitive resource destination collision checks across manifest additions and renames, including file/directory conflicts. Preserve case-only renames when no other member conflicts. Share metadata target matching and reject blank required title or language values.

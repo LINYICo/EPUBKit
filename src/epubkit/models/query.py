@@ -1,0 +1,323 @@
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from epubkit.models.base import SHA256, Contract
+from epubkit.models.edit import RulePath, TextLocation
+
+
+class MediaContext(Contract):
+    media_type: Literal["screen", "print"] | None = None
+
+
+class QueryRequest(Contract):
+    source: str
+    repairable: bool = False
+    kind: Literal[
+        "content",
+        "spine",
+        "navigation",
+        "resources",
+        "references",
+        "styles",
+        "style_inventory",
+        "style_cascade",
+        "style_dependencies",
+        "selector",
+        "fonts",
+        "font_usage",
+        "font_references",
+        "unused",
+        "nodes",
+        "rules",
+        "bytes",
+        "metadata",
+    ] = "content"
+    resource: str | None = None
+    rule_parent: RulePath = Field(default_factory=list)
+    style_property: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    media_context: MediaContext | None = None
+    node_scope: Literal["body", "head"] = "body"
+    navigation_section: Literal["toc", "landmarks", "page-list", "all"] = "toc"
+    selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
+    xpath: Annotated[str, Field(min_length=1, max_length=512)] | None = None
+    path: (
+        Annotated[
+            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+        ]
+        | None
+    ) = None
+    characters: Annotated[str, Field(max_length=10_000)] | None = None
+    text: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1, le=100)] = 20
+    include_digest: bool = False
+    byte_offset: Annotated[int, Field(ge=0)] = 0
+    byte_limit: Annotated[int, Field(ge=1, le=65536)] = 65536
+
+
+class DocumentInfo(Contract):
+    id: str
+    resource: str
+
+
+class ResourceInfo(Contract):
+    id: str
+    href: str
+    media_type: str
+    resource: str | None = None
+    issue: str | None = None
+    sha256: SHA256 | None = None
+    properties: list[str] = Field(default_factory=list)
+
+
+class SpineEntry(Contract):
+    idref: str
+    resource: str | None
+    linear: bool
+    properties: list[str] = Field(default_factory=list)
+
+
+class NavigationEntry(Contract):
+    resource: str
+    format: Literal["nav", "ncx"]
+    section: Literal["toc", "landmarks", "page-list"] = "toc"
+    path: list[int]
+    depth: int
+    label: str
+    href: str | None
+    editable: bool
+
+
+class ReferenceInfo(Contract):
+    source: str
+    attribute: str
+    href: str
+    target: str | None
+    fragment: str | None = None
+    status: Literal["local", "external", "missing", "unsupported"]
+
+
+class StyleDeclaration(Contract):
+    resource: str
+    rule: int
+    selector: str
+    declaration: int
+    property: str
+    value: str
+    important: bool
+
+
+class StyleInventoryEntry(Contract):
+    resource: str
+    origin: Literal["external", "embedded", "inline"]
+    path: list[int] | None = None
+    rule_path: list[int] = Field(default_factory=list)
+    selector: str | None = None
+    conditions: list[str] = Field(default_factory=list)
+    index: int
+    property: str
+    value: str
+    important: bool
+    expected_sha256: SHA256
+
+
+class CascadeCandidate(Contract):
+    declaration: StyleInventoryEntry
+    matched_path: list[int]
+    specificity: tuple[int, int, int, int]
+    source_order: int
+    inheritance_depth: int
+    layer: str | None = None
+    precedence_unknown: bool = False
+    variable_dependencies: list[str] = Field(default_factory=list)
+
+
+class CascadeInfo(Contract):
+    property: str
+    inherited: bool
+    status: Literal["authored_candidate", "partial", "unspecified"]
+    winner: CascadeCandidate | None = None
+    media_context: MediaContext | None = None
+    resolved_value: str | None = None
+
+
+class SelectorMatch(Contract):
+    resource: str
+    path: list[int]
+    tag: str
+    id: str | None = None
+    classes: list[str] = Field(default_factory=list)
+
+
+class FontFaceCoverage(Contract):
+    resource: str
+    covered_characters: int
+    missing_characters: list[str] = Field(default_factory=list)
+
+
+class FontReferenceInfo(Contract):
+    resource: str
+    sha256: SHA256
+    status: Literal["referenced", "unreferenced", "partial"]
+    reference_count: int
+    package_id_reference: bool
+    removable_candidate: bool
+
+
+class FontFamilyCoverage(Contract):
+    family: str
+    covered_characters: int
+    missing_characters: list[str] = Field(default_factory=list)
+
+
+class FontFaceInfo(Contract):
+    resource: str
+    path: list[int] | None = None
+    rule_path: list[int]
+    family: str
+    descriptors: dict[str, str]
+    font_resources: list[str] = Field(default_factory=list)
+    conditions: list[str] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
+    unicode_ranges: list[tuple[int, int]] | None = None
+    eligible_characters: int | None = None
+    excluded_characters: list[str] = Field(default_factory=list)
+    coverage: list[FontFaceCoverage] = Field(default_factory=list)
+
+
+class FontUsageInfo(Contract):
+    families: list[str] = Field(default_factory=list)
+    sample_source: Literal["provided", "direct_text"]
+    character_count: int
+    matching_faces: int
+    status: Literal["candidate", "partial", "unspecified"]
+    family_coverage: list[FontFamilyCoverage] = Field(default_factory=list)
+    combined_covered_characters: int = 0
+    combined_missing_characters: list[str] = Field(default_factory=list)
+    coverage_scope: Literal["all_faces", "page"] = "page"
+
+
+class FontAxisInfo(Contract):
+    tag: str
+    name: str | None = None
+    minimum: float
+    default: float
+    maximum: float
+    hidden: bool
+
+
+class FontInstanceInfo(Contract):
+    name: str | None = None
+    postscript_name: str | None = None
+    coordinates: dict[str, float]
+
+
+class FontInfo(Contract):
+    resource: str
+    media_type: str
+    sha256: SHA256
+    size: int
+    format: str
+    family: str | None = None
+    subfamily: str | None = None
+    postscript_name: str | None = None
+    license_description: str | None = None
+    license_url: str | None = None
+    fs_type: int | None = None
+    weight: int | None = None
+    width_class: int | None = None
+    italic: bool | None = None
+    oblique: bool | None = None
+    glyphs: int
+    mapped_characters: int
+    variable: bool
+    outline: Literal["truetype", "cff", "cff2", "unknown"] = "unknown"
+    axes: list[FontAxisInfo] = Field(default_factory=list)
+    instances: list[FontInstanceInfo] = Field(default_factory=list)
+    missing_characters: list[str] = Field(default_factory=list)
+    covered_characters: int | None = None
+    subset_supported: bool
+    obfuscation: Literal["idpf"] | None = None
+
+
+class NodeInfo(Contract):
+    resource: str
+    path: list[int]
+    tag: str
+    sha256: SHA256
+    children: int
+    markup: str | None = None
+
+
+class RuleInfo(Contract):
+    resource: str
+    path: (
+        Annotated[
+            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+        ]
+        | None
+    ) = None
+    parent_path: RulePath = Field(default_factory=list)
+    index: int
+    type: str
+    css: str | None = None
+    stylesheet_sha256: SHA256
+
+
+class StyleDependency(Contract):
+    resource: str
+    path: list[int] | None = None
+    rule_path: list[int]
+    selector: str
+    conditions: list[str] = Field(default_factory=list)
+    expected_sha256: SHA256
+    status: Literal["matched", "unmatched", "partial", "unlinked"]
+    documents: list[str] = Field(default_factory=list)
+    match_count: int
+    examples: list[SelectorMatch] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
+
+
+class TextMatch(Contract):
+    target: TextLocation
+    slot_sha256: SHA256
+    offset: int
+    expected: str
+    context: str
+
+
+class ResourceBytes(Contract):
+    resource: str
+    size: int
+    offset: int
+    data_base64: str
+    next_byte_offset: int | None = None
+    sha256: SHA256 | None = None
+
+
+class QueryResult(Contract):
+    encryption_sha256: SHA256 | None = None
+    source_sha256: str | None = None
+    documents: list[DocumentInfo] = Field(default_factory=list)
+    matches: list[TextMatch] = Field(default_factory=list)
+    resources: list[ResourceInfo] = Field(default_factory=list)
+    spine: list[SpineEntry] = Field(default_factory=list)
+    navigation: list[NavigationEntry] = Field(default_factory=list)
+    references: list[ReferenceInfo] = Field(default_factory=list)
+    styles: list[StyleDeclaration] = Field(default_factory=list)
+    style_inventory: list[StyleInventoryEntry] = Field(default_factory=list)
+    style_dependencies: list[StyleDependency] = Field(default_factory=list)
+    cascade: CascadeInfo | None = None
+    cascade_candidates: list[CascadeCandidate] = Field(default_factory=list)
+    fonts: list[FontInfo] = Field(default_factory=list)
+    font_faces: list[FontFaceInfo] = Field(default_factory=list)
+    font_references: list[FontReferenceInfo] = Field(default_factory=list)
+    font_usage: FontUsageInfo | None = None
+    selector_matches: list[SelectorMatch] = Field(default_factory=list)
+    bytes: ResourceBytes | None = None
+    nodes: list[NodeInfo] = Field(default_factory=list)
+    rules: list[RuleInfo] = Field(default_factory=list)
+    stylesheet_sha256: SHA256 | None = None
+    issues: list[str] = Field(default_factory=list)
+    next_offset: int | None = None

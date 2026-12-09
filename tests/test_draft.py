@@ -407,7 +407,7 @@ def test_draft_removal_and_reference_diagnostics(
         pytest.fail("Reference query attempted to materialize a temporary file")
 
     with monkeypatch.context() as guard:
-        guard.setattr("epubkit.draft.TemporaryDirectory", no_materialization)
+        guard.setattr("epubkit.draft.snapshot.TemporaryDirectory", no_materialization)
         guard.setattr(Path, "write_bytes", no_materialization)
         refs = query_draft(query)
     assert resource in str(refs["references"])
