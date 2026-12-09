@@ -14,6 +14,7 @@ STATIC_PSEUDOS = {
     "first-of-type",
     "last-of-type",
     "only-of-type",
+    "any-link",
 }
 STATIC_FUNCTIONS = {"is", "not", "where", "lang"}
 NTH_FUNCTIONS = {"nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type"}
@@ -107,23 +108,21 @@ def compile_static(
     tokens: list[Any], namespaces: dict[str | None, str]
 ) -> tuple[list[Any], bool]:
     try:
-        selectors.compile_selector_list(tokens, namespaces=namespaces)
+        items = selectors.compile_selector_list(tokens, namespaces=namespaces)
     except selectors.SelectorError, RecursionError:
+        return [], False
+    branches = selector_branches(tokens)
+    if len(items) != len(branches):
         return [], False
     compiled = []
     incomplete = False
-    for branch in selector_branches(tokens):
+    for branch, item in zip(branches, items, strict=True):
         if not meaningful(branch):
             return [], False
+        if item.pseudo_element is not None:
+            continue
         if not static_selector(branch):
             incomplete = True
             continue
-        try:
-            items = selectors.compile_selector_list(branch, namespaces=namespaces)
-        except selectors.SelectorError, RecursionError:
-            return [], False
-        if any(item.pseudo_element is not None for item in items):
-            incomplete = True
-            continue
-        compiled.extend(items)
+        compiled.append(item)
     return compiled, not incomplete

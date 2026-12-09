@@ -68,7 +68,18 @@ def media_branch(tokens: list[Any], context: MediaContext) -> bool | None:
         name = parts[index].lower_value
         if name == "all":
             results.append(True)
-        elif name in {"screen", "print"}:
+        elif name in {
+            "screen",
+            "print",
+            "handheld",
+            "aural",
+            "braille",
+            "embossed",
+            "projection",
+            "speech",
+            "tty",
+            "tv",
+        }:
             results.append(
                 None if context.media_type is None else context.media_type == name
             )

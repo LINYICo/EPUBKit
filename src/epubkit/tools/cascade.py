@@ -276,9 +276,7 @@ class CascadeScan:
                 if name == "media" and rule.content is not None:
                     condition = css.serialize(rule.prelude).strip()
                     active = (
-                        media_matches(rule.prelude, self.media)
-                        if condition
-                        else None
+                        media_matches(rule.prelude, self.media) if condition else None
                     )
                     if active is None:
                         self.issue(resource, f"Unevaluated @media {condition[:100]}")

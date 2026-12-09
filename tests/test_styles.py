@@ -585,7 +585,11 @@ def test_cascade_static_selectors(
         (None, "black", "partial"),
         (MediaContext(media_type="screen", width_px=800), "red", "authored_candidate"),
         (MediaContext(media_type="print", width_px=800), "black", "authored_candidate"),
-        (MediaContext(media_type="screen", width_px=400), "black", "authored_candidate"),
+        (
+            MediaContext(media_type="screen", width_px=400),
+            "black",
+            "authored_candidate",
+        ),
     ],
 )
 def test_cascade_media_context(
@@ -680,3 +684,81 @@ def test_cascade_nested_layer_is_partial(book: Path, tmp_path: Path) -> None:
     )
     assert result.cascade is not None and result.cascade.status == "partial"
     assert any("Nested cascade layer" in issue for issue in result.issues)
+
+
+@pytest.mark.parametrize(
+    ("sheet", "context", "expected"),
+    [
+        (
+            b"@media all and (orientation: portrait) { p { color: red; } }",
+            MediaContext(width_px=800, height_px=1200),
+            "red",
+        ),
+        (
+            b"@media print, screen and (prefers-color-scheme: dark) "
+            b"{ p { color: red; } }",
+            MediaContext(media_type="screen", color_scheme="dark"),
+            "red",
+        ),
+        (
+            b"@media handheld { p { color: red; } }",
+            MediaContext(media_type="screen"),
+            "black",
+        ),
+        (
+            b"p::before, p:hover::after { color: red; }",
+            None,
+            "black",
+        ),
+    ],
+)
+def test_cascade_media_features_and_pseudo_elements(
+    book: Path,
+    tmp_path: Path,
+    sheet: bytes,
+    context: MediaContext | None,
+    expected: str,
+) -> None:
+    request = cascade_with_css(book, tmp_path, b"p { color: black; }" + sheet)
+    result = query_book(request.model_copy(update={"media_context": context}))
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.value == expected
+
+
+def test_cascade_conditional_import(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "conditional-import.epub"
+    imported = "OPS/imported.css"
+    with ZipFile(book) as archive:
+        opf = archive.read("OPS/book.opf").replace(
+            b"</manifest>",
+            b'<item id="imported" href="imported.css" media-type="text/css"/>'
+            b"</manifest>",
+        )
+        write_candidate(
+            archive,
+            source,
+            {
+                "OPS/book.opf": opf,
+                RESOURCE: b'@import "imported.css" screen; p { color: black; }',
+            },
+            additions={imported: b"#a { color: red; }"},
+        )
+    request = QueryRequest(
+        source=str(source),
+        kind="style_cascade",
+        resource=CHAPTER,
+        path=[2, 2],
+        style_property="color",
+        media_context=MediaContext(media_type="screen"),
+    )
+    result = query_book(request)
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.value == "red"
+    assert result.cascade.winner.declaration.resource == imported
+    printed = query_book(
+        request.model_copy(update={"media_context": MediaContext(media_type="print")})
+    )
+    assert printed.cascade is not None and printed.cascade.winner is not None
+    assert printed.cascade.winner.declaration.value == "black"
