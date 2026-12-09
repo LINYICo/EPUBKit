@@ -163,15 +163,9 @@ def flat_navigation(
     return spine, ordered, resource, tree
 
 
-def linked_ncx(
-    package: Package, order: list[str]
-) -> tuple[str | None, Any, list[Any]]:
+def linked_ncx(package: Package, order: list[str]) -> tuple[str | None, Any, list[Any]]:
     resource = next(
-        (
-            path
-            for path, kind in navigation_resources(package).items()
-            if kind == "ncx"
-        ),
+        (path for path, kind in navigation_resources(package).items() if kind == "ncx"),
         None,
     )
     if resource is None:
@@ -203,8 +197,7 @@ def linked_ncx(
         )
     points = list(root.iter(NCX + "navPoint"))
     if any(point.get("playOrder") is not None for point in points) and any(
-        not (point.get("playOrder") or "").isdigit()
-        or int(point.get("playOrder")) < 1
+        not (point.get("playOrder") or "").isdigit() or int(point.get("playOrder")) < 1
         for point in points
     ):
         raise EPUBError("UNSUPPORTED_NAVIGATION", "Inconsistent NCX playOrder")
@@ -239,9 +232,7 @@ def sync_ncx_order(tree: Any, resource: str) -> None:
         node.set("content", str(max(depths, default=0)))
 
 
-def split_ncx(
-    tree: Any, resource: str, primary: Any, operation: ChapterSplit
-) -> None:
+def split_ncx(tree: Any, resource: str, primary: Any, operation: ChapterSplit) -> None:
     ids = set(tree.xpath("//@id | //@xml:id"))
     identifier = operation.id
     if identifier in ids:
