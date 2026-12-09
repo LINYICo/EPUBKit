@@ -271,9 +271,7 @@ def test_metadata_stale_and_missing_refinement(
     ],
 )
 @pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
-def test_legacy_language_normalization(
-    tmp_path: Path, old: bytes, field: str
-) -> None:
+def test_legacy_language_normalization(tmp_path: Path, old: bytes, field: str) -> None:
     source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(source, xhtml=XHTML.replace(old, b""))
     original = path_digest(source)
@@ -283,3 +281,25 @@ def test_legacy_language_normalization(
     with ZipFile(output) as archive:
         data = archive.read("OPS/chapter.xhtml")
         assert b'xml:lang="en"' in data and b' lang="en"' in data
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_legacy_uri_identifier(tmp_path: Path) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(
+        source,
+        opf=OPF.replace(
+            b"</metadata>",
+            b'<dc:identifier opf:scheme="URI">https://www.gutenberg.org/ebooks/84'
+            b"</dc:identifier></metadata>",
+        ),
+    )
+    original = path_digest(source)
+    result = execute(upgrade_request(source, output))
+    assert result.validated and path_digest(source) == original
+    with ZipFile(output) as archive:
+        data = archive.read("OPS/book.opf")
+        assert b"https://www.gutenberg.org/ebooks/84" in data
+        assert b'property="identifier-type"' in data
+        assert b">URI</meta>" in data
+        assert b'opf:scheme="URI"' not in data

@@ -175,10 +175,36 @@ def migrate_metadata(package: Package) -> None:
                     scheme="onix:codelist5",
                 )
                 refinement.text = "02" if len(digits) == 10 else "15"
+            elif (
+                local == "scheme"
+                and node.tag == DC + "identifier"
+                and isinstance(value, str)
+                and value.lower() in {"uri", "url", "urn", "uuid"}
+            ):
+                identifier_value = (node.text or "").strip()
+                parsed = urlsplit(identifier_value)
+                require(
+                    bool(parsed.scheme)
+                    and not any(char.isspace() for char in identifier_value)
+                    and (
+                        value.lower() not in {"urn", "uuid"}
+                        or parsed.scheme.lower() in {"urn", "uuid"}
+                    ),
+                    f"Invalid legacy {value} identifier",
+                )
+                if node.get("id") is None:
+                    node.set("id", identifier(package, "legacy-meta"))
+                refinement = etree.SubElement(
+                    package.metadata,
+                    OPF + "meta",
+                    property="identifier-type",
+                    refines="#" + node.get("id"),
+                )
+                refinement.text = value
             else:
                 raise EPUBError(
                     "UPGRADE_REQUIRED_REPAIR",
-                    f"Unsupported legacy metadata attribute: {local}",
+                    f"Unsupported legacy metadata attribute: {local}={value!r}",
                 )
             del node.attrib[attribute]
     modified = package.metadata.xpath(

@@ -521,8 +521,7 @@ class ReferenceScan:
                                 self.issue(source, "External stylesheet")
                     new = self.uri(source, attribute, value)
                 elif (
-                    namespace in {XHTML, SVG}
-                    and attribute in ARIA_IDREF_ATTRIBUTES
+                    namespace in {XHTML, SVG} and attribute in ARIA_IDREF_ATTRIBUTES
                 ) or (namespace == XHTML and attribute in XHTML_IDREF_ATTRIBUTES):
                     new = self.idrefs(source, attribute, value)
                 elif (
