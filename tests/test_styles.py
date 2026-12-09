@@ -861,35 +861,45 @@ def test_cascade_shorthand_resets(
 
 
 @pytest.mark.parametrize(
-    ("sheet", "expected"),
+    ("sheet", "dependencies"),
     [
-        (b"body { --ink: red; } p { color: var(--ink); }", "red"),
-        (b"p { --ink: blue; --Ink: red; color: var(--Ink); }", "red"),
-        (b"p { --ink: red !important; --ink: blue; color: var(--ink); }", "red"),
-        (b"p { color: var(--missing, var(--other, red)); }", "red"),
-        (b"p { --a: var(--b); --b: var(--a); color: var(--a, red); }", "red"),
+        (b"body { --ink: red; } p { color: var(--ink); }", ["--ink"]),
+        (b"p { --ink: blue; --Ink: red; color: var(--Ink); }", ["--Ink"]),
         (
-            (
-                b"body { --base: red; --ink: var(--base); }"
-                b"p { --base: blue; color: var(--ink); }"
-            ),
-            "red",
+            b"p { --ink: red !important; --ink: blue; color: var(--ink); }",
+            ["--ink"],
         ),
-        (b"body { --ink: red; color: var(--ink); } p { --ink: blue; }", "red"),
+        (
+            b"p { color: var(--missing, var(--other, red)); }",
+            ["--missing", "--other"],
+        ),
+        (b"p { --a: var(--b); --b: var(--a); color: var(--a, red); }", ["--a"]),
+        (
+            b"body { --base: red; --ink: var(--base); }"
+            b"p { --base: blue; color: var(--ink); }",
+            ["--ink"],
+        ),
+        (b"body { --ink: red; color: var(--ink); } p { --ink: blue; }", ["--ink"]),
         (
             b"body { --ink: red; } p { --ink: initial; color: var(--ink, blue); }",
-            "blue",
+            ["--ink"],
         ),
     ],
 )
 def test_cascade_custom_properties(
-    book: Path, tmp_path: Path, sheet: bytes, expected: str
+    book: Path, tmp_path: Path, sheet: bytes, dependencies: list[str]
 ) -> None:
-    result = query_book(cascade_with_css(book, tmp_path, sheet))
-    assert result.cascade is not None and result.cascade.status == "authored_candidate"
-    assert result.cascade.resolved_value == expected
+    request = cascade_with_css(book, tmp_path, sheet)
+    result = query_book(request)
+    assert result.cascade is not None and result.cascade.status == "partial"
+    assert result.cascade.resolved_value is None
     assert result.cascade.winner is not None
     assert result.cascade.winner.declaration.value.startswith("var(")
+    assert result.cascade.winner.variable_dependencies == dependencies
+    inventory = query_book(
+        QueryRequest(source=request.source, kind="style_inventory", limit=100)
+    )
+    assert any(row.value.startswith("var(") for row in inventory.style_inventory)
 
 
 def test_cascade_unresolved_variable(book: Path, tmp_path: Path) -> None:
@@ -900,6 +910,8 @@ def test_cascade_unresolved_variable(book: Path, tmp_path: Path) -> None:
     assert result.cascade.resolved_value is None
     assert result.cascade.winner is not None
     assert result.cascade.winner.declaration.value == "var(--missing)"
+    assert result.cascade.winner.variable_dependencies == ["--missing"]
+    assert any(row.declaration.value == "red" for row in result.cascade_candidates)
 
 
 def test_cascade_variable_shorthand(book: Path, tmp_path: Path) -> None:
@@ -907,15 +919,14 @@ def test_cascade_variable_shorthand(book: Path, tmp_path: Path) -> None:
         book, tmp_path, b"body { --type: italic 2em serif; } p { font: var(--type); }"
     )
     result = query_book(request.model_copy(update={"style_property": "font-size"}))
-    assert result.cascade is not None and result.cascade.status == "authored_candidate"
-    assert result.cascade.resolved_value == "2em"
+    assert result.cascade is not None and result.cascade.status == "partial"
+    assert result.cascade.resolved_value is None
     assert result.cascade.winner is not None
     assert result.cascade.winner.declaration.value == "var(--type)"
+    assert result.cascade.winner.variable_dependencies == ["--type"]
 
 
-def test_cascade_cycles_include_fallback_dependencies(
-    book: Path, tmp_path: Path
-) -> None:
+def test_cascade_cycles_remain_authored(book: Path, tmp_path: Path) -> None:
     result = query_book(
         cascade_with_css(
             book,
@@ -924,8 +935,10 @@ def test_cascade_cycles_include_fallback_dependencies(
             b"--c: var(--b, blue); color: var(--c, red); }",
         )
     )
-    assert result.cascade is not None and result.cascade.status == "authored_candidate"
-    assert result.cascade.resolved_value == "red"
+    assert result.cascade is not None and result.cascade.status == "partial"
+    assert result.cascade.resolved_value is None
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.variable_dependencies == ["--c"]
 
 
 def test_cascade_variable_layer_precedence(book: Path, tmp_path: Path) -> None:
@@ -939,8 +952,10 @@ def test_cascade_variable_layer_precedence(book: Path, tmp_path: Path) -> None:
             b"p { color: var(--ink); }",
         )
     )
-    assert result.cascade is not None and result.cascade.status == "authored_candidate"
-    assert result.cascade.resolved_value == "red"
+    assert result.cascade is not None and result.cascade.status == "partial"
+    assert result.cascade.resolved_value is None
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.variable_dependencies == ["--ink"]
 
 
 @pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")

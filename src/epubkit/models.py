@@ -584,6 +584,7 @@ class CascadeCandidate(Contract):
     inheritance_depth: int
     layer: str | None = None
     effective_value: str | None = None
+    variable_dependencies: list[str] = Field(default_factory=list)
 
 
 class CascadeInfo(Contract):

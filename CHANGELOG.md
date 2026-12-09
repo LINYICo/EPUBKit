@@ -14,6 +14,9 @@
 
 ### Changed
 
+- Replaced recursive CSS custom property evaluation with direct variable dependency facts. Variable-dependent candidates retain original declarations, report partial coverage and leave resolved_value unset. The Agent locates definitions through style_inventory. Existing style edits and reference checks remain available.
+- Reordered development into CSS/font simplification, core EPUB editing, real-book acceptance and demand-driven extensions.
+
 - Reduced font scope to publication editing: removed font.instantiate, descriptor ranking, simulated fallback and composite selection; retained font facts, local coverage, supported subsets, wrapper conversion and guarded CSS/resource synchronization. The pre-release schema intentionally drops the corresponding speculative fields. Existing EPUB font bytes are unaffected by this refactor.
 - Reprioritized the roadmap around real-book compatibility, content and navigation editing, references, validation and bounded resource management. No new reader or font-engine features without demonstrated book-editing demand.
 
