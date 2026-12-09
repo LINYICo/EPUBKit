@@ -3,6 +3,7 @@
 - Do not write comments in any of the project's code.
 - Explicit user instructions take precedence over skill guidelines, subject to safety and tool invariants.
 - Keep one implementation per responsibility. Prefer standard-library APIs and existing libraries.
+- Keep scope proportional to concrete EPUB editing tasks. Prefer inspectable facts and composable explicit edits over bespoke prediction engines, specialized asset production or speculative format support. Do not expand font engineering, CSS computed styling or reading-system simulation; add support only for demonstrated book-editing needs and verified compatibility. Preserve unsupported legal resources unchanged and report limits. Reassess scope before adding modules, operations or dependencies.
 - Use Pydantic for business contracts and native resource objects as the sole mutable content source.
 - Preserve the source; target EPUB 3.3 for every publication; validate every modified candidate before atomic publication.
 - Do not add dependencies, default typography, persistent indexes, or concurrency frameworks without a demonstrated need.

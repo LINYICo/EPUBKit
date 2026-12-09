@@ -57,18 +57,6 @@ Use style_dependencies to inspect potential selector matches, rule paths, owner 
 
 For an explicit cross-document stylesheet attachment, use style.copy_between with both head node digests and the chosen insertion position. Re-query style_dependencies and style_cascade for the destination; the Agent reviews changes to existing destination content.
 
-Use font_usage for a selected node and optional explicit character sample; inspect the authored family candidate, matching font-face descriptors and each local font's cmap coverage. Treat fallback, shaping, unicode-range and actual rendered font selection separately.
+Use font_usage for authored font-family candidates, face descriptors and local cmap coverage. Compare CSS properties and font metadata only when needed. Combined coverage is a set union across candidate local faces, irrespective of weight/style, with coverage_scope distinguishing all_faces from page. It is not rendered coverage; system fonts and unknown sources remain unknown. Do not simulate reader font selection or fallback.
 
-Use font_references to identify conservative unreferenced font candidates; review issues before explicit resource.remove. For font_usage, distinguish raw cmap coverage from per-face coverage after unicode-range filtering.
-
-Use font.convert with migrate_references=true and expected_references from font_references only when all source links are explicitly authorized for migration. Re-query the old and new fonts after validation before deciding on removal.
-
-When reviewing font_usage, distinguish descriptor_match and combined cmap coverage from actual font selection. For a full union, verify coverage_scope=all_faces; otherwise aggregate pages deliberately. Unknown or mismatched descriptors require review.
-
-Use font.subset with synchronize_unicode_range=true and expected_references only for explicitly selected font subsets with supported single-source faces. Inspect the post-subset cmap and range diagnostics before publishing.
-
-Inspect nearest_rank and fallback_candidates for supported normal/italic families. The ordered union only counts potential coverage from best descriptor groups, not actual reader fallback. Unavailable, partial or unresolved results require further review.
-
-Inspect outline, axes and instances before selecting font operations. Supported static non-CID CFF1 subsets use the same guarded font.subset contract. Variable font axis metadata is read-only; do not infer a supported variable-font edit from successful inspection.
-
-For supported TrueType variable subsets, re-query axes and instances after editing. Use font.instantiate only with all axis coordinates, a distinct destination and explicit license confirmation. Inspect the resulting static font before independently changing CSS. Consult current official stable documentation before new technology choices.
+Use font_references for conservative reference diagnostics before explicit resource.remove. For supported font.convert reference migration or font.subset Unicode-range synchronization, supply the corresponding opt-in flag and expected_references. Re-query after editing. Retain verified subset support and read-only variable axes; do not instantiate or manufacture fonts. Preserve unsupported font resources unless an explicit safe edit is possible.

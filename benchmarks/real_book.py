@@ -204,7 +204,7 @@ def profile(book: Path) -> dict[str, object]:
                 "face_count": (
                     usage.font_usage.matching_faces if usage.font_usage else 0
                 ),
-                "descriptor_coverage": (
+                "local_coverage": (
                     usage.font_usage.model_dump() if usage.font_usage else None
                 ),
                 "fonts": [

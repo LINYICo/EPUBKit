@@ -22,7 +22,6 @@ from epubkit.models import (
     FontConvert,
     FontDeobfuscate,
     FontEmbed,
-    FontInstantiate,
     FontReplace,
     FontSubset,
     QueryRequest,
@@ -739,43 +738,6 @@ def test_font_migration_rejects_incomplete_sources(
     assert not output.exists() and path_digest(source) == original
 
 
-@pytest.mark.parametrize(
-    ("weight", "style", "width", "expected"),
-    [
-        ("700", "italic", "condensed", "match"),
-        ("400", "italic", "condensed", "mismatch"),
-        ("700", "normal", "condensed", "mismatch"),
-        ("700", "italic", "expanded", "mismatch"),
-        ("bolder", "italic", "condensed", "unknown"),
-    ],
-)
-def test_font_descriptor_matching(
-    book: Path, tmp_path: Path, weight: str, style: str, width: str, expected: str
-) -> None:
-    source = tmp_path / "descriptor.epub"
-    sheet = (
-        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
-        "font-weight: 600 800; font-style: italic; font-stretch: 75%; } "
-        f"p {{ font-family: Test; font-weight: {weight}; font-style: {style}; "
-        f"font-width: {width}; }}"
-    )
-    with ZipFile(book) as archive:
-        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
-    result = query_book(
-        QueryRequest(
-            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
-        )
-    )
-    assert result.font_usage is not None
-    face = result.font_faces[0]
-    assert face.descriptor_match is not None
-    assert face.descriptor_match.status == expected
-    assert result.font_usage.descriptor_matching_faces == int(expected == "match")
-    assert result.font_usage.combined_covered_characters == (
-        5 if expected == "match" else 0
-    )
-
-
 def test_font_combined_coverage_and_pagination(book: Path, tmp_path: Path) -> None:
     source = tmp_path / "font-union.epub"
     sheet = (
@@ -837,17 +799,6 @@ def test_font_internal_style_metadata() -> None:
     assert row.weight == 400
     assert row.width_class == 5
     assert row.italic is False
-
-
-@pytest.mark.parametrize(
-    ("style", "expected"), [("oblique 12deg", "match"), ("oblique 30deg", "mismatch")]
-)
-def test_font_oblique_descriptor(style: str, expected: str) -> None:
-    from epubkit.tools.font_matching import descriptor_match
-
-    match = descriptor_match({"font-style": "oblique 10deg 20deg"}, 400, style, 100)
-    assert match.style == expected
-    assert match.status == expected
 
 
 @pytest.mark.parametrize("embedded", [False, True])
@@ -1018,177 +969,6 @@ def test_mixed_text_font_optimization_pipeline(book: Path, tmp_path: Path) -> No
     refs = query_book(QueryRequest(source=str(output), kind="font_references"))
     assert [row.resource for row in refs.font_references] == [destination]
     assert refs.font_references[0].reference_count == 1
-
-
-@pytest.mark.parametrize(
-    ("weight", "width", "style", "expected"),
-    [
-        (450, 100, "normal", [2, 1, 3]),
-        (400, 100, "normal", [2, 1, 3]),
-        (550, 100, "normal", [3, 2, 1]),
-        (350, 100, "normal", [1, 2, 3]),
-    ],
-)
-def test_nearest_weight_priority(
-    weight: int, width: int, style: str, expected: list[int]
-) -> None:
-    from epubkit.tools.font_matching import nearest_priority
-
-    ranks = [
-        nearest_priority({"font-weight": str(value)}, weight, style, width)
-        for value in (300, 500, 700)
-    ]
-    assert all(rank is not None for rank in ranks)
-    order = sorted(rank for rank in ranks if rank is not None)
-    assert [order.index(rank) + 1 for rank in ranks if rank is not None] == expected
-
-
-def test_nearest_width_and_style_precedence() -> None:
-    from epubkit.tools.font_matching import nearest_priority
-
-    narrow = nearest_priority(
-        {"font-width": "75%", "font-style": "normal", "font-weight": "300"},
-        700,
-        "italic",
-        100,
-    )
-    wide = nearest_priority(
-        {"font-width": "110%", "font-style": "italic", "font-weight": "700"},
-        700,
-        "italic",
-        100,
-    )
-    assert narrow is not None and wide is not None and narrow < wide
-    italic = nearest_priority({"font-style": "italic"}, 700, "italic", 100)
-    normal = nearest_priority({"font-weight": "700"}, 700, "italic", 100)
-    assert italic is not None and normal is not None and italic < normal
-
-
-def test_nearest_interval_priority() -> None:
-    from epubkit.tools.font_matching import nearest_priority
-
-    exact = nearest_priority(
-        {"font-weight": "350 650", "font-width": "75% 125%"}, 450, "normal", 100
-    )
-    other = nearest_priority({"font-weight": "500"}, 450, "normal", 100)
-    assert exact is not None and other is not None and exact < other
-    assert nearest_priority({"font-style": "oblique"}, 400, "italic", 100) is None
-
-
-def test_ordered_font_fallback_candidates(book: Path, tmp_path: Path) -> None:
-    source = tmp_path / "fallback.epub"
-    sheet = (
-        '@font-face { font-family: Latin; src: url("fonts/test.ttf"); '
-        "font-weight: 500; unicode-range: U+0-FF; } "
-        '@font-face { font-family: Latin; src: url("fonts/test.ttf"); '
-        "font-weight: 300; } "
-        '@font-face { font-family: CJK; src: url("fonts/test.ttf"); '
-        "font-weight: 500; unicode-range: U+4E00-9FFF; } "
-        "p { font-family: Latin, CJK; font-weight: 450; }"
-    )
-    with ZipFile(book) as archive:
-        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
-    request = QueryRequest(
-        source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
-    )
-    result = query_book(request)
-    assert [face.nearest_rank for face in result.font_faces] == [1, 2, 1]
-    assert result.font_usage is not None
-    assert result.font_usage.combined_covered_characters == 0
-    assert result.font_usage.fallback_status == "candidate"
-    rows = result.font_usage.fallback_candidates
-    assert [row.family for row in rows] == ["Latin", "CJK"]
-    assert rows[0].newly_covered == ["A", "B", "C", "é"]
-    assert rows[1].newly_covered == ["猫"]
-    assert result.font_usage.fallback_missing_characters == []
-    page = query_book(request.model_copy(update={"limit": 1}))
-    assert page.font_faces[0].nearest_rank == 1
-    assert page.font_usage is not None
-    assert page.font_usage.fallback_status == "unavailable"
-    assert page.font_usage.fallback_candidates == []
-
-
-def test_fallback_unknown_face_and_system_family(book: Path, tmp_path: Path) -> None:
-    source = tmp_path / "fallback-unknown.epub"
-    sheet = (
-        '@font-face { font-family: Test; src: url("fonts/test.ttf"); } '
-        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
-        "font-style: oblique; } p { font-family: serif, Test; }"
-    )
-    with ZipFile(book) as archive:
-        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
-    result = query_book(
-        QueryRequest(
-            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
-        )
-    )
-    assert result.font_usage is not None
-    assert result.font_usage.fallback_status == "partial"
-    assert all(face.nearest_rank is None for face in result.font_faces)
-    assert [row.status for row in result.font_usage.fallback_candidates] == [
-        "unresolved",
-        "unresolved",
-    ]
-
-
-def test_composite_font_source_order(book: Path, tmp_path: Path) -> None:
-    source = tmp_path / "composite.epub"
-    later = "OPS/fonts/later.ttf"
-    sheet = (
-        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
-        "unicode-range: U+0-FF; } "
-        '@font-face { font-family: Test; src: url("fonts/later.ttf"); '
-        "unicode-range: U+41-43, U+4E00-9FFF; } p { font-family: Test; }"
-    )
-    with ZipFile(book) as archive:
-        opf = archive.read("OPS/book.opf").replace(
-            b"</manifest>",
-            b'<item id="later" href="fonts/later.ttf" media-type="font/ttf"/></manifest>',
-        )
-        write_candidate(
-            archive,
-            source,
-            {"OPS/book.opf": opf, "OPS/style.css": sheet.encode()},
-            additions={later: archive.read(FONT)},
-        )
-    result = query_book(
-        QueryRequest(
-            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
-        )
-    )
-    assert result.font_usage is not None
-    row = result.font_usage.fallback_candidates[0]
-    assert row.source_order == "composite"
-    assert row.status == "candidate"
-    assert row.newly_covered == ["A", "B", "C", "é", "猫"]
-    assert [item.resource for item in row.sources] == [later, FONT]
-    assert row.sources[0].characters == ["A", "B", "C", "猫"]
-    assert row.sources[1].characters == ["é"]
-    assert row.sources[0].rule_path == result.font_faces[1].rule_path
-
-
-def test_ambiguous_nearest_face_tie(book: Path, tmp_path: Path) -> None:
-    source = tmp_path / "ambiguous-font.epub"
-    sheet = (
-        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
-        "font-weight: 400 600; } "
-        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
-        "font-weight: 450 550; } p { font-family: Test; font-weight: 500; }"
-    )
-    with ZipFile(book) as archive:
-        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
-    result = query_book(
-        QueryRequest(
-            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
-        )
-    )
-    assert result.font_usage is not None
-    assert result.font_usage.fallback_status == "partial"
-    assert [face.nearest_rank for face in result.font_faces] == [1, 1]
-    row = result.font_usage.fallback_candidates[0]
-    assert row.source_order == "ambiguous"
-    assert row.sources == []
-    assert row.covered_characters == 5
 
 
 def synthetic_cff(fs_type: int = 0) -> bytes:
@@ -1371,7 +1151,7 @@ def synthetic_variable() -> bytes:
 def test_variable_axis_metadata() -> None:
     row = inspect_font("variable.ttf", "font/ttf", synthetic_variable(), "A猫")
     assert row.outline == "truetype" and row.variable
-    assert row.subset_supported and row.instantiate_supported
+    assert row.subset_supported
     assert row.covered_characters == 2
     assert [
         (axis.tag, axis.minimum, axis.default, axis.maximum) for axis in row.axes
@@ -1423,72 +1203,31 @@ def test_variable_subset(book: Path, tmp_path: Path) -> None:
             assert old_pen.value == new_pen.value
 
 
-def instance_plan(
-    source: Path, output: Path, coordinates: dict[str, float]
-) -> EditRequest:
-    info = query_book(
-        QueryRequest(source=str(source), kind="fonts", resource=FONT)
-    ).fonts[0]
-    return EditRequest(
-        source=str(source),
-        output=str(output),
-        source_sha256=path_digest(source),
-        operations=[
-            FontInstantiate(
-                operation="font.instantiate",
-                resource=FONT,
-                expected_sha256=info.sha256,
-                destination="OPS/fonts/bold.ttf",
-                id="bold",
-                coordinates=coordinates,
-                license_confirmed=True,
-            )
-        ],
+def test_font_usage_reports_faces_without_matching(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "font-facts.epub"
+    sheet = (
+        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
+        "font-weight: 300; unicode-range: U+0-FF; } "
+        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
+        "font-weight: 700; font-style: italic; unicode-range: U+4E00-9FFF; } "
+        "p { font-family: Test, serif; font-weight: 450; }"
     )
-
-
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
-def test_font_instantiate(book: Path, tmp_path: Path) -> None:
-    source = variable_book(book, tmp_path)
-    original = path_digest(source)
-    output = tmp_path / "instance.epub"
-    assert execute(instance_plan(source, output, {"wght": 700, "wdth": 100})).validated
-    assert path_digest(source) == original
-    destination = "OPS/fonts/bold.ttf"
-    row = query_book(
-        QueryRequest(source=str(output), kind="fonts", resource=destination)
-    ).fonts[0]
-    assert not row.variable and row.weight == 700
-    assert row.axes == [] and row.instances == []
-    with ZipFile(source) as initial, ZipFile(output) as final:
-        assert final.read(FONT) == initial.read(FONT)
-        assert final.read("OPS/style.css") == initial.read("OPS/style.css")
-        with (
-            TTFont(BytesIO(initial.read(FONT))) as old,
-            TTFont(BytesIO(final.read(destination))) as new,
-        ):
-            old_pen, new_pen = RecordingPen(), RecordingPen()
-            old_name = (old.getBestCmap() or {})[ord("A")]
-            new_name = (new.getBestCmap() or {})[ord("A")]
-            old.getGlyphSet(location={"wght": 700, "wdth": 100})[old_name].draw(old_pen)
-            new.getGlyphSet()[new_name].draw(new_pen)
-            assert old_pen.value == new_pen.value
-
-
-@pytest.mark.parametrize(
-    ("coordinates", "message"),
-    [
-        ({"wght": 700}, "every variation axis"),
-        ({"wght": 1000, "wdth": 100}, "outside axis bounds"),
-        ({"wght": 700, "fake": 100}, "every variation axis"),
-    ],
-)
-def test_invalid_instance_coordinates(
-    book: Path, tmp_path: Path, coordinates: dict[str, float], message: str
-) -> None:
-    source = variable_book(book, tmp_path)
-    original = path_digest(source)
-    output = tmp_path / "rejected-instance.epub"
-    with pytest.raises(EPUBError, match=message):
-        execute(instance_plan(source, output, coordinates))
-    assert not output.exists() and path_digest(source) == original
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
+    result = query_book(
+        QueryRequest(
+            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+        )
+    )
+    assert result.font_usage is not None and result.font_usage.status == "partial"
+    assert result.font_usage.families == ["Test", "serif"]
+    assert result.font_usage.combined_covered_characters == 5
+    assert [face.descriptors["font-weight"] for face in result.font_faces] == [
+        "300",
+        "700",
+    ]
+    assert result.font_faces[1].descriptors["font-style"] == "italic"
+    assert [face.coverage[0].covered_characters for face in result.font_faces] == [
+        4,
+        1,
+    ]

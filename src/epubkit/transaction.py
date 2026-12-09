@@ -33,7 +33,6 @@ from epubkit.models import (
     FontConvert,
     FontDeobfuscate,
     FontEmbed,
-    FontInstantiate,
     FontReplace,
     FontSubset,
     IdentifierReplace,
@@ -297,7 +296,6 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         StyleCopyBetween,
                         FontDeobfuscate,
                         FontConvert,
-                        FontInstantiate,
                         ImageTransform,
                         FontEmbed,
                         FontReplace,
@@ -417,11 +415,6 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     change = convert_embedded_font(
                         package, operation, additions, overlay
                     )
-                elif isinstance(operation, FontInstantiate):
-                    from epubkit.tools.fonts import instantiate_embedded_font
-
-                    structural = True
-                    change = instantiate_embedded_font(package, operation, additions)
                 elif isinstance(operation, ImageTransform):
                     from epubkit.tools.images import transform_image
 

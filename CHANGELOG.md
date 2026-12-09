@@ -14,6 +14,9 @@
 
 ### Changed
 
+- Reduced font scope to publication editing: removed font.instantiate, descriptor ranking, simulated fallback and composite selection; retained font facts, local coverage, supported subsets, wrapper conversion and guarded CSS/resource synchronization. The pre-release schema intentionally drops the corresponding speculative fields. Existing EPUB font bytes are unaffected by this refactor.
+- Reprioritized the roadmap around real-book compatibility, content and navigation editing, references, validation and bounded resource management. No new reader or font-engine features without demonstrated book-editing demand.
+
 - Agent owns editorial, cleanup and optimization decisions; Python executes explicit operations and verifies invariants.
 - Unified regular-file input reads, sized to actual input length instead of maximum allocation.
 - Shared chapter merge reference scan and deduplicated input fingerprints; reused native DOM and CSS parsing where safe.

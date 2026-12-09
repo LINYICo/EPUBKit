@@ -252,7 +252,6 @@ def test_cli_tools_contract() -> None:
         "style.replace",
         "font.subset",
         "font.convert",
-        "font.instantiate",
         "image.transform",
         "font.deobfuscate",
         "font.replace",

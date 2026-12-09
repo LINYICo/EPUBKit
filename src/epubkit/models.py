@@ -199,16 +199,6 @@ class FontConvert(Contract):
     license_confirmed: Literal[True]
 
 
-class FontInstantiate(Contract):
-    operation: Literal["font.instantiate"]
-    resource: str
-    expected_sha256: SHA256
-    destination: str
-    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
-    coordinates: Annotated[dict[str, float], Field(min_length=1, max_length=64)]
-    license_confirmed: Literal[True]
-
-
 class FontDeobfuscate(Contract):
     operation: Literal["font.deobfuscate"]
     encryption_sha256: SHA256
@@ -446,7 +436,6 @@ Operation = (
     | StyleReplace
     | FontSubset
     | FontConvert
-    | FontInstantiate
     | ImageTransform
     | FontDeobfuscate
     | FontReplace
@@ -630,13 +619,6 @@ class FontReferenceInfo(Contract):
     removable_candidate: bool
 
 
-class FontFaceMatch(Contract):
-    weight: Literal["match", "mismatch", "unknown"]
-    style: Literal["match", "mismatch", "unknown"]
-    width: Literal["match", "mismatch", "unknown"]
-    status: Literal["match", "mismatch", "unknown"]
-
-
 class FontFamilyCoverage(Contract):
     family: str
     covered_characters: int
@@ -656,28 +638,6 @@ class FontFaceInfo(Contract):
     eligible_characters: int | None = None
     excluded_characters: list[str] = Field(default_factory=list)
     coverage: list[FontFaceCoverage] = Field(default_factory=list)
-    descriptor_match: FontFaceMatch | None = None
-    nearest_rank: int | None = None
-
-
-class FontFallbackSource(Contract):
-    resource: str
-    stylesheet: str
-    path: list[int] | None = None
-    rule_path: list[int]
-    characters: list[str] = Field(default_factory=list)
-
-
-class FontFallbackCandidate(Contract):
-    family: str
-    status: Literal["candidate", "partial", "unresolved"]
-    best_faces: int = 0
-    covered_characters: int = 0
-    newly_covered: list[str] = Field(default_factory=list)
-    source_order: Literal["single", "composite", "ambiguous", "unresolved"] = (
-        "unresolved"
-    )
-    sources: list[FontFallbackSource] = Field(default_factory=list)
 
 
 class FontUsageInfo(Contract):
@@ -686,17 +646,10 @@ class FontUsageInfo(Contract):
     character_count: int
     matching_faces: int
     status: Literal["candidate", "partial", "unspecified"]
-    requested_weight: float | None = None
-    requested_style: str | None = None
-    requested_width: float | None = None
-    descriptor_matching_faces: int = 0
     family_coverage: list[FontFamilyCoverage] = Field(default_factory=list)
     combined_covered_characters: int = 0
     combined_missing_characters: list[str] = Field(default_factory=list)
     coverage_scope: Literal["all_faces", "page"] = "page"
-    fallback_status: Literal["candidate", "partial", "unavailable"] = "unavailable"
-    fallback_candidates: list[FontFallbackCandidate] = Field(default_factory=list)
-    fallback_missing_characters: list[str] = Field(default_factory=list)
 
 
 class FontAxisInfo(Contract):
@@ -739,7 +692,6 @@ class FontInfo(Contract):
     missing_characters: list[str] = Field(default_factory=list)
     covered_characters: int | None = None
     subset_supported: bool
-    instantiate_supported: bool = False
     obfuscation: Literal["idpf"] | None = None
 
 

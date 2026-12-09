@@ -10,8 +10,8 @@ An agent-first EPUB processing toolkit for macOS. The Agent decides what to chan
 | Metadata and cover | Dublin Core fields, guarded metadata node CRUD and refinements, identifier replacement; existing declared raster cover replacement |
 | Content | Literal XHTML text search/replacement, XPath node selection, editable body/head node operations, static attribute editing and guarded anchor rename including statically resolved shared/imported CSS |
 | Structure | Spine permutation, NAV TOC, landmarks and page-list label edits and legacy NCX migration; flat EPUB 3 chapter add/remove; opt-in linked split/merge, nested NAV and supported NCX synchronization |
-| CSS | Static selector matching, external UTF-8 top-level qualified rule and declaration CRUD |
-| Fonts | Single-face inspection, guarded IDPF font obfuscation handling, Unicode coverage, conservative TrueType subsetting, same-format replacement, EPUB 3 embedding and supported wrapper conversion |
+| CSS | Static selector and dependency queries, external/embedded/inline declaration editing, supported nested rules, bounded authored style candidates |
+| Fonts | Single-font metadata/licensing/character coverage, explicit embedding/replacement/removal, guarded IDPF obfuscation handling, supported wrapper conversion and conservative subset with reference/range synchronization |
 | Resources | Bounded byte reads, image/CSS asset CRUD, guarded declared resource relocation and unused raster candidates |
 | Creation | Reflowable or explicit fixed-layout EPUB 3.3 from TXT, text-block JSON, static HTML/XHTML; explicit images, CSS, cover and NAV depth |
 | Transactions | Ordered staged edits across structural/resource operations, prepare/commit/abort |
@@ -37,11 +37,11 @@ Content export supports TXT, JSON and single-document HTML/XHTML with explicit l
 
 ## Limits
 
-General navigation surgery, unrestricted anchor migration, computed styles, arbitrary resource types, advanced mixed fixed-layout creation, signed/encrypted book editing, and complete font-format/variable-font support are outside the current supported scope. Static reference checks can refuse otherwise valid complex books. EPUBCheck does not guarantee reader rendering. See the [tool reference](references/tools.md) for precise restrictions.
+General navigation surgery, unrestricted anchor migration, computed styles, arbitrary resource types, advanced mixed fixed-layout creation, signed/encrypted book editing, and specialist font engineering (including font instancing, reader fallback/selection simulation and rendering) are outside the supported scope. Static reference checks can refuse otherwise valid complex books. EPUBCheck does not guarantee reader rendering. See the [tool reference](references/tools.md) for precise restrictions.
 
 ## Development and validation
 
-The Agent maintains local repository and GitHub documentation; the developer maintains Craft documentation. See [ROADMAP](docs/ROADMAP.md), [SQLite](docs/SQLite.md), [AGENTS.md](AGENTS.md), [CHANGELOG.md](CHANGELOG.md), [environment setup](references/environment.md) and [benchmark notes](benchmarks/README.md). Run Ruff, ty and pytest in the verified environment; use the existing Hypothesis and Memray development tools as needed. CI runs on macOS and includes actual EPUBCheck integration tests. Benchmark results are measurements, not universal performance guarantees.
+Keep development centered on concrete book-editing tasks. See the scope and deferred items in the ROADMAP before expanding a capability. The Agent maintains local repository and GitHub documentation; the developer maintains Craft documentation. See [ROADMAP](docs/ROADMAP.md), [SQLite](docs/SQLite.md), [AGENTS.md](AGENTS.md), [CHANGELOG.md](CHANGELOG.md), [environment setup](references/environment.md) and [benchmark notes](benchmarks/README.md). Run Ruff, ty and pytest in the verified environment; use the existing Hypothesis and Memray development tools as needed. CI runs on macOS and includes actual EPUBCheck integration tests. Benchmark results are measurements, not universal performance guarantees.
 
 ## License
 
