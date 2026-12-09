@@ -2,8 +2,9 @@ import hashlib
 import unicodedata
 from importlib import import_module
 from io import BytesIO
+from math import isfinite
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from epubkit.book.archive import read_input, read_xml
 from epubkit.book.package import DC, FONT_MEDIA, OCF, Package, parse_xml
@@ -14,7 +15,9 @@ from epubkit.models import (
     FontConvert,
     FontDeobfuscate,
     FontEmbed,
+    FontAxisInfo,
     FontInfo,
+    FontInstanceInfo,
     FontReferenceInfo,
     FontReplace,
     FontSubset,
@@ -79,19 +82,108 @@ def font_format(font: Any) -> str:
     return font.flavor or ("otf" if font.sfntVersion == "OTTO" else "ttf")
 
 
+def outline_type(font: Any) -> Literal["truetype", "cff", "cff2", "unknown"]:
+    outlines = {"glyf", "CFF ", "CFF2"}.intersection(font.keys())
+    if outlines == {"glyf"}:
+        return "truetype"
+    if outlines == {"CFF "}:
+        return "cff"
+    if outlines == {"CFF2"}:
+        return "cff2"
+    return "unknown"
+
+
 def subset_allowed(font: Any) -> bool:
+    outline = outline_type(font)
+    tables = set(font.keys())
     if (
         "OS/2" not in font
-        or "glyf" not in font
         or "cmap" not in font
         or font["OS/2"].fsType not in {0, 8}
-        or not set(font.keys()).issubset(SUBSET_TABLES)
+        or outline not in {"truetype", "cff"}
     ):
         return False
+    if outline == "truetype":
+        if not tables.issubset(SUBSET_TABLES):
+            return False
+    else:
+        allowed = (
+            SUBSET_TABLES - {"glyf", "loca", "cvt ", "fpgm", "prep", "gasp"}
+        ) | {"CFF ", "VORG"}
+        if not tables.issubset(allowed):
+            return False
+        cff = font["CFF "].cff
+        if cff.major != 1 or len(cff.topDictIndex) != 1:
+            return False
+        top = cff.topDictIndex[0]
+        if hasattr(top, "ROS") or hasattr(top, "FDArray"):
+            return False
     return all(
         table.isUnicode() and table.format in {0, 4, 6, 10, 12, 13}
         for table in font["cmap"].tables
     )
+
+
+def variation_info(font: Any) -> tuple[list[FontAxisInfo], list[FontInstanceInfo]]:
+    if "fvar" not in font:
+        return [], []
+    table = font["fvar"]
+    if len(table.axes) > 64 or len(table.instances) > 4096:
+        raise EPUBError("RESOURCE_LIMIT", "Font variation metadata exceeds limit")
+    names = font.get("name", None)
+    axes = []
+    bounds: dict[str, tuple[float, float]] = {}
+    for axis in table.axes:
+        tag = str(axis.axisTag)
+        low, default, high = (
+            float(axis.minValue),
+            float(axis.defaultValue),
+            float(axis.maxValue),
+        )
+        if (
+            len(tag) != 4
+            or tag in bounds
+            or not all(isfinite(value) for value in (low, default, high))
+            or not low <= default <= high
+        ):
+            raise EPUBError("INVALID_FONT", "Invalid variation axis")
+        bounds[tag] = (low, high)
+        axes.append(
+            FontAxisInfo(
+                tag=tag,
+                name=names.getDebugName(axis.axisNameID) if names is not None else None,
+                minimum=low,
+                default=default,
+                maximum=high,
+                hidden=bool(axis.flags & 1),
+            )
+        )
+    instances = []
+    for instance in table.instances:
+        coordinates = {
+            str(tag): float(value) for tag, value in instance.coordinates.items()
+        }
+        if coordinates.keys() != bounds.keys() or any(
+            not isfinite(value) or not bounds[tag][0] <= value <= bounds[tag][1]
+            for tag, value in coordinates.items()
+        ):
+            raise EPUBError("INVALID_FONT", "Invalid named instance coordinates")
+        instances.append(
+            FontInstanceInfo(
+                name=(
+                    names.getDebugName(instance.subfamilyNameID)
+                    if names is not None
+                    else None
+                ),
+                postscript_name=(
+                    names.getDebugName(instance.postscriptNameID)
+                    if names is not None and instance.postscriptNameID != 0xFFFF
+                    else None
+                ),
+                coordinates=coordinates,
+            )
+        )
+    return axes, instances
 
 
 def inspect_font(
@@ -104,6 +196,7 @@ def inspect_font(
             metrics = font.get("OS/2", None)
             requested = set(characters or "")
             missing = sorted(char for char in requested if ord(char) not in cmap)
+            axes, instances = variation_info(font)
             return FontInfo(
                 resource=resource,
                 media_type=media_type,
@@ -129,6 +222,9 @@ def inspect_font(
                 glyphs=len(font.getGlyphOrder()),
                 mapped_characters=len(cmap),
                 variable="fvar" in font,
+                outline=outline_type(font),
+                axes=axes,
+                instances=instances,
                 missing_characters=missing,
                 covered_characters=len(requested) - len(missing)
                 if characters is not None
@@ -429,7 +525,10 @@ def subset_font(
                     "Font tables or embedding permissions prohibit supported subsetting",
                 )
             characters = retain_characters(package, operation.retain_text)
-            original_cmap = font.getBestCmap() or {}
+            original_cmap = dict(font.getBestCmap() or {})
+            original_outline = outline_type(font)
+            original_format = font_format(font)
+            original_flags = font["OS/2"].fsType
             all_mapped = set().union(*(table.cmap for table in font["cmap"].tables))
             characters.update(
                 point
@@ -467,10 +566,23 @@ def subset_font(
             stream = BytesIO()
             font.save(stream)
             output = stream.getvalue()
-            original_format = font_format(font)
+        if len(output) > MAX_FONT_BYTES:
+            raise EPUBError("RESOURCE_LIMIT", "Subset font exceeds byte limit")
         with open_font(output) as verified:
-            if font_format(verified) != original_format or not retained.issubset(
-                verified.getBestCmap() or {}
+            verified_cmap = verified.getBestCmap() or {}
+            if (
+                font_format(verified) != original_format
+                or outline_type(verified) != original_outline
+                or "OS/2" not in verified
+                or verified["OS/2"].fsType != original_flags
+                or not retained.issubset(verified_cmap)
+                or (
+                    original_outline == "cff"
+                    and any(
+                        verified_cmap.get(point) != original_cmap[point]
+                        for point in retained
+                    )
+                )
             ):
                 raise EPUBError(
                     "INVALID_FONT", "Subset failed format or coverage verification"

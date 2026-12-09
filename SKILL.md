@@ -68,3 +68,5 @@ When reviewing font_usage, distinguish descriptor_match and combined cmap covera
 Use font.subset with synchronize_unicode_range=true and expected_references only for explicitly selected font subsets with supported single-source faces. Inspect the post-subset cmap and range diagnostics before publishing.
 
 Inspect nearest_rank and fallback_candidates for supported normal/italic families. The ordered union only counts potential coverage from best descriptor groups, not actual reader fallback. Unavailable, partial or unresolved results require further review.
+
+Inspect outline, axes and instances before selecting font operations. Supported static non-CID CFF1 subsets use the same guarded font.subset contract. Variable font axis metadata is read-only; do not infer a supported variable-font edit from successful inspection.

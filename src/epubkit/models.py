@@ -688,6 +688,21 @@ class FontUsageInfo(Contract):
     fallback_missing_characters: list[str] = Field(default_factory=list)
 
 
+class FontAxisInfo(Contract):
+    tag: str
+    name: str | None = None
+    minimum: float
+    default: float
+    maximum: float
+    hidden: bool
+
+
+class FontInstanceInfo(Contract):
+    name: str | None = None
+    postscript_name: str | None = None
+    coordinates: dict[str, float]
+
+
 class FontInfo(Contract):
     resource: str
     media_type: str
@@ -707,6 +722,9 @@ class FontInfo(Contract):
     glyphs: int
     mapped_characters: int
     variable: bool
+    outline: Literal["truetype", "cff", "cff2", "unknown"] = "unknown"
+    axes: list[FontAxisInfo] = Field(default_factory=list)
+    instances: list[FontInstanceInfo] = Field(default_factory=list)
     missing_characters: list[str] = Field(default_factory=list)
     covered_characters: int | None = None
     subset_supported: bool

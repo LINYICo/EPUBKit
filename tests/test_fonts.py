@@ -6,6 +6,8 @@ from zipfile import ZIP_STORED, ZipFile
 
 import pytest
 from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.recordingPen import RecordingPen
+from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
@@ -1184,3 +1186,167 @@ def test_ambiguous_nearest_face_tie(book: Path, tmp_path: Path) -> None:
     assert row.source_order == "ambiguous"
     assert row.sources == []
     assert row.covered_characters == 5
+
+
+def synthetic_cff(fs_type: int = 0) -> bytes:
+    points = sorted(
+        set(range(32, 127)) | set(range(0x4E00, 0x5200)) | {0x732B, 0xE9, 0x301}
+    )
+    mapping = {point: f"uni{point:04X}" for point in points}
+    names = [".notdef", *mapping.values()]
+    builder = FontBuilder(1000, isTTF=False)
+    builder.setupGlyphOrder(names)
+    builder.setupCharacterMap(mapping)
+    strings = {}
+    for name in names:
+        pen = T2CharStringPen(500, None)
+        pen.moveTo((20, 0))
+        pen.lineTo((400, 0))
+        pen.curveTo((500, 300), (400, 600), (20, 600))
+        pen.closePath()
+        strings[name] = pen.getCharString()
+    builder.setupCFF(
+        "EPUBKitCFF-Regular",
+        {"FullName": "EPUBKit CFF Regular", "FamilyName": "EPUBKit CFF"},
+        strings,
+        {},
+    )
+    builder.setupHorizontalMetrics({name: (500, 20) for name in names})
+    builder.setupHorizontalHeader(ascent=800, descent=-200)
+    builder.setupNameTable(
+        {
+            "familyName": "EPUBKit CFF",
+            "styleName": "Regular",
+            "uniqueFontIdentifier": "EPUBKit CFF Regular",
+            "fullName": "EPUBKit CFF Regular",
+            "psName": "EPUBKitCFF-Regular",
+            "licenseDescription": "Synthetic test font",
+        }
+    )
+    builder.setupOS2(
+        sTypoAscender=800,
+        sTypoDescender=-200,
+        usWinAscent=800,
+        usWinDescent=200,
+        fsType=fs_type,
+    )
+    builder.setupPost()
+    output = BytesIO()
+    builder.save(output)
+    return output.getvalue()
+
+
+@pytest.mark.parametrize("flavor", [None, "woff2"])
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_cff_subset(book: Path, tmp_path: Path, flavor: str | None) -> None:
+    suffix = flavor or "otf"
+    resource = "OPS/fonts/cff." + suffix
+    source = tmp_path / "cff.epub"
+    stream = BytesIO()
+    with TTFont(BytesIO(synthetic_cff())) as font:
+        font.flavor = flavor
+        font.save(stream)
+    data = stream.getvalue()
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {
+                "OPS/book.opf": archive.read("OPS/book.opf").replace(
+                    b'fonts/test.ttf" media-type="font/ttf',
+                    f'fonts/cff.{suffix}" media-type="font/{suffix}'.encode(),
+                ),
+                "OPS/style.css": CSS.replace(
+                    "fonts/test.ttf", f"fonts/cff.{suffix}"
+                ).encode(),
+            },
+            additions={resource: data},
+            deletions={FONT},
+        )
+    original = path_digest(source)
+    info = query_book(
+        QueryRequest(source=str(source), kind="fonts", resource=resource)
+    ).fonts[0]
+    assert info.outline == "cff" and info.subset_supported
+    output = tmp_path / "cff-subset.epub"
+    result = execute(
+        EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                FontSubset(
+                    operation="font.subset",
+                    resource=resource,
+                    expected_sha256=info.sha256,
+                    retain_text="一",
+                    license_confirmed=True,
+                    synchronize_unicode_range=True,
+                    expected_references=1,
+                )
+            ],
+        )
+    )
+    assert result.validated
+    assert path_digest(source) == original
+    with ZipFile(output) as archive:
+        final = archive.read(resource)
+        assert len(final) < len(data)
+        assert archive.read(CHAPTER) == XHTML.encode()
+        assert b"unicode-range:" in archive.read("OPS/style.css")
+    with TTFont(BytesIO(data)) as old, TTFont(BytesIO(final)) as new:
+        assert new.flavor == flavor
+        assert "CFF " in new and "glyf" not in new
+        old_cmap, new_cmap = old.getBestCmap(), new.getBestCmap()
+        assert ord("丁") not in new_cmap
+        for char in "ABC猫é一":
+            point = ord(char)
+            assert old_cmap[point] == new_cmap[point]
+            name = new_cmap[point]
+            before, after = RecordingPen(), RecordingPen()
+            old.getGlyphSet()[name].draw(before)
+            new.getGlyphSet()[name].draw(after)
+            assert before.value == after.value
+            assert old["hmtx"].metrics[name] == new["hmtx"].metrics[name]
+
+
+def test_cff_restricted_subset() -> None:
+    row = inspect_font("test.otf", "font/otf", synthetic_cff(256), None)
+    assert row.outline == "cff"
+    assert not row.subset_supported
+
+
+def synthetic_variable() -> bytes:
+    with TTFont(BytesIO(synthetic_font())) as font:
+        builder = FontBuilder(font=font)
+        builder.setupFvar(
+            [
+                ("wght", 100, 400, 900, "Weight"),
+                ("wdth", 75, 100, 125, "Width"),
+            ],
+            [
+                {
+                    "location": {"wght": 700, "wdth": 100},
+                    "stylename": "Bold",
+                    "postscriptfontname": "EPUBKitTest-Bold",
+                }
+            ],
+        )
+        builder.setupGvar({name: [] for name in font.getGlyphOrder()})
+        output = BytesIO()
+        font.save(output)
+        return output.getvalue()
+
+
+def test_variable_axis_metadata() -> None:
+    row = inspect_font("variable.ttf", "font/ttf", synthetic_variable(), "A猫")
+    assert row.outline == "truetype" and row.variable
+    assert not row.subset_supported
+    assert row.covered_characters == 2
+    assert [
+        (axis.tag, axis.minimum, axis.default, axis.maximum) for axis in row.axes
+    ] == [("wght", 100, 400, 900), ("wdth", 75, 100, 125)]
+    assert row.axes[0].name == "Weight"
+    assert row.instances[0].name == "Bold"
+    assert row.instances[0].coordinates == {"wght": 700, "wdth": 100}
+    assert row.instances[0].postscript_name == "EPUBKitTest-Bold"
