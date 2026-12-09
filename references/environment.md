@@ -12,11 +12,13 @@ From the project root:
     export UV_PYTHON_BIN_DIR="$PWD/.python-bin"
     export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
     export UV_CACHE_DIR="$PWD/.uv-cache"
-    uv python install
-    uv sync --no-dev --upgrade
+    uv python install 3.15
+    uv sync --python 3.15 --no-dev --upgrade
     .venv/bin/epubkit doctor --smoke
 
-For development, use uv sync --upgrade and run .venv/bin/ruff check, .venv/bin/ruff format --check, .venv/bin/ty check, and .venv/bin/pytest. Local lock and environments are ignored. Do not silently fall back to an older incompatible release. Run commands using the verified environment instead of resolving dependencies on every call.
+For an authorized refresh of an existing environment, run `brew update`, `brew upgrade uv epubcheck`, `uv python upgrade 3.15`, and `uv sync --python 3.15 --upgrade` with the project-local environment variables above. Check `uv --version`, `uv python list 3.15`, and `epubcheck --version`; a newly released CPython patch may not yet be available through uv. Keep the supported minimum at 3.15.2 until a higher minimum is actually required; verify the newest managed stable patch rather than silently treating an older installation as the latest.
+
+For development, use uv sync --python 3.15 --upgrade and run .venv/bin/ruff check, .venv/bin/ruff format --check, .venv/bin/ty check, and .venv/bin/pytest. Local lock and environments are ignored. Do not silently fall back to an older incompatible release. Run commands using the verified environment instead of resolving dependencies on every call.
 
 Doctor reports installed versions, import success, executable paths, Python compatibility and isolation. --smoke additionally builds and validates a temporary EPUB and checks Unicode search. Failure returns an ENV_NOT_READY JSON error; no dependency changes are performed. Dev packages are reported separately. Use the existing verified runtime until its environment changes. No latest-release network query is performed by doctor.
 
