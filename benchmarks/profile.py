@@ -47,7 +47,13 @@ def main() -> None:
             book,
         )
         metrics: dict[str, object] = {}
-        for kind in ("inspect", "content", "content_late", "content_absent", "references"):
+        for kind in (
+            "inspect",
+            "content",
+            "content_late",
+            "content_absent",
+            "references",
+        ):
             times = []
             for _ in range(7):
                 start = perf_counter()
@@ -57,11 +63,13 @@ def main() -> None:
                     query_book(
                         QueryRequest(
                             source=str(book),
-                            kind="content" if kind.startswith("content") else kind,
+                            kind="references" if kind == "references" else "content",
                             text=(
                                 "absent sentinel"
                                 if kind == "content_absent"
-                                else "猫" if kind.startswith("content") else None
+                                else "猫"
+                                if kind != "references"
+                                else None
                             ),
                             offset=45_000 if kind == "content_late" else 0,
                         )

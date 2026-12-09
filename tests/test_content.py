@@ -373,10 +373,10 @@ def test_query_rejects_invalid_parameters_before_io(
 @pytest.mark.parametrize("offset", [0, 1, 3, 17, 1000])
 def test_search_matches_legacy_traversal(needle: str, offset: int) -> None:
     body = (
-        '<p>猫猫<em>猫</em>猫<!--猫-->猫<?test 猫?>猫'
-        '<script>猫<span>猫</span></script>猫'
+        "<p>猫猫<em>猫</em>猫<!--猫-->猫<?test 猫?>猫"
+        "<script>猫<span>猫</span></script>猫"
         '<svg xmlns="http://www.w3.org/2000/svg"><text>猫</text></svg>猫'
-        '<span>é猫猫</span>猫</p>'
+        "<span>é猫猫</span>猫</p>"
     )
     raw = (
         '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>猫</title></head>'
@@ -423,7 +423,9 @@ def test_search_wide_document_and_large_slot() -> None:
     raw = (
         '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
         + "<p>other</p>" * 3000
-        + "<p>" + "猫" * 10000 + "</p></body></html>"
+        + "<p>"
+        + "猫" * 10000
+        + "</p></body></html>"
     ).encode()
     tree = parse_document(raw)
     result = query_document_matches(
