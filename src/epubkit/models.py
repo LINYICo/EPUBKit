@@ -99,6 +99,7 @@ class TextReplace(Contract):
 
 class TextRangeReplace(Contract):
     operation: Literal["content.replace_range"]
+    across_blocks: bool = False
     resource: str
     container_path: Annotated[
         list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)

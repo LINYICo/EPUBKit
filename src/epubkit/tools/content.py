@@ -168,6 +168,51 @@ def locate(tree: Any, target: TextLocation) -> Any:
     return node
 
 
+def range_blocks(
+    container: Any, start: Any, end: Any, operation: TextRangeReplace
+) -> list[Any]:
+    if not operation.across_blocks:
+        if container.tag not in RANGE_CONTAINERS:
+            raise EPUBError("INVALID_TARGET", "Expected an editable text container")
+        return [container]
+    if container.tag not in {
+        XHTML + name
+        for name in (
+            "body",
+            "section",
+            "article",
+            "div",
+            "blockquote",
+            "aside",
+            "main",
+            "ol",
+            "ul",
+            "dl",
+        )
+    }:
+        raise EPUBError("INVALID_TARGET", "Expected a block range parent")
+
+    def block(node: Any, slot: str) -> Any:
+        owner = node if slot == "text" else node.getparent()
+        while owner is not None and owner is not container:
+            if owner.getparent() is container:
+                return owner
+            owner = owner.getparent()
+        raise EPUBError("INVALID_TARGET", "Range endpoint is outside a child block")
+
+    first = block(start, operation.start.slot)
+    last = block(end, operation.end.slot)
+    begin, finish = container.index(first), container.index(last)
+    if finish <= begin:
+        raise EPUBError("INVALID_TARGET", "Expected distinct ordered sibling blocks")
+    selected = list(container)[begin : finish + 1]
+    if any(child.tag not in RANGE_CONTAINERS for child in selected) or any(
+        (child.tail or "").strip() for child in selected[:-1]
+    ):
+        raise EPUBError("UNSUPPORTED_TARGET", "Range crosses non-text block content")
+    return selected
+
+
 def node_markup(node: Any) -> str:
     return etree.tostring(node, encoding="unicode", with_tail=False)
 
@@ -393,29 +438,32 @@ class ContentEdits:
             raise EPUBError("INVALID_TARGET", "Text range must stay in one document")
         tree = self.document(resource)
         container = locate_element(tree, operation.container_path)
-        if not eligible(container) or container.tag not in RANGE_CONTAINERS:
+        if not eligible(container):
             raise EPUBError("INVALID_TARGET", "Expected an editable text container")
         if node_sha256(container) != operation.expected_sha256:
             raise EPUBError("STALE_TARGET", "Text container digest differs")
+        start = locate(tree, operation.start)
+        end = locate(tree, operation.end)
+        blocks = range_blocks(container, start, end, operation)
         if any(
             not isinstance(node.tag, str) or node.tag not in RANGE_INLINE
-            for node in container.iterdescendants()
+            for block in blocks
+            for node in block.iterdescendants()
         ):
             raise EPUBError(
                 "UNSUPPORTED_TARGET", "Text container includes non-inline content"
             )
-        start = locate(tree, operation.start)
-        end = locate(tree, operation.end)
-        parts: list[tuple[Any, Literal["text", "tail"], str]] = []
-        for event, node in etree.iterwalk(container, events=("start", "end")):
-            if event == "start" and node.text:
-                parts.append((node, "text", node.text))
-            elif event == "end" and node is not container and node.tail:
-                parts.append((node, "tail", node.tail))
+        parts: list[tuple[Any, Literal["text", "tail"], str, int]] = []
+        for index, block in enumerate(blocks):
+            for event, node in etree.iterwalk(block, events=("start", "end")):
+                if event == "start" and node.text:
+                    parts.append((node, "text", node.text, index))
+                elif event == "end" and node is not block and node.tail:
+                    parts.append((node, "tail", node.tail, index))
         first = next(
             (
                 i
-                for i, (node, slot, _) in enumerate(parts)
+                for i, (node, slot, _, _) in enumerate(parts)
                 if node is start and slot == operation.start.slot
             ),
             -1,
@@ -423,7 +471,7 @@ class ContentEdits:
         last = next(
             (
                 i
-                for i, (node, slot, _) in enumerate(parts)
+                for i, (node, slot, _, _) in enumerate(parts)
                 if node is end and slot == operation.end.slot
             ),
             -1,
@@ -438,7 +486,11 @@ class ContentEdits:
             raise EPUBError("INVALID_TARGET", "Text range boundaries are invalid")
         selected = parts[first : last + 1]
         fragments = []
-        for index, (_, _, value) in enumerate(selected):
+        previous_block = selected[0][3]
+        for index, (_, _, value, block_index) in enumerate(selected):
+            if block_index != previous_block:
+                fragments.append("\n" * (block_index - previous_block))
+                previous_block = block_index
             begin = operation.start_offset if index == 0 else 0
             finish = operation.end_offset if index == len(selected) - 1 else len(value)
             fragments.append(value[begin:finish])
@@ -447,7 +499,7 @@ class ContentEdits:
             raise EPUBError("STALE_TARGET", "Text range expected value differs")
         if operation.value == actual:
             return None
-        for index, (node, slot, value) in enumerate(selected):
+        for index, (node, slot, value, _) in enumerate(selected):
             prefix = value[: operation.start_offset] if index == 0 else ""
             suffix = value[operation.end_offset :] if index == len(selected) - 1 else ""
             replacement = operation.value if index == 0 else ""

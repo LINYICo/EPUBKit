@@ -50,3 +50,5 @@ Query node_scope=head and use scope=head for explicit static head edits, includi
 For asset format conversion use `image.transform` or `font.convert` with explicit new path, ID and source digest. Inspect losses; update references explicitly and remove only after checking coverage. Never assume permission for lossy conversion or font licensing.
 
 For an explicit cross-document subtree move, use content.node_move_between with both node digests and the destination child position. Inspect incoming and outgoing references and destination context before execution; re-query after publication. The operation migrates static links and preserves local IDREFs only if their endpoints remain together. The Agent evaluates styling and semantic placement.
+
+For a range across sibling text blocks, set across_blocks=true and use the common parent digest. Join selected text with explicit newline separators at block boundaries, and preserve structural markup; the Agent chooses any separate paragraph merge or deletion operations.

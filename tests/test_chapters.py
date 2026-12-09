@@ -672,9 +672,10 @@ def node_move_fixture(tmp_path: Path, conflict: str = "") -> Path:
 
 def node_move_request(source: Path, output: Path, destination: str) -> EditRequest:
     def target(resource: str, path: list[int]) -> str:
-        return query_book(
-            QueryRequest(source=str(source), kind="nodes", resource=resource, path=path)
-        ).nodes[0].sha256
+        request = QueryRequest(
+            source=str(source), kind="nodes", resource=resource, path=path
+        )
+        return query_book(request).nodes[0].sha256
 
     return EditRequest(
         source=str(source),

@@ -568,3 +568,59 @@ def test_text_range_with_real_epubcheck(tmp_path: Path) -> None:
         paragraph = root.xpath("//*[@id='section']")[0]
         assert "".join(paragraph.itertext()) == "New three"
         assert paragraph[0].tag.endswith("}em")
+
+
+@pytest.mark.parametrize("valid", [True, False])
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_cross_block_text_range(tmp_path: Path, valid: bool) -> None:
+    source, modern = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(
+        source,
+        xhtml=XHTML.replace(
+            b'<p id="section">Text</p>',
+            b'<p id="section">One <em>two</em></p>\n'
+            b'<p id="next">Three <strong>four</strong></p>',
+        ),
+    )
+    assert execute(upgrade_request(source, modern)).validated
+    resource = "OPS/chapter.xhtml"
+    with ZipFile(modern) as archive:
+        root = etree.fromstring(archive.read(resource))
+        body = root.xpath("//*[local-name()='body']")[0]
+    output = tmp_path / "edited.epub"
+    original = path_digest(modern)
+    request = EditRequest(
+        source=str(modern),
+        output=str(output),
+        source_sha256=original,
+        operations=[
+            TextRangeReplace(
+                operation="content.replace_range",
+                across_blocks=True,
+                resource=resource,
+                container_path=[2],
+                expected_sha256=node_sha256(body),
+                start=TextLocation(resource=resource, path=[2, 2, 1], slot="text"),
+                start_offset=0,
+                end=TextLocation(resource=resource, path=[2, 3], slot="text"),
+                end_offset=5,
+                expected="two\nThree" if valid else "two Three",
+                value="New",
+            )
+        ],
+    )
+    if not valid:
+        with pytest.raises(EPUBError, match="expected value"):
+            execute(request)
+        assert not output.exists() and path_digest(modern) == original
+        return
+    assert execute(request).validated and path_digest(modern) == original
+    with ZipFile(output) as archive:
+        root = etree.fromstring(archive.read(resource))
+        first = root.xpath("//*[@id='section']")[0]
+        second = root.xpath("//*[@id='next']")[0]
+        assert "".join(first.itertext()) == "One New"
+        assert "".join(second.itertext()) == " four"
+        assert first.tail == "\n"
+        assert first[0].tag.endswith("}em")
+        assert second[0].tag.endswith("}strong")
