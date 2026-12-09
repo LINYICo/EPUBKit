@@ -10,7 +10,7 @@ An agent-first EPUB processing toolkit for macOS. The Agent decides what to chan
 | Metadata and cover | Dublin Core fields, guarded metadata node CRUD and refinements, identifier replacement; existing declared raster cover replacement |
 | Content | Literal XHTML text search/replacement, XPath node selection, editable body/head node operations, static attribute editing and guarded anchor rename including statically resolved shared/imported CSS |
 | Structure | Spine permutation, NAV TOC, landmarks and page-list label edits and legacy NCX migration; flat EPUB 3 chapter add/remove; opt-in linked split/merge, nested NAV and supported NCX synchronization |
-| CSS | Static selector and dependency queries, external/embedded/inline declaration editing, supported nested rules, bounded authored style candidates with raw variable dependencies |
+| CSS | Static selector and dependency queries, external/embedded/inline declaration editing, supported nested rules, bounded authored style candidates with raw conditions, layer labels and variable dependencies |
 | Fonts | Single-font metadata/licensing/character coverage, explicit embedding/replacement/removal, guarded IDPF obfuscation handling, supported wrapper conversion and conservative subset with reference/range synchronization |
 | Resources | Bounded byte reads, image/CSS asset CRUD, guarded declared resource relocation and unused raster candidates |
 | Creation | Reflowable or explicit fixed-layout EPUB 3.3 from TXT, text-block JSON, static HTML/XHTML; explicit images, CSS, cover and NAV depth |

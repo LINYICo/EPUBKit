@@ -459,9 +459,6 @@ Operation = (
 
 class MediaContext(Contract):
     media_type: Literal["screen", "print"] | None = None
-    width_px: Annotated[int, Field(ge=1, le=32768)] | None = None
-    height_px: Annotated[int, Field(ge=1, le=32768)] | None = None
-    color_scheme: Literal["light", "dark"] | None = None
 
 
 class QueryRequest(Contract):
@@ -583,6 +580,7 @@ class CascadeCandidate(Contract):
     source_order: int
     inheritance_depth: int
     layer: str | None = None
+    precedence_unknown: bool = False
     effective_value: str | None = None
     variable_dependencies: list[str] = Field(default_factory=list)
 
@@ -593,7 +591,6 @@ class CascadeInfo(Contract):
     status: Literal["authored_candidate", "partial", "unspecified"]
     winner: CascadeCandidate | None = None
     media_context: MediaContext | None = None
-    layer_order: list[str] = Field(default_factory=list)
     resolved_value: str | None = None
 
 

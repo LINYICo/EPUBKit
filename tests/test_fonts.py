@@ -527,7 +527,7 @@ def test_font_usage_direct_text(book: Path) -> None:
     result = query_book(
         QueryRequest(source=str(book), kind="font_usage", resource=CHAPTER, path=[2, 2])
     )
-    assert result.cascade is not None and result.cascade.resolved_value == "Test"
+    assert result.cascade is None
     assert result.font_usage is not None
     assert result.font_usage.families == ["Test"]
     assert result.font_usage.sample_source == "direct_text"
@@ -537,6 +537,33 @@ def test_font_usage_direct_text(book: Path) -> None:
     assert result.font_faces[0].font_resources == [FONT]
     assert result.fonts[0].missing_characters == []
     assert result.fonts[0].covered_characters == 5
+
+
+def test_font_usage_includes_all_authored_families(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "font-candidates.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {
+                "OPS/style.css": (
+                    b'@font-face { font-family: Test; src: url("fonts/test.ttf"); }'
+                    b"body { font-family: Test; } "
+                    b"p { font-family: serif; } "
+                    b"@media (min-width: 600px) { p { font-family: Other; } }"
+                )
+            },
+        )
+    result = query_book(
+        QueryRequest(
+            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+        )
+    )
+    assert result.cascade is None
+    assert result.font_usage is not None and result.font_usage.status == "partial"
+    assert result.font_usage.families == ["Test", "serif", "Other"]
+    assert result.font_usage.combined_covered_characters == 5
+    assert result.font_faces[0].family == "Test"
 
 
 def test_font_usage_explicit_sample(book: Path) -> None:

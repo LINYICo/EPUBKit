@@ -173,12 +173,19 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
         raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
     scan = FontUsageScan(package, request.resource, request.path, request)
     scan.run()
-    winner = scan.winner(scan.ranked())
-    families = family_names(scan.resolved_value or "")
-    if families is None:
-        if winner is not None:
-            scan.issue(request.resource, "Font family candidate is unresolved")
-        families = []
+    families: list[tuple[str, bool]] = []
+    seen: set[tuple[str, bool]] = set()
+    for row in sorted(scan.candidates, key=lambda candidate: candidate.source_order):
+        value = row.effective_value or row.declaration.value
+        names_in_value = family_names(value)
+        if row.variable_dependencies or names_in_value is None:
+            scan.issue(row.declaration.resource, "Font family candidate is unresolved")
+            continue
+        for name, generic in names_in_value:
+            key = (name.casefold(), generic)
+            if key not in seen:
+                seen.add(key)
+                families.append((name, generic))
     names = {name.casefold() for name, generic in families if not generic}
     faces = [face for face in scan.faces if face.family.casefold() in names]
     node = scan.chain[0].etree_element
@@ -194,7 +201,6 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
     end = request.offset + request.limit
     page = faces[request.offset : end]
     result = QueryResult(
-        cascade=scan.info(winner),
         font_faces=page,
         next_offset=end if end < len(faces) else None,
         issues=issues,

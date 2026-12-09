@@ -588,13 +588,8 @@ def test_cascade_static_selectors(
     ("context", "expected", "status"),
     [
         (None, "black", "partial"),
-        (MediaContext(media_type="screen", width_px=800), "red", "authored_candidate"),
-        (MediaContext(media_type="print", width_px=800), "black", "authored_candidate"),
-        (
-            MediaContext(media_type="screen", width_px=400),
-            "black",
-            "authored_candidate",
-        ),
+        (MediaContext(media_type="screen"), "black", "partial"),
+        (MediaContext(media_type="print"), "black", "partial"),
     ],
 )
 def test_cascade_media_context(
@@ -615,11 +610,14 @@ def test_cascade_media_context(
     assert result.cascade.winner is not None
     assert result.cascade.winner.declaration.value == expected
     assert result.cascade.media_context == context
-    if expected == "red":
-        assert result.cascade.winner.declaration.conditions == [
-            "@media screen and (min-width: 600px)"
-        ]
-        assert len(result.cascade.winner.declaration.rule_path) == 2
+    conditional = next(
+        row for row in result.cascade_candidates if row.declaration.value == "red"
+    )
+    assert conditional.precedence_unknown
+    assert conditional.declaration.conditions == [
+        "@media screen and (min-width: 600px)"
+    ]
+    assert len(conditional.declaration.rule_path) == 2
 
 
 @pytest.mark.parametrize(
@@ -660,11 +658,15 @@ def test_cascade_layer_order(
 ) -> None:
     result = query_book(cascade_with_css(book, tmp_path, sheet))
     assert result.cascade is not None
-    assert result.cascade.status == "authored_candidate"
-    assert result.cascade.layer_order == ["base", "theme"]
-    assert result.cascade.winner is not None
-    assert result.cascade.winner.declaration.value == expected
-    assert result.cascade.winner.layer == layer
+    assert result.cascade.status == "partial"
+    matching = [
+        row
+        for row in result.cascade_candidates
+        if row.declaration.value == expected and row.layer == layer
+    ]
+    assert matching and matching[0].precedence_unknown == (layer is not None)
+    if result.cascade.winner is not None:
+        assert result.cascade.winner.layer is None
 
 
 def test_cascade_important_inline_over_layer(book: Path, tmp_path: Path) -> None:
@@ -679,7 +681,7 @@ def test_cascade_important_inline_over_layer(book: Path, tmp_path: Path) -> None
         )
         write_candidate(archive, source, {CHAPTER: chapter})
     result = query_book(request.model_copy(update={"source": str(source)}))
-    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade is not None and result.cascade.status == "partial"
     assert result.cascade.winner is not None
     assert result.cascade.winner.declaration.origin == "inline"
     assert result.cascade.winner.declaration.value == "blue"
@@ -716,7 +718,7 @@ def test_cascade_important_inline_over_layer(book: Path, tmp_path: Path) -> None
         (
             b"@layer { #a { color: red; } } @layer { p { color: blue; } }",
             "blue",
-            "<anonymous:2>",
+            "<anonymous>",
         ),
         (
             (
@@ -732,37 +734,45 @@ def test_cascade_nested_and_anonymous_layers(
     book: Path, tmp_path: Path, sheet: bytes, expected: str, layer: str
 ) -> None:
     result = query_book(cascade_with_css(book, tmp_path, sheet))
-    assert result.cascade is not None and result.cascade.status == "authored_candidate"
-    assert result.cascade.winner is not None
-    assert result.cascade.winner.declaration.value == expected
-    assert result.cascade.winner.layer == layer
+    assert result.cascade is not None and result.cascade.status == "partial"
+    assert result.cascade.winner is None
+    assert any(
+        row.declaration.value == expected
+        and row.layer == layer
+        and row.precedence_unknown
+        for row in result.cascade_candidates
+    )
 
 
 @pytest.mark.parametrize(
-    ("sheet", "context", "expected"),
+    ("sheet", "context", "status", "conditional"),
     [
         (
             b"@media all and (orientation: portrait) { p { color: red; } }",
-            MediaContext(width_px=800, height_px=1200),
-            "red",
+            MediaContext(media_type="screen"),
+            "partial",
+            True,
         ),
         (
             (
                 b"@media print, screen and (prefers-color-scheme: dark) "
                 b"{ p { color: red; } }"
             ),
-            MediaContext(media_type="screen", color_scheme="dark"),
-            "red",
+            MediaContext(media_type="screen"),
+            "partial",
+            True,
         ),
         (
             b"@media handheld { p { color: red; } }",
             MediaContext(media_type="screen"),
-            "black",
+            "authored_candidate",
+            False,
         ),
         (
             b"p::before, p:hover::after { color: red; }",
             None,
-            "black",
+            "authored_candidate",
+            False,
         ),
     ],
 )
@@ -771,13 +781,15 @@ def test_cascade_media_features_and_pseudo_elements(
     tmp_path: Path,
     sheet: bytes,
     context: MediaContext | None,
-    expected: str,
+    status: str,
+    conditional: bool,
 ) -> None:
     request = cascade_with_css(book, tmp_path, b"p { color: black; }" + sheet)
     result = query_book(request.model_copy(update={"media_context": context}))
-    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade is not None and result.cascade.status == status
     assert result.cascade.winner is not None
-    assert result.cascade.winner.declaration.value == expected
+    assert result.cascade.winner.declaration.value == "black"
+    assert any(row.precedence_unknown for row in result.cascade_candidates) == conditional
 
 
 def test_cascade_conditional_import(book: Path, tmp_path: Path) -> None:
@@ -1125,7 +1137,7 @@ def test_embedded_rule_stale_digest(book: Path, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("layer_clause", "expected_layer"),
-    [("layer(base)", "base"), ("layer", "<anonymous:1>")],
+    [("layer(base)", "base"), ("layer", "<anonymous>")],
 )
 def test_cascade_import_layer(
     book: Path, tmp_path: Path, layer_clause: str, expected_layer: str
@@ -1159,11 +1171,13 @@ def test_cascade_import_layer(
             style_property="color",
         )
     )
-    assert result.cascade is not None and result.cascade.status == "authored_candidate"
-    assert result.cascade.winner is not None
-    assert result.cascade.winner.layer == expected_layer
-    assert result.cascade.winner.declaration.resource == imported
-    assert result.cascade.resolved_value == "red"
+    assert result.cascade is not None and result.cascade.status == "partial"
+    row = next(
+        row for row in result.cascade_candidates if row.declaration.resource == imported
+    )
+    assert row.layer == expected_layer and row.precedence_unknown
+    assert row.declaration.value == "red"
+    assert result.cascade.resolved_value == "blue"
 
 
 def style_copy_fixture(book: Path, tmp_path: Path, fragment: bool = False) -> Path:

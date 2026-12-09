@@ -14,6 +14,9 @@
 
 ### Changed
 
+- Removed cascade layer priority simulation and device media feature evaluation. Conditional/layered matches keep authored context and precedence_unknown; the simple baseline excludes those candidates. MediaContext now accepts only media_type, and layer_order is removed.
+- Font usage reports the union of authored family candidates without choosing a winning declaration. Local face/cmap coverage remains explicit and bounded.
+
 - Replaced recursive CSS custom property evaluation with direct variable dependency facts. Variable-dependent candidates retain original declarations, report partial coverage and leave resolved_value unset. The Agent locates definitions through style_inventory. Existing style edits and reference checks remain available.
 - Reordered development into CSS/font simplification, core EPUB editing, real-book acceptance and demand-driven extensions.
 

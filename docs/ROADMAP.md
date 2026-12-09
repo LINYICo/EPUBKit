@@ -13,9 +13,9 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 ### 阶段 1：收缩 CSS 与字体分析（P0，当前开发）
 
 - [ ] 删除 CSS 自定义变量递归计算、循环求解和继承环境；保留原始声明、变量依赖、查询定位及 partial 诊断。本次实现提交待 CI 验收。
-- [ ] 精简层叠层优先级模拟与媒体条件求值，优先报告原始条件、层名、特异性及匹配事实；保留有限常用样式候选，未知条件不得产生确定结论。
+- [ ] 已移除层叠层优先级模拟和设备特征求值；保留原始条件、层名及匹配事实，未知优先级候选不参与简单基线选择。本次提交待 CI 验收。
 - [ ] 精简复杂 shorthand 解释，仅保留能够证明服务实际 EPUB 编辑的有限解析；其他语法报告原始声明和限制。
-- [ ] 将 font_usage 从 CSS 获胜声明计算中解耦，查询字体族候选、@font-face、资源、Unicode 范围及 cmap 覆盖事实；不模拟字体选择。
+- [ ] 已解除 font_usage 对获胜声明计算的依赖，汇集节点及祖先的字体族候选、@font-face、资源、Unicode 范围及 cmap 覆盖事实。本次提交待 CI 验收。
 - [ ] 检查 CSS 规则遍历、定位、条件提取的重复逻辑；共享稳定的公共实现，保留各编辑路径的安全检查。
 - [ ] 更新 Schema、SKILL、工具文档、回归与基准；验证 CSS CRUD、资源引用迁移、字体操作及原书保护不受影响。
 
@@ -183,10 +183,9 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] Inline Style 整属性和静态 Head style 元素 CRUD。
 - [x] Inline Style 独立声明 CRUD 及 External/Embedded/Inline CSS 统一样式清单。
 - [x] 受限属性的静态作者样式层叠候选及继承查询（仅辅助定位，不计算真实排版）。
-- [x] 静态伪类、命名空间及显式媒体环境分析。
-- [x] 顶层命名 Cascade Layers 及普通/important 优先级。
-- [x] 嵌套、点分隔命名及匿名层；Linux 完整回归通过。
-- [x] 无条件命名/匿名 import layer；未知条件报告覆盖限制，不继续扩展模拟。
+- [x] 静态伪类及命名空间匹配。
+- [ ] 简单 screen/print 媒体类型筛选；复杂条件保留候选和限制，不计算设备特征，待 CI。
+- [ ] 层名、嵌套及导入层原始上下文查询；不再模拟优先级，待 CI。
 - [x] 受限字面 font/background/all 简写解析（保留现有回归基线）。
 - [ ] 自定义变量改为原始声明及直接依赖查询；删除递归求值，本次提交待 CI 验收。
 - [x] 选择器静态依赖与未匹配规则查询、Embedded CSS 独立规则/声明 CRUD。
@@ -204,7 +203,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 静态 TrueType、非 CID CFF1 及已验证受限可变 TrueType 子集化；可选 Unicode Range 同步、字符覆盖校验与许可确认。
 - [x] 标准 IDPF 字体混淆识别及授权解除；其他保护保持安全拒绝。
 - [x] 先前精简后的 font_usage 与移除实例化/匹配模拟契约：d6eaa18 的 Checks、Cloud verification 和 Real EPUB benchmarks 均成功。
-- [ ] P0：font_usage 与 CSS 获胜声明计算解耦，保留字体候选及可验证覆盖事实。
+- [ ] P0：font_usage 已解除获胜声明计算依赖，保留字体候选及可验证覆盖事实，待 CI 验收。
 - [ ] P1：真实书籍的字体管理与中英混排优化验收；现有合成流水线通过精简前完整回归。
 - [ ] P2：仅在实际书籍无法编辑时评估其他标准字体混淆或特殊格式；不将字体工程作为独立路线。
 

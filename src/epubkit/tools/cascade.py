@@ -28,7 +28,6 @@ from epubkit.tools.css_selectors import (
     css_uri,
     meaningful,
     namespace_bindings,
-    selector_branches,
 )
 from epubkit.tools.css_values import shorthand_value, variable_names
 from epubkit.tools.styles import (
@@ -101,9 +100,6 @@ class CascadeScan:
         self.total_bytes = 0
         self.rule_count = 0
         self.match_checks = 0
-        self.layers: dict[str, tuple[int, ...]] = {}
-        self.layer_counts: dict[str | None, int] = {}
-        self.anonymous_layers = 0
         self.resolved_value: str | None = None
 
     def issue(self, resource: str, message: str) -> None:
@@ -154,6 +150,7 @@ class CascadeScan:
         rows: list[StyleInventoryEntry],
         matches: list[tuple[int, tuple[int, int, int, int]]],
         layer: str | None = None,
+        precedence_unknown: bool = False,
     ) -> None:
         for row in rows:
             self.source_order += 1
@@ -187,6 +184,7 @@ class CascadeScan:
                         source_order=self.source_order,
                         inheritance_depth=depth,
                         layer=layer,
+                        precedence_unknown=precedence_unknown,
                         effective_value=effective,
                         variable_dependencies=dependencies,
                     )
@@ -202,6 +200,7 @@ class CascadeScan:
         stack: tuple[str, ...],
         layer: str | None = None,
         conditions: tuple[str, ...] = (),
+        precedence_unknown: bool = False,
     ) -> None:
         if resource in stack or len(stack) >= 32:
             self.issue(resource, "Cyclic or excessively deep CSS import")
@@ -220,56 +219,8 @@ class CascadeScan:
             stack=(*stack, resource),
             layer=layer,
             conditions=conditions,
+            precedence_unknown=precedence_unknown,
         )
-
-    def register_layer(self, names: list[str], parent: str | None) -> str:
-        for name in names:
-            label = name if parent is None else parent + "." + name
-            if label not in self.layers:
-                count = self.layer_counts.get(parent, 0)
-                order = () if parent is None else self.layers[parent]
-                self.layers[label] = (*order, count)
-                self.layer_counts[parent] = count + 1
-                if len(self.layers) > 10_000:
-                    raise EPUBError("RESOURCE_LIMIT", "Cascade layer limit exceeded")
-            parent = label
-        assert parent is not None
-        return parent
-
-    def register_layers(
-        self, tokens: list[Any], parent: str | None, *, anonymous: bool
-    ) -> list[str] | None:
-        if not meaningful(tokens):
-            if not anonymous:
-                return None
-            self.anonymous_layers += 1
-            return [
-                self.register_layer([f"<anonymous:{self.anonymous_layers}>"], parent)
-            ]
-        branches = selector_branches(tokens)
-        names: list[list[str]] = []
-        for branch in branches:
-            parts = meaningful(branch)
-            if not parts or len(parts) % 2 == 0:
-                return None
-            path = []
-            for index, token in enumerate(parts):
-                if index % 2:
-                    if token.type != "literal" or token.value != ".":
-                        return None
-                    continue
-                if token.type != "ident" or token.lower_value in {
-                    "initial",
-                    "inherit",
-                    "unset",
-                    "revert",
-                    "revert-layer",
-                    "default",
-                }:
-                    return None
-                path.append(css.serialize([token]))
-            names.append(path)
-        return [self.register_layer(path, parent) for path in names]
 
     def font_face(
         self,
@@ -294,6 +245,7 @@ class CascadeScan:
         prefix: tuple[int, ...] = (),
         conditions: tuple[str, ...] = (),
         layer: str | None = None,
+        precedence_unknown: bool = False,
     ) -> None:
         if len(prefix) > 32:
             raise EPUBError("RESOURCE_LIMIT", "Cascade nesting exceeds limit")
@@ -318,39 +270,24 @@ class CascadeScan:
                     continue
                 if name == "namespace" and not prefix:
                     continue
-                if name == "layer":
-                    branches = selector_branches(rule.prelude)
-                    if rule.content is not None and len(branches) != 1:
-                        self.issue(resource, "Invalid cascade layer block")
-                        continue
-                    names = self.register_layers(
-                        rule.prelude, layer, anonymous=rule.content is not None
-                    )
-                    if names is None:
-                        self.issue(resource, "Unsupported cascade layer name")
-                        continue
-                    if rule.content is not None:
-                        self.rules(
-                            css.parse_rule_list(rule.content),
-                            resource=resource,
-                            origin=origin,
-                            checksum=checksum,
-                            path=path,
-                            stack=stack,
-                            namespaces=namespaces,
-                            prefix=address,
-                            conditions=(*conditions, "@layer " + names[0]),
-                            layer=names[0],
-                        )
-                    continue
-                if name == "media" and rule.content is not None:
+                if name in {"layer", "media", "supports", "container", "scope"}:
                     condition = css.serialize(rule.prelude).strip()
+                    label = f"@{name} {condition}".strip()
                     active = (
-                        media_matches(rule.prelude, self.media) if condition else None
+                        media_matches(rule.prelude, self.media)
+                        if name == "media" and condition
+                        else None
                     )
-                    if active is None:
-                        self.issue(resource, f"Unevaluated @media {condition[:100]}")
-                    elif active:
+                    if active is False:
+                        continue
+                    unknown = active is None
+                    if unknown:
+                        self.issue(resource, f"Unevaluated {label[:100]}")
+                    if rule.content is not None:
+                        current_layer = layer
+                        if name == "layer":
+                            part = condition or "<anonymous>"
+                            current_layer = f"{layer}.{part}" if layer else part
                         self.rules(
                             css.parse_rule_list(rule.content),
                             resource=resource,
@@ -360,63 +297,57 @@ class CascadeScan:
                             stack=stack,
                             namespaces=namespaces,
                             prefix=address,
-                            conditions=(*conditions, "@media " + condition),
-                            layer=layer,
+                            conditions=(*conditions, label),
+                            layer=current_layer,
+                            precedence_unknown=precedence_unknown or unknown,
                         )
                     continue
                 if name == "import" and rule.content is None and not prefix:
                     tokens = meaningful(rule.prelude)
                     href = css_uri(tokens[0]) if tokens else None
+                    if href is None:
+                        self.issue(resource, "Unsupported CSS import")
+                        continue
                     rest = tokens[1:]
-                    layer_tokens = None
-                    if (
-                        rest
-                        and rest[0].type == "ident"
-                        and rest[0].lower_value == "layer"
+                    imported_layer = layer
+                    imported_conditions = conditions
+                    unknown = precedence_unknown
+                    if rest and (
+                        (rest[0].type == "ident" and rest[0].lower_value == "layer")
+                        or (rest[0].type == "function" and rest[0].lower_name == "layer")
                     ):
-                        layer_tokens = []
-                        rest = rest[1:]
-                    elif (
-                        rest
-                        and rest[0].type == "function"
-                        and rest[0].lower_name == "layer"
-                    ):
-                        layer_tokens = rest[0].arguments
-                        rest = rest[1:]
-                        if not meaningful(layer_tokens):
-                            self.issue(resource, "Invalid CSS import layer")
-                            continue
-                    active = media_matches(rest, self.media)
-                    if layer_tokens is not None and rest:
-                        self.issue(
-                            resource, "Conditional import layer order requires review"
+                        token = rest.pop(0)
+                        part = (
+                            css.serialize(token.arguments).strip()
+                            if token.type == "function"
+                            else ""
+                        ) or "<anonymous>"
+                        imported_layer = f"{layer}.{part}" if layer else part
+                        imported_conditions = (
+                            *conditions,
+                            "@import " + css.serialize([token]),
                         )
-                    if href is None or active is None:
-                        self.issue(resource, "Conditional or unsupported CSS import")
-                    elif active:
-                        imported_layer = layer
-                        imported_conditions = conditions
-                        if layer_tokens is not None:
-                            if len(selector_branches(layer_tokens)) != 1:
-                                self.issue(resource, "Invalid CSS import layer")
-                                continue
-                            names = self.register_layers(
-                                layer_tokens, layer, anonymous=True
-                            )
-                            if names is None:
-                                self.issue(resource, "Unsupported CSS import layer")
-                                continue
-                            imported_layer = names[0]
-                            imported_conditions = (*conditions, "@layer " + names[0])
-                        if rest:
-                            imported_conditions = (
-                                *imported_conditions,
-                                "@media " + css.serialize(rest).strip(),
-                            )
-                        if target := self.local_sheet(resource, href):
-                            self.external(
-                                target, stack, imported_layer, imported_conditions
-                            )
+                        unknown = True
+                        self.issue(resource, "Unevaluated CSS import layer")
+                    active = media_matches(rest, self.media)
+                    if active is False:
+                        continue
+                    if rest:
+                        imported_conditions = (
+                            *imported_conditions,
+                            "@import " + css.serialize(rest).strip(),
+                        )
+                    if active is None:
+                        self.issue(resource, "Unevaluated CSS import condition")
+                        unknown = True
+                    if target := self.local_sheet(resource, href):
+                        self.external(
+                            target,
+                            stack,
+                            imported_layer,
+                            imported_conditions,
+                            unknown,
+                        )
                     continue
                 self.issue(resource, f"Unevaluated @{name} rule")
                 continue
@@ -459,7 +390,7 @@ class CascadeScan:
             )
             for row in rows:
                 row.conditions = list(conditions)
-            self.add(rows, matches, layer)
+            self.add(rows, matches, layer, precedence_unknown)
 
     def run(self) -> None:
         if self.tree.xpath("//processing-instruction()"):
@@ -498,17 +429,20 @@ class CascadeScan:
             active = media_matches(
                 css.parse_component_value_list(node.get("media", "")), self.media
             )
+            if active is False:
+                continue
             if active is None:
                 self.issue(self.resource, "Unevaluated stylesheet media condition")
-                continue
-            if not active:
-                continue
+            media = node.get("media", "").strip()
+            conditions = ("@media " + media,) if media else ()
             if node.tag == XHTML + "link":
                 if node.get("rel", "").lower().split() != ["stylesheet"]:
                     self.issue(self.resource, "Alternate stylesheet")
                     continue
                 if target := self.local_sheet(self.resource, node.get("href", "")):
-                    self.external(target, ())
+                    self.external(
+                        target, (), conditions=conditions, precedence_unknown=active is None
+                    )
             else:
                 self.rules(
                     css.parse_stylesheet(node.text or ""),
@@ -517,6 +451,8 @@ class CascadeScan:
                     checksum=node_sha256(node),
                     path=element_path(node),
                     stack=(),
+                    conditions=conditions,
+                    precedence_unknown=active is None,
                 )
         for depth, element in enumerate(self.chain):
             node = element.etree_element
@@ -532,18 +468,11 @@ class CascadeScan:
                 )
                 self.add(rows, [(depth, (1, 0, 0, 0))])
 
-    def layer_priority(self, row: CascadeCandidate) -> tuple[int, ...]:
-        order = () if row.layer is None else self.layers[row.layer]
-        if row.declaration.important:
-            return tuple(-index for index in order) + (-10_001,)
-        return (*order, self.layer_counts.get(row.layer, 0))
-
     def priority(self, row: CascadeCandidate) -> tuple[Any, ...]:
         return (
             -row.inheritance_depth,
             row.declaration.important,
             row.specificity[0],
-            self.layer_priority(row),
             row.specificity,
             row.source_order,
         )
@@ -560,6 +489,7 @@ class CascadeScan:
         return row.effective_value or row.declaration.value
 
     def winner(self, ranked: list[CascadeCandidate]) -> CascadeCandidate | None:
+        ranked = [row for row in ranked if not row.precedence_unknown]
         inherited = self.prop in INHERITED
         force_inherit = False
         for depth in range(len(self.chain)):
@@ -606,7 +536,6 @@ class CascadeScan:
             ),
             winner=winner,
             media_context=self.media,
-            layer_order=list(self.layers),
             resolved_value=self.resolved_value,
         )
 

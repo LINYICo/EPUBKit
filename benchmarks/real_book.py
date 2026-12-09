@@ -115,9 +115,7 @@ def profile(book: Path) -> dict[str, object]:
                 "coverage_issues": len(analysis.issues),
                 "issue_examples": analysis.issues[:5],
             }
-            context = MediaContext(
-                media_type="screen", width_px=800, height_px=1200, color_scheme="light"
-            )
+            context = MediaContext(media_type="screen")
             scenario = query_book(
                 QueryRequest(
                     source=str(book),
@@ -187,12 +185,7 @@ def profile(book: Path) -> dict[str, object]:
                     resource=documents[0].resource,
                     path=[2],
                     characters="ABC猫é",
-                    media_context=MediaContext(
-                        media_type="screen",
-                        width_px=800,
-                        height_px=1200,
-                        color_scheme="light",
-                    ),
+                    media_context=MediaContext(media_type="screen"),
                 )
             )
             metrics["font_usage"] = {
