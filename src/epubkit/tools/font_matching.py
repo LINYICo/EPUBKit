@@ -129,3 +129,55 @@ def descriptor_match(
         else "match"
     )
     return FontFaceMatch(weight=weights, style=styles, width=widths, status=status)
+
+
+def width_priority(target: float, interval: tuple[float, float]) -> tuple[int, float]:
+    low, high = interval
+    if low <= target <= high:
+        return 0, 0.0
+    if high < target:
+        return (1 if target <= 100 else 2), target - high
+    return (2 if target <= 100 else 1), low - target
+
+
+def weight_priority(target: float, interval: tuple[float, float]) -> tuple[int, float]:
+    low, high = interval
+    if low <= target <= high:
+        return 0, 0.0
+    if 400 <= target <= 500:
+        if low > target and low <= 500:
+            return 1, low - target
+        if high < target:
+            return 2, target - high
+        return 3, low - 500
+    if high < target:
+        return (1 if target < 400 else 2), target - high
+    return (2 if target < 400 else 1), low - target
+
+
+def nearest_priority(
+    descriptors: dict[str, str],
+    weight: float | None,
+    style: str | None,
+    width: float | None,
+) -> tuple[tuple[int, float], int, tuple[int, float]] | None:
+    if weight is None or width is None or style is None:
+        return None
+    requested = style_range(style)
+    face_style = style_range(descriptors.get("font-style", "normal"))
+    face_weight = numeric_range(descriptors.get("font-weight", "normal"), "font-weight")
+    face_width = numeric_range(descriptors.get("font-width", "normal"), "font-width")
+    if (
+        requested is None
+        or face_style is None
+        or face_weight is None
+        or face_width is None
+        or requested[0] not in {"normal", "italic"}
+        or face_style[0] not in {"normal", "italic"}
+    ):
+        return None
+    return (
+        width_priority(width, face_width),
+        int(requested[0] != face_style[0]),
+        weight_priority(weight, face_weight),
+    )

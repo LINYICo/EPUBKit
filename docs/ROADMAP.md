@@ -173,8 +173,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 指定节点 font-family 候选、加载的 @font-face 及字体 cmap 字符覆盖联合查询。
 - [x] 字体引用诊断与 Unicode 范围、逐字体声明字符覆盖（Linux 完整回归）。
 - [x] font.convert 可选静态 @font-face 引用同步（Linux 专项回归）。
-- [x] 字体声明精确兼容性和分页联合覆盖（237 项 Linux 专项回归通过）。
-- [ ] P1：完整最近匹配、字体合成及真实渲染仍待分析。
+- [x] 字体声明精确兼容性和分页联合覆盖（macOS 与 Linux 各 350 项完整回归通过）。
+- [ ] P1：普通/斜体候选最近匹配与字体族顺序覆盖已提交，待回归；复杂倾斜角、字体合成及真实渲染仍待分析。
 - [ ] P1：font.subset 可选 Unicode Range 同步及中英混排合成字体优化流水线已提交，待回归。
 - [ ] P1：字形 shaping/复杂脚本的实际兼容性与渲染验证。
 
@@ -238,6 +238,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- afbd298：macOS [48271730715](https://github.com/LINYICo/EPUBKit/actions/runs/48271730715) 与 Linux [48271730678](https://github.com/LINYICo/EPUBKit/actions/runs/48271730678) 各 350 项完整回归通过；650b847：Linux [48273060112](https://github.com/LINYICo/EPUBKit/actions/runs/48273060112) 242 项专项回归通过，格式已在 7c28ffb 修复。
 
 - 8f4fb0a：Linux [48269216950](https://github.com/LINYICo/EPUBKit/actions/runs/48269216950) 336 项完整、223 项专项回归通过；fa72060：Linux [48269843353](https://github.com/LINYICo/EPUBKit/actions/runs/48269843353) 227 项专项回归、静态检查和性能通过；macOS [48269843298](https://github.com/LINYICo/EPUBKit/actions/runs/48269843298) 与 Linux 各 340 项完整回归通过。
 

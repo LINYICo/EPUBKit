@@ -646,6 +646,15 @@ class FontFaceInfo(Contract):
     excluded_characters: list[str] = Field(default_factory=list)
     coverage: list[FontFaceCoverage] = Field(default_factory=list)
     descriptor_match: FontFaceMatch | None = None
+    nearest_rank: int | None = None
+
+
+class FontFallbackCandidate(Contract):
+    family: str
+    status: Literal["candidate", "partial", "unresolved"]
+    best_faces: int = 0
+    covered_characters: int = 0
+    newly_covered: list[str] = Field(default_factory=list)
 
 
 class FontUsageInfo(Contract):
@@ -662,6 +671,9 @@ class FontUsageInfo(Contract):
     combined_covered_characters: int = 0
     combined_missing_characters: list[str] = Field(default_factory=list)
     coverage_scope: Literal["all_faces", "page"] = "page"
+    fallback_status: Literal["candidate", "partial", "unavailable"] = "unavailable"
+    fallback_candidates: list[FontFallbackCandidate] = Field(default_factory=list)
+    fallback_missing_characters: list[str] = Field(default_factory=list)
 
 
 class FontInfo(Contract):

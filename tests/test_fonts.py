@@ -1010,3 +1010,114 @@ def test_mixed_text_font_optimization_pipeline(book: Path, tmp_path: Path) -> No
     refs = query_book(QueryRequest(source=str(output), kind="font_references"))
     assert [row.resource for row in refs.font_references] == [destination]
     assert refs.font_references[0].reference_count == 1
+
+
+@pytest.mark.parametrize(
+    ("weight", "width", "style", "expected"),
+    [
+        (450, 100, "normal", [2, 1, 3]),
+        (400, 100, "normal", [2, 1, 3]),
+        (550, 100, "normal", [3, 2, 1]),
+        (350, 100, "normal", [1, 2, 3]),
+    ],
+)
+def test_nearest_weight_priority(
+    weight: int, width: int, style: str, expected: list[int]
+) -> None:
+    from epubkit.tools.font_matching import nearest_priority
+
+    ranks = [
+        nearest_priority({"font-weight": str(value)}, weight, style, width)
+        for value in (300, 500, 700)
+    ]
+    assert all(rank is not None for rank in ranks)
+    order = sorted(rank for rank in ranks if rank is not None)
+    assert [order.index(rank) + 1 for rank in ranks if rank is not None] == expected
+
+
+def test_nearest_width_and_style_precedence() -> None:
+    from epubkit.tools.font_matching import nearest_priority
+
+    narrow = nearest_priority(
+        {"font-width": "75%", "font-style": "normal", "font-weight": "300"},
+        700,
+        "italic",
+        100,
+    )
+    wide = nearest_priority(
+        {"font-width": "110%", "font-style": "italic", "font-weight": "700"},
+        700,
+        "italic",
+        100,
+    )
+    assert narrow is not None and wide is not None and narrow < wide
+    italic = nearest_priority({"font-style": "italic"}, 700, "italic", 100)
+    normal = nearest_priority({"font-weight": "700"}, 700, "italic", 100)
+    assert italic is not None and normal is not None and italic < normal
+
+
+def test_nearest_interval_priority() -> None:
+    from epubkit.tools.font_matching import nearest_priority
+
+    exact = nearest_priority(
+        {"font-weight": "350 650", "font-width": "75% 125%"}, 450, "normal", 100
+    )
+    other = nearest_priority({"font-weight": "500"}, 450, "normal", 100)
+    assert exact is not None and other is not None and exact < other
+    assert nearest_priority({"font-style": "oblique"}, 400, "italic", 100) is None
+
+
+def test_ordered_font_fallback_candidates(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "fallback.epub"
+    sheet = (
+        '@font-face { font-family: Latin; src: url("fonts/test.ttf"); '
+        "font-weight: 500; unicode-range: U+0-FF; } "
+        '@font-face { font-family: Latin; src: url("fonts/test.ttf"); '
+        "font-weight: 300; } "
+        '@font-face { font-family: CJK; src: url("fonts/test.ttf"); '
+        "font-weight: 500; unicode-range: U+4E00-9FFF; } "
+        "p { font-family: Latin, CJK; font-weight: 450; }"
+    )
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
+    request = QueryRequest(
+        source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+    )
+    result = query_book(request)
+    assert [face.nearest_rank for face in result.font_faces] == [1, 2, 1]
+    assert result.font_usage is not None
+    assert result.font_usage.combined_covered_characters == 0
+    assert result.font_usage.fallback_status == "candidate"
+    rows = result.font_usage.fallback_candidates
+    assert [row.family for row in rows] == ["Latin", "CJK"]
+    assert rows[0].newly_covered == ["A", "B", "C", "é"]
+    assert rows[1].newly_covered == ["猫"]
+    assert result.font_usage.fallback_missing_characters == []
+    page = query_book(request.model_copy(update={"limit": 1}))
+    assert page.font_faces[0].nearest_rank == 1
+    assert page.font_usage is not None
+    assert page.font_usage.fallback_status == "unavailable"
+    assert page.font_usage.fallback_candidates == []
+
+
+def test_fallback_unknown_face_and_system_family(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "fallback-unknown.epub"
+    sheet = (
+        '@font-face { font-family: Test; src: url("fonts/test.ttf"); } '
+        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
+        "font-style: oblique; } p { font-family: serif, Test; }"
+    )
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
+    result = query_book(
+        QueryRequest(
+            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+        )
+    )
+    assert result.font_usage is not None
+    assert result.font_usage.fallback_status == "partial"
+    assert all(face.nearest_rank is None for face in result.font_faces)
+    assert [row.status for row in result.font_usage.fallback_candidates] == [
+        "unresolved",
+        "unresolved",
+    ]

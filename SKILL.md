@@ -66,3 +66,5 @@ Use font.convert with migrate_references=true and expected_references from font_
 When reviewing font_usage, distinguish descriptor_match and combined cmap coverage from actual font selection. For a full union, verify coverage_scope=all_faces; otherwise aggregate pages deliberately. Unknown or mismatched descriptors require review.
 
 Use font.subset with synchronize_unicode_range=true and expected_references only for explicitly selected font subsets with supported single-source faces. Inspect the post-subset cmap and range diagnostics before publishing.
+
+Inspect nearest_rank and fallback_candidates for supported normal/italic families. The ordered union only counts potential coverage from best descriptor groups, not actual reader fallback. Unavailable, partial or unresolved results require further review.
