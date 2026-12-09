@@ -550,7 +550,9 @@ def query_rule_rows(
     )
 
 
-def edit_inline(edits: DocumentEdits, operation: InlineDeclarationEdit) -> Change | None:
+def edit_inline(
+    edits: DocumentEdits, operation: InlineDeclarationEdit
+) -> Change | None:
     node = locate_element(edits.document(operation.resource), operation.path)
     if not scoped_node(node, "body") or node_sha256(node) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Inline style node digest differs")

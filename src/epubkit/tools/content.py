@@ -428,9 +428,7 @@ def query_document_matches(
 
 
 class DocumentEdits:
-    def __init__(
-        self, documents: set[str], read: Callable[[str], bytes]
-    ):
+    def __init__(self, documents: set[str], read: Callable[[str], bytes]):
         self.documents = documents
         self.read = read
         self.trees: dict[str, Any] = {}

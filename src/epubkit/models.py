@@ -833,6 +833,36 @@ class CreateStylesheet(Contract):
     ]
 
 
+class CreateFont(Contract):
+    source: str
+    sha256: SHA256
+    filename: Annotated[
+        str,
+        Field(
+            pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(ttf|otf|woff|woff2)$",
+            max_length=128,
+        ),
+    ]
+    license_confirmed: Literal[True]
+
+
+class CreateMetadata(Contract):
+    field: Literal[
+        "description",
+        "publisher",
+        "subject",
+        "rights",
+        "contributor",
+        "date",
+        "type",
+        "format",
+        "source",
+        "relation",
+        "coverage",
+    ]
+    value: Annotated[str, Field(min_length=1, max_length=100_000)]
+
+
 class CreateCover(Contract):
     filename: str
     title: Annotated[str, Field(min_length=1, max_length=1000)]
@@ -856,6 +886,12 @@ class CreateRequest(Contract):
         default_factory=list
     )
     cover: CreateCover | None = None
+    metadata: Annotated[list[CreateMetadata], Field(max_length=1000)] = Field(
+        default_factory=list
+    )
+    fonts: Annotated[list[CreateFont], Field(max_length=1000)] = Field(
+        default_factory=list
+    )
     stylesheets: Annotated[list[CreateStylesheet], Field(max_length=1000)] = Field(
         default_factory=list
     )

@@ -332,6 +332,10 @@ def build_publication(
     element(metadata, DC + "language", request.language)
     for creator in request.creators:
         element(metadata, DC + "creator", creator)
+    for field in request.metadata:
+        if not field.value.strip():
+            raise EPUBError("INVALID_METADATA", "Metadata value must not be blank")
+        element(metadata, DC + field.field, field.value)
     element(
         metadata,
         OPF + "meta",
@@ -407,6 +411,32 @@ def build_publication(
                 id=f"stylesheet-{index}",
                 href=href,
                 **{"media-type": "text/css"},
+            )
+            resources["EPUB/" + href] = data
+    if request.fonts:
+        from epubkit.tools.fonts import FONT_FORMAT_MEDIA, verify_embedding_font
+
+        font_names: set[str] = set()
+        for index, font in enumerate(request.fonts, 1):
+            if font.filename.casefold() in font_names:
+                raise EPUBError("OUTPUT_CONFLICT", "Duplicate font filename")
+            font_names.add(font.filename.casefold())
+            source, data = read_input(font.source, font.sha256, MAX_XML_BYTES, "Font")
+            format = Path(font.filename).suffix[1:]
+            verify_embedding_font(data, format)
+            total += len(data)
+            if total > MAX_IMPORT_BYTES:
+                raise EPUBError(
+                    "RESOURCE_LIMIT", "Publication import exceeds byte limit"
+                )
+            inputs.append((source, font.sha256))
+            href = "fonts/" + font.filename
+            element(
+                manifest,
+                OPF + "item",
+                id=f"font-{index}",
+                href=href,
+                **{"media-type": FONT_FORMAT_MEDIA[format]},
             )
             resources["EPUB/" + href] = data
     if request.cover is not None:

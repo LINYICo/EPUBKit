@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 from uuid import uuid4
+from zipfile import ZipFile
 
 from pydantic import Field, TypeAdapter
 
@@ -19,7 +20,9 @@ from epubkit.models import (
     Contract,
     CreateChapter,
     CreateCover,
+    CreateFont,
     CreateImage,
+    CreateMetadata,
     CreateRequest,
     CreateStylesheet,
     DeclarationEdit,
@@ -46,6 +49,7 @@ from epubkit.tools.images import verify_image
 from epubkit.tools.publication import (
     IMAGE_TYPES,
     add_viewport,
+    build_publication,
     create,
     import_chapter,
     validate_stylesheet,
@@ -103,6 +107,9 @@ ChapterID = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")]
 class DraftMetadata(Contract):
     title: Annotated[str, Field(min_length=1, max_length=1000)]
     language: Annotated[str, Field(min_length=1, max_length=128)]
+    extra: Annotated[list[CreateMetadata], Field(max_length=1000)] = Field(
+        default_factory=list
+    )
     creators: Annotated[
         list[Annotated[str, Field(min_length=1, max_length=1000)]],
         Field(max_length=100),
@@ -142,8 +149,14 @@ class DraftMetadataSet(Contract):
 
 class DraftAssetPut(Contract):
     operation: Literal["draft.asset_put"]
-    asset: CreateImage | CreateStylesheet
+    asset: CreateImage | CreateStylesheet | CreateFont
     expected_sha256: SHA256 | None = None
+
+
+class DraftAssetRemove(Contract):
+    operation: Literal["draft.asset_remove"]
+    resource: str
+    expected_sha256: SHA256
 
 
 class DraftCoverSet(Contract):
@@ -157,6 +170,7 @@ DraftOperation = Annotated[
     | DraftReorder
     | DraftMetadataSet
     | DraftAssetPut
+    | DraftAssetRemove
     | DraftCoverSet
     | TextReplace
     | TextRangeReplace
@@ -182,8 +196,9 @@ class DraftQuery(Contract):
     operation: Literal["draft.query"]
     source: str
     kind: Literal[
-        "summary", "chapters", "resources", "text", "native"
+        "summary", "chapters", "resources", "text", "native", "references", "fonts"
     ] = "summary"
+    characters: Annotated[str, Field(max_length=10_000)] | None = None
     native: QueryRequest | None = None
     resource: str | None = None
     offset: Annotated[int, Field(ge=0)] = 0
@@ -209,7 +224,12 @@ def checksum(data: bytes) -> str:
 def check_metadata(metadata: DraftMetadata) -> None:
     if any(
         not value.strip()
-        for value in [metadata.title, metadata.language, *metadata.creators]
+        for value in [
+            metadata.title,
+            metadata.language,
+            *metadata.creators,
+            *(field.value for field in metadata.extra),
+        ]
     ):
         raise EPUBError("INVALID_METADATA", "Draft metadata must not be blank")
 
@@ -413,6 +433,13 @@ def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
         media = IMAGE_TYPES[Path(asset.filename).suffix]
         verify_image(data, media)
         path = "EPUB/images/" + asset.filename
+    elif isinstance(asset, CreateFont):
+        from epubkit.tools.fonts import FONT_FORMAT_MEDIA, verify_embedding_font
+
+        format = Path(asset.filename).suffix[1:]
+        verify_embedding_font(data, format)
+        media = FONT_FORMAT_MEDIA[format]
+        path = "EPUB/fonts/" + asset.filename
     else:
         media = "text/css"
         validate_stylesheet(data)
@@ -420,9 +447,7 @@ def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
     put_resource(connection, path, media, data, operation.expected_sha256)
 
 
-def resource_for(
-    connection: sqlite3.Connection, resource: str
-) -> sqlite3.Row:
+def resource_for(connection: sqlite3.Connection, resource: str) -> sqlite3.Row:
     row = connection.execute(
         "SELECT * FROM resources WHERE path=?", (resource,)
     ).fetchone()
@@ -535,7 +560,7 @@ def query_native(
             ]
             end = request.offset + request.limit
             return {
-                "styles": [item.model_dump() for item in rows[request.offset:end]],
+                "styles": [item.model_dump() for item in rows[request.offset : end]],
                 "next_offset": end if end < len(rows) else None,
             }
         else:
@@ -565,6 +590,22 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                 put_chapter(connection, book, operation)
             elif isinstance(operation, DraftAssetPut):
                 put_asset(connection, operation)
+            elif isinstance(operation, DraftAssetRemove):
+                row = resource_for(connection, operation.resource)
+                if row["media_type"] == "application/xhtml+xml":
+                    raise EPUBError("INVALID_TARGET", "Use chapter removal for XHTML")
+                if row["sha256"] != operation.expected_sha256:
+                    raise EPUBError("STALE_TARGET", "Asset digest differs")
+                cover = connection.execute(
+                    "SELECT cover FROM book WHERE id=1"
+                ).fetchone()[0]
+                if cover is not None and operation.resource == (
+                    "EPUB/images/" + CreateCover.model_validate_json(cover).filename
+                ):
+                    raise EPUBError("INVALID_COVER", "Clear the cover declaration first")
+                connection.execute(
+                    "DELETE FROM resources WHERE path=?", (operation.resource,)
+                )
             elif isinstance(operation, DraftMetadataSet):
                 check_metadata(operation.metadata)
                 connection.execute(
@@ -633,7 +674,32 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
             result.update(query_native(connection, request.native))
             return result
         if request.native is not None:
-            raise EPUBError("INVALID_QUERY", "Native request requires native query kind")
+            raise EPUBError(
+                "INVALID_QUERY", "Native request requires native query kind"
+            )
+        if request.kind == "references":
+            return query_draft_references(connection, request, book)
+        if request.kind == "fonts":
+            from epubkit.tools.fonts import inspect_font
+
+            rows = connection.execute(
+                "SELECT path, media_type FROM resources WHERE path LIKE 'EPUB/fonts/%' "
+                "AND (? IS NULL OR path=?) ORDER BY path LIMIT ? OFFSET ?",
+                (request.resource, request.resource, request.limit + 1, request.offset),
+            ).fetchall()
+            result["fonts"] = [
+                inspect_font(
+                    row["path"],
+                    row["media_type"],
+                    resource_for(connection, row["path"])["data"],
+                    request.characters,
+                ).model_dump()
+                for row in rows[: request.limit]
+            ]
+            result["next_offset"] = (
+                request.offset + request.limit if len(rows) > request.limit else None
+            )
+            return result
         if request.kind == "summary":
             result.update(
                 identifier=book["identifier"],
@@ -687,100 +753,144 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
         return result
 
 
-def publish_draft(request: DraftPublish) -> EditResult:
-    with TemporaryDirectory(prefix="epubkit-draft-publish-") as temp:
-        directory = Path(temp)
-        with workspace(request.source) as connection:
-            book = book_for(connection)
-            require_revision(book, request.expected_revision)
-            check_limits(connection)
-            if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
-                raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
-            metadata = metadata_for(connection)
-            chapters = []
-            images = []
-            stylesheets = []
-            for row in connection.execute(
-                "SELECT chapters.*, data, sha256, media_type FROM chapters "
-                "JOIN resources ON resource=path ORDER BY position, id"
-            ):
-                filename = row["resource"].rsplit("/", 1)[-1]
-                if (
-                    row["resource"] != "EPUB/text/" + filename
-                    or row["media_type"] != "application/xhtml+xml"
-                ):
-                    raise EPUBError("INVALID_DRAFT", "Invalid chapter resource path")
-                target = directory / f"chapter-{len(chapters)}"
-                data = row["data"]
-                if checksum(data) != row["sha256"]:
-                    raise EPUBError("INVALID_DRAFT", "Chapter digest mismatch")
-                target.write_bytes(data)
-                chapters.append(
-                    CreateChapter(
-                        title=row["title"],
-                        source=str(target),
-                        sha256=row["sha256"],
-                        format="xhtml",
-                        filename=filename,
-                        nav_depth=row["nav_depth"],
-                        viewport=(
-                            Viewport.model_validate_json(row["viewport"])
-                            if row["viewport"] is not None
-                            else None
-                        ),
-                    )
-                )
-            for index, row in enumerate(
-                connection.execute(
-                    "SELECT * FROM resources WHERE media_type != 'application/xhtml+xml' "
-                    "ORDER BY path"
-                )
-            ):
-                target = directory / f"asset-{index}"
-                data = row["data"]
-                if checksum(data) != row["sha256"]:
-                    raise EPUBError("INVALID_DRAFT", "Asset digest mismatch")
-                filename = row["path"].rsplit("/", 1)[-1]
-                fields = {
-                    "source": str(target),
-                    "sha256": row["sha256"],
-                    "filename": filename,
-                }
-                if row["media_type"] == "text/css" and row["path"] == (
-                    "EPUB/styles/" + filename
-                ):
-                    stylesheets.append(CreateStylesheet.model_validate(fields))
-                elif row["path"] == "EPUB/images/" + filename and (
-                    IMAGE_TYPES.get(Path(filename).suffix) == row["media_type"]
-                ):
-                    images.append(CreateImage.model_validate(fields))
-                else:
-                    raise EPUBError("INVALID_DRAFT", "Unsupported draft resource")
-                target.write_bytes(data)
-            if (
-                len(chapters) + len(images) + len(stylesheets)
-                != connection.execute("SELECT count(*) FROM resources").fetchone()[0]
-            ):
-                raise EPUBError("INVALID_DRAFT", "Unassociated draft resources")
-            if not chapters:
-                raise EPUBError("INVALID_DRAFT", "Add a chapter before publication")
-            plan = CreateRequest(
-                operation="publication.create",
-                output=request.output,
-                identifier=book["identifier"],
-                layout=book["layout"],
-                title=metadata.title,
-                language=metadata.language,
-                creators=metadata.creators,
-                chapters=chapters,
-                images=images,
-                stylesheets=stylesheets,
-                cover=(
-                    CreateCover.model_validate_json(book["cover"])
-                    if book["cover"] is not None
+def snapshot_plan(
+    connection: sqlite3.Connection, book: sqlite3.Row, directory: Path, output: str
+) -> CreateRequest:
+    check_limits(connection)
+    if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
+    metadata = metadata_for(connection)
+    chapters = []
+    images = []
+    stylesheets = []
+    fonts = []
+    for row in connection.execute(
+        "SELECT chapters.*, data, sha256, media_type FROM chapters "
+        "JOIN resources ON resource=path ORDER BY position, id"
+    ):
+        filename = row["resource"].rsplit("/", 1)[-1]
+        if (
+            row["resource"] != "EPUB/text/" + filename
+            or row["media_type"] != "application/xhtml+xml"
+        ):
+            raise EPUBError("INVALID_DRAFT", "Invalid chapter resource path")
+        target = directory / f"chapter-{len(chapters)}"
+        data = row["data"]
+        if checksum(data) != row["sha256"]:
+            raise EPUBError("INVALID_DRAFT", "Chapter digest mismatch")
+        target.write_bytes(data)
+        chapters.append(
+            CreateChapter(
+                title=row["title"],
+                source=str(target),
+                sha256=row["sha256"],
+                format="xhtml",
+                filename=filename,
+                nav_depth=row["nav_depth"],
+                viewport=(
+                    Viewport.model_validate_json(row["viewport"])
+                    if row["viewport"] is not None
                     else None
                 ),
             )
+        )
+    for index, row in enumerate(
+        connection.execute(
+            "SELECT * FROM resources WHERE media_type != 'application/xhtml+xml' "
+            "ORDER BY path"
+        )
+    ):
+        target = directory / f"asset-{index}"
+        data = row["data"]
+        if checksum(data) != row["sha256"]:
+            raise EPUBError("INVALID_DRAFT", "Asset digest mismatch")
+        filename = row["path"].rsplit("/", 1)[-1]
+        fields = {
+            "source": str(target),
+            "sha256": row["sha256"],
+            "filename": filename,
+        }
+        if row["media_type"] == "text/css" and row["path"] == (
+            "EPUB/styles/" + filename
+        ):
+            stylesheets.append(CreateStylesheet.model_validate(fields))
+        elif row["path"] == "EPUB/images/" + filename and (
+            IMAGE_TYPES.get(Path(filename).suffix) == row["media_type"]
+        ):
+            images.append(CreateImage.model_validate(fields))
+        elif row["path"] == "EPUB/fonts/" + filename:
+            from epubkit.tools.fonts import FONT_FORMAT_MEDIA
+
+            if FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) != row["media_type"]:
+                raise EPUBError("INVALID_DRAFT", "Font media type differs")
+            fonts.append(CreateFont.model_validate({**fields, "license_confirmed": True}))
+        else:
+            raise EPUBError("INVALID_DRAFT", "Unsupported draft resource")
+        target.write_bytes(data)
+    if (
+        len(chapters) + len(images) + len(stylesheets) + len(fonts)
+        != connection.execute("SELECT count(*) FROM resources").fetchone()[0]
+    ):
+        raise EPUBError("INVALID_DRAFT", "Unassociated draft resources")
+    if not chapters:
+        raise EPUBError("INVALID_DRAFT", "Add a chapter before publication")
+    return CreateRequest(
+        operation="publication.create",
+        output=output,
+        identifier=book["identifier"],
+        layout=book["layout"],
+        title=metadata.title,
+        language=metadata.language,
+        creators=metadata.creators,
+        metadata=metadata.extra,
+        fonts=fonts,
+        chapters=chapters,
+        images=images,
+        stylesheets=stylesheets,
+        cover=(
+            CreateCover.model_validate_json(book["cover"])
+            if book["cover"] is not None
+            else None
+        ),
+    )
+
+
+def query_draft_references(
+    connection: sqlite3.Connection, request: DraftQuery, book: sqlite3.Row
+) -> dict[str, object]:
+    from epubkit.book.package import Package
+    from epubkit.tools.resources import query_references
+
+    if connection.execute("SELECT count(*) FROM chapters").fetchone()[0] == 0:
+        return {
+            "revision": book["revision"],
+            "references": [],
+            "issues": ["No chapters"],
+        }
+    with TemporaryDirectory(prefix="epubkit-draft-scan-") as temp:
+        candidate = Path(temp) / "snapshot.epub"
+        plan = snapshot_plan(connection, book, Path(temp), str(candidate))
+        build_publication(plan, candidate)
+        with ZipFile(candidate) as archive:
+            result = query_references(
+                Package(archive),
+                QueryRequest(
+                    source=request.source,
+                    kind="references",
+                    resource=request.resource,
+                    offset=request.offset,
+                    limit=request.limit,
+                ),
+            )
+    return {"revision": book["revision"], **result.model_dump(exclude_defaults=True)}
+
+
+def publish_draft(request: DraftPublish) -> EditResult:
+    with TemporaryDirectory(prefix="epubkit-draft-publish-") as temp:
+        with workspace(request.source) as connection:
+            book = book_for(connection)
+            require_revision(book, request.expected_revision)
+            plan = snapshot_plan(connection, book, Path(temp), request.output)
         return create(plan)
 
 

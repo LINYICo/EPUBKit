@@ -673,6 +673,13 @@ def require_embedding(font: Any) -> None:
     font.ensureDecompiled()
 
 
+def verify_embedding_font(data: bytes, format: str) -> None:
+    with open_font(data) as font:
+        require_embedding(font)
+        if font_format(font) != format:
+            raise EPUBError("MEDIA_TYPE_MISMATCH", "Font format differs from extension")
+
+
 def replace_font(
     package: Package, operation: FontReplace, overlay: dict[str, bytes]
 ) -> Change | None:

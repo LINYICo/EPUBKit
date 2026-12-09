@@ -14,6 +14,7 @@ from epubkit.draft import (
     DraftEdit,
     DraftMetadata,
     DraftMetadataSet,
+    DraftOperation,
     DraftPublish,
     DraftQuery,
     DraftReorder,
@@ -283,7 +284,7 @@ def test_native_draft_edits(tmp_path: Path) -> None:
         {"stylesheet_sha256": rules["stylesheet_sha256"]}
     ).stylesheet_sha256
     assert checksum is not None
-    operations = [
+    operations: list[DraftOperation] = [
         TextReplace(
             operation="content.replace_text",
             target=match.target,
