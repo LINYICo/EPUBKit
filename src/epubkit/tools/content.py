@@ -673,7 +673,9 @@ def move_between(
         raise EPUBError("INVALID_NODE", "Invalid transfer position")
     moved_nodes = set(node.iter())
     if any(not eligible(child) for child in moved_nodes):
-        raise EPUBError("UNSUPPORTED_TARGET", "Moved subtree contains unsupported markup")
+        raise EPUBError(
+            "UNSUPPORTED_TARGET", "Moved subtree contains unsupported markup"
+        )
     moved = anchor_ids(node)
     known = anchor_ids(first.getroot())
     dest_ids = anchor_ids(second.getroot())
@@ -699,7 +701,8 @@ def move_between(
             if attribute == "css.id-selector":
                 if unquote(fragment, errors="strict") in moved:
                     raise EPUBError(
-                        "UNSUPPORTED_TARGET", "Moved anchor has an embedded CSS selector"
+                        "UNSUPPORTED_TARGET",
+                        "Moved anchor has an embedded CSS selector",
                     )
                 return href
             value = fragment_id(fragment, known)

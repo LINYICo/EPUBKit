@@ -17,8 +17,10 @@ from epubkit.models import (
     CreateRequest,
     EditRequest,
     EPUBError,
+    NodeMoveBetween,
     QueryRequest,
     ResourceRemove,
+    ResourceRename,
 )
 from epubkit.tools.publication import create
 from epubkit.tools.resources import ReferenceScan
@@ -630,4 +632,131 @@ def test_split_cross_boundary_idref_rejected(
     with pytest.raises(EPUBError) as error:
         execute(request)
     assert error.value.code == "INCOMPLETE_REFERENCES"
+    assert not output.exists() and path_digest(source) == original
+
+
+def node_move_fixture(tmp_path: Path, conflict: str = "") -> Path:
+    book = publication(tmp_path)
+    source = tmp_path / "linked-nodes.epub"
+    with ZipFile(book) as archive:
+        first = archive.read(FIRST).replace(
+            b"<p>First</p>",
+            b'<p id="start">First <a href="#art">Art</a></p>',
+        )
+        first = first.replace(
+            b"<p><img",
+            b'<p id="art" aria-describedby="caption" '
+            b'style="background-image: url(../images/art.png)">'
+            b'<a href="#start">Back</a><a href="#caption">Local</a>'
+            b'<span id="caption">Caption</span><img',
+        )
+        second = archive.read(SECOND).replace(
+            b"<p>Second</p>",
+            b'<p>Second <a href="first.xhtml#art">Art</a></p>',
+        )
+        if conflict == "id":
+            second = second.replace(b"<p>Second", b'<p id="art">Second')
+        if conflict == "idref":
+            first = first.replace(
+                b'<p id="start">', b'<p id="start" aria-describedby="caption">'
+            )
+        nav = archive.read("EPUB/nav.xhtml").replace(
+            b">First</a></li>",
+            b'>First</a><ol><li><a href="text/first.xhtml#art">Art</a></li></ol></li>',
+        )
+        write_candidate(
+            archive, source, {FIRST: first, SECOND: second, "EPUB/nav.xhtml": nav}
+        )
+    return source
+
+
+def node_move_request(source: Path, output: Path, destination: str) -> EditRequest:
+    def target(resource: str, path: list[int]) -> str:
+        return query_book(
+            QueryRequest(source=str(source), kind="nodes", resource=resource, path=path)
+        ).nodes[0].sha256
+
+    return EditRequest(
+        source=str(source),
+        output=str(output),
+        source_sha256=path_digest(source),
+        operations=[
+            NodeMoveBetween(
+                operation="content.node_move_between",
+                resource=FIRST,
+                path=[2, 2],
+                expected_sha256=target(FIRST, [2, 2]),
+                destination=destination,
+                parent_path=[2],
+                parent_sha256=target(destination, [2]),
+                position=1,
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize("cross_directory", [False, True])
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_node_move_between(tmp_path: Path, cross_directory: bool) -> None:
+    source = node_move_fixture(tmp_path)
+    destination = SECOND
+    if cross_directory:
+        relocated = tmp_path / "relocated.epub"
+        destination = "EPUB/parts/deep/second.xhtml"
+        refs = query_book(
+            QueryRequest(source=str(source), kind="references", resource=SECOND)
+        )
+        execute(
+            EditRequest(
+                source=str(source),
+                output=str(relocated),
+                source_sha256=path_digest(source),
+                operations=[
+                    ResourceRename(
+                        operation="resource.rename",
+                        resource=SECOND,
+                        expected_sha256=resource_digest(source, SECOND),
+                        destination=destination,
+                        expected_references=len(refs.references),
+                    )
+                ],
+            )
+        )
+        source = relocated
+    original = path_digest(source)
+    output = tmp_path / "moved.epub"
+    result = execute(node_move_request(source, output, destination))
+    assert result.validated and path_digest(source) == original
+    with ZipFile(output) as archive:
+        first = archive.read(FIRST)
+        second = archive.read(destination)
+        incoming = b"../parts/deep/second.xhtml" if cross_directory else b"second.xhtml"
+        back = b"../../text/first.xhtml" if cross_directory else b"first.xhtml"
+        asset = b"../../images/art.png" if cross_directory else b"../images/art.png"
+        assert b'id="art"' not in first
+        assert b'href="' + incoming + b'#art"' in first
+        assert b'id="art"' in second
+        assert b'href="' + back + b'#start"' in second
+        assert b'href="#caption"' in second
+        assert b'aria-describedby="caption"' in second
+        assert b'src="' + asset + b'"' in second
+        assert asset in second
+        assert b"second.xhtml#art" in archive.read("EPUB/nav.xhtml")
+
+
+@pytest.mark.parametrize("conflict", ["id", "idref"])
+def test_node_move_between_rejects_conflicts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, conflict: str
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    source = node_move_fixture(tmp_path, conflict)
+    original = path_digest(source)
+    output = tmp_path / "rejected.epub"
+    with pytest.raises(EPUBError) as error:
+        execute(node_move_request(source, output, SECOND))
+    assert error.value.code == (
+        "DUPLICATE_ID" if conflict == "id" else "INCOMPLETE_REFERENCES"
+    )
     assert not output.exists() and path_digest(source) == original
