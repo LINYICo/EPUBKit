@@ -146,11 +146,7 @@ def transform_image(
     ]
     if len(items) != 1 or items[0].media_type not in MEDIA_TYPES.values():
         raise EPUBError("INVALID_TARGET", "Expected one declared raster image")
-    if any(
-        name.casefold() == operation.destination.casefold()
-        for name in package.archive.NameToInfo
-    ):
-        raise EPUBError("OUTPUT_CONFLICT", "Destination must be a new resource")
+    package.require_available_resource_path(operation.destination)
     extensions = {"png": {".png"}, "jpeg": {".jpg", ".jpeg"}, "webp": {".webp"}}
     if Path(operation.destination).suffix.lower() not in extensions[operation.format]:
         raise EPUBError("INVALID_TARGET", "Destination extension differs from format")

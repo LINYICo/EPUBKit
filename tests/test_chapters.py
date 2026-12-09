@@ -258,7 +258,7 @@ def test_chapter_collision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     book = publication(tmp_path)
     request = insertion(book, tmp_path)
     request.operations[0] = request.operations[0].model_copy(update={"resource": FIRST})
-    with pytest.raises(EPUBError, match="Chapter path conflicts"):
+    with pytest.raises(EPUBError, match="Destination conflicts"):
         execute(request)
     assert not Path(request.output).exists()
 

@@ -304,3 +304,41 @@ def test_reject_unknown_operation() -> None:
                 }
             )
         )
+
+
+@pytest.mark.parametrize("field", ["title", "language"])
+@pytest.mark.parametrize("add", [False, True])
+def test_required_metadata_cannot_be_blank(
+    publication: Path, tmp_path: Path, field: str, add: bool
+) -> None:
+    original = path_digest(publication)
+    output = tmp_path / "blank.epub"
+    operation = (
+        MetadataAdd.model_validate(
+            {
+                "operation": "metadata.add",
+                "field": field,
+                "expected_count": 1,
+                "value": " ",
+            }
+        )
+        if add
+        else MetadataReplace.model_validate(
+            {
+                "field": field,
+                "expected": "Old" if field == "title" else "en",
+                "value": " ",
+            }
+        )
+    )
+    with pytest.raises(EPUBError) as error:
+        execute(
+            EditRequest(
+                source=str(publication),
+                output=str(output),
+                source_sha256=original,
+                operations=[operation],
+            )
+        )
+    assert error.value.code == "INVALID_METADATA"
+    assert not output.exists() and path_digest(publication) == original

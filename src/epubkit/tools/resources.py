@@ -897,15 +897,8 @@ def rename_resource(
             "INVALID_TARGET",
             "Destination must preserve the resource extension and avoid reserved paths",
         )
-    if destination != source and any(
-        name.rstrip("/") == destination
-        or name.startswith(destination + "/")
-        or (not name.endswith("/") and destination.startswith(name + "/"))
-        for name in package.archive.NameToInfo
-    ):
-        raise EPUBError(
-            "OUTPUT_CONFLICT", "Destination conflicts with an archive member"
-        )
+    if destination != source:
+        package.require_available_resource_path(destination, replacing=source)
     scan = ReferenceScan(package, operation, reject_external=True)
     scan.run()
     if scan.issues:

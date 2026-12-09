@@ -711,3 +711,45 @@ def test_invalid_fragment_blocks_relocation(
         execute(plan(source, output))
     assert error.value.code == "INCOMPLETE_REFERENCES"
     assert not output.exists() and path_digest(source) == original
+
+
+@pytest.mark.parametrize(
+    "existing",
+    ["OPS/ART/NEW.PNG", "OPS/Art/New.png/child", "OPS/ART"],
+)
+def test_rename_rejects_casefold_path_collision(
+    book: Path, tmp_path: Path, existing: str
+) -> None:
+    source = tmp_path / "collision.epub"
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {}, additions={existing: b"conflict"})
+    original = path_digest(source)
+    output = tmp_path / "renamed.epub"
+    request = plan(source, output)
+    request.operations[0] = request.operations[0].model_copy(
+        update={"destination": "OPS/Art/new.png"}
+    )
+    with pytest.raises(EPUBError) as error:
+        execute(request)
+    assert error.value.code == "OUTPUT_CONFLICT"
+    assert not output.exists() and path_digest(source) == original
+
+
+def test_rename_allows_case_only_change(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    original = path_digest(book)
+    output = tmp_path / "renamed.epub"
+    request = plan(book, output)
+    destination = "OPS/Images/OLD.png"
+    request.operations[0] = request.operations[0].model_copy(
+        update={"destination": destination}
+    )
+    assert execute(request).validated
+    with ZipFile(book) as before, ZipFile(output) as after:
+        assert IMAGE not in after.namelist()
+        assert before.read(IMAGE) == after.read(destination)
+    assert path_digest(book) == original

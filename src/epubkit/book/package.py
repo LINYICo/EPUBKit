@@ -174,6 +174,25 @@ class Package:
             raise EPUBError("INVALID_MANIFEST", "Invalid or missing manifest resource")
         return resource
 
+    def require_available_resource_path(
+        self, resource: str, *, replacing: str | None = None
+    ) -> None:
+        candidate = resource.casefold()
+        for name in self.archive.NameToInfo:
+            existing = name.casefold()
+            if name == replacing and existing == candidate:
+                continue
+            if (
+                existing.rstrip("/") == candidate
+                or existing.startswith(candidate + "/")
+                or (
+                    not existing.endswith("/") and candidate.startswith(existing + "/")
+                )
+            ):
+                raise EPUBError(
+                    "OUTPUT_CONFLICT", "Destination conflicts with an archive member"
+                )
+
     def add_manifest_resource(
         self, resource: str, identifier: str, media_type: str
     ) -> None:
@@ -186,15 +205,7 @@ class Package:
             or any(ord(char) < 32 or ord(char) == 127 for char in resource)
         ):
             raise EPUBError("INVALID_TARGET", "Invalid new resource path")
-        if any(
-            name.rstrip("/") == resource
-            or name.startswith(resource + "/")
-            or (not name.endswith("/") and resource.startswith(name + "/"))
-            for name in self.archive.NameToInfo
-        ):
-            raise EPUBError(
-                "OUTPUT_CONFLICT", "New resource path conflicts with archive"
-            )
+        self.require_available_resource_path(resource)
         root = self.tree.getroot()
         manifests = root.findall(OPF + "manifest")
         if len(manifests) != 1:
@@ -395,25 +406,33 @@ class Package:
             cover_issue=cover_issue,
         )
 
-    def replace(self, operation: MetadataReplace) -> Change | None:
+    def metadata_target(self, field: str, expected: str) -> Any:
         nodes = [
             node
-            for node in self.metadata.findall(DC + operation.field)
-            if "".join(node.itertext()) == operation.expected
+            for node in self.metadata.findall(DC + field)
+            if "".join(node.itertext()) == expected
         ]
         if len(nodes) != 1 or len(nodes[0]):
             raise EPUBError(
                 "AMBIGUOUS_TARGET", "Expected exactly one plain-text metadata match"
             )
+        return nodes[0]
+
+    def replace(self, operation: MetadataReplace) -> Change | None:
+        node = self.metadata_target(operation.field, operation.expected)
+        if operation.field in {"title", "language"} and not operation.value.strip():
+            raise EPUBError("INVALID_METADATA", "Required metadata cannot be blank")
         if operation.value == operation.expected:
             return None
-        nodes[0].text = operation.value
+        node.text = operation.value
         self.dirty = True
         return Change(
             field=operation.field, before=operation.expected, after=operation.value
         )
 
     def add(self, operation: MetadataAdd) -> Change:
+        if operation.field in {"title", "language"} and not operation.value.strip():
+            raise EPUBError("INVALID_METADATA", "Required metadata cannot be blank")
         nodes = self.metadata.findall(DC + operation.field)
         if len(nodes) != operation.expected_count:
             raise EPUBError("STALE_TARGET", "Metadata count differs from expectation")
@@ -432,16 +451,7 @@ class Package:
         return Change(field=operation.field, before=None, after=operation.value)
 
     def remove(self, operation: MetadataRemove) -> Change:
-        nodes = [
-            node
-            for node in self.metadata.findall(DC + operation.field)
-            if "".join(node.itertext()) == operation.expected
-        ]
-        if len(nodes) != 1 or len(nodes[0]):
-            raise EPUBError(
-                "AMBIGUOUS_TARGET", "Expected exactly one plain-text metadata match"
-            )
-        node = nodes[0]
+        node = self.metadata_target(operation.field, operation.expected)
         if (
             node.get("id") is not None
             or node.get("{http://www.w3.org/XML/1998/namespace}id") is not None

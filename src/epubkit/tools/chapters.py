@@ -290,11 +290,7 @@ def add_chapter(
     check_references(package)
     if operation.position > len(spine) or not operation.resource.endswith(".xhtml"):
         raise EPUBError("INVALID_TARGET", "Invalid chapter position or extension")
-    if any(
-        name.casefold() == operation.resource.casefold()
-        for name in package.archive.NameToInfo
-    ):
-        raise EPUBError("OUTPUT_CONFLICT", "Chapter path conflicts with archive")
+    package.require_available_resource_path(operation.resource)
     if not operation.title.strip() or not operation.language.strip():
         raise EPUBError(
             "INVALID_METADATA", "Chapter title and language must not be blank"
@@ -665,11 +661,7 @@ def split_chapter(
             "Split requires a new XHTML path and a title; default mode uses the same directory",
         )
     check_name(operation.destination)
-    if any(
-        name.casefold() == operation.destination.casefold()
-        for name in package.archive.NameToInfo
-    ):
-        raise EPUBError("OUTPUT_CONFLICT", "Split destination conflicts with archive")
+    package.require_available_resource_path(operation.destination)
     body = tree.getroot().find(XHTML + "body")
     if operation.boundary >= len(body) or any(
         not isinstance(child.tag, str) or (child.tail or "").strip() for child in body

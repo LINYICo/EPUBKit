@@ -857,11 +857,7 @@ def convert_embedded_font(
         raise EPUBError("INVALID_TARGET", "Expected one declared font")
     if Path(operation.destination).suffix.lower() != "." + operation.format:
         raise EPUBError("INVALID_TARGET", "Destination extension differs from format")
-    if any(
-        name.casefold() == operation.destination.casefold()
-        for name in package.archive.NameToInfo
-    ):
-        raise EPUBError("OUTPUT_CONFLICT", "Destination must be a new resource")
+    package.require_available_resource_path(operation.destination)
     data = font_data(package, operation.resource)
     before = hashlib.sha256(data).hexdigest()
     if before != operation.expected_sha256:

@@ -90,11 +90,7 @@ def edit_asset(
             raise EPUBError(
                 "INVALID_TARGET", "Addition requires ID and media type only"
             )
-        if any(
-            name.casefold() == resource.casefold()
-            for name in package.archive.NameToInfo
-        ):
-            raise EPUBError("OUTPUT_CONFLICT", "Resource path conflicts with archive")
+        package.require_available_resource_path(resource)
         media_type = operation.media_type
         before = None
     else:
