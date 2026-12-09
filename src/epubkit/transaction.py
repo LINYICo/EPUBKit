@@ -30,6 +30,7 @@ from epubkit.models import (
     EditRequest,
     EditResult,
     EPUBError,
+    FontDeobfuscate,
     FontEmbed,
     FontReplace,
     FontSubset,
@@ -223,7 +224,9 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             container_issue = check_archive(archive, repairable=request.repair_mimetype)
             view = ArchiveView(archive)
             package = Package(view)
-            if package.protected:
+            if package.protected and not (
+                request.operations and isinstance(request.operations[0], FontDeobfuscate)
+            ):
                 raise EPUBError(
                     "PROTECTED_BOOK", "Signed or encrypted book is not editable yet"
                 )
@@ -266,7 +269,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 additions.clear()
                 deletions.clear()
 
-            for operation in request.operations:
+            for index, operation in enumerate(request.operations):
                 resource_operation = isinstance(
                     operation,
                     (
@@ -280,6 +283,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         ResourceRemove,
                         ResourceRename,
                         AnchorRename,
+                        FontDeobfuscate,
                         FontEmbed,
                         FontReplace,
                         FontSubset,
@@ -287,6 +291,16 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 )
                 if resource_operation:
                     flush()
+                if isinstance(operation, FontDeobfuscate):
+                    from epubkit.tools.fonts import remove_obfuscation
+
+                    if index != 0 or request.allow_existing_errors:
+                        raise EPUBError("PROTECTED_BOOK", "Obfuscation removal must be first and strictly validated")
+                    changes.extend(remove_obfuscation(package, operation, overlay, deletions))
+                    flush()
+                    package.protected = False
+                    structural = True
+                    continue
                 if isinstance(operation, MetadataAdd):
                     change = package.add(operation)
                 elif isinstance(operation, MetadataRemove):

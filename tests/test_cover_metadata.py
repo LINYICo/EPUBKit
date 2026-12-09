@@ -250,6 +250,7 @@ def test_cli_tools_contract() -> None:
         "content.anchor_rename",
         "style.replace",
         "font.subset",
+        "font.deobfuscate",
         "font.replace",
         "font.embed",
         "chapter.add",

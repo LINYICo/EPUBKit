@@ -155,6 +155,13 @@ class FontSubset(Contract):
     license_confirmed: Literal[True]
 
 
+class FontDeobfuscate(Contract):
+    operation: Literal["font.deobfuscate"]
+    encryption_sha256: SHA256
+    fonts: Annotated[dict[str, SHA256], Field(min_length=1, max_length=1000)]
+    license_confirmed: Literal[True]
+
+
 class FontReplace(Contract):
     operation: Literal["font.replace"]
     resource: str
@@ -327,6 +334,7 @@ Operation = (
     | AnchorRename
     | StyleReplace
     | FontSubset
+    | FontDeobfuscate
     | FontReplace
     | FontEmbed
     | ChapterAdd
@@ -460,6 +468,7 @@ class FontInfo(Contract):
     missing_characters: list[str] = Field(default_factory=list)
     covered_characters: int | None = None
     subset_supported: bool
+    obfuscation: Literal["idpf"] | None = None
 
 
 class NodeInfo(Contract):
@@ -498,6 +507,7 @@ class ResourceBytes(Contract):
 
 
 class QueryResult(Contract):
+    encryption_sha256: SHA256 | None = None
     source_sha256: str | None = None
     documents: list[DocumentInfo] = Field(default_factory=list)
     matches: list[TextMatch] = Field(default_factory=list)

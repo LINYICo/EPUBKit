@@ -57,3 +57,5 @@ No release tag has been created. Known limitations are documented in references/
 - Expanded resource relocation to declared static XML/CSS/font resources with outgoing URI rebasing, and added guarded XHTML anchor renaming with static fragment migration. Tests and full acceptance pending.
 
 - Added nested CSS rule and declaration editing, inline attribute editing, same-document node moves/copies and cover declaration management; new regression tests pending complete acceptance.
+
+- Added explicit IDPF font obfuscation inspection and license-bound removal; unknown encryption and signed books remain unsupported. New integration cases pending acceptance.

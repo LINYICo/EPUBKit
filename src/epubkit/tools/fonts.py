@@ -6,11 +6,12 @@ from pathlib import Path
 from typing import Any
 
 from epubkit.book.archive import read_input, read_xml
-from epubkit.book.package import FONT_MEDIA, Package
-from epubkit.book.paths import relative_href
+from epubkit.book.package import DC, FONT_MEDIA, OCF, Package, parse_xml
+from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
     EPUBError,
+    FontDeobfuscate,
     FontEmbed,
     FontInfo,
     FontReplace,
@@ -131,6 +132,111 @@ def inspect_font(
         raise EPUBError("INVALID_FONT", f"Cannot inspect font: {resource}") from exc
 
 
+ENCRYPTION = "META-INF/encryption.xml"
+ENC = "{http://www.w3.org/2001/04/xmlenc#}"
+IDPF = "http://www.idpf.org/2008/embedding"
+
+
+def obfuscation_entries(package: Package) -> tuple[str, set[str]]:
+    if "META-INF/signatures.xml" in package.archive.NameToInfo:
+        raise EPUBError("PROTECTED_BOOK", "Signed publications are not supported")
+    data = read_xml(package.archive, ENCRYPTION)
+    tree = parse_xml(data)
+    root = tree.getroot()
+    if root.tag != OCF + "encryption" or root.attrib or not len(root):
+        raise EPUBError("PROTECTED_BOOK", "Unknown encryption container")
+    declared = {
+        item.resource for item in package.resources()
+        if item.resource is not None and item.media_type in FONT_MEDIA
+    }
+    resources: set[str] = set()
+    if tree.xpath("//processing-instruction() | //comment()"):
+        raise EPUBError("PROTECTED_BOOK", "Encryption extensions require explicit analysis")
+    for entry in root:
+        if (
+            entry.tag != ENC + "EncryptedData" or entry.attrib or len(entry) != 2
+            or entry[0].tag != ENC + "EncryptionMethod"
+            or entry[1].tag != ENC + "CipherData"
+            or dict(entry[0].attrib) != {"Algorithm": IDPF} or len(entry[0])
+            or entry[1].attrib or len(entry[1]) != 1
+        ):
+            raise EPUBError("PROTECTED_BOOK", "Only standard IDPF font obfuscation is supported")
+        reference = entry[1][0]
+        if (
+            reference.tag != ENC + "CipherReference" or len(reference)
+            or set(reference.attrib) != {"URI"}
+        ):
+            raise EPUBError("PROTECTED_BOOK", "Unknown encryption reference")
+        resource = resolve_resource("container.xml", reference.get("URI"))
+        if resource not in declared or resource in resources:
+            raise EPUBError("PROTECTED_BOOK", "Obfuscation must target unique declared fonts")
+        resources.add(resource)
+    if any((node.text or "").strip() or (node.tail or "").strip() for node in tree.iter()):
+        raise EPUBError("PROTECTED_BOOK", "Unexpected encryption content")
+    return hashlib.sha256(data).hexdigest(), resources
+
+
+def idpf_key(package: Package) -> bytes:
+    identifier = package.tree.getroot().get("unique-identifier")
+    nodes = [
+        node for node in package.metadata.findall(DC + "identifier")
+        if node.get("id") == identifier and not len(node)
+    ]
+    if not identifier or len(nodes) != 1 or not nodes[0].text:
+        raise EPUBError("INVALID_METADATA", "Obfuscation requires one primary identifier")
+    value = nodes[0].text.translate(str.maketrans("", "", " \\t\\r\\n"))
+    if not value:
+        raise EPUBError("INVALID_METADATA", "Empty obfuscation identifier")
+    return hashlib.sha1(value.encode("utf-8"), usedforsecurity=False).digest()
+
+
+def transform_obfuscation(data: bytes, key: bytes) -> bytes:
+    boundary = min(1040, len(data))
+    return bytes(
+        value ^ key[index % len(key)] for index, value in enumerate(data[:boundary])
+    ) + data[boundary:]
+
+
+def remove_obfuscation(
+    package: Package, operation: FontDeobfuscate,
+    overlay: dict[str, bytes], deletions: set[str],
+) -> list[Change]:
+    if ENCRYPTION not in package.archive.NameToInfo:
+        raise EPUBError("STALE_TARGET", "Missing font obfuscation declaration")
+    checksum, resources = obfuscation_entries(package)
+    if checksum != operation.encryption_sha256 or resources != set(operation.fonts):
+        raise EPUBError("STALE_TARGET", "Obfuscation declaration or font set differs")
+    key = idpf_key(package)
+    changes = []
+    total = 0
+    for resource in sorted(resources):
+        original = font_data(package, resource)
+        if hashlib.sha256(original).hexdigest() != operation.fonts[resource]:
+            raise EPUBError("STALE_TARGET", "Obfuscated font digest differs")
+        decoded = transform_obfuscation(original, key)
+        try:
+            with open_font(decoded) as font:
+                require_embedding(font)
+                if "DSIG" in font:
+                    raise EPUBError("UNSUPPORTED_FONT", "Signed font is not supported")
+        except EPUBError:
+            raise
+        except Exception as exc:
+            raise EPUBError("INVALID_FONT", "Cannot verify decoded font") from exc
+        total += len(decoded)
+        if total > 128 * 1024**2:
+            raise EPUBError("RESOURCE_LIMIT", "Decoded fonts exceed transaction limit")
+        overlay[resource] = decoded
+        changes.append(Change(
+            field=operation.operation, before=operation.fonts[resource],
+            after=hashlib.sha256(decoded).hexdigest(), resource=resource,
+            before_bytes=len(original), after_bytes=len(decoded),
+        ))
+    deletions.add(ENCRYPTION)
+    changes.append(Change(field="font.obfuscation_manifest", before=checksum, after=None, resource=ENCRYPTION))
+    return changes
+
+
 def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
     items = [item for item in package.resources() if item.media_type in FONT_MEDIA]
     if request.resource is not None:
@@ -139,19 +245,31 @@ def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
     end = request.offset + request.limit
     result = QueryResult(next_offset=end if end < len(items) else None)
+    obfuscated: set[str] = set()
+    key = b""
+    if package.protected:
+        try:
+            result.encryption_sha256, obfuscated = obfuscation_entries(package)
+            key = idpf_key(package)
+        except (EPUBError, KeyError) as exc:
+            result.issues.append(str(exc))
+            return result
     for item in items[request.offset : end]:
         if item.resource is None:
             result.issues.append(f"{item.id}: {item.issue}")
             continue
         try:
-            result.fonts.append(
-                inspect_font(
-                    item.resource,
-                    item.media_type,
-                    font_data(package, item.resource),
-                    request.characters,
-                )
+            data = font_data(package, item.resource)
+            encoded = item.resource in obfuscated
+            row = inspect_font(
+                item.resource, item.media_type,
+                transform_obfuscation(data, key) if encoded else data,
+                request.characters,
             )
+            if encoded:
+                row.sha256 = hashlib.sha256(data).hexdigest()
+                row.obfuscation = "idpf"
+            result.fonts.append(row)
         except EPUBError as exc:
             result.issues.append(f"{item.resource}: {exc}")
     return result
