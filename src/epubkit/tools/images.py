@@ -138,14 +138,18 @@ def set_cover(package: Package, operation: CoverSet) -> Change | None:
     )
 
 
-
 def transform_image(
     package: Package, operation: ImageTransform, additions: dict[str, bytes]
 ) -> Change:
-    items = [item for item in package.resources() if item.resource == operation.resource]
+    items = [
+        item for item in package.resources() if item.resource == operation.resource
+    ]
     if len(items) != 1 or items[0].media_type not in MEDIA_TYPES.values():
         raise EPUBError("INVALID_TARGET", "Expected one declared raster image")
-    if any(name.casefold() == operation.destination.casefold() for name in package.archive.NameToInfo):
+    if any(
+        name.casefold() == operation.destination.casefold()
+        for name in package.archive.NameToInfo
+    ):
         raise EPUBError("OUTPUT_CONFLICT", "Destination must be a new resource")
     extensions = {"png": {".png"}, "jpeg": {".jpg", ".jpeg"}, "webp": {".webp"}}
     if Path(operation.destination).suffix.lower() not in extensions[operation.format]:
@@ -157,9 +161,16 @@ def transform_image(
     verify_image(data, items[0].media_type)
     if (operation.width is None) != (operation.height is None):
         raise EPUBError("INVALID_TARGET", "Specify both dimensions or neither")
-    lossy = operation.format == "jpeg" or operation.quality is not None or operation.width is not None
+    lossy = (
+        operation.format == "jpeg"
+        or operation.quality is not None
+        or operation.width is not None
+    )
     if lossy and not operation.allow_lossy:
-        raise EPUBError("LOSS_NOT_AUTHORIZED", "Resize or lossy encoding requires explicit permission")
+        raise EPUBError(
+            "LOSS_NOT_AUTHORIZED",
+            "Resize or lossy encoding requires explicit permission",
+        )
     if operation.format == "jpeg" and operation.quality is None:
         raise EPUBError("INVALID_TARGET", "JPEG encoding requires explicit quality")
     if operation.format == "png" and operation.quality is not None:
@@ -167,22 +178,39 @@ def transform_image(
     losses = []
     try:
         with Image.open(BytesIO(data)) as source:
-            if source.mode not in {"RGB", "RGBA", "L"} or source.width * source.height > 10000000:
-                raise EPUBError("UNSUPPORTED_IMAGE", "Transform requires simple raster mode and at most ten million pixels")
-            metadata = set(source.info) - {"jfif", "jfif_version", "jfif_unit", "jfif_density"}
+            if (
+                source.mode not in {"RGB", "RGBA", "L"}
+                or source.width * source.height > 10000000
+            ):
+                raise EPUBError(
+                    "UNSUPPORTED_IMAGE",
+                    "Transform requires simple raster mode and at most ten million pixels",
+                )
+            metadata = {str(key) for key in source.info}
             if metadata:
                 if not operation.allow_metadata_loss:
-                    raise EPUBError("LOSS_NOT_AUTHORIZED", "Image metadata loss requires explicit permission")
-                losses.append("Ancillary metadata may be removed: " + ", ".join(sorted(metadata)))
+                    raise EPUBError(
+                        "LOSS_NOT_AUTHORIZED",
+                        "Image metadata loss requires explicit permission",
+                    )
+                losses.append(
+                    "Ancillary metadata may be removed: " + ", ".join(sorted(metadata))
+                )
             if operation.format == "jpeg" and source.mode == "RGBA":
-                raise EPUBError("UNSUPPORTED_IMAGE", "JPEG requires an explicitly flattened image")
+                raise EPUBError(
+                    "UNSUPPORTED_IMAGE", "JPEG requires an explicitly flattened image"
+                )
             source.load()
             image = source.copy()
             image.info.clear()
             if operation.width is not None and operation.height is not None:
                 if operation.width * operation.height > 10000000:
-                    raise EPUBError("RESOURCE_LIMIT", "Transformed image exceeds pixel limit")
-                image = image.resize((operation.width, operation.height), Image.Resampling.LANCZOS)
+                    raise EPUBError(
+                        "RESOURCE_LIMIT", "Transformed image exceeds pixel limit"
+                    )
+                image = image.resize(
+                    (operation.width, operation.height), Image.Resampling.LANCZOS
+                )
                 losses.append("Raster dimensions explicitly changed")
             buffer = BytesIO()
             if operation.format == "png":
@@ -200,14 +228,30 @@ def transform_image(
             verify_image(result, media)
             if not lossy:
                 with Image.open(BytesIO(result)) as decoded:
-                    if decoded.size != source.size or ImageChops.difference(decoded.convert("RGBA"), source.convert("RGBA")).convert("RGB").getbbox() is not None or decoded.convert("RGBA").getchannel("A").tobytes() != source.convert("RGBA").getchannel("A").tobytes():
-                        raise EPUBError("INVALID_IMAGE", "Lossless transform changed decoded pixels")
+                    if (
+                        decoded.size != source.size
+                        or ImageChops.difference(
+                            decoded.convert("RGBA"), source.convert("RGBA")
+                        )
+                        .convert("RGB")
+                        .getbbox()
+                        is not None
+                        or decoded.convert("RGBA").getchannel("A").tobytes()
+                        != source.convert("RGBA").getchannel("A").tobytes()
+                    ):
+                        raise EPUBError(
+                            "INVALID_IMAGE", "Lossless transform changed decoded pixels"
+                        )
     except (OSError, ValueError, UnidentifiedImageError) as exc:
         raise EPUBError("INVALID_IMAGE", "Image transform failed") from exc
     package.add_manifest_resource(operation.destination, operation.id, media)
     additions[operation.destination] = result
     return Change(
-        field=operation.operation, resource=operation.destination, before=before,
-        after=hashlib.sha256(result).hexdigest(), before_bytes=len(data), after_bytes=len(result),
+        field=operation.operation,
+        resource=operation.destination,
+        before=before,
+        after=hashlib.sha256(result).hexdigest(),
+        before_bytes=len(data),
+        after_bytes=len(result),
         losses=losses,
     )

@@ -107,11 +107,12 @@ def edit_asset(
         matches = [item for item in package.resources() if item.resource == resource]
         if len(matches) != 1 or (
             matches[0].media_type not in ASSET_EXTENSIONS
-            and not (operation.operation == "resource.remove" and matches[0].media_type in FONT_MEDIA)
-        ):
-            raise EPUBError(
-                "INVALID_TARGET", "Expected one supported declared asset"
+            and not (
+                operation.operation == "resource.remove"
+                and matches[0].media_type in FONT_MEDIA
             )
+        ):
+            raise EPUBError("INVALID_TARGET", "Expected one supported declared asset")
         item = matches[0]
         media_type = item.media_type
         node = package.manifest_items()[item.id]

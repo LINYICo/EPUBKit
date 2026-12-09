@@ -179,14 +179,18 @@ def export(request: ExportRequest) -> ExportResult:
                             else:
                                 if index:
                                     target.write(b",")
-                                target.write(json.dumps(
-                                    {
-                                        "resource": resource,
-                                        "text": plain_text(tree),
-                                        "xhtml": etree.tostring(tree, encoding="unicode"),
-                                    },
-                                    ensure_ascii=False,
-                                ).encode("utf-8"))
+                                target.write(
+                                    json.dumps(
+                                        {
+                                            "resource": resource,
+                                            "text": plain_text(tree),
+                                            "xhtml": etree.tostring(
+                                                tree, encoding="unicode"
+                                            ),
+                                        },
+                                        ensure_ascii=False,
+                                    ).encode("utf-8")
+                                )
                         if target.tell() > MAX_EXPORT_BYTES:
                             raise EPUBError(
                                 "RESOURCE_LIMIT", "Export exceeds byte limit"
@@ -194,7 +198,9 @@ def export(request: ExportRequest) -> ExportResult:
                     if request.format == "json":
                         target.write(b"]}")
                         if target.tell() > MAX_EXPORT_BYTES:
-                            raise EPUBError("RESOURCE_LIMIT", "JSON export exceeds byte limit")
+                            raise EPUBError(
+                                "RESOURCE_LIMIT", "JSON export exceeds byte limit"
+                            )
                     target.flush()
                     os.fsync(target.fileno())
         if path_digest(source) != request.source_sha256:

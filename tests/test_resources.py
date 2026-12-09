@@ -332,13 +332,23 @@ def test_transform_image(book: Path, tmp_path: Path) -> None:
     with ZipFile(book) as archive:
         original = archive.read(IMAGE)
     operation = ImageTransform(
-        operation="image.transform", resource=IMAGE,
+        operation="image.transform",
+        resource=IMAGE,
         expected_sha256=sha256(original).hexdigest(),
-        destination="OPS/Images/converted.jpg", id="converted",
-        format="jpeg", quality=90, allow_lossy=True, width=20, height=30,
+        destination="OPS/Images/converted.jpg",
+        id="converted",
+        format="jpeg",
+        quality=90,
+        allow_lossy=True,
+        width=20,
+        height=30,
     )
-    request = EditRequest(source=str(book), output=str(tmp_path / "converted.epub"),
-                          source_sha256=path_digest(book), operations=[operation])
+    request = EditRequest(
+        source=str(book),
+        output=str(tmp_path / "converted.epub"),
+        source_sha256=path_digest(book),
+        operations=[operation],
+    )
     result = execute(request)
     assert result.validated and result.changes[0].losses
     with ZipFile(request.output) as archive:
