@@ -233,7 +233,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 
 ## 验收基线
 
-- e7085ce：Linux [48262386609](https://github.com/LINYICo/EPUBKit/actions/runs/48262386609) 313 项完整回归、200 项专项回归通过；macOS 及最新真实书籍任务另行确认。
+- e7085ce：Linux [48262386609](https://github.com/LINYICo/EPUBKit/actions/runs/48262386609) 313 项完整回归、200 项专项回归通过；macOS [48262386726](https://github.com/LINYICo/EPUBKit/actions/runs/48262386726) 313 项通过；[公开样本](https://github.com/LINYICo/EPUBKit/actions/runs/48262386597) 五本原书哈希不变，显式 screen 场景仍为两本无覆盖问题、三本各一项。
 
 - 5346ea1：Linux [48260159397](https://github.com/LINYICo/EPUBKit/actions/runs/48260159397) 288 项完整回归、175 项专项回归通过；macOS [48260159231](https://github.com/LINYICo/EPUBKit/actions/runs/48260159231) 成功；[真实书籍](https://github.com/LINYICo/EPUBKit/actions/runs/48260159211) 五本原书不变，显式 screen 场景两本无覆盖问题、三本各一项。
 

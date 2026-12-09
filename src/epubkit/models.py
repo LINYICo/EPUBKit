@@ -642,6 +642,7 @@ class StyleDependency(Contract):
     documents: list[str] = Field(default_factory=list)
     match_count: int
     examples: list[SelectorMatch] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
 
 
 class TextMatch(Contract):

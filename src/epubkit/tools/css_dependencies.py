@@ -142,6 +142,7 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
                 next_offset=request.offset + request.limit,
             )
         complete = False
+        rule_issues: list[str] = []
         compiled: list[Any] = []
         if valid and len(label) <= 1000:
             compiled, complete = compile_static(rule.prelude, namespaces)
@@ -156,8 +157,11 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
                         complete = False
                 except selectors.SelectorError, RecursionError:
                     complete = False
+        if not complete:
+            rule_issues.append("Unsupported, dynamic or pseudo-element selector")
         if any(condition.startswith("@scope") for condition in conditions):
             complete = False
+            rule_issues.append("Scope condition is not evaluated")
         count = 0
         examples = []
         for document, root in roots if compiled else []:
@@ -202,6 +206,7 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
                 documents=documents,
                 match_count=count,
                 examples=examples,
+                issues=rule_issues,
             )
         )
     return QueryResult(style_dependencies=rows, issues=issues[:100])

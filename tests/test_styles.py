@@ -1024,6 +1024,8 @@ def test_style_dependencies(book: Path, tmp_path: Path) -> None:
     assert rows[0].match_count == 2
     assert rows[0].examples[0].path == [2, 2]
     assert rows[4].conditions == ["@media print"]
+    assert rows[2].issues and rows[3].issues
+    assert not rows[0].issues
     assert query_book(request.model_copy(update={"limit": 1})).next_offset == 1
     page = query_book(request.model_copy(update={"offset": 1, "limit": 1}))
     assert page.style_dependencies == rows[1:2]
