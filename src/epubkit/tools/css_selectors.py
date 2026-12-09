@@ -1,7 +1,7 @@
 from importlib import import_module
 from typing import Any
 
-from epubkit.tools.styles import css, selectors
+from epubkit.tools.styles import selectors
 
 nth: Any = import_module("tinycss2.nth")
 

@@ -542,14 +542,18 @@ def cascade_with_css(book: Path, tmp_path: Path, sheet: bytes) -> QueryRequest:
     ("sheet", "expected", "status"),
     [
         (
-            b'@namespace h "http://www.w3.org/1999/xhtml";'
-            b"h|p:nth-child(2):not(.other) { color: red; }",
+            (
+                b'@namespace h "http://www.w3.org/1999/xhtml";'
+                b"h|p:nth-child(2):not(.other) { color: red; }"
+            ),
             "red",
             "authored_candidate",
         ),
         (
-            b'@namespace "http://www.w3.org/2000/svg";'
-            b"p { color: red; } *|p:where(.lead) { color: blue; }",
+            (
+                b'@namespace "http://www.w3.org/2000/svg";'
+                b"p { color: red; } *|p:where(.lead) { color: blue; }"
+            ),
             "blue",
             "authored_candidate",
         ),
@@ -621,24 +625,30 @@ def test_cascade_media_context(
     ("sheet", "expected", "layer"),
     [
         (
-            b"@layer base, theme;"
-            b"@layer theme { p { color: blue; } }"
-            b"@layer base { #a { color: red; } }",
+            (
+                b"@layer base, theme;"
+                b"@layer theme { p { color: blue; } }"
+                b"@layer base { #a { color: red; } }"
+            ),
             "blue",
             "theme",
         ),
         (
-            b"@layer base, theme;"
-            b"@layer theme { #a { color: blue !important; } }"
-            b"@layer base { p { color: red !important; } }"
-            b"#a { color: green !important; }",
+            (
+                b"@layer base, theme;"
+                b"@layer theme { #a { color: blue !important; } }"
+                b"@layer base { p { color: red !important; } }"
+                b"#a { color: green !important; }"
+            ),
             "red",
             "base",
         ),
         (
-            b"@layer base, theme;"
-            b"@layer theme { #a { color: blue; } }"
-            b"p { color: green; }",
+            (
+                b"@layer base, theme;"
+                b"@layer theme { #a { color: blue; } }"
+                b"p { color: green; }"
+            ),
             "green",
             None,
         ),
@@ -695,8 +705,10 @@ def test_cascade_nested_layer_is_partial(book: Path, tmp_path: Path) -> None:
             "red",
         ),
         (
-            b"@media print, screen and (prefers-color-scheme: dark) "
-            b"{ p { color: red; } }",
+            (
+                b"@media print, screen and (prefers-color-scheme: dark) "
+                b"{ p { color: red; } }"
+            ),
             MediaContext(media_type="screen", color_scheme="dark"),
             "red",
         ),
