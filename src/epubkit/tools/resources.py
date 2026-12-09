@@ -140,10 +140,15 @@ class ReferenceScan:
         reject_external: bool = False,
         count_targets: set[str] | None = None,
         anchor: AnchorRename | None = None,
+        external_selectors: dict[str, str] | None = None,
+        relocate: Callable[[str, str, str, str, str | None], str] | None = None,
     ):
         self.package = package
         self.rename = rename
         self.anchor = anchor
+        self.external_selectors = external_selectors or {}
+        self.relocate = relocate
+        self.stylesheet_links: dict[str, list[str]] = {}
         self.anchor_found = False
         self.request = request
         self.collect_text = collect_text
@@ -161,7 +166,15 @@ class ReferenceScan:
         if message not in self.issues and len(self.issues) < MAX_ISSUES:
             self.issues.append(message)
 
-    def uri(self, source: str, attribute: str, href: str) -> str:
+    def uri(
+        self,
+        source: str,
+        attribute: str,
+        href: str,
+        *,
+        selector_owner: str | None = None,
+        stylesheet_link: bool = False,
+    ) -> str:
         target = None
         fragment = None
         status: Literal["local", "external", "missing", "unsupported"] = "unsupported"
@@ -198,7 +211,9 @@ class ReferenceScan:
                 if parsed.query:
                     raise ValueError("Unsupported local URI query")
                 target = (
-                    resolve_resource(source, parsed.path) if parsed.path else source
+                    resolve_resource(source, parsed.path)
+                    if parsed.path
+                    else selector_owner or source
                 )
                 status = (
                     "local"
@@ -214,6 +229,8 @@ class ReferenceScan:
             self.issue(source, f"Unsupported URI in {attribute}")
         if target is not None and target in self.counts and status == "local":
             self.counts[target] += 1
+            if stylesheet_link and fragment is None:
+                self.stylesheet_links.setdefault(target, []).append(source)
         self.scanned_count += 1
         if self.scanned_count > MAX_REFERENCES:
             raise EPUBError("RESOURCE_LIMIT", "Reference count exceeds limit")
@@ -251,6 +268,18 @@ class ReferenceScan:
                 return (
                     href.rsplit("#", 1)[0] + "#" + quote(self.anchor.value, safe="-._~")
                 )
+        if (
+            self.anchor is not None
+            and attribute == "css.url"
+            and target == source
+            and source != self.anchor.resource
+            and fragment is not None
+            and source.lower().endswith(".css")
+            and unquote(fragment) in {self.anchor.expected_id, self.anchor.value}
+        ):
+            self.issue(source, "External CSS fragment has uncertain document scope")
+        if self.relocate is not None and status == "local" and target is not None:
+            return self.relocate(source, attribute, href, target, fragment)
         if self.rename is not None and status == "local" and target is not None:
             moving_target = target == self.rename.resource
             moving_source = source == self.rename.resource
@@ -298,10 +327,13 @@ class ReferenceScan:
             if kind == "hash":
                 if local_selector and token.is_identifier:
                     href = "#" + quote(token.value, safe="-._~")
-                    new = self.uri(source, "css.id-selector", href)
+                    owner = self.external_selectors.get(source, source)
+                    new = self.uri(
+                        source, "css.id-selector", href, selector_owner=owner
+                    )
                     if (
                         self.anchor is not None
-                        and source == self.anchor.resource
+                        and owner == self.anchor.resource
                         and self.anchor.expected_id != self.anchor.value
                         and token.value == self.anchor.value
                     ):
@@ -489,7 +521,9 @@ class ReferenceScan:
 
     def stylesheet(self, source: str, data: bytes) -> None:
         rules, encoding = css.parse_stylesheet_bytes(data)
-        if self.stylesheet_rules(source, rules):
+        if self.stylesheet_rules(
+            source, rules, local_selectors=source in self.external_selectors
+        ):
             if encoding.name != "utf-8":
                 self.issue(source, "Only UTF-8 stylesheets can be rewritten")
                 return
@@ -596,7 +630,17 @@ class ReferenceScan:
                         else:
                             if parsed.scheme or parsed.netloc:
                                 self.issue(source, "External stylesheet")
-                    new = self.uri(source, attribute, value)
+                    new = self.uri(
+                        source,
+                        attribute,
+                        value,
+                        stylesheet_link=(
+                            namespace == XHTML
+                            and name == "link"
+                            and attribute == "href"
+                            and node.get("rel", "").lower().split() == ["stylesheet"]
+                        ),
+                    )
                 elif (
                     namespace in {XHTML, SVG} and attribute in ARIA_IDREF_ATTRIBUTES
                 ) or (namespace == XHTML and attribute in XHTML_IDREF_ATTRIBUTES):
@@ -670,8 +714,37 @@ class ReferenceScan:
                 self.issue(info.filename, "Unscanned archive member")
 
 
+def exclusive_stylesheets(package: Package, owner: str | None) -> dict[str, str]:
+    if owner is None or owner not in {
+        document.resource for document in package.documents()
+    }:
+        return {}
+    targets = {
+        item.resource
+        for item in package.resources()
+        if item.resource is not None and item.media_type == "text/css"
+    }
+    if not targets:
+        return {}
+    inventory = ReferenceScan(package, count_targets=targets)
+    inventory.run()
+    if inventory.issues:
+        return {}
+    return {
+        target: owner
+        for target, links in inventory.stylesheet_links.items()
+        if links
+        and set(links) == {owner}
+        and inventory.counts[target] == len(links) + 1
+    }
+
+
 def query_references(package: Package, request: QueryRequest) -> QueryResult:
-    scan = ReferenceScan(package, request=request)
+    scan = ReferenceScan(
+        package,
+        request=request,
+        external_selectors=exclusive_stylesheets(package, request.resource),
+    )
     scan.run()
     end = request.offset + request.limit
     return QueryResult(
@@ -845,7 +918,12 @@ def rename_anchor(
         )
     if member_digest(package.archive, operation.resource) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Anchor resource digest differs")
-    scan = ReferenceScan(package, anchor=operation, reject_external=True)
+    scan = ReferenceScan(
+        package,
+        anchor=operation,
+        reject_external=True,
+        external_selectors=exclusive_stylesheets(package, operation.resource),
+    )
     scan.run()
     if scan.issues or not scan.anchor_found:
         raise EPUBError(

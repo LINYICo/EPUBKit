@@ -445,6 +445,10 @@ def test_shared_css_anchor_rejected(book: Path, tmp_path: Path) -> None:
             {
                 chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">'),
                 "OPS/Styles/main.css": CSS.encode() + b"\n#old { color: red; }",
+                "OPS/nav.xhtml": archive.read("OPS/nav.xhtml").replace(
+                    b"</head>",
+                    b'<link rel="stylesheet" href="Styles/main.css"/></head>',
+                ),
             },
         )
     with ZipFile(source) as archive:
@@ -539,3 +543,50 @@ def test_anchor_nested_local_selector(book: Path, tmp_path: Path) -> None:
     assert result.validated and path_digest(source) == original
     with ZipFile(output) as archive:
         assert b"@media screen { #new { color: red; } }" in archive.read(chapter)
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_exclusive_external_css_anchor(book: Path, tmp_path: Path) -> None:
+    source, output = tmp_path / "exclusive.epub", tmp_path / "updated.epub"
+    chapter = "OPS/Text/chapter.xhtml"
+    stylesheet = "OPS/Styles/main.css"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {
+                chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">'),
+                stylesheet: CSS.encode() + b"\n@media screen { #old { color: red; } }",
+            },
+        )
+    original = path_digest(source)
+    with ZipFile(source) as archive:
+        sha = member_digest(archive, chapter)
+    refs = query_book(
+        QueryRequest(source=str(source), kind="references", resource=chapter)
+    )
+    matching = [ref for ref in refs.references if ref.fragment == "old"]
+    assert len(matching) == 1
+    assert matching[0].source == stylesheet
+    assert matching[0].attribute == "css.id-selector"
+    result = execute(
+        EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                AnchorRename(
+                    operation="content.anchor_rename",
+                    resource=chapter,
+                    expected_sha256=sha,
+                    expected_id="old",
+                    value="new",
+                    expected_references=1,
+                )
+            ],
+        )
+    )
+    assert result.validated and path_digest(source) == original
+    with ZipFile(output) as archive:
+        assert b'id="new"' in archive.read(chapter)
+        assert b"@media screen { #new { color: red; } }" in archive.read(stylesheet)
