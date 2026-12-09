@@ -150,7 +150,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] Inline Style 独立声明 CRUD 及 External/Embedded/Inline CSS 统一样式清单。
 - [x] 12 项受限属性的静态作者样式层叠候选及继承查询。
 - [ ] P1：静态伪类、命名空间及显式媒体环境分析已提交，待回归。
-- [ ] P1：层叠层、简写/变量及选择器依赖分析；不开发浏览器排版引擎。
+- [ ] P1：顶层命名 Cascade Layers 及普通/important 优先级已提交，待回归；嵌套、匿名及 import layer 仍待完善。
+- [ ] P1：简写/变量及选择器依赖分析；不开发浏览器排版引擎。
 - [x] 普通非 URI 属性选择器的静态引用覆盖改善；不确定属性仍拒绝。
 - [ ] P1：动态 CSS 及复杂 URL 表达式的安全诊断。
 

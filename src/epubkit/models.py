@@ -550,6 +550,7 @@ class CascadeCandidate(Contract):
     specificity: tuple[int, int, int, int]
     source_order: int
     inheritance_depth: int
+    layer: str | None = None
 
 
 class CascadeInfo(Contract):
@@ -558,6 +559,7 @@ class CascadeInfo(Contract):
     status: Literal["authored_candidate", "partial", "unspecified"]
     winner: CascadeCandidate | None = None
     media_context: MediaContext | None = None
+    layer_order: list[str] = Field(default_factory=list)
 
 
 class SelectorMatch(Contract):

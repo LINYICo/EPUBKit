@@ -611,3 +611,72 @@ def test_cascade_media_context(
             "@media screen and (min-width: 600px)"
         ]
         assert len(result.cascade.winner.declaration.rule_path) == 2
+
+
+@pytest.mark.parametrize(
+    ("sheet", "expected", "layer"),
+    [
+        (
+            b"@layer base, theme;"
+            b"@layer theme { p { color: blue; } }"
+            b"@layer base { #a { color: red; } }",
+            "blue",
+            "theme",
+        ),
+        (
+            b"@layer base, theme;"
+            b"@layer theme { #a { color: blue !important; } }"
+            b"@layer base { p { color: red !important; } }"
+            b"#a { color: green !important; }",
+            "red",
+            "base",
+        ),
+        (
+            b"@layer base, theme;"
+            b"@layer theme { #a { color: blue; } }"
+            b"p { color: green; }",
+            "green",
+            None,
+        ),
+    ],
+)
+def test_cascade_layer_order(
+    book: Path, tmp_path: Path, sheet: bytes, expected: str, layer: str | None
+) -> None:
+    result = query_book(cascade_with_css(book, tmp_path, sheet))
+    assert result.cascade is not None
+    assert result.cascade.status == "authored_candidate"
+    assert result.cascade.layer_order == ["base", "theme"]
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.value == expected
+    assert result.cascade.winner.layer == layer
+
+
+def test_cascade_important_inline_over_layer(book: Path, tmp_path: Path) -> None:
+    request = cascade_with_css(
+        book, tmp_path, b"@layer base { #a { color: red !important; } }"
+    )
+    source = tmp_path / "inline-layer.epub"
+    with ZipFile(request.source) as archive:
+        chapter = archive.read(CHAPTER).replace(
+            b'id="a" class="lead"',
+            b'id="a" class="lead" style="color: blue !important"',
+        )
+        write_candidate(archive, source, {CHAPTER: chapter})
+    result = query_book(request.model_copy(update={"source": str(source)}))
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.origin == "inline"
+    assert result.cascade.winner.declaration.value == "blue"
+
+
+def test_cascade_nested_layer_is_partial(book: Path, tmp_path: Path) -> None:
+    result = query_book(
+        cascade_with_css(
+            book,
+            tmp_path,
+            b"p { color: black; } @layer outer { @layer inner { p { color: red; } } }",
+        )
+    )
+    assert result.cascade is not None and result.cascade.status == "partial"
+    assert any("Nested cascade layer" in issue for issue in result.issues)

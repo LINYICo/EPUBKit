@@ -9,7 +9,13 @@ from zipfile import BadZipFile, ZipFile
 
 from epubkit.book.archive import check_archive, path_digest
 from epubkit.engine import inspect_book, query_book
-from epubkit.models import EditRequest, EPUBError, MetadataReplace, QueryRequest
+from epubkit.models import (
+    EditRequest,
+    EPUBError,
+    MediaContext,
+    MetadataReplace,
+    QueryRequest,
+)
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -107,6 +113,27 @@ def profile(book: Path) -> dict[str, object]:
                 "status": analysis.cascade.status if analysis.cascade else None,
                 "coverage_issues": len(analysis.issues),
                 "issue_examples": analysis.issues[:5],
+            }
+            context = MediaContext(
+                media_type="screen", width_px=800, height_px=1200, color_scheme="light"
+            )
+            scenario = query_book(
+                QueryRequest(
+                    source=str(book),
+                    repairable=True,
+                    kind="style_cascade",
+                    resource=resource,
+                    path=[2],
+                    style_property="font-family",
+                    media_context=context,
+                )
+            )
+            metrics["style_cascade_screen"] = {
+                "ok": True,
+                "context": context.model_dump(),
+                "status": scenario.cascade.status if scenario.cascade else None,
+                "coverage_issues": len(scenario.issues),
+                "issue_examples": scenario.issues[:5],
             }
     except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
         metrics["style_cascade"] = failure(exc)

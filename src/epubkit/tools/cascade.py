@@ -28,6 +28,7 @@ from epubkit.tools.css_selectors import (
     css_uri,
     meaningful,
     namespace_bindings,
+    selector_branches,
 )
 from epubkit.tools.styles import (
     css,
@@ -92,6 +93,7 @@ class CascadeScan:
         self.total_bytes = 0
         self.rule_count = 0
         self.match_checks = 0
+        self.layers: dict[str, int] = {}
 
     def issue(self, resource: str, message: str) -> None:
         value = f"{resource}: {message}"
@@ -140,6 +142,7 @@ class CascadeScan:
         self,
         rows: list[StyleInventoryEntry],
         matches: list[tuple[int, tuple[int, int, int, int]]],
+        layer: str | None = None,
     ) -> None:
         for row in rows:
             self.source_order += 1
@@ -165,6 +168,7 @@ class CascadeScan:
                         specificity=specificity,
                         source_order=self.source_order,
                         inheritance_depth=depth,
+                        layer=layer,
                     )
                 )
                 if len(self.candidates) > 100_000:
@@ -190,6 +194,25 @@ class CascadeScan:
             stack=(*stack, resource),
         )
 
+    def register_layers(self, tokens: list[Any]) -> list[str] | None:
+        names = []
+        for branch in selector_branches(tokens):
+            parts = meaningful(branch)
+            if (
+                len(parts) != 1
+                or parts[0].type != "ident"
+                or parts[0].lower_value
+                in {"initial", "inherit", "unset", "revert", "revert-layer", "default"}
+            ):
+                return None
+            names.append(parts[0].value)
+        for name in names:
+            if name not in self.layers:
+                self.layers[name] = len(self.layers)
+                if len(self.layers) > 10_000:
+                    raise EPUBError("RESOURCE_LIMIT", "Cascade layer limit exceeded")
+        return names
+
     def rules(
         self,
         rules: list[Any],
@@ -202,6 +225,7 @@ class CascadeScan:
         namespaces: dict[str | None, str] | None = None,
         prefix: tuple[int, ...] = (),
         conditions: tuple[str, ...] = (),
+        layer: str | None = None,
     ) -> None:
         if len(prefix) > 32:
             raise EPUBError("RESOURCE_LIMIT", "Cascade nesting exceeds limit")
@@ -223,6 +247,32 @@ class CascadeScan:
                     continue
                 if name == "namespace" and not prefix:
                     continue
+                if name == "layer":
+                    if prefix or layer is not None:
+                        self.issue(resource, "Nested cascade layer is unsupported")
+                        continue
+                    branches = selector_branches(rule.prelude)
+                    if rule.content is not None and len(branches) != 1:
+                        self.issue(resource, "Invalid cascade layer block")
+                        continue
+                    names = self.register_layers(rule.prelude)
+                    if names is None:
+                        self.issue(resource, "Anonymous or complex cascade layer")
+                        continue
+                    if rule.content is not None:
+                        self.rules(
+                            css.parse_rule_list(rule.content),
+                            resource=resource,
+                            origin=origin,
+                            checksum=checksum,
+                            path=path,
+                            stack=stack,
+                            namespaces=namespaces,
+                            prefix=address,
+                            conditions=(*conditions, "@layer " + names[0]),
+                            layer=names[0],
+                        )
+                    continue
                 if name == "media" and rule.content is not None:
                     condition = css.serialize(rule.prelude).strip()
                     active = (
@@ -243,6 +293,7 @@ class CascadeScan:
                             namespaces=namespaces,
                             prefix=address,
                             conditions=(*conditions, "@media " + condition),
+                            layer=layer,
                         )
                     continue
                 if name == "import" and rule.content is None and not prefix:
@@ -295,7 +346,7 @@ class CascadeScan:
             )
             for row in rows:
                 row.conditions = list(conditions)
-            self.add(rows, matches)
+            self.add(rows, matches, layer)
 
     def run(self) -> None:
         if self.tree.xpath("//processing-instruction()"):
@@ -368,12 +419,20 @@ class CascadeScan:
                 )
                 self.add(rows, [(depth, (1, 0, 0, 0))])
 
+    def layer_priority(self, row: CascadeCandidate) -> int:
+        if row.layer is None:
+            return -1 if row.declaration.important else len(self.layers)
+        index = self.layers[row.layer]
+        return len(self.layers) - index if row.declaration.important else index
+
     def ranked(self) -> list[CascadeCandidate]:
         return sorted(
             self.candidates,
             key=lambda row: (
                 -row.inheritance_depth,
                 row.declaration.important,
+                row.specificity[0],
+                self.layer_priority(row),
                 row.specificity,
                 row.source_order,
             ),
@@ -438,6 +497,7 @@ def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
             ),
             winner=winner,
             media_context=request.media_context,
+            layer_order=list(scan.layers),
         ),
         cascade_candidates=ranked[request.offset : end],
         next_offset=end if end < len(ranked) else None,
