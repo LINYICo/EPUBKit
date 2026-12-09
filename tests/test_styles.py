@@ -300,7 +300,9 @@ def test_style_inventory(book: Path, tmp_path: Path) -> None:
     assert [row.property for row in inline] == ["color", "font-size"]
     assert all(row.path == [2, 2] for row in inline)
     assert any(row.conditions == ["@media print"] for row in result.style_inventory)
-    first = query_book(QueryRequest(source=str(source), kind="style_inventory", limit=1))
+    first = query_book(
+        QueryRequest(source=str(source), kind="style_inventory", limit=1)
+    )
     assert first.next_offset == 1
     second = query_book(
         QueryRequest(source=str(source), kind="style_inventory", offset=1, limit=1)
@@ -463,3 +465,60 @@ def test_static_cascade_reports_conditions(book: Path, tmp_path: Path) -> None:
     assert any("@media" in issue for issue in result.issues)
     assert result.cascade.winner is not None
     assert result.cascade.winner.declaration.value == "purple"
+
+
+def test_cascade_import_order_and_pagination(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "imported.epub"
+    imported = "OPS/imported.css"
+    with ZipFile(book) as archive:
+        opf = archive.read("OPS/book.opf").replace(
+            b"</manifest>",
+            b'<item id="imported" href="imported.css" media-type="text/css"/>'
+            b"</manifest>",
+        )
+        write_candidate(
+            archive,
+            source,
+            {
+                "OPS/book.opf": opf,
+                RESOURCE: b'@import "imported.css"; p.lead { color: blue; }',
+            },
+            additions={imported: b"p.lead { color: red; }"},
+        )
+    request = QueryRequest(
+        source=str(source),
+        kind="style_cascade",
+        resource=CHAPTER,
+        path=[2, 2],
+        style_property="color",
+        limit=1,
+    )
+    first = query_book(request)
+    second = query_book(request.model_copy(update={"offset": 1}))
+    assert first.cascade is not None and first.cascade.status == "authored_candidate"
+    assert first.cascade.winner is not None
+    assert first.cascade.winner.declaration.value == "blue"
+    assert first.cascade == second.cascade
+    assert first.next_offset == 1 and second.next_offset is None
+    assert second.cascade_candidates[0].declaration.resource == imported
+
+
+def test_cascade_shorthand_is_partial(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "shorthand.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {RESOURCE: b"p.lead { font-size: 2em; font: 1em serif; }"},
+        )
+    result = query_book(
+        QueryRequest(
+            source=str(source),
+            kind="style_cascade",
+            resource=CHAPTER,
+            path=[2, 2],
+            style_property="font-size",
+        )
+    )
+    assert result.cascade is not None and result.cascade.status == "partial"
+    assert any("Shorthand font" in issue for issue in result.issues)

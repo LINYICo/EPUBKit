@@ -55,7 +55,7 @@ def profile(book: Path) -> dict[str, object]:
     report["titles"] = inspection.metadata.get("title", [])
     metrics: dict[str, object] = {}
     report["metrics"] = metrics
-    for kind in ("inspect", "content", "navigation", "references"):
+    for kind in ("inspect", "content", "navigation", "references", "style_inventory"):
         times = []
         issues: list[str] = []
         try:
@@ -83,6 +83,33 @@ def profile(book: Path) -> dict[str, object]:
             }
         except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
             metrics[kind] = failure(exc)
+    try:
+        documents = query_book(
+            QueryRequest(source=str(book), repairable=True, limit=1)
+        ).documents
+        if documents:
+            resource = documents[0].resource
+            start = perf_counter()
+            analysis = query_book(
+                QueryRequest(
+                    source=str(book),
+                    repairable=True,
+                    kind="style_cascade",
+                    resource=resource,
+                    path=[2],
+                    style_property="font-family",
+                )
+            )
+            metrics["style_cascade"] = {
+                "ok": True,
+                "seconds": perf_counter() - start,
+                "resource": resource,
+                "status": analysis.cascade.status if analysis.cascade else None,
+                "coverage_issues": len(analysis.issues),
+                "issue_examples": analysis.issues[:5],
+            }
+    except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
+        metrics["style_cascade"] = failure(exc)
     if not inspection.protected and (
         inspection.version == "2.0" or inspection.container_issue is not None
     ):

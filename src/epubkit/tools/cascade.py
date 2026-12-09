@@ -41,7 +41,13 @@ INHERITED = {
     "word-spacing",
 }
 SUPPORTED = INHERITED | {"background-color", "display"}
-FONT_PROPERTIES = {"font-family", "font-size", "font-style", "font-weight", "line-height"}
+FONT_PROPERTIES = {
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "line-height",
+}
 
 
 class CascadeScan:
@@ -50,6 +56,8 @@ class CascadeScan:
         self.resource = resource
         self.prop = prop
         self.tree = read_document(package, resource)
+        if sum(1 for _ in self.tree.iter()) > 100_000:
+            raise EPUBError("RESOURCE_LIMIT", "Cascade document element limit exceeded")
         node = locate_element(self.tree, path)
         if not eligible(node):
             raise EPUBError("INVALID_TARGET", "Expected an editable XHTML body node")
@@ -67,6 +75,7 @@ class CascadeScan:
         self.source_order = 0
         self.total_bytes = 0
         self.rule_count = 0
+        self.match_checks = 0
 
     def issue(self, resource: str, message: str) -> None:
         value = f"{resource}: {message}"
@@ -78,8 +87,8 @@ class CascadeScan:
             parsed = urlsplit(href)
             if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
                 raise ValueError("Unsupported stylesheet URI")
-            path = resolve_resource(source, parsed.path)
-        except (EPUBError, ValueError):
+            path = resolve_resource(source, href)
+        except EPUBError, ValueError:
             self.issue(source, "Unsupported stylesheet URI")
             return None
         if path not in self.paths:
@@ -143,7 +152,9 @@ class CascadeScan:
                     )
                 )
                 if len(self.candidates) > 100_000:
-                    raise EPUBError("RESOURCE_LIMIT", "Cascade candidate limit exceeded")
+                    raise EPUBError(
+                        "RESOURCE_LIMIT", "Cascade candidate limit exceeded"
+                    )
 
     def external(self, resource: str, stack: tuple[str, ...]) -> None:
         if resource in stack or len(stack) >= 32:
@@ -225,14 +236,22 @@ class CascadeScan:
                 self.issue(resource, "Unsupported stylesheet rule")
                 continue
             selector = css.serialize(rule.prelude).strip()
+            if len(selector) > 1000:
+                self.issue(resource, "Selector exceeds analysis length limit")
+                continue
             if ":" in selector:
                 self.issue(resource, "Pseudo-class or pseudo-element requires analysis")
                 continue
             try:
                 compiled = selectors.compile_selector_list(selector)
-            except selectors.SelectorError:
+            except selectors.SelectorError, RecursionError:
                 self.issue(resource, "Unsupported selector")
                 continue
+            self.match_checks += len(compiled) * len(self.chain)
+            if self.match_checks > 100_000:
+                raise EPUBError(
+                    "RESOURCE_LIMIT", "Cascade selector match limit exceeded"
+                )
             matches = []
             for depth, element in enumerate(self.chain):
                 matched = [
@@ -256,6 +275,8 @@ class CascadeScan:
             self.add(rows, matches)
 
     def run(self) -> None:
+        if self.tree.xpath("//processing-instruction()"):
+            self.issue(self.resource, "XML processing instructions are not analyzed")
         if any(
             node.get("{http://www.w3.org/XML/1998/namespace}base") is not None
             or node.tag == XHTML + "base"
@@ -272,10 +293,13 @@ class CascadeScan:
             ):
                 self.issue(self.resource, "Scripted document may change styles")
             if node.tag not in {XHTML + "link", XHTML + "style"}:
+                if node.tag.rsplit("}", 1)[-1] == "style":
+                    self.issue(self.resource, "Foreign namespace stylesheet")
                 continue
-            if node.tag == XHTML + "link" and "stylesheet" not in node.get(
-                "rel", ""
-            ).lower().split():
+            if (
+                node.tag == XHTML + "link"
+                and "stylesheet" not in node.get("rel", "").lower().split()
+            ):
                 continue
             if (
                 node.get("media", "").strip().lower() not in {"", "all"}

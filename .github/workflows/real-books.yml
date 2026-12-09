@@ -8,6 +8,9 @@ on:
       - src/epubkit/tools/upgrade.py
       - src/epubkit/tools/resources.py
       - src/epubkit/tools/chapters.py
+      - src/epubkit/tools/styles.py
+      - src/epubkit/tools/cascade.py
+      - tests/test_styles.py
       - tests/test_chapters.py
       - .github/workflows/real-books.yml
   workflow_dispatch:
