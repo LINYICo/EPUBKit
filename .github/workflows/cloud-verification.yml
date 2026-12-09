@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/cloud-verification.yml
       - src/epubkit/tools/metadata.py
+      - src/epubkit/transaction.py
   workflow_dispatch:
 
 permissions:

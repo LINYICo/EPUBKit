@@ -65,7 +65,15 @@ MAX_ISSUES = 200
 
 
 SAFE_SELECTOR_ATTRIBUTES = {
-    "class", "lang", "dir", "role", "type", "rel", "media", "title", "alt",
+    "class",
+    "lang",
+    "dir",
+    "role",
+    "type",
+    "rel",
+    "media",
+    "title",
+    "alt",
 }
 
 
@@ -274,7 +282,9 @@ class ReferenceScan:
                         self.css_tokens(source, token.arguments, depth + 1) or changed
                     )
             elif kind in {"[] block", "{} block", "() block"}:
-                if kind == "[] block" and not independent_attribute_selector(token.content):
+                if kind == "[] block" and not independent_attribute_selector(
+                    token.content
+                ):
                     self.issue(
                         source, "CSS attribute selector may depend on resource URI"
                     )

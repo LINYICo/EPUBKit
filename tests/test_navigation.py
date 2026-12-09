@@ -266,24 +266,43 @@ def test_shared_nav_and_content_tree(
         )
 
 
-def test_navigation_sections(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+def test_navigation_sections(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     entries = query_book(
         QueryRequest(source=str(book), kind="navigation", navigation_section="all")
     ).navigation
-    assert [entry.section for entry in entries] == ["toc", "toc", "toc", "landmarks", "page-list"]
+    assert [entry.section for entry in entries] == [
+        "toc",
+        "toc",
+        "toc",
+        "landmarks",
+        "page-list",
+    ]
     output = tmp_path / "sections.epub"
     result = execute(
         EditRequest(
-            source=str(book), output=str(output), source_sha256=path_digest(book),
+            source=str(book),
+            output=str(output),
+            source_sha256=path_digest(book),
             operations=[rename(entries[3], "Start"), rename(entries[4], "i")],
         )
     )
     assert result.validated
     for section, label in [("landmarks", "Start"), ("page-list", "i")]:
-        request = QueryRequest.model_validate({
-            "source": str(output), "kind": "navigation", "navigation_section": section,
-        })
+        request = QueryRequest.model_validate(
+            {
+                "source": str(output),
+                "kind": "navigation",
+                "navigation_section": section,
+            }
+        )
         rows = query_book(request).navigation
         assert len(rows) == 1 and rows[0].label == label
-    assert len(query_book(QueryRequest(source=str(output), kind="navigation")).navigation) == 3
+    assert (
+        len(query_book(QueryRequest(source=str(output), kind="navigation")).navigation)
+        == 3
+    )

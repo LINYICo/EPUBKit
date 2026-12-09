@@ -61,10 +61,13 @@ def query_book(request: QueryRequest) -> QueryResult:
                 )
             if request.path is not None and request.kind not in {"nodes", "metadata"}:
                 raise EPUBError(
-                    "INVALID_QUERY", "Path is only supported by node and metadata queries"
+                    "INVALID_QUERY",
+                    "Path is only supported by node and metadata queries",
                 )
             if request.navigation_section != "toc" and request.kind != "navigation":
-                raise EPUBError("INVALID_QUERY", "Navigation section requires navigation query")
+                raise EPUBError(
+                    "INVALID_QUERY", "Navigation section requires navigation query"
+                )
             if request.characters is not None and request.kind != "fonts":
                 raise EPUBError(
                     "INVALID_QUERY", "Characters are only supported by font queries"
@@ -166,7 +169,9 @@ def query_book(request: QueryRequest) -> QueryResult:
                     skipped = 0
                     more = False
                     for resource, format in navs.items():
-                        for entry, _ in entries(edits, resource, format, request.navigation_section):
+                        for entry, _ in entries(
+                            edits, resource, format, request.navigation_section
+                        ):
                             if skipped < request.offset:
                                 skipped += 1
                                 continue

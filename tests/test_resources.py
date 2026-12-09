@@ -205,9 +205,16 @@ def test_stale_image_digest(book: Path, tmp_path: Path) -> None:
     assert not output.exists()
 
 
-@pytest.mark.parametrize("selector", ['p[class~="chapter"]', 'p[lang|="en"]', ':not([dir])', '[title="Book" i]'])
-def test_independent_css_attribute_selector(book: Path, tmp_path: Path, selector: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+@pytest.mark.parametrize(
+    "selector",
+    ['p[class~="chapter"]', 'p[lang|="en"]', ":not([dir])", '[title="Book" i]'],
+)
+def test_independent_css_attribute_selector(
+    book: Path, tmp_path: Path, selector: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     with ZipFile(book) as source:
         entries = [(info, source.read(info)) for info in source.infolist()]
     extra = (selector + " { color: black; }").encode()
@@ -221,8 +228,10 @@ def test_independent_css_attribute_selector(book: Path, tmp_path: Path, selector
     assert_move(book, tmp_path / "renamed.epub")
 
 
-@pytest.mark.parametrize("selector", ['img[src$=".png"]', '[*|href]', '[data-image]'])
-def test_uri_dependent_selector_blocks_rename(book: Path, tmp_path: Path, selector: str) -> None:
+@pytest.mark.parametrize("selector", ['img[src$=".png"]', "[*|href]", "[data-image]"])
+def test_uri_dependent_selector_blocks_rename(
+    book: Path, tmp_path: Path, selector: str
+) -> None:
     with ZipFile(book) as source:
         entries = [(info, source.read(info)) for info in source.infolist()]
     with ZipFile(book, "w") as target:

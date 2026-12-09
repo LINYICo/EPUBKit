@@ -120,7 +120,9 @@ def test_disable_container_repair(tmp_path: Path) -> None:
 
 
 def metadata_nodes(source: Path) -> list[NodeInfo]:
-    return query_book(QueryRequest(source=str(source), kind="metadata", limit=100)).nodes
+    return query_book(
+        QueryRequest(source=str(source), kind="metadata", limit=100)
+    ).nodes
 
 
 def apply_metadata(
@@ -144,7 +146,11 @@ def exercise_metadata(tmp_path: Path) -> None:
     execute(upgrade_request(source, modern))
     original = path_digest(modern)
     entries = metadata_nodes(modern)
-    creator = next(node for node in entries if node.tag == "{http://purl.org/dc/elements/1.1/}creator")
+    creator = next(
+        node
+        for node in entries
+        if node.tag == "{http://purl.org/dc/elements/1.1/}creator"
+    )
     assert creator.markup is not None
     creator_id = etree.fromstring(creator.markup.encode()).get("id")
     assert creator_id
@@ -152,52 +158,71 @@ def exercise_metadata(tmp_path: Path) -> None:
     opf = "http://www.idpf.org/2007/opf"
     markup = f'<meta xmlns="{opf}" property="role" refines="#{creator_id}" scheme="marc:relators">edt</meta>'
     added = apply_metadata(
-        modern, tmp_path / "added.epub",
+        modern,
+        tmp_path / "added.epub",
         MetadataNodeEdit(
-            operation="metadata.node_add", path=parent.path, expected_sha256=parent.sha256,
-            position=parent.children, markup=markup,
+            operation="metadata.node_add",
+            path=parent.path,
+            expected_sha256=parent.sha256,
+            position=parent.children,
+            markup=markup,
         ),
     )
     target = next(
-        node for node in metadata_nodes(added)
+        node
+        for node in metadata_nodes(added)
         if node.tag == f"{{{opf}}}meta" and node.markup and ">edt</" in node.markup
     )
     replaced = apply_metadata(
-        added, tmp_path / "replaced.epub",
+        added,
+        tmp_path / "replaced.epub",
         MetadataNodeEdit(
-            operation="metadata.node_replace", path=target.path, expected_sha256=target.sha256,
+            operation="metadata.node_replace",
+            path=target.path,
+            expected_sha256=target.sha256,
             markup=markup.replace(">edt<", ">trl<"),
         ),
     )
     target = next(
-        node for node in metadata_nodes(replaced)
+        node
+        for node in metadata_nodes(replaced)
         if node.tag == f"{{{opf}}}meta" and node.markup and ">trl</" in node.markup
     )
     removed = apply_metadata(
-        replaced, tmp_path / "removed.epub",
+        replaced,
+        tmp_path / "removed.epub",
         MetadataNodeEdit(
-            operation="metadata.node_remove", path=target.path, expected_sha256=target.sha256,
+            operation="metadata.node_remove",
+            path=target.path,
+            expected_sha256=target.sha256,
         ),
     )
     new_uid = "urn:uuid:94acc236-0c16-4635-8a01-8864b16187d7"
     final = apply_metadata(
-        removed, tmp_path / "identifier.epub",
+        removed,
+        tmp_path / "identifier.epub",
         IdentifierReplace(
-            operation="metadata.identifier_replace", id="uid",
-            expected="urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13", value=new_uid,
+            operation="metadata.identifier_replace",
+            id="uid",
+            expected="urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13",
+            value=new_uid,
         ),
     )
     assert inspect_book(final).metadata["identifier"] == [new_uid]
     assert path_digest(modern) == original
     with ZipFile(modern) as before, ZipFile(final) as after:
         assert before.read("OPS/chapter.xhtml") == after.read("OPS/chapter.xhtml")
-        assert before.read("OPS/epubkit-nav.xhtml") == after.read("OPS/epubkit-nav.xhtml")
+        assert before.read("OPS/epubkit-nav.xhtml") == after.read(
+            "OPS/epubkit-nav.xhtml"
+        )
         assert new_uid.encode() in after.read("OPS/toc.ncx")
         assert b">trl</" not in after.read("OPS/book.opf")
 
 
 def test_metadata_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     exercise_metadata(tmp_path)
 
 
@@ -206,14 +231,20 @@ def test_metadata_edits_with_epubcheck(tmp_path: Path) -> None:
     exercise_metadata(tmp_path)
 
 
-def test_metadata_stale_and_missing_refinement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+def test_metadata_stale_and_missing_refinement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     source, modern = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(source)
     execute(upgrade_request(source, modern))
     parent = metadata_nodes(modern)[0]
     operation = MetadataNodeEdit(
-        operation="metadata.node_add", path=parent.path, expected_sha256=parent.sha256,
+        operation="metadata.node_add",
+        path=parent.path,
+        expected_sha256=parent.sha256,
         position=parent.children,
         markup='<meta xmlns="http://www.idpf.org/2007/opf" property="file-as" refines="#missing">Author</meta>',
     )
@@ -221,5 +252,7 @@ def test_metadata_stale_and_missing_refinement(tmp_path: Path, monkeypatch: pyte
     with pytest.raises(EPUBError, match="Refines"):
         apply_metadata(modern, output, operation)
     with pytest.raises(EPUBError, match="digest differs"):
-        apply_metadata(modern, output, operation.model_copy(update={"expected_sha256": "0" * 64}))
+        apply_metadata(
+            modern, output, operation.model_copy(update={"expected_sha256": "0" * 64})
+        )
     assert not output.exists()

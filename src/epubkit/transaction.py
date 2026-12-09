@@ -294,6 +294,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
 
                     if content is None:
                         content = ContentEdits(package)
+                    assert content is not None
                     change = replace_identifier(content, operation)
                 elif isinstance(operation, CoverReplace):
                     from epubkit.tools.images import replace_cover

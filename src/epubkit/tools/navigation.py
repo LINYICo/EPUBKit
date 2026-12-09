@@ -52,7 +52,9 @@ def read_navigation(edits: ContentEdits, resource: str, format: NavFormat) -> An
     return edits.trees[resource]
 
 
-def nav_nodes(tree: Any, section: NavSection = "toc") -> Iterator[tuple[Any, str | None, int]]:
+def nav_nodes(
+    tree: Any, section: NavSection = "toc"
+) -> Iterator[tuple[Any, str | None, int]]:
     body = tree.getroot().find(XHTML + "body")
     tocs = [
         node
@@ -159,4 +161,6 @@ def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
             resource=operation.resource,
             path=entry.path,
         )
-    raise EPUBError("INVALID_TARGET", "Navigation path is not a label in the selected section")
+    raise EPUBError(
+        "INVALID_TARGET", "Navigation path is not a label in the selected section"
+    )
