@@ -1,6 +1,6 @@
 from typing import Any
 
-from epubkit.book.package import DC, OPF, Package, parse_xml
+from epubkit.book.package import DC, OPF, Package, detach_node, parse_xml
 from epubkit.models import (
     Change,
     EPUBError,
@@ -167,13 +167,7 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
                 raise EPUBError(
                     "REQUIRED_METADATA", "Cannot remove last required metadata"
                 )
-            previous = node.getprevious()
-            if node.tail:
-                if previous is None:
-                    package.metadata.text = (package.metadata.text or "") + node.tail
-                else:
-                    previous.tail = (previous.tail or "") + node.tail
-            package.metadata.remove(node)
+            detach_node(node)
             after = None
     ids = package.tree.xpath("//@id | //@xml:id")
     if len(ids) != len(set(ids)):

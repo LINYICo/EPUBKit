@@ -14,6 +14,8 @@
 
 ### Changed
 
+- Consolidated XML node removal with source-tail preservation and bounded XML serialization across content, metadata, chapter creation, resource relocation and font reference edits. Added rollback regressions for oversized XML and chapter boundaries.
+
 - Consolidated the remaining media and variable-reference helpers into cascade analysis, reused the validated node path and selected the baseline declaration once per depth. Font coverage now inspects the selected resource batch with one protection check and aggregates coverage in one pass. Public query contracts remain unchanged.
 
 - Removed literal CSS shorthand expansion and the effective_value field. Relevant font/background/all declarations remain raw candidates with partial diagnostics and no resolved longhand value. Font usage reports explicit font-family names only.

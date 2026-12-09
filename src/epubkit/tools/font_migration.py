@@ -4,7 +4,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from epubkit.book.archive import read_xml
-from epubkit.book.package import Package, etree
+from epubkit.book.package import Package, xml_bytes
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import EPUBError, FontConvert, FontSubset
 from epubkit.tools.content import XHTML, read_document, scoped_node
@@ -193,9 +193,7 @@ def edit_font_sources(
                     node.text = css.serialize(rules)
                     changed = True
             if changed:
-                pending[resource] = etree.tostring(
-                    tree, encoding="UTF-8", xml_declaration=True
-                )
+                pending[resource] = xml_bytes(tree)
     if migration.count != seen:
         raise EPUBError(
             "INCOMPLETE_REFERENCES",

@@ -13,7 +13,7 @@ from epubkit.book.archive import (
     read_input,
     write_candidate,
 )
-from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml
+from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml, xml_bytes
 from epubkit.models import (
     Change,
     ChapterJSON,
@@ -132,13 +132,6 @@ def element(parent: Any, tag: str, text: str | None = None, **attributes: str) -
     node = etree.SubElement(parent, tag, attrib=attributes)
     node.text = text
     return node
-
-
-def xml_bytes(root: Any) -> bytes:
-    data = etree.tostring(root, encoding="UTF-8", xml_declaration=True)
-    if len(data) > MAX_XML_BYTES:
-        raise EPUBError("RESOURCE_LIMIT", "Generated XML exceeds byte limit")
-    return data
 
 
 def document(title: str, language: str, *, nav: bool = False) -> tuple[Any, Any]:

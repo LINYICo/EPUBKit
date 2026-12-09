@@ -359,6 +359,24 @@ def test_split_invalid_boundary(
     assert not output.exists()
 
 
+def test_split_rejects_direct_body_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    book = publication(tmp_path)
+    source = tmp_path / "mixed-body.epub"
+    with ZipFile(book) as archive:
+        first = archive.read(FIRST).replace(b"<body>", b"<body>Direct text")
+        write_candidate(archive, source, {FIRST: first})
+    original = path_digest(source)
+    output = tmp_path / "split.epub"
+    with pytest.raises(EPUBError, match="block-only body"):
+        execute(split_plan(source, output))
+    assert not output.exists() and path_digest(source) == original
+
+
 def test_linked_chapter_merge_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -743,6 +761,26 @@ def test_node_move_between(tmp_path: Path, cross_directory: bool) -> None:
         assert b'src="' + asset + b'"' in second
         assert asset in second
         assert b"second.xhtml#art" in archive.read("EPUB/nav.xhtml")
+
+
+def test_node_move_between_preserves_source_tail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    source = node_move_fixture(tmp_path)
+    tailed = tmp_path / "tailed.epub"
+    with ZipFile(source) as archive:
+        first = archive.read(FIRST).replace(b"</body>", b"Outside tail</body>")
+        write_candidate(archive, tailed, {FIRST: first})
+    original = path_digest(tailed)
+    output = tmp_path / "moved-tail.epub"
+    assert execute(node_move_request(tailed, output, SECOND)).validated
+    with ZipFile(output) as archive:
+        assert b"Outside tail" in archive.read(FIRST)
+        assert b"Outside tail" not in archive.read(SECOND)
+    assert path_digest(tailed) == original
 
 
 @pytest.mark.parametrize("conflict", ["id", "idref"])

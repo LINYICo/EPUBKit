@@ -5,7 +5,7 @@ from io import BytesIO
 from typing import Any
 from zipfile import ZipFile
 
-from epubkit.book.archive import ArchiveView, check_name, read_xml
+from epubkit.book.archive import MAX_XML_BYTES, ArchiveView, check_name, read_xml
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
@@ -100,6 +100,25 @@ def parse_xml(
         ):
             raise EPUBError("UNSUPPORTED_XML", "Unsupported DTD or unresolved entity")
     return tree
+
+
+def xml_bytes(root: Any) -> bytes:
+    data = etree.tostring(root, encoding="UTF-8", xml_declaration=True)
+    if len(data) > MAX_XML_BYTES:
+        raise EPUBError("RESOURCE_LIMIT", "XML exceeds byte limit")
+    return data
+
+
+def detach_node(node: Any) -> None:
+    parent = node.getparent()
+    if node.tail:
+        previous = node.getprevious()
+        if previous is None:
+            parent.text = (parent.text or "") + node.tail
+        else:
+            previous.tail = (previous.tail or "") + node.tail
+    parent.remove(node)
+    node.tail = None
 
 
 class Package:
@@ -437,13 +456,7 @@ class Package:
             raise EPUBError(
                 "REQUIRED_METADATA", "Cannot remove the last required metadata value"
             )
-        previous = node.getprevious()
-        if node.tail:
-            if previous is None:
-                self.metadata.text = (self.metadata.text or "") + node.tail
-            else:
-                previous.tail = (previous.tail or "") + node.tail
-        self.metadata.remove(node)
+        detach_node(node)
         self.dirty = True
         return Change(field=operation.field, before=operation.expected, after=None)
 
@@ -463,5 +476,4 @@ class Package:
             nodes[0].text = after
             if before != after:
                 change = Change(field="dcterms:modified", before=before, after=after)
-        data = etree.tostring(self.tree, encoding="UTF-8", xml_declaration=True)
-        return data, change
+        return xml_bytes(self.tree), change

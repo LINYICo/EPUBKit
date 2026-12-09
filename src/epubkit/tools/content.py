@@ -5,8 +5,8 @@ from itertools import chain
 from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
 
-from epubkit.book.archive import MAX_XML_BYTES, read_xml
-from epubkit.book.package import Package, etree, parse_xml, xml_parser
+from epubkit.book.archive import read_xml
+from epubkit.book.package import Package, detach_node, etree, parse_xml, xml_bytes, xml_parser
 from epubkit.book.paths import relative_href
 from epubkit.models import (
     AttributeEdit,
@@ -598,13 +598,7 @@ class ContentEdits:
             parent = node.getparent()
             if parent is destination and parent.index(node) < position:
                 position -= 1
-            if node.tail:
-                previous = node.getprevious()
-                if previous is None:
-                    parent.text = (parent.text or "") + node.tail
-                else:
-                    previous.tail = (previous.tail or "") + node.tail
-            parent.remove(node)
+            detach_node(node)
             moved = node
         moved.tail = None
         destination.insert(position, moved)
@@ -660,13 +654,7 @@ class ContentEdits:
             else:
                 if operation.markup is not None:
                     raise EPUBError("INVALID_NODE", "Removal cannot specify markup")
-                previous = node.getprevious()
-                if node.tail:
-                    if previous is None:
-                        parent.text = (parent.text or "") + node.tail
-                    else:
-                        previous.tail = (previous.tail or "") + node.tail
-                parent.remove(node)
+                detach_node(node)
                 after = None
         ids = tree.xpath("//@id | //@xml:id")
         if len(ids) != len(set(ids)):
@@ -684,12 +672,7 @@ class ContentEdits:
 
     def flush(self, overlay: dict[str, bytes]) -> None:
         for resource in self.dirty:
-            data = etree.tostring(
-                self.trees[resource], encoding="UTF-8", xml_declaration=True
-            )
-            if len(data) > MAX_XML_BYTES:
-                raise EPUBError("RESOURCE_LIMIT", "Edited XML exceeds byte limit")
-            overlay[resource] = data
+            overlay[resource] = xml_bytes(self.trees[resource])
 
 
 def move_between(
@@ -810,21 +793,11 @@ def move_between(
             "Cannot safely move node with unresolved references",
             {"issues": scan.issues},
         )
-    old_parent = node.getparent()
-    if node.tail:
-        previous = node.getprevious()
-        if previous is None:
-            old_parent.text = (old_parent.text or "") + node.tail
-        else:
-            previous.tail = (previous.tail or "") + node.tail
-    old_parent.remove(node)
-    node.tail = None
+    detach_node(node)
     parent.insert(operation.position, node)
     if ncx is not None and ncx in scan.overlay:
         sync_ncx_order(trees[ncx], ncx, package, trees)
-        overlay[ncx] = etree.tostring(
-            trees[ncx], encoding="UTF-8", xml_declaration=True
-        )
+        overlay[ncx] = xml_bytes(trees[ncx])
     overlay.update({key: value for key, value in scan.overlay.items() if key != ncx})
     edits.dirty.update({source, destination})
     edits.flush(overlay)

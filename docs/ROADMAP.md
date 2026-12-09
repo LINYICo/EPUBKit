@@ -10,18 +10,20 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 
 按阶段推进；每次提交保持可验证的接口、测试和文档同步。P0 安全与正确性缺陷在任何阶段优先修复。
 
-### 阶段 1：收缩 CSS 与字体分析（P0，当前开发）
+### 阶段 1：收缩 CSS 与字体分析（P0，已验收）
 
-- [x] 删除 CSS 自定义变量递归计算、循环求解和继承环境；保留原始声明、变量依赖、查询定位及 partial 诊断。a620238 的 macOS Checks 和 Linux Cloud verification 已通过；真实书籍基准待完成。
-- [x] 已移除层叠层优先级模拟和设备特征求值；保留原始条件、层名及匹配事实，未知优先级候选不参与简单基线选择。。 3677613 完整 CI 通过。
-- [x] 已移除 font/background/all 简写展开及默认值推导，保留原始声明、变量依赖、候选位置和 partial 诊断；。 3677613 完整 CI 通过。
-- [x] 已解除 font_usage 对获胜声明计算的依赖，汇集节点及祖先的字体族候选、@font-face、资源、Unicode 范围及 cmap 覆盖事实。。 3677613 完整 CI 通过。
-- [x] 已统一 style_inventory 与 style_dependencies 的只读规则遍历、路径及条件提取；保持各自支持的规则范围及编辑/引用迁移安全检查。其他遍历仅在证明确有重复且可安全复用时调整。 3677613 完整 CI 通过。
-- [x] 更新 Schema、SKILL、工具文档、回归与基准；验证 CSS CRUD、资源引用迁移、字体操作及原书保护不受影响。 3677613 完整 CI 通过。
+- [x] 删除 CSS 自定义变量递归计算、循环求解和继承环境；保留原始声明、变量依赖、查询定位及 partial 诊断。a620238 的 macOS 和 Linux 回归通过，4495bbc 完整 CI 通过。
+- [x] 已移除层叠层优先级模拟和设备特征求值；保留原始条件、层名及匹配事实，未知优先级候选不参与简单基线选择。3677613 完整 CI 通过。
+- [x] 已移除 font/background/all 简写展开及默认值推导，保留原始声明、变量依赖、候选位置和 partial 诊断。3677613 完整 CI 通过。
+- [x] 已解除 font_usage 对获胜声明计算的依赖，汇集节点及祖先的字体族候选、@font-face、资源、Unicode 范围及 cmap 覆盖事实。3677613 完整 CI 通过。
+- [x] 已统一 style_inventory 与 style_dependencies 的只读规则遍历、路径及条件提取；保持各自支持的规则范围及编辑/引用迁移安全检查。其他遍历仅在证明确有重复且可安全复用时调整。3677613 完整 CI 通过。
+- [x] 更新 Schema、SKILL、工具文档、回归与基准；验证 CSS CRUD、资源引用迁移、字体操作及原书保护不受影响。3677613 完整 CI 通过。
 
-- [ ] 合并失去独立职责的 CSS 辅助模块，减少候选路径及层级重复扫描、字体资源及覆盖重复遍历；批量字体查询拒绝重复资源声明，保持资源上限；本次实现待 CI。完成后停止无实际收益的结构调整。
+- [x] 合并失去独立职责的 CSS 辅助模块，减少候选路径及层级重复扫描、字体资源及覆盖重复遍历；批量字体查询拒绝重复资源声明，保持资源上限。4495bbc 完整 CI 通过。
 
-### 阶段 2：核心 EPUB 编辑（P0/P1）
+### 阶段 2：核心 EPUB 编辑（P0/P1，当前开发）
+
+- [ ] 统一节点移除与尾部文本保留；统一 XML 序列化和输出大小限制，补齐元数据、引用迁移和字体 CSS 修改的边界检查。新增回归待 CI。
 
 - [ ] 完善 EPUB 2 到 3.3 的迁移诊断和修复、容器安全与事务完整性。
 - [ ] 完善正文范围及通用节点编辑、章节分合、目录同步、跨文档和跨目录引用迁移。
@@ -270,6 +272,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- 4495bbc（CSS 与字体专项精简完成）：[macOS Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48295310719)、[Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48295310626)、[Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48295310683) 均成功。真实书籍基准仅覆盖公开样本和已执行场景；27 本真实书籍完整验收仍待完成。
 
 - 3677613（CSS/字体分析精简）：[macOS Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48291036779)、[Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48291036868)、[Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48291036766) 均成功。此基线确认层叠、媒体、简写精简和只读规则遍历重构；后续内部实现调整需独立回归。
 

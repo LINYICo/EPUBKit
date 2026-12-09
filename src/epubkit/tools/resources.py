@@ -6,7 +6,7 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name, member_digest, read_xml
-from epubkit.book.package import FONT_MEDIA, Package, etree, parse_xml, xml_parser
+from epubkit.book.package import FONT_MEDIA, Package, etree, parse_xml, xml_bytes, xml_parser
 from epubkit.book.paths import resolve_resource
 from epubkit.models import (
     AnchorRename,
@@ -747,9 +747,7 @@ class ReferenceScan:
                             tree.xpath("//@id | //@xml:id")
                         )
                     if self.xml(resource, tree):
-                        self.overlay[resource] = etree.tostring(
-                            tree, encoding="UTF-8", xml_declaration=True
-                        )
+                        self.overlay[resource] = xml_bytes(tree)
                 elif item.media_type == "text/css":
                     self.stylesheet(resource, read_xml(package.archive, resource))
                 elif item.media_type not in PASSIVE_MEDIA:

@@ -18,6 +18,7 @@ from epubkit.models import (
     DeclarationEdit,
     EditRequest,
     EPUBError,
+    MetadataReplace,
     NodeEdit,
     NodeInfo,
     NodeTransfer,
@@ -236,6 +237,36 @@ def test_crud_with_epubcheck(tmp_path: Path) -> None:
         f'<p xmlns="{NS}" onclick="alert(1)">Unsafe</p>',
     ],
 )
+@pytest.mark.parametrize("operation_kind", ["node", "metadata"])
+def test_serialized_xml_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation_kind: str
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    book = publication(tmp_path)
+    original = path_digest(book)
+    target = node(book, [2, 1])
+    operation: Operation = (
+        NodeEdit(
+            operation="content.node_add",
+            resource=CHAPTER,
+            path=target.path,
+            expected_sha256=target.sha256,
+            position=2,
+            markup=f'<p xmlns="{NS}">Three</p>',
+        )
+        if operation_kind == "node"
+        else MetadataReplace(field="title", expected="Book", value="New title")
+    )
+    monkeypatch.setattr("epubkit.book.package.MAX_XML_BYTES", 128)
+    output = tmp_path / "oversized.epub"
+    with pytest.raises(EPUBError, match="XML exceeds byte limit") as error:
+        apply(book, output, operation)
+    assert error.value.code == "RESOURCE_LIMIT"
+    assert not output.exists() and path_digest(book) == original
+
+
 def test_bad_fragment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, markup: str
 ) -> None:

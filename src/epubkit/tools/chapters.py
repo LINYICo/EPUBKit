@@ -6,7 +6,7 @@ from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import MAX_XML_BYTES, check_name, member_digest, read_input
-from epubkit.book.package import OPF, Package, etree
+from epubkit.book.package import OPF, Package, etree, xml_bytes
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
@@ -26,7 +26,7 @@ from epubkit.tools.navigation import (
     ncx_nodes,
     read_navigation,
 )
-from epubkit.tools.publication import import_chapter, xml_bytes
+from epubkit.tools.publication import import_chapter
 from epubkit.tools.resources import (
     ARIA_IDREF_ATTRIBUTES,
     XHTML_IDREF_ATTRIBUTES,
