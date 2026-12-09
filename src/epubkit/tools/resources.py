@@ -807,9 +807,7 @@ def stylesheet_scope(
     }
     if not targets:
         return {}, {}
-    inventory = ReferenceScan(
-        package, count_targets=targets, collect_document_ids=True
-    )
+    inventory = ReferenceScan(package, count_targets=targets, collect_document_ids=True)
     inventory.run()
     if inventory.issues:
         return {}, {}

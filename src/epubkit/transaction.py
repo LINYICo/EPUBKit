@@ -277,61 +277,48 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 additions.clear()
                 deletions.clear()
 
-            structural = any(
-                isinstance(
-                    operation,
-                    (
-                        FontDeobfuscate,
-                        ChapterAdd,
-                        ChapterRemove,
-                        ChapterSplit,
-                        ChapterMerge,
-                        AssetEdit,
-                        ResourceRemove,
-                        AnchorRename,
-                        NodeMoveBetween,
-                        StyleCopyBetween,
-                        ResourceRename,
-                        FontConvert,
-                        ImageTransform,
-                        RuleEdit,
-                        DeclarationEdit,
-                        InlineDeclarationEdit,
-                        AttributeEdit,
-                        NodeTransfer,
-                        NodeEdit,
-                    ),
-                )
-                or (
-                    isinstance(operation, FontSubset)
-                    and operation.synchronize_unicode_range
-                )
-                for operation in request.operations
-            )
-
+            structural = False
             for index, operation in enumerate(request.operations):
-                resource_operation = isinstance(
+                structural_resource = isinstance(
                     operation,
                     (
-                        CoverReplace,
-                        CoverSet,
+                        FontDeobfuscate,
                         ChapterAdd,
                         ChapterRemove,
                         ChapterSplit,
                         ChapterMerge,
                         AssetEdit,
                         ResourceRemove,
-                        ResourceRename,
                         AnchorRename,
                         NodeMoveBetween,
                         StyleCopyBetween,
-                        FontDeobfuscate,
+                        ResourceRename,
                         FontConvert,
                         ImageTransform,
-                        FontEmbed,
-                        FontReplace,
-                        FontSubset,
                     ),
+                )
+                resource_operation = structural_resource or isinstance(
+                    operation,
+                    (CoverReplace, CoverSet, FontEmbed, FontReplace, FontSubset),
+                )
+                structural = (
+                    structural
+                    or structural_resource
+                    or isinstance(
+                        operation,
+                        (
+                            RuleEdit,
+                            DeclarationEdit,
+                            InlineDeclarationEdit,
+                            AttributeEdit,
+                            NodeTransfer,
+                            NodeEdit,
+                        ),
+                    )
+                    or (
+                        isinstance(operation, FontSubset)
+                        and operation.synchronize_unicode_range
+                    )
                 )
                 if resource_operation:
                     flush()
