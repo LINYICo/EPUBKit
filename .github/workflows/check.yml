@@ -3,6 +3,8 @@ name: Checks
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -18,17 +20,23 @@ jobs:
       UV_PROJECT_ENVIRONMENT: ${{ github.workspace }}/.venv
       UV_CACHE_DIR: ${{ github.workspace }}/.uv-cache
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Install system tools
-        run: brew install uv epubcheck
+        run: |
+          brew update
+          brew install uv epubcheck
+          brew upgrade uv epubcheck
       - name: Sync latest project environment
         run: |
-          uv python install
-          uv sync --upgrade
+          uv --version
+          uv python install 3.15
+          uv sync --python 3.15 --upgrade
           .venv/bin/python --version
           epubcheck --version
+      - name: Build distribution
+        run: uv build
       - name: Format
         run: .venv/bin/ruff format --check
       - name: Lint

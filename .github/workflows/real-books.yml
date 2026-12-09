@@ -37,15 +37,19 @@ jobs:
       SAMPLE_URL: ${{ matrix.url }}
       SAMPLE_ID: ${{ matrix.id }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Install system tools
-        run: brew install uv epubcheck
+        run: |
+          brew update
+          brew install uv epubcheck
+          brew upgrade uv epubcheck
       - name: Sync latest project environment
         run: |
-          uv python install
-          uv sync --upgrade
+          uv --version
+          uv python install 3.15
+          uv sync --python 3.15 --upgrade
           .venv/bin/python --version
           epubcheck --version
       - name: Download public sample
