@@ -26,15 +26,47 @@ EXCLUDED = {"script", "style", "textarea", "template", "noscript"}
 RANGE_CONTAINERS = {
     XHTML + name
     for name in (
-        "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "div", "blockquote"
+        "p",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "li",
+        "dt",
+        "dd",
+        "div",
+        "blockquote",
     )
 }
 RANGE_INLINE = {
     XHTML + name
     for name in (
-        "span", "em", "strong", "b", "i", "u", "s", "sub", "sup", "small",
-        "mark", "abbr", "cite", "q", "code", "kbd", "samp", "var", "time",
-        "bdi", "bdo", "a", "del", "ins",
+        "span",
+        "em",
+        "strong",
+        "b",
+        "i",
+        "u",
+        "s",
+        "sub",
+        "sup",
+        "small",
+        "mark",
+        "abbr",
+        "cite",
+        "q",
+        "code",
+        "kbd",
+        "samp",
+        "var",
+        "time",
+        "bdi",
+        "bdo",
+        "a",
+        "del",
+        "ins",
     )
 }
 
@@ -387,7 +419,8 @@ class ContentEdits:
         )
         last = next(
             (
-                i for i, (node, slot, _) in enumerate(parts)
+                i
+                for i, (node, slot, _) in enumerate(parts)
                 if node is end and slot == operation.end.slot
             ),
             -1,

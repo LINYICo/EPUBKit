@@ -11,6 +11,8 @@ from epubkit.tools.navigation import EPUB_TYPE, NCX
 
 XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
+DCTERMS = "http://purl.org/dc/terms/"
 
 
 def require(condition: bool, message: str) -> None:
@@ -92,6 +94,48 @@ def append_points(
             )
 
 
+def migrate_metadata_type(package: Package, node: Any) -> None:
+    value = node.get(XSI_TYPE)
+    if value is None:
+        return
+    prefix, separator, local = value.partition(":")
+    require(
+        bool(separator) and node.nsmap.get(prefix) == DCTERMS,
+        f"Unsupported legacy metadata xsi:type: {value!r}",
+    )
+    text = node.text or ""
+    require(bool(text.strip()) and len(node) == 0, "Invalid typed legacy metadata")
+    if node.tag == DC + "subject" and local == "LCC":
+        if node.get("id") is None:
+            node.set("id", identifier(package, "legacy-meta"))
+        for prop, content in (("authority", "LCC"), ("term", text)):
+            refinement = etree.SubElement(
+                package.metadata,
+                OPF + "meta",
+                property=prop,
+                refines="#" + node.get("id"),
+            )
+            refinement.text = content
+    elif node.tag == DC + "subject" and local == "LCSH":
+        typed = etree.SubElement(
+            package.metadata,
+            OPF + "meta",
+            property="dcterms:subject",
+            scheme="dcterms:LCSH",
+        )
+        typed.text = text
+        if node.get(XML_LANG) is not None:
+            typed.set(XML_LANG, node.get(XML_LANG))
+    elif node.tag == DC + "date" and local == "W3CDTF":
+        pass
+    else:
+        raise EPUBError(
+            "UPGRADE_REQUIRED_REPAIR",
+            f"Unsupported legacy metadata xsi:type: {value!r} on {node.tag}",
+        )
+    del node.attrib[XSI_TYPE]
+
+
 def migrate_metadata(package: Package) -> None:
     root = package.tree.getroot()
     uid = root.get("unique-identifier")
@@ -127,6 +171,7 @@ def migrate_metadata(package: Package) -> None:
     for node in list(package.metadata):
         if not isinstance(node.tag, str) or not node.tag.startswith(DC):
             continue
+        migrate_metadata_type(package, node)
         for attribute in list(node.attrib):
             if not attribute.startswith(OPF):
                 continue
@@ -273,7 +318,29 @@ def normalize_xhtml(package: Package, overlay: dict[str, bytes]) -> list[Change]
                     resource=resource,
                 )
             )
-        elif not legacy_doctype:
+        changed = (language is None) != (html_language is None)
+        for table in root.iter(XHTML + "table"):
+            summary = table.get("summary")
+            if summary is None:
+                continue
+            existing = table.get("aria-description")
+            require(
+                not summary.strip() or existing is None or existing == summary,
+                f"Conflicting table summary and aria-description in {resource}",
+            )
+            if summary.strip():
+                table.set("aria-description", summary)
+            del table.attrib["summary"]
+            changes.append(
+                Change(
+                    field="publication.table_summary",
+                    before=summary,
+                    after=summary if summary.strip() else None,
+                    resource=resource,
+                )
+            )
+            changed = True
+        if not changed and not legacy_doctype:
             continue
         if legacy_doctype:
             info.clear()

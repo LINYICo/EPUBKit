@@ -255,9 +255,7 @@ def sync_ncx_order(
                                 anchors[value] = index
                     positions[target] = anchors
                 if fragment not in positions[target]:
-                    raise EPUBError(
-                        "UNSUPPORTED_NAVIGATION", "Unresolved NCX fragment"
-                    )
+                    raise EPUBError("UNSUPPORTED_NAVIGATION", "Unresolved NCX fragment")
                 position = positions[target][fragment]
             targets.append((order[target], position))
         ranks = {key: index + 1 for index, key in enumerate(sorted(set(targets)))}

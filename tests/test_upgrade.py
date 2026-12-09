@@ -386,22 +386,27 @@ def test_dual_navigation_chapter_split_merge(tmp_path: Path, auxiliary: bool) ->
     if auxiliary:
         expanded = tmp_path / "auxiliary.epub"
         with ZipFile(modern) as archive:
-            ncx = archive.read("OPS/toc.ncx").replace(
-                b"</ncx>",
-                b'<pageList><navLabel><text>Pages</text></navLabel>'
-                b'<pageTarget id="page-1" type="normal" value="1" playOrder="2">'
-                b'<navLabel><text>1</text></navLabel>'
-                b'<content src="chapter.xhtml#section"/></pageTarget></pageList>'
-                b'<navList id="extras"><navLabel><text>Extras</text></navLabel>'
-                b'<navTarget id="extra-1" playOrder="2">'
-                b'<navLabel><text>Extra</text></navLabel>'
-                b'<content src="chapter.xhtml#section"/></navTarget></navList></ncx>',
-            ).replace(
-                b'name="dtb:totalPageCount" content="0"',
-                b'name="dtb:totalPageCount" content="1"',
-            ).replace(
-                b'name="dtb:maxPageNumber" content="0"',
-                b'name="dtb:maxPageNumber" content="1"',
+            ncx = (
+                archive.read("OPS/toc.ncx")
+                .replace(
+                    b"</ncx>",
+                    b"<pageList><navLabel><text>Pages</text></navLabel>"
+                    b'<pageTarget id="page-1" type="normal" value="1" playOrder="2">'
+                    b"<navLabel><text>1</text></navLabel>"
+                    b'<content src="chapter.xhtml#section"/></pageTarget></pageList>'
+                    b'<navList id="extras"><navLabel><text>Extras</text></navLabel>'
+                    b'<navTarget id="extra-1" playOrder="2">'
+                    b"<navLabel><text>Extra</text></navLabel>"
+                    b'<content src="chapter.xhtml#section"/></navTarget></navList></ncx>',
+                )
+                .replace(
+                    b'name="dtb:totalPageCount" content="0"',
+                    b'name="dtb:totalPageCount" content="1"',
+                )
+                .replace(
+                    b'name="dtb:maxPageNumber" content="0"',
+                    b'name="dtb:maxPageNumber" content="1"',
+                )
             )
             write_candidate(archive, expanded, {"OPS/toc.ncx": ncx})
         modern = expanded
@@ -479,3 +484,32 @@ def test_dual_navigation_chapter_split_merge(tmp_path: Path, auxiliary: bool) ->
                 for node in targets
             )
     assert path_digest(source) == original
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_legacy_table_summary_and_typed_subject(tmp_path: Path) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(
+        source,
+        opf=OPF.replace(
+            b"</metadata>",
+            b'<dc:subject xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+            b'xmlns:dcterms="http://purl.org/dc/terms/" xsi:type="dcterms:LCC">PR'
+            b'</dc:subject></metadata>',
+        ),
+        xhtml=XHTML.replace(
+            b"</body>",
+            b'<table summary="Chapter data"><tr><td>Data</td></tr></table></body>',
+        ),
+    )
+    original = path_digest(source)
+    result = execute(upgrade_request(source, output))
+    assert result.validated and path_digest(source) == original
+    with ZipFile(output) as archive:
+        opf = archive.read("OPS/book.opf")
+        chapter = archive.read("OPS/chapter.xhtml")
+        assert b"xsi:type=" not in opf
+        assert b'property="authority"' in opf and b">LCC</meta>" in opf
+        assert b'property="term"' in opf and b">PR</meta>" in opf
+        assert b'aria-description="Chapter data"' in chapter
+        assert b" summary=" not in chapter
