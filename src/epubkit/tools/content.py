@@ -1,6 +1,6 @@
 import hashlib
-from copy import deepcopy
 from collections.abc import Iterator
+from copy import deepcopy
 from itertools import chain
 from typing import Any, Literal
 
@@ -297,9 +297,21 @@ class ContentEdits:
         node = locate_element(self.document(operation.resource), operation.path)
         if not eligible(node) or node_sha256(node) != operation.expected_sha256:
             raise EPUBError("STALE_TARGET", "Node digest differs or node is ineligible")
-        allowed = {"class", "lang", "{http://www.w3.org/XML/1998/namespace}lang", "dir", "title", "alt", "role", "style"}
+        allowed = {
+            "class",
+            "lang",
+            "{http://www.w3.org/XML/1998/namespace}lang",
+            "dir",
+            "title",
+            "alt",
+            "role",
+            "style",
+        }
         if operation.name not in allowed:
-            raise EPUBError("UNSUPPORTED_TARGET", "Attribute requires a specialized or explicit node operation")
+            raise EPUBError(
+                "UNSUPPORTED_TARGET",
+                "Attribute requires a specialized or explicit node operation",
+            )
         if node.get(operation.name) != operation.expected:
             raise EPUBError("STALE_TARGET", "Attribute differs from expectation")
         if operation.expected == operation.value:
@@ -320,8 +332,11 @@ class ContentEdits:
             node.set(operation.name, operation.value)
         self.dirty.add(operation.resource)
         return Change(
-            field=operation.operation, before=operation.expected, after=operation.value,
-            resource=operation.resource, path=operation.path,
+            field=operation.operation,
+            before=operation.expected,
+            after=operation.value,
+            resource=operation.resource,
+            path=operation.path,
         )
 
     def transfer(self, operation: NodeTransfer) -> Change:
@@ -329,17 +344,27 @@ class ContentEdits:
         node = locate_element(tree, operation.path)
         destination = locate_element(tree, operation.parent_path)
         if (
-            not eligible(node) or not eligible(destination) or node.tag == XHTML + "body"
+            not eligible(node)
+            or not eligible(destination)
+            or node.tag == XHTML + "body"
             or node_sha256(node) != operation.expected_sha256
             or node_sha256(destination) != operation.parent_sha256
         ):
-            raise EPUBError("STALE_TARGET", "Node transfer digest differs or target is ineligible")
-        if node is destination or node in destination.iterancestors() or operation.position > len(destination):
+            raise EPUBError(
+                "STALE_TARGET", "Node transfer digest differs or target is ineligible"
+            )
+        if (
+            node is destination
+            or node in destination.iterancestors()
+            or operation.position > len(destination)
+        ):
             raise EPUBError("INVALID_NODE", "Invalid transfer destination")
         position = operation.position
         if operation.operation == "content.node_copy":
             if node.xpath(".//@id | .//@xml:id"):
-                raise EPUBError("DUPLICATE_ID", "Copying identified nodes requires explicit new IDs")
+                raise EPUBError(
+                    "DUPLICATE_ID", "Copying identified nodes requires explicit new IDs"
+                )
             moved = deepcopy(node)
         else:
             parent = node.getparent()
@@ -357,8 +382,11 @@ class ContentEdits:
         destination.insert(position, moved)
         self.dirty.add(operation.resource)
         return Change(
-            field=operation.operation, before=operation.expected_sha256,
-            after=node_sha256(moved), resource=operation.resource, path=element_path(moved),
+            field=operation.operation,
+            before=operation.expected_sha256,
+            after=node_sha256(moved),
+            resource=operation.resource,
+            path=element_path(moved),
         )
 
     def edit_node(self, operation: NodeEdit) -> Change | None:

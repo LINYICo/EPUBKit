@@ -8,6 +8,7 @@ on:
       - src/epubkit/tools/metadata.py
       - src/epubkit/transaction.py
       - tests/test_crud.py
+      - src/epubkit/tools/resources.py
   workflow_dispatch:
 
 permissions:

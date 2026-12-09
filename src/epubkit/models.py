@@ -127,7 +127,9 @@ class AnchorRename(Contract):
     operation: Literal["content.anchor_rename"]
     resource: str
     expected_sha256: SHA256
-    expected_id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    expected_id: Annotated[
+        str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)
+    ]
     value: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
     expected_references: Annotated[int, Field(ge=0, le=100_000)]
 
@@ -276,7 +278,9 @@ class RuleEdit(Contract):
 
 
 class DeclarationEdit(Contract):
-    operation: Literal["style.declaration_add", "style.declaration_remove", "style.declaration_replace"]
+    operation: Literal[
+        "style.declaration_add", "style.declaration_remove", "style.declaration_replace"
+    ]
     parent_path: RulePath = Field(default_factory=list)
     resource: str
     expected_sha256: SHA256

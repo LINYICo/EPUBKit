@@ -80,20 +80,31 @@ def replace_cover(
     return Change(field="cover", before=before, after=after, resource=cover.resource)
 
 
-
 def set_cover(package: Package, operation: CoverSet) -> Change | None:
     if package.version != "3.0":
-        raise EPUBError("UNSUPPORTED_VERSION", "Migrate to EPUB 3.3 before setting cover")
+        raise EPUBError(
+            "UNSUPPORTED_VERSION", "Migrate to EPUB 3.3 before setting cover"
+        )
     current = package.cover()
     before = current.resource if current is not None else None
     if before != operation.expected_resource:
         raise EPUBError("STALE_TARGET", "Cover declaration differs")
     item = None
     if operation.resource is not None:
-        matches = [entry for entry in package.resources() if entry.resource == operation.resource]
-        if len(matches) != 1 or matches[0].media_type not in set(MEDIA_TYPES.values()) | {"image/svg+xml"}:
+        matches = [
+            entry
+            for entry in package.resources()
+            if entry.resource == operation.resource
+        ]
+        if len(matches) != 1 or matches[0].media_type not in set(
+            MEDIA_TYPES.values()
+        ) | {"image/svg+xml"}:
             raise EPUBError("INVALID_COVER", "Cover must be a declared image")
-        if operation.expected_sha256 is None or member_digest(package.archive, operation.resource) != operation.expected_sha256:
+        if (
+            operation.expected_sha256 is None
+            or member_digest(package.archive, operation.resource)
+            != operation.expected_sha256
+        ):
             raise EPUBError("STALE_TARGET", "New cover digest differs")
         item = package.manifest_items()[matches[0].id]
     elif operation.expected_sha256 is not None:
@@ -101,7 +112,10 @@ def set_cover(package: Package, operation: CoverSet) -> Change | None:
     if before == operation.resource:
         return None
     if any(node.get("name") == "cover" for node in package.metadata):
-        raise EPUBError("UNSUPPORTED_TARGET", "Legacy cover metadata requires explicit reconciliation")
+        raise EPUBError(
+            "UNSUPPORTED_TARGET",
+            "Legacy cover metadata requires explicit reconciliation",
+        )
     for existing in package.manifest_items().values():
         properties = existing.get("properties", "").split()
         if "cover-image" in properties:
@@ -111,6 +125,13 @@ def set_cover(package: Package, operation: CoverSet) -> Change | None:
             else:
                 del existing.attrib["properties"]
     if item is not None:
-        item.set("properties", " ".join([*item.get("properties", "").split(), "cover-image"]))
+        item.set(
+            "properties", " ".join([*item.get("properties", "").split(), "cover-image"])
+        )
     package.dirty = True
-    return Change(field=operation.operation, before=before, after=operation.resource, resource=operation.resource)
+    return Change(
+        field=operation.operation,
+        before=before,
+        after=operation.resource,
+        resource=operation.resource,
+    )

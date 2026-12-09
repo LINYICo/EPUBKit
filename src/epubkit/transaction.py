@@ -17,8 +17,8 @@ from epubkit.book.archive import (
 from epubkit.book.package import Package
 from epubkit.models import (
     AnchorRename,
-    AttributeEdit,
     AssetEdit,
+    AttributeEdit,
     Change,
     ChapterAdd,
     ChapterMerge,
@@ -381,7 +381,16 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         structural = True
                 elif isinstance(operation, SpineReorder):
                     change = package.reorder(operation)
-                elif isinstance(operation, (TextReplace, NavigationRename, NodeEdit, NodeTransfer, AttributeEdit)):
+                elif isinstance(
+                    operation,
+                    (
+                        TextReplace,
+                        NavigationRename,
+                        NodeEdit,
+                        NodeTransfer,
+                        AttributeEdit,
+                    ),
+                ):
                     if content is None:
                         content = ContentEdits(package)
                     assert content is not None

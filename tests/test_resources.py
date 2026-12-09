@@ -8,7 +8,13 @@ from PIL import Image
 
 from epubkit.book.archive import member_digest, path_digest, write_candidate
 from epubkit.engine import query_book
-from epubkit.models import AnchorRename, EditRequest, EPUBError, QueryRequest, ResourceRename
+from epubkit.models import (
+    AnchorRename,
+    EditRequest,
+    EPUBError,
+    QueryRequest,
+    ResourceRename,
+)
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -254,11 +260,18 @@ def test_relocate_stylesheet(book: Path, tmp_path: Path) -> None:
         sha = member_digest(archive, source)
     result = execute(
         EditRequest(
-            source=str(book), output=str(output), source_sha256=path_digest(book),
-            operations=[ResourceRename(
-                operation="resource.rename", resource=source, destination=destination,
-                expected_sha256=sha, expected_references=2,
-            )],
+            source=str(book),
+            output=str(output),
+            source_sha256=path_digest(book),
+            operations=[
+                ResourceRename(
+                    operation="resource.rename",
+                    resource=source,
+                    destination=destination,
+                    expected_sha256=sha,
+                    expected_references=2,
+                )
+            ],
         )
     )
     assert result.validated
@@ -274,11 +287,12 @@ def test_anchor_rename(book: Path, tmp_path: Path) -> None:
     chapter = "OPS/Text/chapter.xhtml"
     with ZipFile(book) as archive:
         write_candidate(
-            archive, source,
+            archive,
+            source,
             {
-                chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">').replace(
-                    b"</body>", b'<p><a href="#old">Link</a></p></body>'
-                ),
+                chapter: archive.read(chapter)
+                .replace(b"<h1>", b'<h1 id="old">')
+                .replace(b"</body>", b'<p><a href="#old">Link</a></p></body>'),
                 "OPS/nav.xhtml": archive.read("OPS/nav.xhtml").replace(
                     b'Text/chapter.xhtml"', b'Text/chapter.xhtml#old"'
                 ),
@@ -289,11 +303,19 @@ def test_anchor_rename(book: Path, tmp_path: Path) -> None:
         sha = member_digest(archive, chapter)
     result = execute(
         EditRequest(
-            source=str(source), output=str(output), source_sha256=original,
-            operations=[AnchorRename(
-                operation="content.anchor_rename", resource=chapter, expected_sha256=sha,
-                expected_id="old", value="new", expected_references=2,
-            )],
+            source=str(source),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                AnchorRename(
+                    operation="content.anchor_rename",
+                    resource=chapter,
+                    expected_sha256=sha,
+                    expected_id="old",
+                    value="new",
+                    expected_references=2,
+                )
+            ],
         )
     )
     assert result.validated and path_digest(source) == original

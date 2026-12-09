@@ -49,13 +49,22 @@ def valid_tokens(tokens: list[Any], depth: int = 0) -> bool:
     return True
 
 
-GROUP_RULES = {"media", "supports", "layer", "container", "keyframes", "-webkit-keyframes"}
+GROUP_RULES = {
+    "media",
+    "supports",
+    "layer",
+    "container",
+    "keyframes",
+    "-webkit-keyframes",
+}
 DECLARATION_RULES = {"font-face", "page", "counter-style"}
 
 
 def declaration_rule(rule: Any) -> bool:
     return rule.type == "qualified-rule" or (
-        rule.type == "at-rule" and rule.lower_at_keyword in DECLARATION_RULES and rule.content is not None
+        rule.type == "at-rule"
+        and rule.lower_at_keyword in DECLARATION_RULES
+        and rule.content is not None
     )
 
 
@@ -64,15 +73,17 @@ def valid_rule(rule: Any, depth: int = 0) -> bool:
         return False
     if declaration_rule(rule):
         return (
-            (rule.type != "qualified-rule" or bool(css.serialize(rule.prelude).strip()))
-            and all(
-                item.type in {"comment", "whitespace"} or (
-                    item.type == "declaration" and valid_tokens(item.value)
-                )
-                for item in css.parse_declaration_list(rule.content)
-            )
+            rule.type != "qualified-rule" or bool(css.serialize(rule.prelude).strip())
+        ) and all(
+            item.type in {"comment", "whitespace"}
+            or (item.type == "declaration" and valid_tokens(item.value))
+            for item in css.parse_declaration_list(rule.content)
         )
-    if rule.type == "at-rule" and rule.lower_at_keyword in GROUP_RULES and rule.content is not None:
+    if (
+        rule.type == "at-rule"
+        and rule.lower_at_keyword in GROUP_RULES
+        and rule.content is not None
+    ):
         return all(
             child.type in {"whitespace", "comment"} or valid_rule(child, depth + 1)
             for child in css.parse_rule_list(rule.content)
@@ -80,13 +91,19 @@ def valid_rule(rule: Any, depth: int = 0) -> bool:
     return False
 
 
-def nested_rules(rules: list[Any], path: list[int]) -> tuple[list[Any], list[tuple[Any, list[Any]]]]:
+def nested_rules(
+    rules: list[Any], path: list[int]
+) -> tuple[list[Any], list[tuple[Any, list[Any]]]]:
     parents = []
     for index in path:
         if index >= len(rules):
             raise EPUBError("STALE_TARGET", "Nested CSS rule path differs")
         rule = rules[index]
-        if rule.type != "at-rule" or rule.lower_at_keyword not in GROUP_RULES or rule.content is None:
+        if (
+            rule.type != "at-rule"
+            or rule.lower_at_keyword not in GROUP_RULES
+            or rule.content is None
+        ):
             raise EPUBError("UNSUPPORTED_CSS", "Expected supported grouping rule")
         rules = css.parse_rule_list(rule.content)
         if any(child.type == "error" for child in rules):
@@ -217,7 +234,10 @@ class Stylesheet:
                     raise EPUBError("INVALID_CSS", "Invalid rule insertion")
                 new = css.parse_one_rule(operation.css)
                 if not valid_rule(new):
-                    raise EPUBError("UNSUPPORTED_CSS", "Expected supported declaration or grouping rule")
+                    raise EPUBError(
+                        "UNSUPPORTED_CSS",
+                        "Expected supported declaration or grouping rule",
+                    )
                 rules.insert(index, new)
             else:
                 if index >= len(rules) or not valid_rule(rules[index]):
@@ -231,10 +251,15 @@ class Stylesheet:
                         raise EPUBError("INVALID_CSS", "Replacement requires CSS")
                     new = css.parse_one_rule(operation.css)
                     if not valid_rule(new):
-                        raise EPUBError("UNSUPPORTED_CSS", "Expected supported declaration or grouping rule")
+                        raise EPUBError(
+                            "UNSUPPORTED_CSS",
+                            "Expected supported declaration or grouping rule",
+                        )
                     rules[index] = new
         else:
-            if operation.rule >= len(rules) or not declaration_rule(rules[operation.rule]):
+            if operation.rule >= len(rules) or not declaration_rule(
+                rules[operation.rule]
+            ):
                 raise EPUBError("INVALID_CSS", "Expected existing declaration rule")
             rule = rules[operation.rule]
             declarations = css.parse_declaration_list(rule.content)
@@ -257,12 +282,19 @@ class Stylesheet:
                 parsed = css.parse_declaration_list(
                     operation.css, skip_whitespace=True, skip_comments=True
                 )
-                if len(parsed) != 1 or parsed[0].type != "declaration" or not valid_tokens(parsed[0].value):
+                if (
+                    len(parsed) != 1
+                    or parsed[0].type != "declaration"
+                    or not valid_tokens(parsed[0].value)
+                ):
                     raise EPUBError("INVALID_CSS", "Expected one declaration")
                 if operation.operation == "style.declaration_add":
                     declarations.insert(operation.index, parsed[0])
                 else:
-                    if operation.index >= len(declarations) or declarations[operation.index].type != "declaration":
+                    if (
+                        operation.index >= len(declarations)
+                        or declarations[operation.index].type != "declaration"
+                    ):
                         raise EPUBError("INVALID_CSS", "Expected existing declaration")
                     declarations[operation.index] = parsed[0]
             rule.content = css.parse_component_value_list(css.serialize(declarations))
