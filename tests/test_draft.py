@@ -28,6 +28,10 @@ from epubkit.models import (
     CreateImage,
     CreateStylesheet,
     EPUBError,
+    QueryRequest,
+    QueryResult,
+    RuleEdit,
+    TextReplace,
     Viewport,
 )
 
@@ -208,9 +212,10 @@ def test_draft_rollback_and_revision(tmp_path: Path) -> None:
             )
         )
     assert error.value.code == "STALE_DRAFT"
-    assert query_draft(DraftQuery(operation="draft.query", source=str(path)))[
-        "revision"
-    ] == 1
+    assert (
+        query_draft(DraftQuery(operation="draft.query", source=str(path)))["revision"]
+        == 1
+    )
 
 
 def test_empty_draft_cannot_publish(tmp_path: Path) -> None:
@@ -227,3 +232,110 @@ def test_empty_draft_cannot_publish(tmp_path: Path) -> None:
             )
         )
     assert not output.exists() and path_digest(path) == before
+
+
+def test_native_draft_edits(tmp_path: Path) -> None:
+    path = new_draft(tmp_path)
+    css = tmp_path / "style.css"
+    css.write_text("p { color: red; }", encoding="utf-8")
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(path),
+            expected_revision=0,
+            operations=[
+                chapter(tmp_path, "first"),
+                DraftAssetPut(
+                    operation="draft.asset_put",
+                    asset=CreateStylesheet(
+                        source=str(css),
+                        sha256=path_digest(css),
+                        filename="style.css",
+                    ),
+                ),
+            ],
+        )
+    )
+
+    def native(request: QueryRequest) -> dict[str, object]:
+        return query_draft(
+            DraftQuery(
+                operation="draft.query",
+                source=str(path),
+                kind="native",
+                native=request,
+            )
+        )
+
+    matches = native(
+        QueryRequest(
+            source=str(path),
+            kind="content",
+            resource="EPUB/text/first.xhtml",
+            text="Text",
+        )
+    )
+    rules = native(
+        QueryRequest(source=str(path), kind="rules", resource="EPUB/styles/style.css")
+    )
+    match = QueryResult.model_validate({"matches": matches["matches"]}).matches[0]
+    checksum = QueryResult.model_validate(
+        {"stylesheet_sha256": rules["stylesheet_sha256"]}
+    ).stylesheet_sha256
+    assert checksum is not None
+    operations = [
+        TextReplace(
+            operation="content.replace_text",
+            target=match.target,
+            slot_sha256=match.slot_sha256,
+            offset=match.offset,
+            expected=match.expected,
+            value="Edited",
+        ),
+        RuleEdit(
+            operation="style.rule_replace",
+            resource="EPUB/styles/style.css",
+            expected_sha256=checksum,
+            index=0,
+            css="p { color: blue; }",
+        ),
+    ]
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(path),
+            expected_revision=1,
+            operations=operations,
+        )
+    )
+    assert "Edited" in str(
+        query_draft(
+            DraftQuery(
+                operation="draft.query",
+                source=str(path),
+                kind="text",
+                resource="EPUB/text/first.xhtml",
+            )
+        )["text"]
+    )
+    assert "blue" in str(
+        query_draft(
+            DraftQuery(
+                operation="draft.query",
+                source=str(path),
+                kind="text",
+                resource="EPUB/styles/style.css",
+            )
+        )["text"]
+    )
+    before = path_digest(path)
+    with pytest.raises(EPUBError, match="Text slot digest"):
+        edit_draft(
+            DraftEdit(
+                operation="draft.edit",
+                source=str(path),
+                expected_revision=2,
+                operations=operations,
+            )
+        )
+    assert path_digest(path) == before

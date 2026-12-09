@@ -1,5 +1,5 @@
 import hashlib
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from copy import deepcopy
 from itertools import chain
 from typing import Any, Literal
@@ -235,7 +235,14 @@ def node_sha256(node: Any) -> str:
 def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None:
         raise EPUBError("INVALID_QUERY", "Node query requires a resource")
-    tree = ContentEdits(package).document(request.resource)
+    return query_document_nodes(
+        ContentEdits(package).document(request.resource), request
+    )
+
+
+def query_document_nodes(tree: Any, request: QueryRequest) -> QueryResult:
+    if request.resource is None:
+        raise EPUBError("INVALID_QUERY", "Node query requires a resource")
     if request.xpath is not None:
         if sum(1 for _ in tree.iter()) > 100_000:
             raise EPUBError("RESOURCE_LIMIT", "XPath document exceeds element limit")
@@ -370,11 +377,24 @@ def query_content(package: Package, request: QueryRequest) -> QueryResult:
             documents=documents[request.offset : end],
             next_offset=end if end < len(documents) else None,
         )
+    parser = xml_parser()
+    return query_document_matches(
+        (
+            (doc.resource, read_document(package, doc.resource, parser))
+            for doc in documents
+        ),
+        request,
+    )
+
+
+def query_document_matches(
+    documents: Iterable[tuple[str, Any]], request: QueryRequest
+) -> QueryResult:
+    if request.text is None:
+        raise EPUBError("INVALID_QUERY", "Text search requires literal text")
     matches = []
     skipped = 0
-    parser = xml_parser()
-    for doc in documents:
-        tree = read_document(package, doc.resource, parser)
+    for resource, tree in documents:
         for node, slot, value in slots(tree):
             start = 0
             location = None
@@ -390,7 +410,7 @@ def query_content(package: Package, request: QueryRequest) -> QueryResult:
                     )
                 if location is None:
                     location = TextLocation(
-                        resource=doc.resource, path=element_path(node), slot=slot
+                        resource=resource, path=element_path(node), slot=slot
                     )
                     checksum = slot_digest(value)
                 if checksum is None:
@@ -407,10 +427,12 @@ def query_content(package: Package, request: QueryRequest) -> QueryResult:
     return QueryResult(matches=matches)
 
 
-class ContentEdits:
-    def __init__(self, package: Package):
-        self.package = package
-        self.documents = {doc.resource for doc in package.documents()}
+class DocumentEdits:
+    def __init__(
+        self, documents: set[str], read: Callable[[str], bytes]
+    ):
+        self.documents = documents
+        self.read = read
         self.trees: dict[str, Any] = {}
         self.dirty: set[str] = set()
         self.parser = xml_parser()
@@ -421,7 +443,7 @@ class ContentEdits:
                 "INVALID_TARGET", "Resource is not a declared XHTML document"
             )
         if resource not in self.trees:
-            self.trees[resource] = read_document(self.package, resource, self.parser)
+            self.trees[resource] = parse_document(self.read(resource), self.parser)
         return self.trees[resource]
 
     def replace(self, operation: TextReplace) -> Change | None:
@@ -692,6 +714,15 @@ class ContentEdits:
     def flush(self, overlay: dict[str, bytes]) -> None:
         for resource in self.dirty:
             overlay[resource] = xml_bytes(self.trees[resource])
+
+
+class ContentEdits(DocumentEdits):
+    def __init__(self, package: Package):
+        self.package = package
+        super().__init__(
+            {doc.resource for doc in package.documents()},
+            lambda resource: read_xml(package.archive, resource),
+        )
 
 
 def move_between(

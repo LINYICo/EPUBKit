@@ -22,6 +22,7 @@ from epubkit.models import (
 from epubkit.tools.content import (
     XHTML,
     ContentEdits,
+    DocumentEdits,
     element_path,
     locate_element,
     node_sha256,
@@ -207,10 +208,9 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> None:
         parent.content = css.parse_component_value_list(css.serialize(children))
 
 
-class Stylesheet:
-    def __init__(self, package: Package, resource: str):
+class StylesheetData:
+    def __init__(self, resource: str, data: bytes):
         self.resource = resource
-        data = read_xml(package.archive, resource)
         self.rules, encoding = css.parse_stylesheet_bytes(data)
         self.encoding = encoding.name
         self.bom = data.startswith(b"\xef\xbb\xbf")
@@ -347,6 +347,11 @@ class Stylesheet:
         return stylesheet_bytes(self.rules, bom=self.bom)
 
 
+class Stylesheet(StylesheetData):
+    def __init__(self, package: Package, resource: str):
+        super().__init__(resource, read_xml(package.archive, resource))
+
+
 class StyleEdits:
     def __init__(self, package: Package):
         self.package = package
@@ -466,7 +471,7 @@ def embedded_node(tree: Any, path: list[int]) -> Any:
 
 
 def edit_embedded(
-    edits: ContentEdits, operation: RuleEdit | DeclarationEdit
+    edits: DocumentEdits, operation: RuleEdit | DeclarationEdit
 ) -> Change | None:
     assert operation.path is not None
     node = embedded_node(edits.document(operation.resource), operation.path)
@@ -509,6 +514,14 @@ def query_rules(package: Package, request: QueryRequest) -> QueryResult:
         sheet = Stylesheet(package, request.resource)
         top = sheet.rules
         checksum = sheet.snapshot()
+    return query_rule_rows(top, checksum, request)
+
+
+def query_rule_rows(
+    top: list[Any], checksum: str, request: QueryRequest
+) -> QueryResult:
+    if request.resource is None:
+        raise EPUBError("INVALID_QUERY", "Rule query requires a resource")
     if any(rule.type == "error" for rule in top):
         raise EPUBError("INVALID_CSS", "Stylesheet contains parse errors")
     rules, _ = nested_rules(top, request.rule_parent)
@@ -537,7 +550,7 @@ def query_rules(package: Package, request: QueryRequest) -> QueryResult:
     )
 
 
-def edit_inline(edits: ContentEdits, operation: InlineDeclarationEdit) -> Change | None:
+def edit_inline(edits: DocumentEdits, operation: InlineDeclarationEdit) -> Change | None:
     node = locate_element(edits.document(operation.resource), operation.path)
     if not scoped_node(node, "body") or node_sha256(node) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Inline style node digest differs")

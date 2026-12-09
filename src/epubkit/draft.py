@@ -1,7 +1,8 @@
 import hashlib
+import json
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,17 +15,33 @@ from epubkit.book.archive import MAX_XML_BYTES, read_input
 from epubkit.book.package import xml_bytes
 from epubkit.models import (
     SHA256,
+    AttributeEdit,
     Contract,
     CreateChapter,
     CreateCover,
     CreateImage,
     CreateRequest,
     CreateStylesheet,
+    DeclarationEdit,
     EditResult,
     EPUBError,
+    InlineDeclarationEdit,
+    NodeEdit,
+    NodeTransfer,
+    QueryRequest,
+    RuleEdit,
+    StyleReplace,
+    TextRangeReplace,
+    TextReplace,
     Viewport,
 )
-from epubkit.tools.content import parse_document
+from epubkit.tools.content import (
+    DocumentEdits,
+    node_sha256,
+    parse_document,
+    query_document_matches,
+    query_document_nodes,
+)
 from epubkit.tools.images import verify_image
 from epubkit.tools.publication import (
     IMAGE_TYPES,
@@ -32,6 +49,14 @@ from epubkit.tools.publication import (
     create,
     import_chapter,
     validate_stylesheet,
+)
+from epubkit.tools.styles import (
+    StylesheetData,
+    css,
+    edit_embedded,
+    edit_inline,
+    embedded_node,
+    query_rule_rows,
 )
 from epubkit.transaction import output_path, sync_directory
 
@@ -132,7 +157,16 @@ DraftOperation = Annotated[
     | DraftReorder
     | DraftMetadataSet
     | DraftAssetPut
-    | DraftCoverSet,
+    | DraftCoverSet
+    | TextReplace
+    | TextRangeReplace
+    | NodeEdit
+    | NodeTransfer
+    | AttributeEdit
+    | StyleReplace
+    | RuleEdit
+    | DeclarationEdit
+    | InlineDeclarationEdit,
     Field(discriminator="operation"),
 ]
 
@@ -147,7 +181,10 @@ class DraftEdit(Contract):
 class DraftQuery(Contract):
     operation: Literal["draft.query"]
     source: str
-    kind: Literal["summary", "chapters", "resources", "text"] = "summary"
+    kind: Literal[
+        "summary", "chapters", "resources", "text", "native"
+    ] = "summary"
+    native: QueryRequest | None = None
     resource: str | None = None
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1, le=100)] = 20
@@ -193,7 +230,7 @@ def connect(path: Path, mode: str) -> sqlite3.Connection:
 
 
 @contextmanager
-def workspace(source: str, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+def workspace(source: str, *, write: bool = False) -> Generator[sqlite3.Connection]:
     path = Path(source).absolute()
     if path.suffix.lower() != ".epubkit" or path.is_symlink() or not path.is_file():
         raise EPUBError("INVALID_DRAFT", "Expected an existing regular .epubkit file")
@@ -333,7 +370,9 @@ def put_chapter(
     if chapter.filename is None or not chapter.title.strip():
         raise EPUBError("INVALID_TARGET", "Chapter requires a filename and title")
     if (chapter.viewport is not None) != (book["layout"] == "pre-paginated"):
-        raise EPUBError("INVALID_VIEWPORT", "Chapter viewport differs from draft layout")
+        raise EPUBError(
+            "INVALID_VIEWPORT", "Chapter viewport differs from draft layout"
+        )
     path = "EPUB/text/" + chapter.filename
     row = connection.execute(
         "SELECT resource FROM chapters WHERE id=?", (operation.id,)
@@ -379,6 +418,131 @@ def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
         validate_stylesheet(data)
         path = "EPUB/styles/" + asset.filename
     put_resource(connection, path, media, data, operation.expected_sha256)
+
+
+def resource_for(
+    connection: sqlite3.Connection, resource: str
+) -> sqlite3.Row:
+    row = connection.execute(
+        "SELECT * FROM resources WHERE path=?", (resource,)
+    ).fetchone()
+    if row is None:
+        raise EPUBError("INVALID_TARGET", "Draft resource does not exist")
+    if checksum(row["data"]) != row["sha256"]:
+        raise EPUBError("INVALID_DRAFT", "Resource digest mismatch")
+    return row
+
+
+NativeEdit = (
+    TextReplace
+    | TextRangeReplace
+    | NodeEdit
+    | NodeTransfer
+    | AttributeEdit
+    | StyleReplace
+    | RuleEdit
+    | DeclarationEdit
+    | InlineDeclarationEdit
+)
+
+
+def edit_native(connection: sqlite3.Connection, operation: NativeEdit) -> None:
+    resource = (
+        operation.target.resource
+        if isinstance(operation, TextReplace)
+        else operation.resource
+    )
+    row = resource_for(connection, resource)
+    if isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)) and (
+        isinstance(operation, StyleReplace) or operation.path is None
+    ):
+        if row["media_type"] != "text/css":
+            raise EPUBError("INVALID_TARGET", "Expected a draft stylesheet")
+        sheet = StylesheetData(resource, row["data"])
+        change = (
+            sheet.replace(operation)
+            if isinstance(operation, StyleReplace)
+            else sheet.edit(operation)
+        )
+        if change is not None:
+            put_resource(
+                connection, resource, "text/css", sheet.serialize(), row["sha256"]
+            )
+        return
+    if row["media_type"] != "application/xhtml+xml":
+        raise EPUBError("INVALID_TARGET", "Expected a draft XHTML document")
+    edits = DocumentEdits({resource}, lambda _: row["data"])
+    if isinstance(operation, TextReplace):
+        edits.replace(operation)
+    elif isinstance(operation, TextRangeReplace):
+        edits.replace_range(operation)
+    elif isinstance(operation, NodeEdit):
+        edits.edit_node(operation)
+    elif isinstance(operation, NodeTransfer):
+        edits.transfer(operation)
+    elif isinstance(operation, AttributeEdit):
+        edits.edit_attribute(operation)
+    elif isinstance(operation, InlineDeclarationEdit):
+        edit_inline(edits, operation)
+    elif isinstance(operation, (RuleEdit, DeclarationEdit)):
+        edit_embedded(edits, operation)
+    overlay: dict[str, bytes] = {}
+    edits.flush(overlay)
+    if resource in overlay:
+        put_resource(
+            connection, resource, row["media_type"], overlay[resource], row["sha256"]
+        )
+
+
+def query_native(
+    connection: sqlite3.Connection, request: QueryRequest
+) -> dict[str, object]:
+    from epubkit.engine import validate_query
+
+    validate_query(request)
+    if request.resource is None or request.kind not in {
+        "content",
+        "nodes",
+        "rules",
+        "styles",
+    }:
+        raise EPUBError(
+            "INVALID_QUERY", "Native draft query requires a supported resource"
+        )
+    row = resource_for(connection, request.resource)
+    if row["media_type"] == "application/xhtml+xml":
+        tree = parse_document(row["data"])
+        if request.kind == "content":
+            result = query_document_matches([(request.resource, tree)], request)
+        elif request.kind == "nodes":
+            result = query_document_nodes(tree, request)
+        elif request.kind == "rules" and request.path is not None:
+            node = embedded_node(tree, request.path)
+            result = query_rule_rows(
+                css.parse_stylesheet(node.text or ""), node_sha256(node), request
+            )
+        else:
+            raise EPUBError("INVALID_QUERY", "Unsupported XHTML draft query")
+    elif row["media_type"] == "text/css":
+        sheet = StylesheetData(request.resource, row["data"])
+        if request.kind == "rules" and request.path is None:
+            result = query_rule_rows(sheet.rules, sheet.snapshot(), request)
+        elif request.kind == "styles":
+            rows = [
+                item
+                for item in sheet.rows()
+                if request.selector is None or item.selector == request.selector
+            ]
+            end = request.offset + request.limit
+            return {
+                "styles": [item.model_dump() for item in rows[request.offset:end]],
+                "next_offset": end if end < len(rows) else None,
+            }
+        else:
+            raise EPUBError("INVALID_QUERY", "Unsupported CSS draft query")
+    else:
+        raise EPUBError("INVALID_TARGET", "Expected a textual draft resource")
+    return result.model_dump(exclude_defaults=True)
 
 
 def check_limits(connection: sqlite3.Connection) -> None:
@@ -436,7 +600,7 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                 connection.execute(
                     "DELETE FROM resources WHERE path=?", (row["resource"],)
                 )
-            else:
+            elif isinstance(operation, DraftReorder):
                 ids = {row[0] for row in connection.execute("SELECT id FROM chapters")}
                 if len(operation.order) != len(ids) or set(operation.order) != ids:
                     raise EPUBError("INVALID_ORDER", "Expected an exact chapter order")
@@ -444,13 +608,15 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                     "UPDATE chapters SET position=? WHERE id=?",
                     enumerate(operation.order),
                 )
+            else:
+                edit_native(connection, operation)
             tags.append(operation.operation)
             check_limits(connection)
         revision = request.expected_revision + 1
         connection.execute("UPDATE book SET revision=? WHERE id=1", (revision,))
         connection.execute(
             "INSERT INTO revisions VALUES (?, ?)",
-            (revision, TypeAdapter(list[str]).dump_json(tags).decode()),
+            (revision, json.dumps(tags)),
         )
     return {"path": request.source, "revision": revision, "operations": tags}
 
@@ -459,6 +625,15 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
     with workspace(request.source) as connection:
         book = book_for(connection)
         result: dict[str, object] = {"revision": book["revision"]}
+        if request.kind == "native":
+            if request.native is None or request.native.source != request.source:
+                raise EPUBError(
+                    "INVALID_QUERY", "Native query must bind the draft source"
+                )
+            result.update(query_native(connection, request.native))
+            return result
+        if request.native is not None:
+            raise EPUBError("INVALID_QUERY", "Native request requires native query kind")
         if request.kind == "summary":
             result.update(
                 identifier=book["identifier"],
@@ -478,18 +653,15 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
             )
             return result
         if request.kind == "text":
-            row = connection.execute(
-                "SELECT * FROM resources WHERE path=?", (request.resource,)
-            ).fetchone()
-            if row is None or row["media_type"] not in {
+            if request.resource is None:
+                raise EPUBError("INVALID_QUERY", "Text query requires a resource")
+            row = resource_for(connection, request.resource)
+            if row["media_type"] not in {
                 "application/xhtml+xml",
                 "text/css",
             }:
                 raise EPUBError("INVALID_TARGET", "Expected a textual draft resource")
-            data = row["data"]
-            if checksum(data) != row["sha256"]:
-                raise EPUBError("INVALID_DRAFT", "Resource digest mismatch")
-            value = data.decode("utf-8-sig")
+            value = row["data"].decode("utf-8-sig")
             end = request.text_offset + request.text_limit
             result.update(
                 resource=row["path"],
@@ -585,9 +757,10 @@ def publish_draft(request: DraftPublish) -> EditResult:
                 else:
                     raise EPUBError("INVALID_DRAFT", "Unsupported draft resource")
                 target.write_bytes(data)
-            if len(chapters) + len(images) + len(stylesheets) != connection.execute(
-                "SELECT count(*) FROM resources"
-            ).fetchone()[0]:
+            if (
+                len(chapters) + len(images) + len(stylesheets)
+                != connection.execute("SELECT count(*) FROM resources").fetchone()[0]
+            ):
                 raise EPUBError("INVALID_DRAFT", "Unassociated draft resources")
             if not chapters:
                 raise EPUBError("INVALID_DRAFT", "Add a chapter before publication")
@@ -621,7 +794,12 @@ def execute_draft(request: DraftRequest) -> object:
 
 def draft_specs(schema: bool) -> dict[str, object]:
     result: dict[str, object] = {
-        "draft_operations": ["draft.create", "draft.edit", "draft.publish", "draft.query"]
+        "draft_operations": [
+            "draft.create",
+            "draft.edit",
+            "draft.publish",
+            "draft.query",
+        ]
     }
     if schema:
         result["draft_request_schema"] = TypeAdapter(DraftRequest).json_schema()

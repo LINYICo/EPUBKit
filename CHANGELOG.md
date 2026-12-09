@@ -4,6 +4,8 @@
 
 ### Added
 
+- Draft-native text, node and CSS queries and precise edits reuse the existing resource editors without intermediate EPUB creation.
+
 - Initial SQLite new-book draft workspace with revision-bound batch edits, paged queries, persisted XHTML and assets, and strict publication through the existing builder. Existing EPUB editing remains unchanged.
 
 - Six-command CLI with JSON contracts and environment diagnostics.
