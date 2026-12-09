@@ -857,6 +857,23 @@ def test_font_usage_multiple_resources(book: Path, tmp_path: Path) -> None:
     assert path_digest(source) == original
 
 
+def test_font_usage_rejects_duplicate_resources(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "duplicate-font.epub"
+    with ZipFile(book) as archive:
+        opf = archive.read("OPS/book.opf").replace(
+            b"</manifest>",
+            b'<item id="duplicate" href="fonts/test.ttf" media-type="font/ttf"/>'
+            b"</manifest>",
+        )
+        write_candidate(archive, source, {"OPS/book.opf": opf})
+    with pytest.raises(EPUBError, match="Duplicate font resource"):
+        query_book(
+            QueryRequest(
+                source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+            )
+        )
+
+
 def test_font_width_alias_and_shorthand_reset(book: Path, tmp_path: Path) -> None:
     source = tmp_path / "font-width.epub"
     with ZipFile(book) as archive:

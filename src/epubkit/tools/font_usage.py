@@ -226,9 +226,12 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
         (item for item in scan.font_items if item.resource in paths),
         key=lambda item: item.resource or "",
     )
-    font = inspect_fonts(package, items, characters)
-    result.fonts = font.fonts
-    result.issues.extend(font.issues[: 100 - len(result.issues)])
+    if len(items) != len(paths):
+        raise EPUBError("INVALID_MANIFEST", "Duplicate font resource declaration")
+    if items:
+        font = inspect_fonts(package, items, characters)
+        result.fonts = font.fonts
+        result.issues.extend(font.issues[: 100 - len(result.issues)])
     inspected = {row.resource: set(row.missing_characters) for row in result.fonts}
     if len(characters) * sum(1 + len(face.font_resources) for face in page) > 1_000_000:
         raise EPUBError("RESOURCE_LIMIT", "Font face coverage report exceeds limit")
