@@ -566,6 +566,24 @@ def test_font_usage_includes_all_authored_families(book: Path, tmp_path: Path) -
     assert result.font_faces[0].family == "Test"
 
 
+def test_font_usage_reports_unexpanded_shorthand(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "font-shorthand.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {"OPS/style.css": (CSS + " p { font: 1em Other; }").encode()},
+        )
+    result = query_book(
+        QueryRequest(
+            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+        )
+    )
+    assert result.font_usage is not None and result.font_usage.status == "partial"
+    assert result.font_usage.families == ["Test"]
+    assert any("Shorthand font" in issue for issue in result.issues)
+
+
 def test_font_usage_explicit_sample(book: Path) -> None:
     result = query_book(
         QueryRequest(
@@ -818,7 +836,13 @@ def test_font_width_alias_and_shorthand_reset(book: Path, tmp_path: Path) -> Non
     )
     assert result.cascade is not None
     assert result.cascade.property == "font-width"
-    assert result.cascade.resolved_value == "normal"
+    assert result.cascade.status == "partial"
+    assert result.cascade.resolved_value is None
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.property == "font"
+    assert any(
+        row.declaration.property == "font-stretch" for row in result.cascade_candidates
+    )
 
 
 def test_font_internal_style_metadata() -> None:

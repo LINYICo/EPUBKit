@@ -833,45 +833,47 @@ def test_cascade_conditional_import(book: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("prop", "expected"),
-    [
-        ("font-size", "1.5em"),
-        ("font-family", '"Book Serif", serif'),
-        ("font-style", "italic"),
-        ("font-weight", "700"),
-        ("line-height", "1.4"),
-    ],
+    "prop",
+    ["font-size", "font-family", "font-style", "font-weight", "line-height"],
 )
-def test_cascade_font_shorthand(
-    book: Path, tmp_path: Path, prop: str, expected: str
-) -> None:
+def test_cascade_font_shorthand(book: Path, tmp_path: Path, prop: str) -> None:
     request = cascade_with_css(
         book, tmp_path, b'p { font: italic 700 1.5em/1.4 "Book Serif", serif; }'
     )
     result = query_book(request.model_copy(update={"style_property": prop}))
-    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade is not None and result.cascade.status == "partial"
     assert result.cascade.winner is not None
     assert result.cascade.winner.declaration.property == "font"
-    assert result.cascade.winner.effective_value == expected
-    assert result.cascade.resolved_value == expected
+    assert (
+        result.cascade.winner.declaration.value == 'italic 700 1.5em/1.4 "Book Serif", serif'
+    )
+    assert result.cascade.resolved_value is None
 
 
 @pytest.mark.parametrize(
-    ("prop", "sheet", "expected"),
+    ("prop", "sheet", "shorthand", "value"),
     [
-        ("background-color", b"p { background: #abc; }", "#abc"),
-        ("background-color", b"p { background: none; }", "transparent"),
-        ("font-weight", b"p { font-weight: bold; font: 1em serif; }", "normal"),
-        ("color", b"p { color: red; all: initial; }", "initial"),
+        ("background-color", b"p { background: #abc; }", "background", "#abc"),
+        ("background-color", b"p { background: none; }", "background", "none"),
+        (
+            "font-weight",
+            b"p { font-weight: bold; font: 1em serif; }",
+            "font",
+            "1em serif",
+        ),
+        ("color", b"p { color: red; all: initial; }", "all", "initial"),
     ],
 )
 def test_cascade_shorthand_resets(
-    book: Path, tmp_path: Path, prop: str, sheet: bytes, expected: str
+    book: Path, tmp_path: Path, prop: str, sheet: bytes, shorthand: str, value: str
 ) -> None:
     request = cascade_with_css(book, tmp_path, sheet)
     result = query_book(request.model_copy(update={"style_property": prop}))
-    assert result.cascade is not None and result.cascade.status == "authored_candidate"
-    assert result.cascade.resolved_value == expected
+    assert result.cascade is not None and result.cascade.status == "partial"
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.property == shorthand
+    assert result.cascade.winner.declaration.value == value
+    assert result.cascade.resolved_value is None
 
 
 @pytest.mark.parametrize(
@@ -1061,6 +1063,10 @@ def test_style_dependencies(book: Path, tmp_path: Path) -> None:
     assert query_book(request.model_copy(update={"limit": 1})).next_offset == 1
     page = query_book(request.model_copy(update={"offset": 1, "limit": 1}))
     assert page.style_dependencies == rows[1:2]
+    inventory = query_book(request.model_copy(update={"kind": "style_inventory"}))
+    assert [(row.rule_path, row.conditions) for row in inventory.style_inventory] == [
+        (row.rule_path, row.conditions) for row in rows
+    ]
 
 
 def test_embedded_dependencies(book: Path, tmp_path: Path) -> None:

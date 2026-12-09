@@ -14,9 +14,9 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 
 - [x] 删除 CSS 自定义变量递归计算、循环求解和继承环境；保留原始声明、变量依赖、查询定位及 partial 诊断。a620238 的 macOS Checks 和 Linux Cloud verification 已通过；真实书籍基准待完成。
 - [ ] 已移除层叠层优先级模拟和设备特征求值；保留原始条件、层名及匹配事实，未知优先级候选不参与简单基线选择。本次提交待 CI 验收。
-- [ ] 精简复杂 shorthand 解释，仅保留能够证明服务实际 EPUB 编辑的有限解析；其他语法报告原始声明和限制。
+- [ ] 已移除 font/background/all 简写展开及默认值推导，保留原始声明、变量依赖、候选位置和 partial 诊断；待本次 CI 验收。
 - [ ] 已解除 font_usage 对获胜声明计算的依赖，汇集节点及祖先的字体族候选、@font-face、资源、Unicode 范围及 cmap 覆盖事实。本次提交待 CI 验收。
-- [ ] 检查 CSS 规则遍历、定位、条件提取的重复逻辑；共享稳定的公共实现，保留各编辑路径的安全检查。
+- [ ] 已统一 style_inventory 与 style_dependencies 的只读规则遍历、路径及条件提取；保持各自支持的规则范围及编辑/引用迁移安全检查，待 CI。其他遍历仅在证明确有重复且可安全复用时调整。
 - [ ] 更新 Schema、SKILL、工具文档、回归与基准；验证 CSS CRUD、资源引用迁移、字体操作及原书保护不受影响。
 
 ### 阶段 2：核心 EPUB 编辑（P0/P1）
@@ -186,7 +186,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 静态伪类及命名空间匹配。
 - [ ] 简单 screen/print 媒体类型筛选；复杂条件保留候选和限制，不计算设备特征，待 CI。
 - [ ] 层名、嵌套及导入层原始上下文查询；不再模拟优先级，待 CI。
-- [x] 受限字面 font/background/all 简写解析（保留现有回归基线）。
+- [ ] font/background/all 简写改为原始候选，不展开长属性和默认值；待 CI 验收。
 - [x] 自定义变量改为原始声明及直接依赖查询；删除递归求值，a620238 的 macOS 和 Linux 回归已通过。
 - [x] 选择器静态依赖与未匹配规则查询、Embedded CSS 独立规则/声明 CRUD。
 - [x] 显式跨文档 Head 样式复制及 URI 重定位。

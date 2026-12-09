@@ -14,6 +14,9 @@
 
 ### Changed
 
+- Removed literal CSS shorthand expansion and the effective_value field. Relevant font/background/all declarations remain raw candidates with partial diagnostics and no resolved longhand value. Font usage reports explicit font-family names only.
+- Shared read-only CSS rule traversal between declaration inventory and selector dependency queries, preserving separate grouping support and edit/reference safety checks.
+
 - Removed cascade layer priority simulation and device media feature evaluation. Conditional/layered matches keep authored context and precedence_unknown; the simple baseline excludes those candidates. MediaContext now accepts only media_type, and layer_order is removed.
 - Font usage reports the union of authored family candidates without choosing a winning declaration. Local face/cmap coverage remains explicit and bounded.
 

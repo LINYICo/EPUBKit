@@ -176,8 +176,9 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
     families: list[tuple[str, bool]] = []
     seen: set[tuple[str, bool]] = set()
     for row in sorted(scan.candidates, key=lambda candidate: candidate.source_order):
-        value = row.effective_value or row.declaration.value
-        names_in_value = family_names(value)
+        if row.declaration.property.lower() != "font-family":
+            continue
+        names_in_value = family_names(row.declaration.value)
         if row.variable_dependencies or names_in_value is None:
             scan.issue(row.declaration.resource, "Font family candidate is unresolved")
             continue

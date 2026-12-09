@@ -29,7 +29,7 @@ from epubkit.tools.css_selectors import (
     meaningful,
     namespace_bindings,
 )
-from epubkit.tools.css_values import shorthand_value, variable_names
+from epubkit.tools.css_values import variable_names
 from epubkit.tools.styles import (
     css,
     inventory_declarations,
@@ -169,12 +169,8 @@ class CascadeScan:
             dependencies = sorted(
                 variable_names(css.parse_component_value_list(row.value))
             )
-            effective = None
-            if shorthand and not dependencies:
-                effective = shorthand_value(name, self.prop, row.value)
-                if effective is None:
-                    self.issue(row.resource, f"Shorthand {name} can affect {self.prop}")
-                    continue
+            if shorthand:
+                self.issue(row.resource, f"Shorthand {name} can affect {self.prop}")
             for depth, specificity in matches:
                 self.candidates.append(
                     CascadeCandidate(
@@ -185,7 +181,6 @@ class CascadeScan:
                         inheritance_depth=depth,
                         layer=layer,
                         precedence_unknown=precedence_unknown,
-                        effective_value=effective,
                         variable_dependencies=dependencies,
                     )
                 )
@@ -491,7 +486,9 @@ class CascadeScan:
                 row.declaration.resource, "CSS variable substitution is not evaluated"
             )
             return None
-        return row.effective_value or row.declaration.value
+        if canonical_property(row.declaration.property) != self.prop:
+            return None
+        return row.declaration.value
 
     def winner(self, ranked: list[CascadeCandidate]) -> CascadeCandidate | None:
         ranked = [row for row in ranked if not row.precedence_unknown]

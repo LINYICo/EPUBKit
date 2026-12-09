@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from typing import Any
 
 from epubkit.book.package import Package
@@ -18,33 +17,10 @@ from epubkit.tools.styles import (
     embedded_node,
     selectors,
     stylesheet_paths,
+    walk_rules,
 )
 
 GROUPS = {"media", "supports", "layer", "container", "scope", "starting-style"}
-
-
-def selector_rules(
-    rules: list[Any],
-    prefix: tuple[int, ...] = (),
-    conditions: tuple[str, ...] = (),
-) -> Iterator[tuple[Any, list[int], list[str]]]:
-    if len(prefix) > 32:
-        raise EPUBError("RESOURCE_LIMIT", "Selector inventory nesting exceeds limit")
-    for index, rule in enumerate(rules):
-        address = (*prefix, index)
-        if rule.type == "qualified-rule":
-            yield rule, list(address), list(conditions)
-        elif (
-            rule.type == "at-rule"
-            and rule.lower_at_keyword in GROUPS
-            and rule.content is not None
-        ):
-            label = (
-                "@" + rule.lower_at_keyword + " " + css.serialize(rule.prelude).strip()
-            )
-            yield from selector_rules(
-                css.parse_rule_list(rule.content), address, (*conditions, label)
-            )
 
 
 def stylesheet_documents(
@@ -125,7 +101,9 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
     scanned = 0
     checked = 0
     remaining = request.offset
-    for rule, address, conditions in selector_rules(rules):
+    for rule, address, conditions in walk_rules(rules, GROUPS):
+        if rule.type != "qualified-rule":
+            continue
         scanned += 1
         if scanned > 100_000:
             raise EPUBError("RESOURCE_LIMIT", "Selector dependency rule limit exceeded")
@@ -198,9 +176,9 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
             StyleDependency(
                 resource=resource,
                 path=request.path,
-                rule_path=address,
+                rule_path=list(address),
                 selector=label,
-                conditions=conditions,
+                conditions=list(conditions),
                 expected_sha256=digest,
                 status=status,
                 documents=documents,

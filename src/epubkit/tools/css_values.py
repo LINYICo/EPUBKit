@@ -1,173 +1,9 @@
-from importlib import import_module
 from typing import Any
 
 from epubkit.models import EPUBError
 from epubkit.tools.css_selectors import meaningful
-from epubkit.tools.styles import css
-
-colors: Any = import_module("tinycss2.color3")
 
 WIDE = {"initial", "inherit", "unset", "revert", "revert-layer"}
-FONT_DEFAULTS = {
-    "font-family": "",
-    "font-size": "",
-    "font-style": "normal",
-    "font-weight": "normal",
-    "font-width": "normal",
-    "line-height": "normal",
-}
-SIZE_WORDS = {
-    "xx-small",
-    "x-small",
-    "small",
-    "medium",
-    "large",
-    "x-large",
-    "xx-large",
-    "xxx-large",
-    "smaller",
-    "larger",
-}
-LENGTH_UNITS = {
-    "px",
-    "pt",
-    "pc",
-    "in",
-    "cm",
-    "mm",
-    "q",
-    "em",
-    "rem",
-    "ex",
-    "ch",
-    "vw",
-    "vh",
-    "vmin",
-    "vmax",
-}
-
-
-def length(token: Any) -> bool:
-    return (
-        (
-            token.type == "dimension"
-            and token.lower_unit in LENGTH_UNITS
-            and token.value >= 0
-        )
-        or (token.type == "percentage" and token.value >= 0)
-        or (token.type == "number" and token.value == 0)
-    )
-
-
-def font_size(token: Any) -> bool:
-    return length(token) or (token.type == "ident" and token.lower_value in SIZE_WORDS)
-
-
-def font_parts(tokens: list[Any]) -> dict[str, str] | None:
-    parts = meaningful(tokens)
-    values = dict(FONT_DEFAULTS)
-    seen: set[str] = set()
-    index = 0
-    while index < len(parts) and not font_size(parts[index]):
-        token = parts[index]
-        if token.type == "ident" and token.lower_value == "normal":
-            if "normal" in seen:
-                return None
-            seen.add("normal")
-        elif token.type == "ident" and token.lower_value in {"italic", "oblique"}:
-            if "font-style" in seen:
-                return None
-            seen.add("font-style")
-            values["font-style"] = token.lower_value
-        elif (
-            token.type == "ident" and token.lower_value in {"bold", "bolder", "lighter"}
-        ) or (token.type == "number" and 1 <= token.value <= 1000):
-            if "font-weight" in seen:
-                return None
-            seen.add("font-weight")
-            values["font-weight"] = css.serialize([token])
-        else:
-            return None
-        index += 1
-    if index == len(parts):
-        return None
-    values["font-size"] = css.serialize([parts[index]])
-    index += 1
-    if (
-        index < len(parts)
-        and parts[index].type == "literal"
-        and parts[index].value == "/"
-    ):
-        index += 1
-        if index == len(parts):
-            return None
-        token = parts[index]
-        if not (
-            length(token)
-            or (token.type == "number" and token.value >= 0)
-            or (token.type == "ident" and token.lower_value == "normal")
-        ):
-            return None
-        values["line-height"] = css.serialize([token])
-        index += 1
-    families = parts[index:]
-    if not families:
-        return None
-    groups: list[list[Any]] = [[]]
-    for token in families:
-        if token.type == "literal" and token.value == ",":
-            groups.append([])
-        else:
-            groups[-1].append(token)
-    for group in groups:
-        if not group:
-            return None
-        if len(group) == 1 and group[0].type == "string":
-            continue
-        if any(token.type != "ident" or token.lower_value in WIDE for token in group):
-            return None
-    values["font-family"] = ", ".join(
-        " ".join(css.serialize([token]) for token in group) for group in groups
-    )
-    return values
-
-
-def shorthand_value(name: str, prop: str, value: str) -> str | None:
-    tokens = meaningful(css.parse_component_value_list(value))
-    if len(tokens) == 1 and tokens[0].type == "ident" and tokens[0].lower_value in WIDE:
-        return tokens[0].lower_value
-    if name == "font":
-        parts = font_parts(tokens)
-        return parts.get(prop) if parts is not None else None
-    if name == "background" and len(tokens) == 1:
-        token = tokens[0]
-        if token.type == "ident" and token.lower_value == "none":
-            return "transparent"
-        if colors.parse_color(token) is not None:
-            return css.serialize(tokens)
-    return None
-
-
-def token_children(token: Any) -> tuple[str, list[Any]] | None:
-    if token.type == "function":
-        return "arguments", token.arguments
-    if token.type in {"() block", "[] block", "{} block"}:
-        return "content", token.content
-    return None
-
-
-def var_parts(token: Any) -> tuple[str, list[Any] | None] | None:
-    before = []
-    fallback = None
-    for index, part in enumerate(token.arguments):
-        if part.type == "literal" and part.value == ",":
-            fallback = token.arguments[index + 1 :]
-            break
-        before.append(part)
-    name = meaningful(before)
-    if len(name) != 1 or name[0].type != "ident" or not name[0].value.startswith("--"):
-        return None
-    return name[0].value, fallback
 
 
 def variable_names(tokens: list[Any], depth: int = 0) -> set[str]:
@@ -175,11 +11,20 @@ def variable_names(tokens: list[Any], depth: int = 0) -> set[str]:
         raise EPUBError("RESOURCE_LIMIT", "CSS value nesting exceeds limit")
     names: set[str] = set()
     for token in tokens:
-        if token.type == "function" and token.lower_name == "var":
-            parts = var_parts(token)
-            if parts is not None:
-                names.add(parts[0])
-        children = token_children(token)
-        if children is not None:
-            names.update(variable_names(children[1], depth + 1))
+        if token.type == "function":
+            if token.lower_name == "var":
+                args = meaningful(token.arguments)
+                if (
+                    args
+                    and args[0].type == "ident"
+                    and args[0].value.startswith("--")
+                    and (
+                        len(args) == 1
+                        or (args[1].type == "literal" and args[1].value == ",")
+                    )
+                ):
+                    names.add(args[0].value)
+            names.update(variable_names(token.arguments, depth + 1))
+        elif token.type in {"() block", "[] block", "{} block"}:
+            names.update(variable_names(token.content, depth + 1))
     return names

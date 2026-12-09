@@ -625,6 +625,31 @@ def inventory_declarations(
         )
 
 
+def walk_rules(
+    rules: list[Any],
+    groups: set[str],
+    prefix: tuple[int, ...] = (),
+    conditions: tuple[str, ...] = (),
+) -> Iterator[tuple[Any, tuple[int, ...], tuple[str, ...]]]:
+    if len(prefix) > 32:
+        raise EPUBError("RESOURCE_LIMIT", "CSS rule nesting exceeds limit")
+    for index, rule in enumerate(rules):
+        address = (*prefix, index)
+        if (
+            rule.type == "at-rule"
+            and rule.lower_at_keyword in groups
+            and rule.content is not None
+        ):
+            label = (
+                "@" + rule.lower_at_keyword + " " + css.serialize(rule.prelude).strip()
+            )
+            yield from walk_rules(
+                css.parse_rule_list(rule.content), groups, address, (*conditions, label)
+            )
+        else:
+            yield rule, address, conditions
+
+
 def inventory_rules(
     rules: list[Any],
     issues: list[str],
@@ -633,13 +658,8 @@ def inventory_rules(
     origin: Any,
     checksum: str,
     path: list[int] | None = None,
-    prefix: tuple[int, ...] = (),
-    conditions: tuple[str, ...] = (),
 ) -> Iterator[StyleInventoryEntry]:
-    if len(prefix) > 32:
-        raise EPUBError("RESOURCE_LIMIT", "CSS inventory nesting exceeds limit")
-    for index, rule in enumerate(rules):
-        address = (*prefix, index)
+    for rule, address, conditions in walk_rules(rules, GROUP_RULES):
         if declaration_rule(rule):
             label = css.serialize(rule.prelude).strip()
             if rule.type == "at-rule":
@@ -654,24 +674,6 @@ def inventory_rules(
                 rule_path=list(address),
                 selector=label,
                 conditions=list(conditions),
-            )
-        elif (
-            rule.type == "at-rule"
-            and rule.lower_at_keyword in GROUP_RULES
-            and rule.content is not None
-        ):
-            label = (
-                "@" + rule.lower_at_keyword + " " + css.serialize(rule.prelude).strip()
-            )
-            yield from inventory_rules(
-                css.parse_rule_list(rule.content),
-                issues,
-                resource=resource,
-                origin=origin,
-                checksum=checksum,
-                path=path,
-                prefix=address,
-                conditions=(*conditions, label),
             )
         elif rule.type not in {"whitespace", "comment"} and len(issues) < 100:
             issues.append(f"{resource}: unexpanded {rule.type} rule at {list(address)}")
