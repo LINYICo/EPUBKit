@@ -161,8 +161,9 @@ def export(request: ExportRequest) -> ExportResult:
                     raise EPUBError(
                         "RESOURCE_LIMIT", "Selected export content exceeds byte limit"
                     )
-                records = []
                 with candidate.open("wb") as target:
+                    if request.format == "json":
+                        target.write(b'{"chapters":[')
                     for index, resource in enumerate(resources):
                         tree = read_document(package, resource)
                         if request.format == "txt":
@@ -176,28 +177,24 @@ def export(request: ExportRequest) -> ExportResult:
                             elif request.format == "html":
                                 target.write(as_html(tree))
                             else:
-                                records.append(
+                                if index:
+                                    target.write(b",")
+                                target.write(json.dumps(
                                     {
                                         "resource": resource,
                                         "text": plain_text(tree),
-                                        "xhtml": etree.tostring(
-                                            tree, encoding="unicode"
-                                        ),
-                                    }
-                                )
+                                        "xhtml": etree.tostring(tree, encoding="unicode"),
+                                    },
+                                    ensure_ascii=False,
+                                ).encode("utf-8"))
                         if target.tell() > MAX_EXPORT_BYTES:
                             raise EPUBError(
                                 "RESOURCE_LIMIT", "Export exceeds byte limit"
                             )
                     if request.format == "json":
-                        encoded = json.dumps(
-                            {"chapters": records}, ensure_ascii=False
-                        ).encode("utf-8")
-                        if len(encoded) > MAX_EXPORT_BYTES:
-                            raise EPUBError(
-                                "RESOURCE_LIMIT", "JSON export exceeds byte limit"
-                            )
-                        target.write(encoded)
+                        target.write(b"]}")
+                        if target.tell() > MAX_EXPORT_BYTES:
+                            raise EPUBError("RESOURCE_LIMIT", "JSON export exceeds byte limit")
                     target.flush()
                     os.fsync(target.fileno())
         if path_digest(source) != request.source_sha256:

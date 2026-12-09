@@ -3,7 +3,7 @@ from base64 import b64encode
 from pathlib import Path
 
 from epubkit.book.archive import MAX_XML_BYTES, member_digest, read_input
-from epubkit.book.package import Package, parse_xml
+from epubkit.book.package import FONT_MEDIA, Package, parse_xml
 from epubkit.models import (
     AssetEdit,
     Change,
@@ -105,9 +105,12 @@ def edit_asset(
         ):
             raise EPUBError("INVALID_TARGET", "Existing asset requires its digest")
         matches = [item for item in package.resources() if item.resource == resource]
-        if len(matches) != 1 or matches[0].media_type not in ASSET_EXTENSIONS:
+        if len(matches) != 1 or (
+            matches[0].media_type not in ASSET_EXTENSIONS
+            and not (operation.operation == "resource.remove" and matches[0].media_type in FONT_MEDIA)
+        ):
             raise EPUBError(
-                "INVALID_TARGET", "Expected one declared image or stylesheet"
+                "INVALID_TARGET", "Expected one supported declared asset"
             )
         item = matches[0]
         media_type = item.media_type

@@ -46,3 +46,5 @@ Use font.deobfuscate only when the user's font license permits unobfuscated embe
 CreateRequest layout=pre-paginated requires explicit width/height viewport for every chapter and optional cover page. Do not infer dimensions or apply automatic typography. Chapter nav_depth expresses explicit nesting in spine order. JSON chapter input contains blocks with tag and text; use XHTML for rich markup.
 
 Query node_scope=head and use scope=head for explicit static head edits, including style elements. Use content.attribute for href/src on supported nodes; bind the old value and hash. For text or markup export choose publication.export, explicit format/output and optional resource, and report losses. HTML/XHTML output is a document export, not a standalone resource bundle.
+
+For asset format conversion use `image.transform` or `font.convert` with explicit new path, ID and source digest. Inspect losses; update references explicitly and remove only after checking coverage. Never assume permission for lossy conversion or font licensing.

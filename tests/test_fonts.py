@@ -14,6 +14,7 @@ from epubkit.engine import query_book
 from epubkit.models import (
     EditRequest,
     EPUBError,
+    FontConvert,
     FontDeobfuscate,
     FontEmbed,
     FontReplace,
@@ -480,3 +481,21 @@ def test_unknown_encryption_rejected(book: Path, tmp_path: Path) -> None:
             )
         )
     assert not output.exists()
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_convert_embedded_font(book: Path, tmp_path: Path) -> None:
+    row = query_book(QueryRequest(source=str(book), kind="fonts", resource=FONT)).fonts[0]
+    destination = "OPS/fonts/converted.woff2"
+    output = tmp_path / "converted.epub"
+    result = execute(EditRequest(
+        source=str(book), output=str(output), source_sha256=path_digest(book),
+        operations=[FontConvert(operation="font.convert", resource=FONT, expected_sha256=row.sha256,
+                                destination=destination, id="converted", format="woff2", license_confirmed=True)],
+    ))
+    assert result.validated
+    with ZipFile(book) as original, ZipFile(output) as archive:
+        assert archive.read(FONT) == original.read(FONT)
+        assert archive.read(destination).startswith(b"wOF2")
+    converted = query_book(QueryRequest(source=str(output), kind="fonts", resource=destination)).fonts[0]
+    assert converted.format == 'woff2' and converted.family == row.family

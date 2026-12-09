@@ -1,3 +1,4 @@
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from shutil import which
@@ -12,6 +13,7 @@ from epubkit.models import (
     AnchorRename,
     EditRequest,
     EPUBError,
+    ImageTransform,
     QueryRequest,
     ResourceRename,
 )
@@ -323,3 +325,27 @@ def test_anchor_rename(book: Path, tmp_path: Path) -> None:
         assert b'id="new"' in archive.read(chapter)
         assert b'href="#new"' in archive.read(chapter)
         assert b'chapter.xhtml#new"' in archive.read("OPS/nav.xhtml")
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_transform_image(book: Path, tmp_path: Path) -> None:
+    with ZipFile(book) as archive:
+        original = archive.read(IMAGE)
+    operation = ImageTransform(
+        operation="image.transform", resource=IMAGE,
+        expected_sha256=sha256(original).hexdigest(),
+        destination="OPS/Images/converted.jpg", id="converted",
+        format="jpeg", quality=90, allow_lossy=True, width=20, height=30,
+    )
+    request = EditRequest(source=str(book), output=str(tmp_path / "converted.epub"),
+                          source_sha256=path_digest(book), operations=[operation])
+    result = execute(request)
+    assert result.validated and result.changes[0].losses
+    with ZipFile(request.output) as archive:
+        assert archive.read(IMAGE) == original
+        with Image.open(BytesIO(archive.read(operation.destination))) as image:
+            assert image.size == (20, 30) and image.format == "JPEG"
+    request.output = str(tmp_path / "rejected.epub")
+    request.operations = [operation.model_copy(update={"allow_lossy": False})]
+    with pytest.raises(EPUBError, match="explicit permission"):
+        execute(request)

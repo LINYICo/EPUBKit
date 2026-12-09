@@ -155,6 +155,30 @@ class FontSubset(Contract):
     license_confirmed: Literal[True]
 
 
+class ImageTransform(Contract):
+    operation: Literal["image.transform"]
+    resource: str
+    expected_sha256: SHA256
+    destination: str
+    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    format: Literal["png", "jpeg", "webp"]
+    width: Annotated[int, Field(ge=1, le=10000)] | None = None
+    height: Annotated[int, Field(ge=1, le=10000)] | None = None
+    quality: Annotated[int, Field(ge=1, le=100)] | None = None
+    allow_lossy: bool = False
+    allow_metadata_loss: bool = False
+
+
+class FontConvert(Contract):
+    operation: Literal["font.convert"]
+    resource: str
+    expected_sha256: SHA256
+    destination: str
+    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    format: Literal["ttf", "otf", "woff", "woff2"]
+    license_confirmed: Literal[True]
+
+
 class FontDeobfuscate(Contract):
     operation: Literal["font.deobfuscate"]
     encryption_sha256: SHA256
@@ -336,6 +360,8 @@ Operation = (
     | AnchorRename
     | StyleReplace
     | FontSubset
+    | FontConvert
+    | ImageTransform
     | FontDeobfuscate
     | FontReplace
     | FontEmbed
@@ -649,6 +675,7 @@ class Change(Contract):
     declaration: int | None = None
     before_bytes: int | None = None
     after_bytes: int | None = None
+    losses: list[str] = Field(default_factory=list)
 
 
 class CoverInfo(Contract):

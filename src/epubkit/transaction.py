@@ -30,11 +30,13 @@ from epubkit.models import (
     EditRequest,
     EditResult,
     EPUBError,
+    FontConvert,
     FontDeobfuscate,
     FontEmbed,
     FontReplace,
     FontSubset,
     IdentifierReplace,
+    ImageTransform,
     MetadataAdd,
     MetadataNodeEdit,
     MetadataRemove,
@@ -287,6 +289,8 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         ResourceRename,
                         AnchorRename,
                         FontDeobfuscate,
+                        FontConvert,
+                        ImageTransform,
                         FontEmbed,
                         FontReplace,
                         FontSubset,
@@ -388,6 +392,16 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     inputs.append(
                         (Path(operation.font).absolute(), operation.font_sha256)
                     )
+                elif isinstance(operation, FontConvert):
+                    from epubkit.tools.fonts import convert_embedded_font
+
+                    structural = True
+                    change = convert_embedded_font(package, operation, additions)
+                elif isinstance(operation, ImageTransform):
+                    from epubkit.tools.images import transform_image
+
+                    structural = True
+                    change = transform_image(package, operation, additions)
                 elif isinstance(operation, FontSubset):
                     from epubkit.tools.fonts import subset_font
 

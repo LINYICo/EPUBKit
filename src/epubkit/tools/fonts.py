@@ -11,6 +11,7 @@ from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
     EPUBError,
+    FontConvert,
     FontDeobfuscate,
     FontEmbed,
     FontInfo,
@@ -612,4 +613,28 @@ def embed_font(
         after=hashlib.sha256(font_bytes).hexdigest(),
         resource=operation.resource,
         after_bytes=len(font_bytes),
+    )
+
+
+
+def convert_embedded_font(
+    package: Package, operation: FontConvert, additions: dict[str, bytes]
+) -> Change:
+    items = [item for item in package.resources() if item.resource == operation.resource]
+    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
+        raise EPUBError("INVALID_TARGET", "Expected one declared font")
+    if Path(operation.destination).suffix.lower() != "." + operation.format:
+        raise EPUBError("INVALID_TARGET", "Destination extension differs from format")
+    if any(name.casefold() == operation.destination.casefold() for name in package.archive.NameToInfo):
+        raise EPUBError("OUTPUT_CONFLICT", "Destination must be a new resource")
+    data = font_data(package, operation.resource)
+    before = hashlib.sha256(data).hexdigest()
+    if before != operation.expected_sha256:
+        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    converted = convert_font(data, operation.format)
+    package.add_manifest_resource(operation.destination, operation.id, FONT_FORMAT_MEDIA[operation.format])
+    additions[operation.destination] = converted
+    return Change(
+        field=operation.operation, resource=operation.destination, before=before,
+        after=hashlib.sha256(converted).hexdigest(), before_bytes=len(data), after_bytes=len(converted),
     )
