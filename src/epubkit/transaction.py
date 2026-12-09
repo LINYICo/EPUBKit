@@ -415,6 +415,16 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     from epubkit.tools.fonts import subset_font
 
                     change = subset_font(package, operation, overlay)
+                elif (
+                    isinstance(operation, (RuleEdit, DeclarationEdit))
+                    and operation.path is not None
+                ):
+                    from epubkit.tools.styles import edit_embedded
+
+                    if content is None:
+                        content = ContentEdits(package)
+                    structural = True
+                    change = edit_embedded(content, operation)
                 elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)):
                     if styles is None:
                         from epubkit.tools.styles import StyleEdits

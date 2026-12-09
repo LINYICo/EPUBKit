@@ -52,3 +52,5 @@ For asset format conversion use `image.transform` or `font.convert` with explici
 For an explicit cross-document subtree move, use content.node_move_between with both node digests and the destination child position. Inspect incoming and outgoing references and destination context before execution; re-query after publication. The operation migrates static links and preserves local IDREFs only if their endpoints remain together. The Agent evaluates styling and semantic placement.
 
 For a range across sibling text blocks, set across_blocks=true and use the common parent digest. Join selected text with explicit newline separators at block boundaries, and preserve structural markup; the Agent chooses any separate paragraph merge or deletion operations.
+
+Use style_dependencies to inspect potential selector matches, rule paths, owner documents and static examples. Treat unmatched as a review candidate only, never automatic deletion. For a static head style element, pass its path to rules and the existing style.rule/declaration operations with the node digest.

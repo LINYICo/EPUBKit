@@ -338,6 +338,12 @@ class RuleEdit(Contract):
     operation: Literal["style.rule_add", "style.rule_replace", "style.rule_remove"]
     parent_path: RulePath = Field(default_factory=list)
     resource: str
+    path: (
+        Annotated[
+            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+        ]
+        | None
+    ) = None
     expected_sha256: SHA256
     index: Annotated[int, Field(ge=0)]
     css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
@@ -349,6 +355,12 @@ class DeclarationEdit(Contract):
     ]
     parent_path: RulePath = Field(default_factory=list)
     resource: str
+    path: (
+        Annotated[
+            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+        ]
+        | None
+    ) = None
     expected_sha256: SHA256
     rule: Annotated[int, Field(ge=0)]
     index: Annotated[int, Field(ge=0)]
@@ -447,6 +459,7 @@ class QueryRequest(Contract):
         "styles",
         "style_inventory",
         "style_cascade",
+        "style_dependencies",
         "selector",
         "fonts",
         "unused",
@@ -605,11 +618,30 @@ class NodeInfo(Contract):
 
 class RuleInfo(Contract):
     resource: str
+    path: (
+        Annotated[
+            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+        ]
+        | None
+    ) = None
     parent_path: RulePath = Field(default_factory=list)
     index: int
     type: str
     css: str | None = None
     stylesheet_sha256: SHA256
+
+
+class StyleDependency(Contract):
+    resource: str
+    path: list[int] | None = None
+    rule_path: list[int]
+    selector: str
+    conditions: list[str] = Field(default_factory=list)
+    expected_sha256: SHA256
+    status: Literal["matched", "unmatched", "partial", "unlinked"]
+    documents: list[str] = Field(default_factory=list)
+    match_count: int
+    examples: list[SelectorMatch] = Field(default_factory=list)
 
 
 class TextMatch(Contract):
@@ -640,6 +672,7 @@ class QueryResult(Contract):
     references: list[ReferenceInfo] = Field(default_factory=list)
     styles: list[StyleDeclaration] = Field(default_factory=list)
     style_inventory: list[StyleInventoryEntry] = Field(default_factory=list)
+    style_dependencies: list[StyleDependency] = Field(default_factory=list)
     cascade: CascadeInfo | None = None
     cascade_candidates: list[CascadeCandidate] = Field(default_factory=list)
     fonts: list[FontInfo] = Field(default_factory=list)

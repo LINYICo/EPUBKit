@@ -64,10 +64,12 @@ def query_book(request: QueryRequest) -> QueryResult:
                 "nodes",
                 "metadata",
                 "style_cascade",
+                "rules",
+                "style_dependencies",
             }:
                 raise EPUBError(
                     "INVALID_QUERY",
-                    "Path is only supported by node, metadata and cascade queries",
+                    "Path requires a node, metadata or supported style query",
                 )
             if (
                 request.style_property is not None or request.media_context is not None
@@ -90,6 +92,7 @@ def query_book(request: QueryRequest) -> QueryResult:
             if request.selector is not None and request.kind not in {
                 "styles",
                 "style_inventory",
+                "style_dependencies",
                 "selector",
             }:
                 raise EPUBError(
@@ -146,6 +149,10 @@ def query_book(request: QueryRequest) -> QueryResult:
                     from epubkit.tools.styles import query_style_inventory
 
                     result = query_style_inventory(package, request)
+                elif request.kind == "style_dependencies":
+                    from epubkit.tools.css_dependencies import query_dependencies
+
+                    result = query_dependencies(package, request)
                 elif request.kind == "style_cascade":
                     from epubkit.tools.cascade import query_cascade
 

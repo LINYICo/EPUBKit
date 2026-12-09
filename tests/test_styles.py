@@ -940,3 +940,110 @@ def test_cascade_variable_layer_precedence(book: Path, tmp_path: Path) -> None:
     )
     assert result.cascade is not None and result.cascade.status == "authored_candidate"
     assert result.cascade.resolved_value == "red"
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_embedded_rule_crud(book: Path, tmp_path: Path) -> None:
+    source = inventory_book(book, tmp_path)
+    original = path_digest(source)
+    result = query_book(
+        QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
+    )
+    row = next(row for row in result.style_inventory if row.origin == "embedded")
+    assert row.path is not None
+    path = row.path
+    for action, operation in [
+        ("replace", "style.declaration_replace"),
+        ("add", "style.rule_add"),
+        ("remove", "style.rule_remove"),
+    ]:
+        rules = query_book(
+            QueryRequest(
+                source=str(source), kind="rules", resource=CHAPTER, path=path
+            )
+        )
+        assert rules.stylesheet_sha256 is not None
+        edit: DeclarationEdit | RuleEdit
+        if action == "replace":
+            edit = DeclarationEdit(
+                operation="style.declaration_replace",
+                resource=CHAPTER,
+                path=path,
+                expected_sha256=rules.stylesheet_sha256,
+                rule=row.rule_path[-1],
+                index=row.index,
+                css="color: purple",
+            )
+        else:
+            edit = RuleEdit.model_validate(
+                {
+                    "operation": operation,
+                    "resource": CHAPTER,
+                    "path": path,
+                    "expected_sha256": rules.stylesheet_sha256,
+                    "index": 0,
+                    "css": "h1 { color: red; }" if action == "add" else None,
+                }
+            )
+        output = tmp_path / f"embedded-{action}.epub"
+        assert execute(
+            EditRequest(
+                source=str(source),
+                output=str(output),
+                source_sha256=path_digest(source),
+                operations=[edit],
+            )
+        ).validated
+        source = output
+    with ZipFile(source) as archive:
+        assert b"color: purple" in archive.read(CHAPTER)
+        assert b"h1 { color: red;" not in archive.read(CHAPTER)
+        assert archive.read(RESOURCE) == CSS.encode()
+    assert path_digest(tmp_path / "inventory.epub") == original
+
+
+def test_style_dependencies(book: Path, tmp_path: Path) -> None:
+    request = cascade_with_css(
+        book,
+        tmp_path,
+        b"p.lead { color: red; } .absent { color: blue; } "
+        b"p:hover { color: green; } p::before { content: 'x'; } "
+        b"@media print { #a { color: black; } }",
+    )
+    request = QueryRequest(
+        source=request.source, kind="style_dependencies", resource=RESOURCE
+    )
+    result = query_book(request)
+    rows = result.style_dependencies
+    assert [row.status for row in rows] == [
+        "matched",
+        "unmatched",
+        "partial",
+        "partial",
+        "matched",
+    ]
+    assert rows[0].documents == [CHAPTER]
+    assert rows[0].match_count == 2
+    assert rows[0].examples[0].path == [2, 2]
+    assert rows[4].conditions == ["@media print"]
+    assert query_book(request.model_copy(update={"limit": 1})).next_offset == 1
+    page = query_book(request.model_copy(update={"offset": 1, "limit": 1}))
+    assert page.style_dependencies == rows[1:2]
+
+
+def test_embedded_dependencies(book: Path, tmp_path: Path) -> None:
+    source = inventory_book(book, tmp_path)
+    inventory = query_book(
+        QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
+    )
+    row = next(row for row in inventory.style_inventory if row.origin == "embedded")
+    result = query_book(
+        QueryRequest(
+            source=str(source),
+            kind="style_dependencies",
+            resource=CHAPTER,
+            path=row.path
+        )
+    )
+    assert result.style_dependencies[0].documents == [CHAPTER]
+    assert result.style_dependencies[0].match_count == 3

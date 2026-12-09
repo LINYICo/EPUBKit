@@ -151,8 +151,11 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 12 项受限属性的静态作者样式层叠候选及继承查询。
 - [x] 静态伪类、命名空间及显式媒体环境分析。
 - [x] 顶层命名 Cascade Layers 及普通/important 优先级。
-- [ ] P1：嵌套、点分隔命名及匿名层已提交，待回归；import layer 仍待完善。
-- [ ] P1：受限 font/background/all 简写及自定义变量解析已提交，待回归；其他语法和选择器依赖仍待完善；不开发浏览器排版引擎。
+- [x] 嵌套、点分隔命名及匿名层；Linux 完整回归通过。
+- [ ] P1：import layer。
+- [x] 受限 font/background/all 简写及自定义变量解析；Linux 完整回归通过。
+- [ ] P1：选择器静态依赖与未匹配规则查询、Embedded CSS 独立规则/声明 CRUD 已提交，待回归。
+- [ ] P1：其他 CSS 语法及复杂依赖；不开发浏览器排版引擎。
 - [x] 普通非 URI 属性选择器的静态引用覆盖改善；不确定属性仍拒绝。
 - [ ] P1：动态 CSS 及复杂 URL 表达式的安全诊断。
 
@@ -229,6 +232,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- e7085ce：Linux [48262386609](https://github.com/LINYICo/EPUBKit/actions/runs/48262386609) 313 项完整回归、200 项专项回归通过；macOS 及最新真实书籍任务另行确认。
 
 - 5346ea1：Linux [48260159397](https://github.com/LINYICo/EPUBKit/actions/runs/48260159397) 288 项完整回归、175 项专项回归通过；macOS [48260159231](https://github.com/LINYICo/EPUBKit/actions/runs/48260159231) 成功；[真实书籍](https://github.com/LINYICo/EPUBKit/actions/runs/48260159211) 五本原书不变，显式 screen 场景两本无覆盖问题、三本各一项。
 

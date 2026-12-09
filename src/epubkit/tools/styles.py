@@ -123,6 +123,83 @@ def nested_rules(
     return rules, parents
 
 
+def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> None:
+    rules, parents = nested_rules(top, operation.parent_path)
+    if isinstance(operation, RuleEdit):
+        index = operation.index
+        if operation.operation == "style.rule_add":
+            if index > len(rules) or operation.css is None:
+                raise EPUBError("INVALID_CSS", "Invalid rule insertion")
+            new = css.parse_one_rule(operation.css)
+            if not valid_rule(new):
+                raise EPUBError(
+                    "UNSUPPORTED_CSS",
+                    "Expected supported declaration or grouping rule",
+                )
+            rules.insert(index, new)
+        else:
+            if index >= len(rules) or not valid_rule(rules[index]):
+                raise EPUBError("INVALID_CSS", "Expected supported existing rule")
+            if operation.operation == "style.rule_remove":
+                if operation.css is not None:
+                    raise EPUBError("INVALID_CSS", "Removal cannot supply CSS")
+                rules.pop(index)
+            else:
+                if operation.css is None:
+                    raise EPUBError("INVALID_CSS", "Replacement requires CSS")
+                new = css.parse_one_rule(operation.css)
+                if not valid_rule(new):
+                    raise EPUBError(
+                        "UNSUPPORTED_CSS",
+                        "Expected supported declaration or grouping rule",
+                    )
+                rules[index] = new
+    else:
+        if operation.rule >= len(rules) or not declaration_rule(
+            rules[operation.rule]
+        ):
+            raise EPUBError("INVALID_CSS", "Expected existing declaration rule")
+        rule = rules[operation.rule]
+        declarations = css.parse_declaration_list(rule.content)
+        if any(
+            item.type not in {"declaration", "comment", "whitespace"}
+            for item in declarations
+        ):
+            raise EPUBError("INVALID_CSS", "Unsupported declaration list")
+        if operation.operation == "style.declaration_remove":
+            if (
+                operation.css is not None
+                or operation.index >= len(declarations)
+                or declarations[operation.index].type != "declaration"
+            ):
+                raise EPUBError("INVALID_CSS", "Expected existing declaration")
+            declarations.pop(operation.index)
+        else:
+            if operation.css is None or operation.index > len(declarations):
+                raise EPUBError("INVALID_CSS", "Invalid declaration edit")
+            parsed = css.parse_declaration_list(
+                operation.css, skip_whitespace=True, skip_comments=True
+            )
+            if (
+                len(parsed) != 1
+                or parsed[0].type != "declaration"
+                or not valid_tokens(parsed[0].value)
+            ):
+                raise EPUBError("INVALID_CSS", "Expected one declaration")
+            if operation.operation == "style.declaration_add":
+                declarations.insert(operation.index, parsed[0])
+            else:
+                if (
+                    operation.index >= len(declarations)
+                    or declarations[operation.index].type != "declaration"
+                ):
+                    raise EPUBError("INVALID_CSS", "Expected existing declaration")
+                declarations[operation.index] = parsed[0]
+        rule.content = css.parse_component_value_list(css.serialize(declarations))
+    for parent, children in reversed(parents):
+        parent.content = css.parse_component_value_list(css.serialize(children))
+
+
 class Stylesheet:
     def __init__(self, package: Package, resource: str):
         self.resource = resource
@@ -236,81 +313,8 @@ class Stylesheet:
         before = self.snapshot()
         if before != operation.expected_sha256:
             raise EPUBError("STALE_TARGET", "Stylesheet snapshot differs")
-        rules, parents = nested_rules(self.rules, operation.parent_path)
         self.declarations.clear()
-        if isinstance(operation, RuleEdit):
-            index = operation.index
-            if operation.operation == "style.rule_add":
-                if index > len(rules) or operation.css is None:
-                    raise EPUBError("INVALID_CSS", "Invalid rule insertion")
-                new = css.parse_one_rule(operation.css)
-                if not valid_rule(new):
-                    raise EPUBError(
-                        "UNSUPPORTED_CSS",
-                        "Expected supported declaration or grouping rule",
-                    )
-                rules.insert(index, new)
-            else:
-                if index >= len(rules) or not valid_rule(rules[index]):
-                    raise EPUBError("INVALID_CSS", "Expected supported existing rule")
-                if operation.operation == "style.rule_remove":
-                    if operation.css is not None:
-                        raise EPUBError("INVALID_CSS", "Removal cannot supply CSS")
-                    rules.pop(index)
-                else:
-                    if operation.css is None:
-                        raise EPUBError("INVALID_CSS", "Replacement requires CSS")
-                    new = css.parse_one_rule(operation.css)
-                    if not valid_rule(new):
-                        raise EPUBError(
-                            "UNSUPPORTED_CSS",
-                            "Expected supported declaration or grouping rule",
-                        )
-                    rules[index] = new
-        else:
-            if operation.rule >= len(rules) or not declaration_rule(
-                rules[operation.rule]
-            ):
-                raise EPUBError("INVALID_CSS", "Expected existing declaration rule")
-            rule = rules[operation.rule]
-            declarations = css.parse_declaration_list(rule.content)
-            if any(
-                item.type not in {"declaration", "comment", "whitespace"}
-                for item in declarations
-            ):
-                raise EPUBError("INVALID_CSS", "Unsupported declaration list")
-            if operation.operation == "style.declaration_remove":
-                if (
-                    operation.css is not None
-                    or operation.index >= len(declarations)
-                    or declarations[operation.index].type != "declaration"
-                ):
-                    raise EPUBError("INVALID_CSS", "Expected existing declaration")
-                declarations.pop(operation.index)
-            else:
-                if operation.css is None or operation.index > len(declarations):
-                    raise EPUBError("INVALID_CSS", "Invalid declaration edit")
-                parsed = css.parse_declaration_list(
-                    operation.css, skip_whitespace=True, skip_comments=True
-                )
-                if (
-                    len(parsed) != 1
-                    or parsed[0].type != "declaration"
-                    or not valid_tokens(parsed[0].value)
-                ):
-                    raise EPUBError("INVALID_CSS", "Expected one declaration")
-                if operation.operation == "style.declaration_add":
-                    declarations.insert(operation.index, parsed[0])
-                else:
-                    if (
-                        operation.index >= len(declarations)
-                        or declarations[operation.index].type != "declaration"
-                    ):
-                        raise EPUBError("INVALID_CSS", "Expected existing declaration")
-                    declarations[operation.index] = parsed[0]
-            rule.content = css.parse_component_value_list(css.serialize(declarations))
-        for parent, children in reversed(parents):
-            parent.content = css.parse_component_value_list(css.serialize(children))
+        edit_rules(self.rules, operation)
         after = self.snapshot()
         if before == after:
             return None
@@ -349,6 +353,11 @@ class StyleEdits:
     def replace(
         self, operation: StyleReplace | RuleEdit | DeclarationEdit
     ) -> Change | None:
+        if (
+            isinstance(operation, (RuleEdit, DeclarationEdit))
+            and operation.path is not None
+        ):
+            raise EPUBError("INVALID_TARGET", "Embedded CSS requires a document node")
         if operation.resource not in self.paths:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared stylesheet")
         if operation.resource not in self.sheets:
@@ -444,14 +453,62 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
     return QueryResult(selector_matches=matches)
 
 
+def embedded_node(tree: Any, path: list[int]) -> Any:
+    node = locate_element(tree, path)
+    if node.tag != XHTML + "style" or not scoped_node(node, "head"):
+        raise EPUBError("INVALID_TARGET", "Expected a static head style element")
+    if node.get("type", "text/css").strip().lower() != "text/css":
+        raise EPUBError("UNSUPPORTED_CSS", "Expected CSS style element")
+    return node
+
+
+def edit_embedded(
+    edits: ContentEdits, operation: RuleEdit | DeclarationEdit
+) -> Change | None:
+    assert operation.path is not None
+    node = embedded_node(edits.document(operation.resource), operation.path)
+    before = node_sha256(node)
+    if before != operation.expected_sha256:
+        raise EPUBError("STALE_TARGET", "Embedded stylesheet node digest differs")
+    rules = css.parse_stylesheet(node.text or "")
+    if any(rule.type == "error" for rule in rules):
+        raise EPUBError("INVALID_CSS", "Embedded stylesheet contains parse errors")
+    original = css.serialize(rules)
+    edit_rules(rules, operation)
+    after = css.serialize(rules)
+    if original == after:
+        return None
+    if len(after.encode("utf-8")) > MAX_XML_BYTES:
+        raise EPUBError("RESOURCE_LIMIT", "Embedded CSS exceeds byte limit")
+    node.text = after
+    edits.dirty.add(operation.resource)
+    return Change(
+        field=operation.operation,
+        before=before,
+        after=node_sha256(node),
+        resource=operation.resource,
+        path=operation.path,
+    )
+
+
 def query_rules(package: Package, request: QueryRequest) -> QueryResult:
-    if request.resource is None or request.resource not in stylesheet_paths(package):
-        raise EPUBError("INVALID_QUERY", "Rule query requires a declared stylesheet")
-    sheet = Stylesheet(package, request.resource)
-    if any(rule.type == "error" for rule in sheet.rules):
+    if request.resource is None:
+        raise EPUBError("INVALID_QUERY", "Rule query requires a resource")
+    if request.path is not None:
+        if request.resource not in {doc.resource for doc in package.documents()}:
+            raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
+        node = embedded_node(read_document(package, request.resource), request.path)
+        top = css.parse_stylesheet(node.text or "")
+        checksum = node_sha256(node)
+    else:
+        if request.resource not in stylesheet_paths(package):
+            raise EPUBError("INVALID_QUERY", "Rule query requires declared stylesheet")
+        sheet = Stylesheet(package, request.resource)
+        top = sheet.rules
+        checksum = sheet.snapshot()
+    if any(rule.type == "error" for rule in top):
         raise EPUBError("INVALID_CSS", "Stylesheet contains parse errors")
-    checksum = sheet.snapshot()
-    rules, _ = nested_rules(sheet.rules, request.rule_parent)
+    rules, _ = nested_rules(top, request.rule_parent)
     end = request.offset + request.limit
     rows = []
     for index in range(request.offset, min(end, len(rules))):
@@ -462,6 +519,7 @@ def query_rules(package: Package, request: QueryRequest) -> QueryResult:
         rows.append(
             RuleInfo(
                 resource=request.resource,
+                path=request.path,
                 index=index,
                 parent_path=request.rule_parent,
                 type=rule.type,
