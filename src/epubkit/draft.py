@@ -12,7 +12,13 @@ from zipfile import ZipFile
 
 from pydantic import Field, TypeAdapter
 
-from epubkit.book.archive import MAX_XML_BYTES, path_digest, read_input
+from epubkit.book.archive import (
+    MAX_XML_BYTES,
+    MIMETYPE,
+    ArchiveView,
+    path_digest,
+    read_input,
+)
 from epubkit.book.package import xml_bytes
 from epubkit.models import (
     SHA256,
@@ -56,6 +62,7 @@ from epubkit.tools.publication import (
     build_publication,
     create,
     import_chapter,
+    publication_resources,
     validate_stylesheet,
 )
 from epubkit.tools.styles import (
@@ -938,8 +945,20 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
 
 
 def snapshot_plan(
-    connection: sqlite3.Connection, book: sqlite3.Row, directory: Path, output: str
+    connection: sqlite3.Connection,
+    book: sqlite3.Row,
+    directory: Path,
+    output: str,
+    *,
+    materials: dict[Path, bytes] | None = None,
 ) -> CreateRequest:
+    def store(target: Path, data: bytes) -> None:
+        if materials is None:
+            target.write_bytes(data)
+        else:
+            materials[target] = data
+
+
     check_limits(connection)
     if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
         raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
@@ -962,7 +981,7 @@ def snapshot_plan(
         data = row["data"]
         if checksum(data) != row["sha256"]:
             raise EPUBError("INVALID_DRAFT", "Chapter digest mismatch")
-        target.write_bytes(data)
+        store(target, data)
         chapters.append(
             CreateChapter(
                 title=row["title"],
@@ -1012,7 +1031,7 @@ def snapshot_plan(
             )
         else:
             raise EPUBError("INVALID_DRAFT", "Unsupported draft resource")
-        target.write_bytes(data)
+        store(target, data)
     if (
         len(chapters) + len(images) + len(stylesheets) + len(fonts)
         != connection.execute("SELECT count(*) FROM resources").fetchone()[0]
@@ -1159,21 +1178,35 @@ def query_draft_references(
             "references": [],
             "issues": ["No chapters"],
         }
-    with TemporaryDirectory(prefix="epubkit-draft-scan-") as temp:
-        candidate = Path(temp) / "snapshot.epub"
-        plan = snapshot_plan(connection, book, Path(temp), str(candidate))
-        build_publication(plan, candidate)
-        with ZipFile(candidate) as archive:
-            result = query_references(
-                Package(archive),
-                QueryRequest(
-                    source=request.source,
-                    kind="references",
-                    resource=request.resource,
-                    offset=request.offset,
-                    limit=request.limit,
-                ),
-            )
+    materials: dict[Path, bytes] = {}
+    plan = snapshot_plan(
+        connection, book, Path("snapshot"), "", materials=materials
+    )
+
+    def reader(
+        source: str, expected: str, limit: int, label: str
+    ) -> tuple[Path, bytes]:
+        path = Path(source)
+        data = materials.pop(path)
+        if len(data) > limit:
+            raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
+        if checksum(data) != expected:
+            raise EPUBError("STALE_SOURCE", f"{label} source digest differs")
+        return path, data
+
+    resources, _ = publication_resources(plan, reader)
+    archive = ArchiveView(None)
+    archive.apply({}, {}, {"mimetype": MIMETYPE, **resources}, set())
+    result = query_references(
+        Package(archive),
+        QueryRequest(
+            source=request.source,
+            kind="references",
+            resource=request.resource,
+            offset=request.offset,
+            limit=request.limit,
+        ),
+    )
     return {"revision": book["revision"], **result.model_dump(exclude_defaults=True)}
 
 

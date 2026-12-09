@@ -48,3 +48,7 @@
 普通只读查询遇到 SQLite hot rollback journal 返回 DRAFT_RECOVERY_REQUIRED，保留数据库及日志。经用户授权使用 draft.recover（source、expected_revision），通过 SQLite 自身锁与 rollback journal 完成恢复，在写事务内检查已提交修订及完整性，不增加业务修订，不手动删除日志。活动锁返回 DRAFT_BUSY。预期版本不符时停止；SQLite 可能已完成必要的物理回滚，未执行新的业务修改。测试证据待 CI。核查 2026-12-10：[SQLite locking and hot journals](https://www.sqlite.org/lockingv3.html)。
 
 独立验收 1cd51bf：22 章新书、500 次小事务与 1000 章规模通过；大事务中断后的只读恢复为 P1 发布阻塞。恢复代码已实施，仍需新 CI 及独立复测，不宣称已解决交付阻塞。
+
+### 引用查询 I/O 优化
+
+Dots 996 章草稿引用查询检测到每次重复写入约 4.4 MB。只读 references 查询现复用出版资源构建逻辑，以受限内存中的原生字节及 ArchiveView 扫描，避免临时输入文件与 ZIP 压缩。仍检查资源摘要、大小、结构和引用；出版及结构编辑保留正式候选流程。新的无临时物化回归待 CI，性能改善幅度待同环境测量。

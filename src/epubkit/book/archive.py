@@ -253,9 +253,9 @@ def write_candidate(
 
 
 class ArchiveView:
-    def __init__(self, source: ZipFile):
+    def __init__(self, source: ZipFile | None):
         self.source = source
-        self.NameToInfo = dict(source.NameToInfo)
+        self.NameToInfo = dict(source.NameToInfo) if source is not None else {}
         self.origins: dict[str, str | None] = {name: name for name in self.NameToInfo}
         self.data: dict[str, bytes] = {}
 
@@ -273,7 +273,7 @@ class ArchiveView:
         if name in self.data:
             return BytesIO(self.data[name])
         origin = self.origins[name]
-        if origin is None:
+        if origin is None or self.source is None:
             raise EPUBError("INVALID_ARCHIVE", "Missing staged bytes")
         return self.source.open(origin)
 
@@ -305,6 +305,7 @@ class ArchiveView:
             if old in self.data:
                 self.data[new] = self.data.pop(old)
         for name, data in additions.items():
+            check_name(name)
             if name in self.NameToInfo:
                 raise EPUBError("OUTPUT_CONFLICT", "Staged addition collides")
             info = ZipInfo(name)
@@ -325,7 +326,7 @@ class ArchiveView:
         overlay = {}
         renames = {}
         additions = {}
-        deletions = set(self.source.NameToInfo)
+        deletions = set(self.source.NameToInfo) if self.source is not None else set()
         for name, origin in self.origins.items():
             if origin is None:
                 additions[name] = self.data[name]

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
@@ -278,9 +279,10 @@ def validate_stylesheet(data: bytes) -> None:
         raise EPUBError("INVALID_CSS", "Stylesheet must be valid UTF-8 CSS")
 
 
-def build_publication(
-    request: CreateRequest, candidate: Path
-) -> list[tuple[Path, str]]:
+def publication_resources(
+    request: CreateRequest,
+    reader: Callable[[str, str, int, str], tuple[Path, bytes]] = read_input,
+) -> tuple[dict[str, bytes], list[tuple[Path, str]]]:
     if not request.title.strip() or not request.language.strip():
         raise EPUBError("INVALID_METADATA", "Title and language must not be blank")
     if request.identifier is not None and not request.identifier.strip():
@@ -368,7 +370,7 @@ def build_publication(
         if image.filename.casefold() in image_names:
             raise EPUBError("OUTPUT_CONFLICT", "Duplicate image filename")
         image_names[image.filename.casefold()] = image.filename
-        source, data = read_input(image.source, image.sha256, MAX_IMAGE_BYTES, "Image")
+        source, data = reader(image.source, image.sha256, MAX_IMAGE_BYTES, "Image")
         media = IMAGE_TYPES[Path(image.filename).suffix]
         verify_image(data, media)
         total += len(data)
@@ -395,7 +397,7 @@ def build_publication(
             if stylesheet.filename.casefold() in stylesheet_names:
                 raise EPUBError("OUTPUT_CONFLICT", "Duplicate stylesheet filename")
             stylesheet_names.add(stylesheet.filename.casefold())
-            source, data = read_input(
+            source, data = reader(
                 stylesheet.source, stylesheet.sha256, MAX_XML_BYTES, "Stylesheet"
             )
             validate_stylesheet(data)
@@ -422,7 +424,7 @@ def build_publication(
             if font.filename.casefold() in font_names:
                 raise EPUBError("OUTPUT_CONFLICT", "Duplicate font filename")
             font_names.add(font.filename.casefold())
-            source, data = read_input(font.source, font.sha256, MAX_XML_BYTES, "Font")
+            source, data = reader(font.source, font.sha256, MAX_XML_BYTES, "Font")
             format = Path(font.filename).suffix[1:]
             verify_embedding_font(data, format)
             total += len(data)
@@ -475,7 +477,7 @@ def build_publication(
         if filename.casefold() in filenames:
             raise EPUBError("OUTPUT_CONFLICT", "Duplicate chapter filename")
         filenames.add(filename.casefold())
-        source, data = read_input(
+        source, data = reader(
             chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter"
         )
         imported = import_chapter(chapter, data, request.language)
@@ -508,6 +510,13 @@ def build_publication(
     resources["META-INF/container.xml"] = xml_bytes(container)
     resources[PACKAGE_PATH] = xml_bytes(root)
     resources["EPUB/nav.xhtml"] = xml_bytes(nav_root)
+    return resources, inputs
+
+
+def build_publication(
+    request: CreateRequest, candidate: Path
+) -> list[tuple[Path, str]]:
+    resources, inputs = publication_resources(request)
     write_candidate(None, candidate, {}, additions=resources)
     return inputs
 

@@ -350,4 +350,5 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [ ] FMT-S04：外部 CSS 同属性无引用标量替换避免无关全书引用阻塞；其他结构编辑维持完整扫描。
 - [ ] FMT-V02：仅在 color/background-color 声明位置允许 var()；仍扫描实际 URL，不解析变量值，其他动态引用维持保守拒绝。
 - [ ] FMT-C03 和 DOC-DIVERGENCE：按 operation 分派请求，统一字体/内联及嵌套 CSS 契约、摘要与引用计数文档。
+- [ ] 大型 SQLite 草稿引用查询已去除临时素材及 ZIP 文件物化，复用出版构建和原生资源视图；待 CI 和 I/O/内存对照测量。
 - [ ] 同环境复测正文查询性能信号；28 本真实样本及独立 macOS 阅读器验收。未证实的性能差异不作为重构依据。

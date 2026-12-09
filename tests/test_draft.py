@@ -355,7 +355,9 @@ def test_native_draft_edits(tmp_path: Path) -> None:
     assert path_digest(path) == before
 
 
-def test_draft_removal_and_reference_diagnostics(tmp_path: Path) -> None:
+def test_draft_removal_and_reference_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = new_draft(tmp_path)
     chapter_source = tmp_path / "first.xhtml"
     chapter_source.write_text(
@@ -400,7 +402,13 @@ def test_draft_removal_and_reference_diagnostics(tmp_path: Path) -> None:
         kind="references",
         resource=resource,
     )
-    refs = query_draft(query)
+    def no_materialization(*args: object, **kwargs: object) -> None:
+        pytest.fail("Reference query attempted to materialize a temporary file")
+
+    with monkeypatch.context() as guard:
+        guard.setattr("epubkit.draft.TemporaryDirectory", no_materialization)
+        guard.setattr(Path, "write_bytes", no_materialization)
+        refs = query_draft(query)
     assert resource in str(refs["references"])
     edit_draft(
         DraftEdit(
