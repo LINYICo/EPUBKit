@@ -185,9 +185,7 @@ class Package:
             if (
                 existing.rstrip("/") == candidate
                 or existing.startswith(candidate + "/")
-                or (
-                    not existing.endswith("/") and candidate.startswith(existing + "/")
-                )
+                or (not existing.endswith("/") and candidate.startswith(existing + "/"))
             ):
                 raise EPUBError(
                     "OUTPUT_CONFLICT", "Destination conflicts with an archive member"

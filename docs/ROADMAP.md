@@ -28,14 +28,15 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 统一章节删除/拆分/合并前置检查，统一正文和元数据节点报告；导航查询归属导航模块。保留现有 QueryRequest/QueryResult 数据契约。03252eb 完整 CI 通过。
 - [ ] 查询参数在打开书籍前完成检查；创建、编辑、预览提交共享输入摘要校验及发布结果处理；共享 XHTML 解析检查，导出复用原始成员字节。3c1f793 Linux 回归、迁移、性能、lint 与 ty 通过；Ruff 格式已修正，待完整 CI。
 
-- [ ] 统一外部 CSS 字节序列化及输出上限；覆盖直接编辑、资源重命名和字体引用迁移，新增超限事务回滚回归。ea5524f Linux 四项任务成功，完整 macOS/真实书籍验收仍待确认。
-- [ ] EPUB 2 导航迁移先检查原始 URI 的控制字符、百分号编码和 UTF-8 锚点；统一章节与静态引用扫描的片段解码，增加迁移诊断及原书保护回归。待 CI。
+- [ ] 统一外部 CSS 字节序列化及输出上限；覆盖直接编辑、资源重命名和字体引用迁移，新增超限事务回滚回归。ea5524f Linux 四项任务及 macOS 检查成功，真实书籍五项中四项成功、一项排队。
+- [ ] EPUB 2 导航迁移先检查原始 URI 的控制字符、百分号编码和 UTF-8 锚点；统一章节与静态引用扫描的片段解码，增加迁移诊断及原书保护回归。c63609f Linux 迁移、回归与性能通过；格式修正后 51a4a15 静态通过。
 - [ ] 完善 EPUB 2 到 3.3 的迁移诊断和修复、容器安全与事务完整性。
 - [ ] 统一锚点重命名、章节分合及跨文档节点迁移对外部 CSS 片段作用域的保守拒绝；按 Manifest media-type 识别 CSS，补充三种结构操作的回滚测试。待 CI。
 - [ ] 完善正文范围及通用节点编辑、章节分合、目录同步、跨文档和跨目录引用迁移。
-- [ ] 统一资源新增/重命名的大小写与文件目录冲突检查，保留仅改大小写的重命名；统一元数据文本定位并拒绝空白必需标题和语言。新增回归待 CI。
+- [ ] 统一资源新增/重命名的大小写与文件目录冲突检查，保留仅改大小写的重命名；统一元数据文本定位并拒绝空白必需标题和语言。d304a61 lint、ty 与性能通过；本次修正 Ruff 格式，待完整回归。
 - [ ] 完善样式、元数据、封面和资源的精确 CRUD；以真实失败用例为依据。
-- [ ] 复核所有新增功能可否由现有通用操作组合完成，不增加专门的语义编辑器。
+- [x] 复核阶段二新增实现：均为共享校验、诊断、编辑安全边界及内部公共逻辑，未引入公开操作、依赖、专门语义编辑器或持久化框架。
+- [ ] 阶段二最终验收：统一当前工具契约与文档；同一代码基线须通过 Linux 静态、迁移、回归、性能及 macOS Checks。真实书籍专项验收仍归阶段三；不以历史 CI 代替当前提交结果。
 
 ### 阶段 3：真实书籍与交付验收（P0/P1）
 
@@ -282,6 +283,11 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- d304a61（资源路径与元数据 CRUD）：[Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48331174247) lint、ty 与性能通过，Ruff 格式失败；本次修正格式并统一工具文档。迁移、回归及 macOS 尚待完成。
+- 51a4a15（结构操作 CSS 片段安全）：[Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48330431316) 静态与性能通过，迁移和回归尚在运行。
+- c63609f（旧书 URI 校验）：[Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48328779640) 回归、迁移、性能通过，格式问题已在 51a4a15 修复。
+- ea5524f（CSS 输出上限）：[Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48328000010) 与 [macOS Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48328000177) 成功；[Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48328000130) 四项成功，Frankenstein 排队。
 
 - 78e0e97：Linux 回归、迁移、性能任务成功；静态任务仅 real_book.py 格式失败。macOS 与四个公开样本任务被取消，Frankenstein 任务成功。修正格式后需重新完整验收。
 
