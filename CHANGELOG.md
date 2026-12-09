@@ -4,6 +4,8 @@
 
 ### Added
 
+- Initial SQLite new-book draft workspace with revision-bound batch edits, paged queries, persisted XHTML and assets, and strict publication through the existing builder. Existing EPUB editing remains unchanged.
+
 - Six-command CLI with JSON contracts and environment diagnostics.
 - EPUB 2/3 metadata, cover, content and navigation queries and edits.
 - EPUB 3 publication creation from text, static HTML/XHTML, raster images and CSS.

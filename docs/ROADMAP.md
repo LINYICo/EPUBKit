@@ -21,7 +21,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 
 - [x] 合并失去独立职责的 CSS 辅助模块，减少候选路径及层级重复扫描、字体资源及覆盖重复遍历；批量字体查询拒绝重复资源声明，保持资源上限。4495bbc 完整 CI 通过。
 
-### 阶段 2：核心 EPUB 编辑（P0/P1，当前开发）
+### 阶段 2：核心 EPUB 编辑（P0/P1，代码及 CI 验收完成）
 
 - [x] 统一节点移除与尾部文本保留；统一 XML 序列化和输出大小限制，补齐元数据、引用迁移和字体 CSS 修改的边界检查。90cb94a 的 macOS 与 Linux 回归通过，后续 03252eb 完整 CI 覆盖。
 - [x] 事务空提交短路、集中结构操作判定、资源扫描按需收集 ID，统一完整引用校验与相对 URI 生成。03252eb 完整 CI 覆盖前序调整。
@@ -36,7 +36,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [ ] 统一资源新增/重命名的大小写与文件目录冲突检查，保留仅改大小写的重命名；统一元数据文本定位并拒绝空白必需标题和语言。d304a61 lint、ty 与性能通过；本次修正 Ruff 格式，待完整回归。
 - [ ] 完善样式、元数据、封面和资源的精确 CRUD；以真实失败用例为依据。
 - [x] 复核阶段二新增实现：均为共享校验、诊断、编辑安全边界及内部公共逻辑，未引入公开操作、依赖、专门语义编辑器或持久化框架。
-- [ ] 阶段二最终验收：统一当前工具契约与文档；同一代码基线须通过 Linux 静态、迁移、回归、性能及 macOS Checks。真实书籍专项验收仍归阶段三；不以历史 CI 代替当前提交结果。
+- [x] 阶段二最终验收：9c2c13d 的 [Linux 静态、迁移、回归、性能](https://github.com/LINYICo/EPUBKit/actions/runs/48331744883) 与 [macOS Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48331744771) 全部通过。真实书籍专项验收归阶段三。
 
 ### 阶段 3：真实书籍与交付验收（P0/P1）
 
@@ -48,10 +48,10 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [ ] 运行 macOS/Linux 回归、EPUBCheck、Ruff、ty、Hypothesis、现有基准和性能检查；记录明确的提交、样本及结果。
 - [ ] 验收既有 TXT/JSON/HTML/XHTML 导入导出、流式和显式固定版式创建。
 
-### 阶段 4：需求驱动扩展（P2，非必做）
+### 阶段 4：需求驱动扩展（SQLite 新书工作区已授权）
 
 - [ ] 仅在具体 EPUB 编辑需求无法由既有工具满足时评估新的编辑能力。
-- [ ] SQLite 新书草稿工作区仍须专项授权，见 [SQLite.md](SQLite.md)。不用于现有 EPUB 编辑。
+- [ ] SQLite 新书草稿工作区进入开发，见 [SQLite.md](SQLite.md)。不用于现有 EPUB 编辑。
 
 ## 范围约束与复审（2026-12-09）
 

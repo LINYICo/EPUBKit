@@ -202,6 +202,10 @@ def workspace(source: str, *, write: bool = False) -> Iterator[sqlite3.Connectio
     try:
         connection = connect(path, "rw" if write else "ro")
         try:
+            if write:
+                page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+                pages = MAX_DATABASE_BYTES // page_size
+                connection.execute(f"PRAGMA max_page_count={pages}")
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             if (
                 connection.execute("PRAGMA application_id").fetchone()[0]
@@ -278,6 +282,7 @@ def create_draft(request: DraftCreate) -> dict[str, object]:
                 connection.execute("COMMIT")
             finally:
                 connection.close()
+            candidate.chmod(0o600)
             try:
                 os.link(candidate, output, follow_symlinks=False)
             except FileExistsError as exc:
@@ -459,6 +464,11 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
                 identifier=book["identifier"],
                 layout=book["layout"],
                 metadata=metadata_for(connection).model_dump(),
+                cover=(
+                    CreateCover.model_validate_json(book["cover"]).model_dump()
+                    if book["cover"] is not None
+                    else None
+                ),
                 chapter_count=connection.execute(
                     "SELECT count(*) FROM chapters"
                 ).fetchone()[0],
@@ -512,16 +522,21 @@ def publish_draft(request: DraftPublish) -> EditResult:
             book = book_for(connection)
             require_revision(book, request.expected_revision)
             check_limits(connection)
+            if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
             metadata = metadata_for(connection)
             chapters = []
             images = []
             stylesheets = []
             for row in connection.execute(
-                "SELECT chapters.*, data, sha256 FROM chapters "
+                "SELECT chapters.*, data, sha256, media_type FROM chapters "
                 "JOIN resources ON resource=path ORDER BY position, id"
             ):
                 filename = row["resource"].rsplit("/", 1)[-1]
-                if row["resource"] != "EPUB/text/" + filename:
+                if (
+                    row["resource"] != "EPUB/text/" + filename
+                    or row["media_type"] != "application/xhtml+xml"
+                ):
                     raise EPUBError("INVALID_DRAFT", "Invalid chapter resource path")
                 target = directory / f"chapter-{len(chapters)}"
                 data = row["data"]
@@ -570,6 +585,12 @@ def publish_draft(request: DraftPublish) -> EditResult:
                 else:
                     raise EPUBError("INVALID_DRAFT", "Unsupported draft resource")
                 target.write_bytes(data)
+            if len(chapters) + len(images) + len(stylesheets) != connection.execute(
+                "SELECT count(*) FROM resources"
+            ).fetchone()[0]:
+                raise EPUBError("INVALID_DRAFT", "Unassociated draft resources")
+            if not chapters:
+                raise EPUBError("INVALID_DRAFT", "Add a chapter before publication")
             plan = CreateRequest(
                 operation="publication.create",
                 output=request.output,

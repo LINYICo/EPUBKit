@@ -1,0 +1,229 @@
+from pathlib import Path
+from shutil import which
+from zipfile import ZipFile
+
+import pytest
+from PIL import Image
+
+from epubkit.book.archive import path_digest
+from epubkit.draft import (
+    DraftAssetPut,
+    DraftChapterPut,
+    DraftCoverSet,
+    DraftCreate,
+    DraftEdit,
+    DraftMetadata,
+    DraftMetadataSet,
+    DraftPublish,
+    DraftQuery,
+    DraftReorder,
+    create_draft,
+    edit_draft,
+    publish_draft,
+    query_draft,
+)
+from epubkit.models import (
+    CreateChapter,
+    CreateCover,
+    CreateImage,
+    CreateStylesheet,
+    EPUBError,
+    Viewport,
+)
+
+
+def new_draft(tmp_path: Path, fixed: bool = False) -> Path:
+    path = tmp_path / "book.epubkit"
+    result = create_draft(
+        DraftCreate(
+            operation="draft.create",
+            output=str(path),
+            metadata=DraftMetadata(title="Book", language="en", creators=["Author"]),
+            layout="pre-paginated" if fixed else "reflowable",
+        )
+    )
+    assert result["revision"] == 0
+    return path
+
+
+def chapter(tmp_path: Path, name: str, fixed: bool = False) -> DraftChapterPut:
+    source = tmp_path / f"{name}.txt"
+    source.write_text("Text 猫", encoding="utf-8")
+    return DraftChapterPut(
+        operation="draft.chapter_put",
+        id=name,
+        chapter=CreateChapter(
+            title=name,
+            filename=f"{name}.xhtml",
+            source=str(source),
+            sha256=path_digest(source),
+            format="txt",
+            viewport=Viewport(width=600, height=800) if fixed else None,
+        ),
+    )
+
+
+def assert_publication(tmp_path: Path, fixed: bool = False) -> None:
+    path = new_draft(tmp_path, fixed)
+    first = chapter(tmp_path, "first", fixed)
+    second = chapter(tmp_path, "second", fixed)
+    image = tmp_path / "cover.png"
+    with Image.new("RGB", (40, 60), "blue") as bitmap:
+        bitmap.save(image)
+    css = tmp_path / "style.css"
+    css.write_text("p { color: red; }", encoding="utf-8")
+    result = edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(path),
+            expected_revision=0,
+            operations=[
+                first,
+                second,
+                DraftReorder(operation="draft.reorder", order=["second", "first"]),
+                DraftAssetPut(
+                    operation="draft.asset_put",
+                    asset=CreateImage(
+                        source=str(image),
+                        sha256=path_digest(image),
+                        filename="cover.png",
+                    ),
+                ),
+                DraftAssetPut(
+                    operation="draft.asset_put",
+                    asset=CreateStylesheet(
+                        source=str(css),
+                        sha256=path_digest(css),
+                        filename="style.css",
+                    ),
+                ),
+                DraftCoverSet(
+                    operation="draft.cover_set",
+                    cover=CreateCover(
+                        filename="cover.png",
+                        title="Cover",
+                        alt="Cover art",
+                        viewport=Viewport(width=600, height=800) if fixed else None,
+                    ),
+                ),
+            ],
+        )
+    )
+    assert result["revision"] == 1
+    first_path = Path(first.chapter.source)
+    first_path.unlink()
+    Path(second.chapter.source).unlink()
+    image.unlink()
+    css.unlink()
+    summary = query_draft(DraftQuery(operation="draft.query", source=str(path)))
+    assert summary["revision"] == 1 and summary["chapter_count"] == 2
+    rows = query_draft(
+        DraftQuery(operation="draft.query", source=str(path), kind="chapters", limit=1)
+    )
+    assert rows["next_offset"] == 1
+    text = query_draft(
+        DraftQuery(
+            operation="draft.query",
+            source=str(path),
+            kind="text",
+            resource="EPUB/text/first.xhtml",
+        )
+    )
+    assert "Text 猫" in str(text["text"])
+    before = path_digest(path)
+    output = tmp_path / "book.epub"
+    result = publish_draft(
+        DraftPublish(
+            operation="draft.publish",
+            source=str(path),
+            expected_revision=1,
+            output=str(output),
+        )
+    )
+    assert result.validated and result.published
+    assert path_digest(path) == before
+    with ZipFile(output) as archive:
+        assert b"Text " in archive.read("EPUB/text/first.xhtml")
+        assert "EPUB/images/cover.png" in archive.namelist()
+        assert archive.read("EPUB/styles/style.css") == b"p { color: red; }"
+        opf = archive.read("EPUB/book.opf")
+        assert b"cover-image" in opf
+        assert (b"pre-paginated" in opf) == fixed
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_draft_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixed: bool
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    assert_publication(tmp_path, fixed)
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_draft_roundtrip_with_epubcheck(tmp_path: Path) -> None:
+    assert_publication(tmp_path)
+
+
+def test_draft_rollback_and_revision(tmp_path: Path) -> None:
+    path = new_draft(tmp_path)
+    first = chapter(tmp_path, "first")
+    before = path_digest(path)
+    with pytest.raises(EPUBError, match="exact chapter order"):
+        edit_draft(
+            DraftEdit(
+                operation="draft.edit",
+                source=str(path),
+                expected_revision=0,
+                operations=[
+                    first,
+                    DraftReorder(operation="draft.reorder", order=["missing"]),
+                ],
+            )
+        )
+    assert path_digest(path) == before
+    summary = query_draft(DraftQuery(operation="draft.query", source=str(path)))
+    assert summary["revision"] == 0 and summary["chapter_count"] == 0
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(path),
+            expected_revision=0,
+            operations=[first],
+        )
+    )
+    with pytest.raises(EPUBError) as error:
+        edit_draft(
+            DraftEdit(
+                operation="draft.edit",
+                source=str(path),
+                expected_revision=0,
+                operations=[
+                    DraftMetadataSet(
+                        operation="draft.metadata_set",
+                        metadata=DraftMetadata(title="Stale", language="en"),
+                    )
+                ],
+            )
+        )
+    assert error.value.code == "STALE_DRAFT"
+    assert query_draft(DraftQuery(operation="draft.query", source=str(path)))[
+        "revision"
+    ] == 1
+
+
+def test_empty_draft_cannot_publish(tmp_path: Path) -> None:
+    path = new_draft(tmp_path)
+    output = tmp_path / "empty.epub"
+    before = path_digest(path)
+    with pytest.raises(EPUBError, match="Add a chapter"):
+        publish_draft(
+            DraftPublish(
+                operation="draft.publish",
+                source=str(path),
+                expected_revision=0,
+                output=str(output),
+            )
+        )
+    assert not output.exists() and path_digest(path) == before
