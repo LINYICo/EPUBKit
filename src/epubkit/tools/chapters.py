@@ -336,35 +336,15 @@ def remove_chapter(
     )
     if len(spine) <= 1:
         raise EPUBError("REQUIRED_CHAPTER", "Cannot remove the last chapter")
-    matches = [
-        item for item in package.resources() if item.resource == operation.resource
-    ]
-    if len(matches) != 1 or matches[0].media_type != "application/xhtml+xml":
-        raise EPUBError("INVALID_TARGET", "Expected one declared XHTML chapter")
-    identifier = matches[0].id
-    if identifier not in operation.expected_order:
-        raise EPUBError("INVALID_TARGET", "Resource is not in Spine")
-    index = operation.expected_order.index(identifier)
-    node = package.manifest_items()[identifier]
-    if set(node.attrib) != {"id", "href", "media-type"} or len(node):
-        raise EPUBError(
-            "UNSUPPORTED_TARGET", "Chapter has additional manifest semantics"
-        )
+    index, node = chapter_target(
+        package,
+        operation.resource,
+        operation.expected_sha256,
+        operation.expected_order,
+        spine,
+    )
     if ordered[index][0].text != operation.expected_label:
         raise EPUBError("STALE_TARGET", "Chapter label differs from expectation")
-    if member_digest(package.archive, operation.resource) != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Chapter digest differs from expectation")
-    for other in package.tree.iter():
-        if other is node or other is spine[index] or not isinstance(other.tag, str):
-            continue
-        if any(
-            identifier in value.replace("#", " ").split()
-            for value in other.attrib.values()
-        ):
-            raise EPUBError(
-                "REFERENCED_CHAPTER",
-                "Chapter manifest ID has another package reference",
-            )
     scan = check_references(package, operation.resource)
     expected = {
         (package.path, "href", node.get("href")),
@@ -392,14 +372,9 @@ def remove_chapter(
     )
 
 
-def plain_chapter(
-    package: Package,
-    resource: str,
-    expected_digest: str,
-    order: list[str],
-    spine: Any,
-    scan: ReferenceScan | None,
-) -> tuple[int, Any, Any]:
+def chapter_target(
+    package: Package, resource: str, expected_digest: str, order: list[str], spine: Any
+) -> tuple[int, Any]:
     matches = [item for item in package.resources() if item.resource == resource]
     if (
         len(matches) != 1
@@ -427,6 +402,18 @@ def plain_chapter(
                 "REFERENCED_CHAPTER",
                 "Chapter manifest ID has another package reference",
             )
+    return index, node
+
+
+def plain_chapter(
+    package: Package,
+    resource: str,
+    expected_digest: str,
+    order: list[str],
+    spine: Any,
+    scan: ReferenceScan | None,
+) -> tuple[int, Any, Any]:
+    index, node = chapter_target(package, resource, expected_digest, order, spine)
     if scan is not None and scan.counts[resource] != 2:
         raise EPUBError(
             "REFERENCED_CHAPTER", "Chapter has additional incoming references"

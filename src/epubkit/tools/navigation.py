@@ -3,7 +3,14 @@ from typing import Any, Literal
 
 from epubkit.book.archive import read_xml
 from epubkit.book.package import Package, parse_xml
-from epubkit.models import Change, EPUBError, NavigationEntry, NavigationRename
+from epubkit.models import (
+    Change,
+    EPUBError,
+    NavigationEntry,
+    NavigationRename,
+    QueryRequest,
+    QueryResult,
+)
 from epubkit.tools.content import XHTML, ContentEdits, element_path
 
 NCX = "{http://www.daisy.org/z3986/2005/ncx/}"
@@ -130,6 +137,33 @@ def entries(
                 ),
                 node,
             )
+
+
+def query_navigation(package: Package, request: QueryRequest) -> QueryResult:
+    navs = navigation_resources(package)
+    if request.resource is not None:
+        if request.resource not in navs:
+            raise EPUBError("INVALID_TARGET", "Unknown navigation resource")
+        navs = {request.resource: navs[request.resource]}
+    edits = ContentEdits(package)
+    matches = []
+    skipped = 0
+    more = False
+    for resource, format in navs.items():
+        for entry, _ in entries(edits, resource, format, request.navigation_section):
+            if skipped < request.offset:
+                skipped += 1
+                continue
+            if len(matches) == request.limit:
+                more = True
+                break
+            matches.append(entry)
+        if more:
+            break
+    return QueryResult(
+        navigation=matches,
+        next_offset=request.offset + request.limit if more else None,
+    )
 
 
 def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:

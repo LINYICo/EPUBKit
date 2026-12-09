@@ -1,5 +1,5 @@
 import hashlib
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from copy import deepcopy
 from itertools import chain
 from typing import Any, Literal
@@ -263,12 +263,20 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
             if request.path
             else chain((parent,), parent.iterdescendants())
         )
+    return query_node_rows(
+        request.resource,
+        (node for node in nodes if scoped_node(node, request.node_scope)),
+        request,
+    )
+
+
+def query_node_rows(
+    resource: str, nodes: Iterable[Any], request: QueryRequest
+) -> QueryResult:
     remaining_markup = 1024 * 1024
     matches = []
     skipped = 0
     for node in nodes:
-        if not scoped_node(node, request.node_scope):
-            continue
         if skipped < request.offset:
             skipped += 1
             continue
@@ -279,7 +287,7 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
         markup = node_markup(node)
         matches.append(
             NodeInfo(
-                resource=request.resource,
+                resource=resource,
                 path=element_path(node),
                 tag=node.tag,
                 sha256=slot_digest(markup),

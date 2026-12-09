@@ -377,6 +377,53 @@ def test_split_rejects_direct_body_text(
     assert not output.exists() and path_digest(source) == original
 
 
+@pytest.mark.parametrize("kind", ["remove", "split", "merge"])
+def test_chapter_manifest_semantics_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    book = publication(tmp_path)
+    source = tmp_path / "manifest-semantics.epub"
+    with ZipFile(book) as archive:
+        opf = archive.read("EPUB/book.opf").replace(
+            b'id="chapter-2"', b'id="chapter-2" properties="mathml"'
+        )
+        write_candidate(archive, source, {"EPUB/book.opf": opf})
+    original = path_digest(source)
+    output = tmp_path / "rejected.epub"
+    if kind == "remove":
+        request = removal(source, output, ["chapter-1", "chapter-2"])
+    elif kind == "split":
+        request = split_plan(source, output)
+        request.operations[0] = request.operations[0].model_copy(
+            update={
+                "resource": SECOND,
+                "expected_sha256": resource_digest(source, SECOND),
+            }
+        )
+    else:
+        request = EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                ChapterMerge(
+                    operation="chapter.merge",
+                    resource=FIRST,
+                    expected_sha256=resource_digest(source, FIRST),
+                    following=SECOND,
+                    following_sha256=resource_digest(source, SECOND),
+                    expected_order=["chapter-1", "chapter-2"],
+                )
+            ],
+        )
+    with pytest.raises(EPUBError, match="additional manifest semantics"):
+        execute(request)
+    assert not output.exists() and path_digest(source) == original
+
+
 def test_linked_chapter_merge_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

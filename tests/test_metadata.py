@@ -4,8 +4,8 @@ from zipfile import ZIP_STORED, ZipFile
 import pytest
 
 from epubkit.book.archive import path_digest
-from epubkit.engine import inspect_book
-from epubkit.models import EditRequest, EPUBError, MetadataReplace
+from epubkit.engine import inspect_book, query_book
+from epubkit.models import EditRequest, EPUBError, MetadataReplace, QueryRequest
 from epubkit.transaction import execute
 
 CONTAINER = b'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>'
@@ -39,6 +39,20 @@ def test_inspect(book: Path) -> None:
     assert result.version == "3.0"
     assert result.metadata["title"] == ["Old"]
     assert result.sha256 == path_digest(book)
+
+
+def test_metadata_node_pagination(book: Path) -> None:
+    request = QueryRequest(source=str(book), kind="metadata")
+    result = query_book(request)
+    assert len(result.nodes) == 4
+    first = query_book(request.model_copy(update={"limit": 2}))
+    second = query_book(request.model_copy(update={"offset": 2}))
+    assert first.next_offset == 2 and second.next_offset is None
+    assert first.nodes + second.nodes == result.nodes
+    selected = query_book(request.model_copy(update={"path": result.nodes[1].path}))
+    assert selected.nodes == result.nodes[1:2]
+    empty = query_book(request.model_copy(update={"offset": 10}))
+    assert not empty.nodes and empty.next_offset is None
 
 
 def test_replace(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

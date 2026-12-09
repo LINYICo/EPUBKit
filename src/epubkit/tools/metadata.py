@@ -6,7 +6,6 @@ from epubkit.models import (
     EPUBError,
     IdentifierReplace,
     MetadataNodeEdit,
-    NodeInfo,
     QueryRequest,
     QueryResult,
 )
@@ -15,6 +14,7 @@ from epubkit.tools.content import (
     element_path,
     locate_element,
     node_markup,
+    query_node_rows,
     slot_digest,
 )
 from epubkit.tools.navigation import NCX, navigation_resources, read_navigation
@@ -35,25 +35,7 @@ def query_metadata(package: Package, request: QueryRequest) -> QueryResult:
         ):
             raise EPUBError("INVALID_TARGET", "Expected metadata or direct child")
         nodes = [target]
-    end = request.offset + request.limit
-    rows = []
-    budget = 1024 * 1024
-    for node in nodes[request.offset : end]:
-        markup = node_markup(node)
-        include = len(markup) <= min(budget, 100_000)
-        rows.append(
-            NodeInfo(
-                resource=package.path,
-                path=element_path(node),
-                tag=node.tag,
-                sha256=slot_digest(markup),
-                children=len(node),
-                markup=markup if include else None,
-            )
-        )
-        if include:
-            budget -= len(markup)
-    return QueryResult(nodes=rows, next_offset=end if end < len(nodes) else None)
+    return query_node_rows(package.path, nodes, request)
 
 
 def is_editable(node: Any) -> bool:

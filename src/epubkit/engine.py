@@ -40,7 +40,7 @@ def inspect_book(
 
 def query_book(request: QueryRequest) -> QueryResult:
     from epubkit.book.package import Package
-    from epubkit.tools.content import ContentEdits, query_content
+    from epubkit.tools.content import query_content
 
     source = Path(request.source)
     with open_regular(source) as stream:
@@ -201,36 +201,9 @@ def query_book(request: QueryRequest) -> QueryResult:
 
                     result = query_references(package, request)
                 else:
-                    from epubkit.tools.navigation import entries, navigation_resources
+                    from epubkit.tools.navigation import query_navigation
 
-                    navs = navigation_resources(package)
-                    if request.resource is not None:
-                        if request.resource not in navs:
-                            raise EPUBError(
-                                "INVALID_TARGET", "Unknown navigation resource"
-                            )
-                        navs = {request.resource: navs[request.resource]}
-                    edits = ContentEdits(package)
-                    matches = []
-                    skipped = 0
-                    more = False
-                    for resource, format in navs.items():
-                        for entry, _ in entries(
-                            edits, resource, format, request.navigation_section
-                        ):
-                            if skipped < request.offset:
-                                skipped += 1
-                                continue
-                            if len(matches) == request.limit:
-                                more = True
-                                break
-                            matches.append(entry)
-                        if more:
-                            break
-                    result = QueryResult(
-                        navigation=matches,
-                        next_offset=request.offset + request.limit if more else None,
-                    )
+                    result = query_navigation(package, request)
         if sha256 is not None and path_digest(source) != sha256:
             raise EPUBError("STALE_SOURCE", "Source changed during query")
     result.source_sha256 = sha256

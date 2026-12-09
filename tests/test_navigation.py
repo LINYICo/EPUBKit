@@ -117,6 +117,8 @@ def test_inventory_and_navigation(book: Path) -> None:
     last = query_book(QueryRequest(source=source, kind="navigation", offset=2))
     assert [entry.label for entry in last.navigation] == ["Second"]
     assert last.next_offset is None
+    empty = query_book(QueryRequest(source=source, kind="navigation", offset=10))
+    assert not empty.navigation and empty.next_offset is None
 
 
 def test_edit_spine_and_navigation(

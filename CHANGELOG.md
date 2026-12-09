@@ -14,6 +14,8 @@
 
 ### Changed
 
+- Shared chapter target guards and node report pagination across XHTML and package metadata. Moved navigation query execution to the navigation module while preserving public query contracts.
+
 - Skipped empty archive staging, centralized structural validation dispatch, and moved complete-reference validation to the resource scanner without allocating unused query rows. Collect XHTML IDs only for stylesheet scope analysis; use the shared relative URI builder for resource relocation.
 
 - Consolidated XML node removal with source-tail preservation and bounded XML serialization across content, metadata, chapter creation, resource relocation and font reference edits. Added rollback regressions for oversized XML and chapter boundaries.
