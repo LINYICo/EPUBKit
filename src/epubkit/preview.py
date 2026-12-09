@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from epubkit.book.archive import path_digest, read_bounded, verify_input_digests
 from epubkit.models import (
-    CreateRequest,
+    Contract,
     EditRequest,
     EditResult,
     EPUBError,
@@ -55,7 +55,7 @@ def cleanup_after_failure(directory: Path, error: BaseException) -> None:
 def store_preview(
     candidate: Path,
     result: EditResult,
-    plan: EditRequest | CreateRequest,
+    plan: Contract,
     inputs: list[tuple[Path, str]],
 ) -> EditResult:
     overwrite = (

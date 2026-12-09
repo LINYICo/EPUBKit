@@ -16,6 +16,7 @@ from epubkit.book.archive import (
 from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml, xml_bytes
 from epubkit.models import (
     Change,
+    Contract,
     ChapterJSON,
     CreateChapter,
     CreateRequest,
@@ -511,7 +512,13 @@ def build_publication(
     return inputs
 
 
-def create(request: CreateRequest, *, prepare: bool = False) -> EditResult:
+def create(
+    request: CreateRequest,
+    *,
+    prepare: bool = False,
+    preview_binding: tuple[Contract, list[tuple[Path, str]]] | None = None,
+    extra_change: Change | None = None,
+) -> EditResult:
     from epubkit.tools.resources import ReferenceScan
 
     output = output_path(request.output)
@@ -541,10 +548,16 @@ def create(request: CreateRequest, *, prepare: bool = False) -> EditResult:
                 Change(field="publication.create", before=None, after=request.title)
             ],
         )
+        if extra_change is not None:
+            result.changes.append(extra_change)
         if prepare:
             from epubkit.preview import store_preview
 
             verify_inputs()
+            if preview_binding is not None:
+                plan, fingerprints = preview_binding
+                verify_input_digests(fingerprints, "Draft changed during preparation")
+                return store_preview(candidate, result, plan, fingerprints)
             return store_preview(candidate, result, request, inputs)
         return mark_published(
             result, validate_and_publish(candidate, output, verify_inputs)

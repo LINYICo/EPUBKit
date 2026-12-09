@@ -104,7 +104,13 @@ def query(request: Path) -> None:
 def execute(request: Path) -> None:
     from pydantic import TypeAdapter
 
-    from epubkit.draft import DraftCreate, DraftEdit, DraftPublish, execute_draft
+    from epubkit.draft import (
+        DraftBackup,
+        DraftCreate,
+        DraftEdit,
+        DraftPublish,
+        execute_draft,
+    )
     from epubkit.models import (
         CreateRequest,
         EditRequest,
@@ -126,8 +132,9 @@ def execute(request: Path) -> None:
             | DraftCreate
             | DraftEdit
             | DraftPublish
+            | DraftBackup
         ).validate_json(read_request(request))
-        if isinstance(submitted, (DraftCreate, DraftEdit, DraftPublish)):
+        if isinstance(submitted, (DraftCreate, DraftEdit, DraftPublish, DraftBackup)):
             return execute_draft(submitted)
         if isinstance(submitted, ExportRequest):
             from epubkit.tools.export import export

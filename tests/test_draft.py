@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 from shutil import which
 from zipfile import ZipFile
@@ -9,6 +10,7 @@ from epubkit.book.archive import path_digest
 from epubkit.draft import (
     DraftAssetPut,
     DraftAssetRemove,
+    DraftBackup,
     DraftChapterPut,
     DraftCoverSet,
     DraftCreate,
@@ -19,6 +21,7 @@ from epubkit.draft import (
     DraftPublish,
     DraftQuery,
     DraftReorder,
+    backup_draft,
     create_draft,
     edit_draft,
     publish_draft,
@@ -30,12 +33,14 @@ from epubkit.models import (
     CreateImage,
     CreateStylesheet,
     EPUBError,
+    PreviewAction,
     QueryRequest,
     QueryResult,
     RuleEdit,
     TextReplace,
     Viewport,
 )
+from epubkit.preview import action
 
 
 def new_draft(tmp_path: Path, fixed: bool = False) -> Path:
@@ -417,3 +422,146 @@ def test_draft_removal_and_reference_diagnostics(tmp_path: Path) -> None:
             )
         )
     assert not output.exists()
+
+
+def test_draft_backup_restore_and_integrity(tmp_path: Path) -> None:
+    source = new_draft(tmp_path)
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=0,
+            operations=[chapter(tmp_path, "first")],
+        )
+    )
+    backup = tmp_path / "backup.epubkit"
+    restored = tmp_path / "restored.epubkit"
+    before = path_digest(source)
+    result = backup_draft(
+        DraftBackup(
+            operation="draft.backup",
+            source=str(source),
+            expected_revision=1,
+            output=str(backup),
+        )
+    )
+    assert result["sha256"] == path_digest(backup)
+    assert path_digest(source) == before
+    backup_draft(
+        DraftBackup(
+            operation="draft.restore",
+            source=str(backup),
+            expected_revision=1,
+            output=str(restored),
+        )
+    )
+    assert query_draft(
+        DraftQuery(operation="draft.query", source=str(restored), kind="integrity")
+    )["accepted"]
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(restored),
+            expected_revision=1,
+            operations=[
+                DraftMetadataSet(
+                    operation="draft.metadata_set",
+                    metadata=DraftMetadata(title="Restored", language="en"),
+                )
+            ],
+        )
+    )
+    assert path_digest(source) == before
+    assert path_digest(backup) == result["sha256"]
+    connection = sqlite3.connect(restored, autocommit=True)
+    try:
+        connection.execute("UPDATE resources SET data=?", (b"corrupt",))
+    finally:
+        connection.close()
+    with pytest.raises(EPUBError, match="Resource digest mismatch"):
+        query_draft(
+            DraftQuery(operation="draft.query", source=str(restored), kind="integrity")
+        )
+    rejected = tmp_path / "rejected.epubkit"
+    with pytest.raises(EPUBError, match="Resource digest mismatch"):
+        backup_draft(
+            DraftBackup(
+                operation="draft.backup",
+                source=str(restored),
+                expected_revision=2,
+                output=str(rejected),
+            )
+        )
+    assert not rejected.exists()
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_draft_preview(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stale: bool
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    source = new_draft(tmp_path)
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=0,
+            operations=[chapter(tmp_path, "first")],
+        )
+    )
+    output = tmp_path / "approved.epub"
+    result = publish_draft(
+        DraftPublish(
+            operation="draft.publish",
+            source=str(source),
+            expected_revision=1,
+            output=str(output),
+            prepare=True,
+        )
+    )
+    assert not result.published and not result.validated
+    assert result.preview is not None and not output.exists()
+    candidate = Path(result.preview.candidate)
+    assert candidate.exists()
+    approval = PreviewAction(
+        operation="transaction.commit",
+        output=str(output),
+        token=result.preview.token,
+        manifest_sha256=result.preview.manifest_sha256,
+    )
+    if stale:
+        edit_draft(
+            DraftEdit(
+                operation="draft.edit",
+                source=str(source),
+                expected_revision=1,
+                operations=[
+                    DraftMetadataSet(
+                        operation="draft.metadata_set",
+                        metadata=DraftMetadata(title="Changed", language="en"),
+                    )
+                ],
+            )
+        )
+        with pytest.raises(EPUBError) as error:
+            action(approval)
+        assert error.value.code == "STALE_SOURCE"
+        assert not output.exists()
+    else:
+        published = action(approval)
+        assert published.validated and published.published
+        assert path_digest(output) == result.preview.candidate_sha256
+    assert not candidate.exists()
+
+
+def test_unknown_draft_schema_rejected(tmp_path: Path) -> None:
+    source = new_draft(tmp_path)
+    connection = sqlite3.connect(source, autocommit=True)
+    try:
+        connection.execute("PRAGMA user_version=999")
+    finally:
+        connection.close()
+    with pytest.raises(EPUBError, match="Unsupported draft identity or schema"):
+        query_draft(DraftQuery(operation="draft.query", source=str(source)))

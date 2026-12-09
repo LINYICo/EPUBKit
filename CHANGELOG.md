@@ -4,6 +4,8 @@
 
 ### Added
 
+- SQLite draft backup and non-overwriting restore, persistent data integrity checks and digest-bound draft publication previews using the existing approval mechanism.
+
 - Shared creation support for licensed font resources and additional Dublin Core metadata; draft font queries, explicit asset removal and unpublished snapshot reference diagnostics.
 
 - Draft-native text, node and CSS queries and precise edits reuse the existing resource editors without intermediate EPUB creation.

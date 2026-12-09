@@ -12,11 +12,12 @@ from zipfile import ZipFile
 
 from pydantic import Field, TypeAdapter
 
-from epubkit.book.archive import MAX_XML_BYTES, read_input
+from epubkit.book.archive import MAX_XML_BYTES, path_digest, read_input
 from epubkit.book.package import xml_bytes
 from epubkit.models import (
     SHA256,
     AttributeEdit,
+    Change,
     Contract,
     CreateChapter,
     CreateCover,
@@ -196,7 +197,14 @@ class DraftQuery(Contract):
     operation: Literal["draft.query"]
     source: str
     kind: Literal[
-        "summary", "chapters", "resources", "text", "native", "references", "fonts"
+        "summary",
+        "chapters",
+        "resources",
+        "text",
+        "native",
+        "references",
+        "fonts",
+        "integrity",
     ] = "summary"
     characters: Annotated[str, Field(max_length=10_000)] | None = None
     native: QueryRequest | None = None
@@ -212,9 +220,17 @@ class DraftPublish(Contract):
     source: str
     expected_revision: Revision
     output: str
+    prepare: bool = False
 
 
-DraftRequest = DraftCreate | DraftEdit | DraftPublish
+class DraftBackup(Contract):
+    operation: Literal["draft.backup", "draft.restore"]
+    source: str
+    expected_revision: Revision
+    output: str
+
+
+DraftRequest = DraftCreate | DraftEdit | DraftPublish | DraftBackup
 
 
 def checksum(data: bytes) -> str:
@@ -263,6 +279,10 @@ def workspace(source: str, *, write: bool = False) -> Generator[sqlite3.Connecti
                 page_size = connection.execute("PRAGMA page_size").fetchone()[0]
                 pages = MAX_DATABASE_BYTES // page_size
                 connection.execute(f"PRAGMA max_page_count={pages}")
+            if connection.execute("PRAGMA journal_mode").fetchone()[0] != "delete":
+                raise EPUBError("INVALID_DRAFT", "Draft requires DELETE journal mode")
+            if write:
+                connection.execute("PRAGMA synchronous=FULL")
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             if (
                 connection.execute("PRAGMA application_id").fetchone()[0]
@@ -602,7 +622,9 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                 if cover is not None and operation.resource == (
                     "EPUB/images/" + CreateCover.model_validate_json(cover).filename
                 ):
-                    raise EPUBError("INVALID_COVER", "Clear the cover declaration first")
+                    raise EPUBError(
+                        "INVALID_COVER", "Clear the cover declaration first"
+                    )
                 connection.execute(
                     "DELETE FROM resources WHERE path=?", (operation.resource,)
                 )
@@ -662,6 +684,128 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
     return {"path": request.source, "revision": revision, "operations": tags}
 
 
+def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
+    check_limits(connection)
+    if connection.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
+        raise EPUBError("INVALID_DRAFT", "SQLite integrity check failed")
+    if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
+    check_metadata(metadata_for(connection))
+    if not book["identifier"].strip():
+        raise EPUBError("INVALID_DRAFT", "Missing book identifier")
+    count, low, high = connection.execute(
+        "SELECT count(*), min(revision), max(revision) FROM revisions"
+    ).fetchone()
+    if (count, low, high) != (book["revision"] + 1, 0, book["revision"]):
+        raise EPUBError("INVALID_DRAFT", "Draft revision history is inconsistent")
+    chapters = {
+        row["resource"]: row for row in connection.execute("SELECT * FROM chapters")
+    }
+    if len({row["position"] for row in chapters.values()}) != len(chapters):
+        raise EPUBError("INVALID_DRAFT", "Duplicate chapter positions")
+    cover = (
+        CreateCover.model_validate_json(book["cover"])
+        if book["cover"] is not None
+        else None
+    )
+    paths: set[str] = set()
+    for row in connection.execute(
+        "SELECT path, path_key, media_type, data, sha256 FROM resources"
+    ):
+        resource = row["path"]
+        filename = resource.rsplit("/", 1)[-1]
+        if resource.casefold() != row["path_key"] or row["path_key"] in paths:
+            raise EPUBError("INVALID_DRAFT", "Invalid resource path key")
+        paths.add(row["path_key"])
+        if checksum(row["data"]) != row["sha256"]:
+            raise EPUBError("INVALID_DRAFT", f"Resource digest mismatch: {resource}")
+        fields = {"source": resource, "sha256": row["sha256"], "filename": filename}
+        media = row["media_type"]
+        if media == "application/xhtml+xml" and resource == "EPUB/text/" + filename:
+            chapter = chapters.pop(resource, None)
+            if chapter is None:
+                raise EPUBError("INVALID_DRAFT", "Unassociated chapter resource")
+            viewport = (
+                Viewport.model_validate_json(chapter["viewport"])
+                if chapter["viewport"] is not None
+                else None
+            )
+            CreateChapter.model_validate(
+                {
+                    **fields,
+                    "title": chapter["title"],
+                    "format": "xhtml",
+                    "nav_depth": chapter["nav_depth"],
+                    "viewport": viewport,
+                }
+            )
+            if (viewport is not None) != (book["layout"] == "pre-paginated"):
+                raise EPUBError("INVALID_DRAFT", "Chapter viewport differs from layout")
+        elif media == "text/css" and resource == "EPUB/styles/" + filename:
+            CreateStylesheet.model_validate(fields)
+        elif resource == "EPUB/images/" + filename and (
+            IMAGE_TYPES.get(Path(filename).suffix) == media
+        ):
+            CreateImage.model_validate(fields)
+        elif resource == "EPUB/fonts/" + filename:
+            from epubkit.tools.fonts import FONT_FORMAT_MEDIA
+
+            CreateFont.model_validate({**fields, "license_confirmed": True})
+            if FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) != media:
+                raise EPUBError("INVALID_DRAFT", "Font media type differs")
+        else:
+            raise EPUBError("INVALID_DRAFT", "Invalid draft resource path or media")
+    if chapters:
+        raise EPUBError("INVALID_DRAFT", "Missing chapter resources")
+    if cover is not None:
+        row = resource_for(connection, "EPUB/images/" + cover.filename)
+        if not row["media_type"].startswith("image/") or (
+            (cover.viewport is not None) != (book["layout"] == "pre-paginated")
+        ):
+            raise EPUBError("INVALID_DRAFT", "Invalid cover declaration")
+
+
+def backup_draft(request: DraftBackup) -> dict[str, object]:
+    output = output_path(request.output, suffix=".epubkit")
+    try:
+        with TemporaryDirectory(dir=output.parent, prefix=".epubkit-backup-") as temp:
+            candidate = Path(temp) / "backup.epubkit"
+            with workspace(request.source) as source:
+                book = book_for(source)
+                require_revision(book, request.expected_revision)
+                check_integrity(source, book)
+                destination = connect(candidate, "rwc")
+                try:
+                    source.backup(destination)
+                finally:
+                    destination.close()
+            with workspace(str(candidate)) as copied:
+                book = book_for(copied)
+                require_revision(book, request.expected_revision)
+                check_integrity(copied, book)
+            candidate.chmod(0o600)
+            with candidate.open("rb") as stream:
+                os.fsync(stream.fileno())
+            try:
+                os.link(candidate, output, follow_symlinks=False)
+            except FileExistsError as exc:
+                raise EPUBError(
+                    "OUTPUT_CONFLICT", "Backup output already exists"
+                ) from exc
+    except sqlite3.Error as exc:
+        raise EPUBError("DRAFT_DATABASE", str(exc)) from exc
+    result: dict[str, object] = {
+        "path": str(output),
+        "revision": request.expected_revision,
+        "sha256": path_digest(output),
+    }
+    try:
+        sync_directory(output.parent)
+    except OSError as exc:
+        result["durability_issue"] = str(exc)
+    return result
+
+
 def query_draft(request: DraftQuery) -> dict[str, object]:
     with workspace(request.source) as connection:
         book = book_for(connection)
@@ -677,6 +821,11 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
             raise EPUBError(
                 "INVALID_QUERY", "Native request requires native query kind"
             )
+        if request.kind == "integrity":
+            check_integrity(connection, book)
+            result["accepted"] = True
+            result["schema_version"] = SCHEMA_VERSION
+            return result
         if request.kind == "references":
             return query_draft_references(connection, request, book)
         if request.kind == "fonts":
@@ -823,7 +972,9 @@ def snapshot_plan(
 
             if FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) != row["media_type"]:
                 raise EPUBError("INVALID_DRAFT", "Font media type differs")
-            fonts.append(CreateFont.model_validate({**fields, "license_confirmed": True}))
+            fonts.append(
+                CreateFont.model_validate({**fields, "license_confirmed": True})
+            )
         else:
             raise EPUBError("INVALID_DRAFT", "Unsupported draft resource")
         target.write_bytes(data)
@@ -891,7 +1042,29 @@ def publish_draft(request: DraftPublish) -> EditResult:
             book = book_for(connection)
             require_revision(book, request.expected_revision)
             plan = snapshot_plan(connection, book, Path(temp), request.output)
-        return create(plan)
+            if request.prepare:
+                source = Path(request.source).absolute()
+                return create(
+                    plan,
+                    prepare=True,
+                    preview_binding=(request, [(source, path_digest(source))]),
+                    extra_change=Change(
+                        field="draft.publish",
+                        resource=str(source),
+                        before=str(request.expected_revision),
+                        after=None,
+                    ),
+                )
+        result = create(plan)
+        result.changes.append(
+            Change(
+                field="draft.publish",
+                resource=request.source,
+                before=str(request.expected_revision),
+                after=None,
+            )
+        )
+        return result
 
 
 def execute_draft(request: DraftRequest) -> object:
@@ -899,6 +1072,8 @@ def execute_draft(request: DraftRequest) -> object:
         return create_draft(request)
     if isinstance(request, DraftEdit):
         return edit_draft(request)
+    if isinstance(request, DraftBackup):
+        return backup_draft(request)
     return publish_draft(request)
 
 
@@ -909,6 +1084,8 @@ def draft_specs(schema: bool) -> dict[str, object]:
             "draft.edit",
             "draft.publish",
             "draft.query",
+            "draft.backup",
+            "draft.restore",
         ]
     }
     if schema:
