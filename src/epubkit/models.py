@@ -302,6 +302,21 @@ class NodeTransfer(Contract):
     position: Annotated[int, Field(ge=0)]
 
 
+class NodeMoveBetween(Contract):
+    operation: Literal["content.node_move_between"]
+    resource: str
+    path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
+    expected_sha256: SHA256
+    destination: str
+    parent_path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
+    parent_sha256: SHA256
+    position: Annotated[int, Field(ge=0)]
+
+
 class AttributeEdit(Contract):
     scope: Literal["body", "head"] = "body"
     operation: Literal["content.attribute"]
@@ -390,6 +405,7 @@ Operation = (
     | ResourceRemove
     | NodeEdit
     | NodeTransfer
+    | NodeMoveBetween
     | AttributeEdit
     | RuleEdit
     | DeclarationEdit

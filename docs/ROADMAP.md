@@ -118,7 +118,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 批次内复用 DOM，检查重复 ID、保留未修改资源字节。
 - [ ] P1：跨节点文本范围编辑；单容器内跨 inline 节点范围替换及 EPUBCheck 测试通过；跨块操作仍待完善。
 - [x] 同文档节点移动/复制、常用属性及静态 Head CRUD。
-- [ ] P1：跨文档节点移动及引用迁移。
+- [ ] P1：跨文档节点移动及引用迁移；显式跨文档子树移动已提交，待新回归。
 - [x] XHTML ID/锚点精确改名及支持的本地 URI fragment 同步。
 - [x] 常见 HTML/ARIA IDREF、文档内顶层 CSS ID 选择器及支持的选择器函数的精确迁移。
 - [ ] P0：外部或复杂 CSS ID 选择器、其余 IDREF 与锚点迁移。

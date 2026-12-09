@@ -3,15 +3,18 @@ from collections.abc import Iterator
 from copy import deepcopy
 from itertools import chain
 from typing import Any, Literal
+from urllib.parse import unquote, urlsplit
 
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import Package, etree, parse_xml, xml_parser
+from epubkit.book.paths import relative_href
 from epubkit.models import (
     AttributeEdit,
     Change,
     EPUBError,
     NodeEdit,
     NodeInfo,
+    NodeMoveBetween,
     NodeTransfer,
     QueryRequest,
     QueryResult,
@@ -635,3 +638,145 @@ class ContentEdits:
             if len(data) > MAX_XML_BYTES:
                 raise EPUBError("RESOURCE_LIMIT", "Edited XML exceeds byte limit")
             overlay[resource] = data
+
+
+def move_between(
+    package: Package, operation: NodeMoveBetween, overlay: dict[str, bytes]
+) -> Change:
+    from epubkit.tools.chapters import anchor_ids, fragment_id, sync_ncx_order
+    from epubkit.tools.navigation import navigation_resources, read_navigation
+    from epubkit.tools.resources import (
+        ARIA_IDREF_ATTRIBUTES,
+        XHTML_IDREF_ATTRIBUTES,
+        ReferenceScan,
+    )
+
+    source, destination = operation.resource, operation.destination
+    if package.version != "3.0" or source == destination:
+        raise EPUBError("INVALID_TARGET", "Move requires distinct EPUB 3 documents")
+    navigation = navigation_resources(package)
+    if source in navigation or destination in navigation:
+        raise EPUBError("INVALID_TARGET", "Cannot move nodes to or from navigation")
+    edits = ContentEdits(package)
+    first, second = edits.document(source), edits.document(destination)
+    node = locate_element(first, operation.path)
+    parent = locate_element(second, operation.parent_path)
+    if (
+        not eligible(node)
+        or not eligible(parent)
+        or node.tag == XHTML + "body"
+        or node_sha256(node) != operation.expected_sha256
+        or node_sha256(parent) != operation.parent_sha256
+    ):
+        raise EPUBError("STALE_TARGET", "Node or destination digest differs")
+    if operation.position > len(parent):
+        raise EPUBError("INVALID_NODE", "Invalid transfer position")
+    moved_nodes = set(node.iter())
+    if any(not eligible(child) for child in moved_nodes):
+        raise EPUBError("UNSUPPORTED_TARGET", "Moved subtree contains unsupported markup")
+    moved = anchor_ids(node)
+    known = anchor_ids(first.getroot())
+    dest_ids = anchor_ids(second.getroot())
+    if (
+        len(known) != len(first.xpath("//@id | //@xml:id"))
+        or len(dest_ids) != len(second.xpath("//@id | //@xml:id"))
+        or moved & dest_ids
+    ):
+        raise EPUBError("DUPLICATE_ID", "Move contains duplicate or conflicting IDs")
+
+    def relocate(
+        resource: str,
+        attribute: str,
+        href: str,
+        target: str,
+        fragment: str | None,
+        origin: Any,
+    ) -> str:
+        moving = resource == source and origin in moved_nodes
+        new_source = destination if moving else resource
+        new_target = target
+        if target == source and fragment is not None:
+            if attribute == "css.id-selector":
+                if unquote(fragment, errors="strict") in moved:
+                    raise EPUBError(
+                        "UNSUPPORTED_TARGET", "Moved anchor has an embedded CSS selector"
+                    )
+                return href
+            value = fragment_id(fragment, known)
+            if value in moved:
+                new_target = destination
+        if (
+            target == destination
+            and fragment is not None
+            and attribute != "css.id-selector"
+        ):
+            fragment_id(fragment, dest_ids)
+        if attribute in ARIA_IDREF_ATTRIBUTES | XHTML_IDREF_ATTRIBUTES:
+            if new_target != new_source:
+                raise EPUBError(
+                    "UNSUPPORTED_TARGET", "IDREF crosses the node move boundary"
+                )
+            return href
+        if attribute == "css.id-selector":
+            return href
+        if attribute == "css.url" and not urlsplit(href).path:
+            if (
+                resource.lower().endswith(".css")
+                and fragment is not None
+                and unquote(fragment, errors="strict") in moved
+            ):
+                raise EPUBError(
+                    "UNSUPPORTED_TARGET", "External CSS fragment has uncertain scope"
+                )
+            if new_target != new_source:
+                raise EPUBError(
+                    "UNSUPPORTED_TARGET", "Local CSS fragment crosses the move boundary"
+                )
+            return href
+        if new_source == resource and new_target == target:
+            return href
+        if new_source == new_target and not urlsplit(href).path and fragment:
+            return href
+        return relative_href(new_source, new_target) + (
+            "#" + fragment if fragment is not None else ""
+        )
+
+    trees = {source: first, destination: second}
+    ncx = next((path for path, kind in navigation.items() if kind == "ncx"), None)
+    if ncx is not None:
+        trees[ncx] = read_navigation(edits, ncx, "ncx")
+    scan = ReferenceScan(
+        package, relocate=relocate, xml_trees=trees, reject_external=True
+    )
+    scan.run()
+    if scan.issues:
+        raise EPUBError(
+            "INCOMPLETE_REFERENCES",
+            "Cannot safely move node with unresolved references",
+            {"issues": scan.issues},
+        )
+    old_parent = node.getparent()
+    if node.tail:
+        previous = node.getprevious()
+        if previous is None:
+            old_parent.text = (old_parent.text or "") + node.tail
+        else:
+            previous.tail = (previous.tail or "") + node.tail
+    old_parent.remove(node)
+    node.tail = None
+    parent.insert(operation.position, node)
+    if ncx is not None and ncx in scan.overlay:
+        sync_ncx_order(trees[ncx], ncx, package, trees)
+        overlay[ncx] = etree.tostring(
+            trees[ncx], encoding="UTF-8", xml_declaration=True
+        )
+    overlay.update({key: value for key, value in scan.overlay.items() if key != ncx})
+    edits.dirty.update({source, destination})
+    edits.flush(overlay)
+    return Change(
+        field=operation.operation,
+        before=operation.expected_sha256,
+        after=node_sha256(node),
+        resource=destination,
+        path=element_path(node),
+    )

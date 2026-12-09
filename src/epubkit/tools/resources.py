@@ -330,6 +330,7 @@ class ReferenceScan:
         *,
         local_selector: bool = False,
         namespaces: dict[str, str] | None = None,
+        origin: Any = None,
     ) -> bool:
         if depth > 64:
             self.issue(source, "CSS nesting exceeds scan limit")
@@ -388,7 +389,10 @@ class ReferenceScan:
             if kind == "url" or (kind == "string" and import_pending):
                 old = token.value
                 new = self.uri(
-                    source, "css.import" if import_pending else "css.url", old
+                    source,
+                    "css.import" if import_pending else "css.url",
+                    old,
+                    origin=origin,
                 )
                 if new != old:
                     quoted = '"' + css_serializer.serialize_string_value(new) + '"'
@@ -407,7 +411,10 @@ class ReferenceScan:
                     else:
                         old = args[0].value
                         new = self.uri(
-                            source, "css.import" if import_pending else "css.url", old
+                            source,
+                            "css.import" if import_pending else "css.url",
+                            old,
+                            origin=origin,
                         )
                         if new != old:
                             quoted = (
@@ -438,6 +445,7 @@ class ReferenceScan:
                             local_selector=local_selector
                             and token.lower_name in {"is", "not", "where", "has"},
                             namespaces=namespaces,
+                            origin=origin,
                         )
                         or changed
                     )
@@ -452,7 +460,11 @@ class ReferenceScan:
                     )
                 changed = (
                     self.css_tokens(
-                        source, token.content, depth + 1, namespaces=namespaces
+                        source,
+                        token.content,
+                        depth + 1,
+                        namespaces=namespaces,
+                        origin=origin,
                     )
                     or changed
                 )
@@ -559,9 +571,9 @@ class ReferenceScan:
             return css.serialize(rules)
         return value
 
-    def inline_css(self, source: str, value: str) -> str:
+    def inline_css(self, source: str, value: str, origin: Any = None) -> str:
         tokens = css.parse_component_value_list(value)
-        if self.css_tokens(source, tokens):
+        if self.css_tokens(source, tokens, origin=origin):
             return css.serialize(tokens)
         return value
 
@@ -657,6 +669,7 @@ class ReferenceScan:
                         source,
                         attribute,
                         value,
+                        origin=node,
                         manifest_href=(
                             source == self.package.path
                             and namespace == "http://www.idpf.org/2007/opf"
@@ -686,7 +699,7 @@ class ReferenceScan:
                 elif attribute == "style" or (
                     namespace == SVG and ("(" in value or "\\" in value)
                 ):
-                    new = self.inline_css(source, value)
+                    new = self.inline_css(source, value, node)
                 else:
                     continue
                 if new != value:

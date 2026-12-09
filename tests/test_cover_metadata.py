@@ -265,6 +265,7 @@ def test_cli_tools_contract() -> None:
         "content.node_replace",
         "content.node_remove",
         "content.node_move",
+        "content.node_move_between",
         "content.node_copy",
         "content.attribute",
         "style.rule_add",

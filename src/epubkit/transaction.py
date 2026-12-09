@@ -42,6 +42,7 @@ from epubkit.models import (
     MetadataRemove,
     NavigationRename,
     NodeEdit,
+    NodeMoveBetween,
     NodeTransfer,
     ResourceRemove,
     ResourceRename,
@@ -289,6 +290,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         ResourceRemove,
                         ResourceRename,
                         AnchorRename,
+                        NodeMoveBetween,
                         FontDeobfuscate,
                         FontConvert,
                         ImageTransform,
@@ -378,6 +380,11 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
 
                     structural = True
                     change = rename_anchor(package, operation, overlay)
+                elif isinstance(operation, NodeMoveBetween):
+                    from epubkit.tools.content import move_between
+
+                    structural = True
+                    change = move_between(package, operation, overlay)
                 elif isinstance(operation, ResourceRename):
                     from epubkit.tools.resources import rename_resource
 
