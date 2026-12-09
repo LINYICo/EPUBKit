@@ -15,10 +15,10 @@ from epubkit.models import (
 )
 from epubkit.tools.cascade import CascadeScan
 from epubkit.tools.css_selectors import css_uri, meaningful, selector_branches
-from epubkit.tools.css_values import WIDE
-from epubkit.tools.fonts import query_fonts
+from epubkit.tools.fonts import inspect_fonts
 from epubkit.tools.styles import css, value_text
 
+WIDE = {"initial", "inherit", "unset", "revert", "revert-layer"}
 GENERIC = {
     "serif",
     "sans-serif",
@@ -79,11 +79,12 @@ class FontUsageScan(CascadeScan):
     ):
         super().__init__(package, resource, path, "font-family", request.media_context)
         self.faces: list[FontFaceInfo] = []
-        self.font_paths = {
-            item.resource
+        self.font_items = [
+            item
             for item in package.resources()
             if item.resource is not None and item.media_type in FONT_MEDIA
-        }
+        ]
+        self.font_paths = {item.resource for item in self.font_items}
 
     def font_face(
         self,
@@ -175,9 +176,14 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
     scan.run()
     families: list[tuple[str, bool]] = []
     seen: set[tuple[str, bool]] = set()
-    for row in sorted(scan.candidates, key=lambda candidate: candidate.source_order):
-        if row.declaration.property.lower() != "font-family":
+    declarations: set[int] = set()
+    for row in scan.candidates:
+        if (
+            row.declaration.property.lower() != "font-family"
+            or row.source_order in declarations
+        ):
             continue
+        declarations.add(row.source_order)
         names_in_value = family_names(row.declaration.value)
         if row.variable_dependencies or names_in_value is None:
             scan.issue(row.declaration.resource, "Font family candidate is unresolved")
@@ -216,20 +222,18 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
             raise EPUBError(
                 "RESOURCE_LIMIT", "Font usage inspection byte limit exceeded"
             )
-        font = query_fonts(
-            package,
-            QueryRequest(
-                source=request.source,
-                kind="fonts",
-                resource=path,
-                characters=characters,
-            ),
-        )
-        result.fonts.extend(font.fonts)
-        result.issues.extend(font.issues[: 100 - len(result.issues)])
-    inspected = {font.resource: font for font in result.fonts}
+    items = sorted(
+        (item for item in scan.font_items if item.resource in paths),
+        key=lambda item: item.resource or "",
+    )
+    font = inspect_fonts(package, items, characters)
+    result.fonts = font.fonts
+    result.issues.extend(font.issues[: 100 - len(result.issues)])
+    inspected = {row.resource: set(row.missing_characters) for row in result.fonts}
     if len(characters) * sum(1 + len(face.font_resources) for face in page) > 1_000_000:
         raise EPUBError("RESOURCE_LIMIT", "Font face coverage report exceeds limit")
+    covered: dict[str, set[str]] = {}
+    sample_chars = set(characters)
     for face in page:
         if face.unicode_ranges is None:
             continue
@@ -241,15 +245,17 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
                 eligible.add(char)
         face.eligible_characters = len(eligible)
         face.excluded_characters = [char for char in characters if char not in eligible]
+        available = covered.setdefault(face.family.casefold(), set())
         for path in face.font_resources:
             if path not in inspected:
                 continue
-            missing = sorted(eligible.intersection(inspected[path].missing_characters))
+            missing = eligible & inspected[path]
+            available.update(eligible - missing)
             face.coverage.append(
                 FontFaceCoverage(
                     resource=path,
                     covered_characters=len(eligible) - len(missing),
-                    missing_characters=missing,
+                    missing_characters=sorted(missing),
                 )
             )
     matched_names = {face.family.casefold() for face in faces}
@@ -260,14 +266,6 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
         result.issues.append("Generic or non-embedded font coverage is unknown")
     if len(characters) * max(1, len(families)) > 1_000_000:
         raise EPUBError("RESOURCE_LIMIT", "Font family coverage report exceeds limit")
-    covered: dict[str, set[str]] = {}
-    for face in page:
-        if face.eligible_characters is None:
-            continue
-        eligible = set(characters) - set(face.excluded_characters)
-        available = covered.setdefault(face.family.casefold(), set())
-        for coverage in face.coverage:
-            available.update(eligible - set(coverage.missing_characters))
     union: set[str] = set()
     family_coverage = []
     for name, generic in families:
@@ -279,7 +277,7 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
             FontFamilyCoverage(
                 family=name,
                 covered_characters=len(available),
-                missing_characters=sorted(set(characters) - available),
+                missing_characters=sorted(sample_chars - available),
             )
         )
     result.font_usage = FontUsageInfo(
@@ -289,7 +287,7 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
         matching_faces=len(faces),
         family_coverage=family_coverage,
         combined_covered_characters=len(union),
-        combined_missing_characters=sorted(set(characters) - union),
+        combined_missing_characters=sorted(sample_chars - union),
         coverage_scope=(
             "all_faces" if request.offset == 0 and end >= len(faces) else "page"
         ),

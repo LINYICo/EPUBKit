@@ -13,11 +13,13 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 ### 阶段 1：收缩 CSS 与字体分析（P0，当前开发）
 
 - [x] 删除 CSS 自定义变量递归计算、循环求解和继承环境；保留原始声明、变量依赖、查询定位及 partial 诊断。a620238 的 macOS Checks 和 Linux Cloud verification 已通过；真实书籍基准待完成。
-- [ ] 已移除层叠层优先级模拟和设备特征求值；保留原始条件、层名及匹配事实，未知优先级候选不参与简单基线选择。本次提交待 CI 验收。
-- [ ] 已移除 font/background/all 简写展开及默认值推导，保留原始声明、变量依赖、候选位置和 partial 诊断；待本次 CI 验收。
-- [ ] 已解除 font_usage 对获胜声明计算的依赖，汇集节点及祖先的字体族候选、@font-face、资源、Unicode 范围及 cmap 覆盖事实。本次提交待 CI 验收。
-- [ ] 已统一 style_inventory 与 style_dependencies 的只读规则遍历、路径及条件提取；保持各自支持的规则范围及编辑/引用迁移安全检查，待 CI。其他遍历仅在证明确有重复且可安全复用时调整。
-- [ ] 更新 Schema、SKILL、工具文档、回归与基准；验证 CSS CRUD、资源引用迁移、字体操作及原书保护不受影响。
+- [x] 已移除层叠层优先级模拟和设备特征求值；保留原始条件、层名及匹配事实，未知优先级候选不参与简单基线选择。。 3677613 完整 CI 通过。
+- [x] 已移除 font/background/all 简写展开及默认值推导，保留原始声明、变量依赖、候选位置和 partial 诊断；。 3677613 完整 CI 通过。
+- [x] 已解除 font_usage 对获胜声明计算的依赖，汇集节点及祖先的字体族候选、@font-face、资源、Unicode 范围及 cmap 覆盖事实。。 3677613 完整 CI 通过。
+- [x] 已统一 style_inventory 与 style_dependencies 的只读规则遍历、路径及条件提取；保持各自支持的规则范围及编辑/引用迁移安全检查。其他遍历仅在证明确有重复且可安全复用时调整。 3677613 完整 CI 通过。
+- [x] 更新 Schema、SKILL、工具文档、回归与基准；验证 CSS CRUD、资源引用迁移、字体操作及原书保护不受影响。 3677613 完整 CI 通过。
+
+- [ ] 合并失去独立职责的 CSS 辅助模块，减少候选路径及层级重复扫描、字体资源及覆盖重复遍历；本次实现待 CI。完成后停止无实际收益的结构调整。
 
 ### 阶段 2：核心 EPUB 编辑（P0/P1）
 
@@ -184,9 +186,9 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] Inline Style 独立声明 CRUD 及 External/Embedded/Inline CSS 统一样式清单。
 - [x] 受限属性的静态作者样式层叠候选及继承查询（仅辅助定位，不计算真实排版）。
 - [x] 静态伪类及命名空间匹配。
-- [ ] 简单 screen/print 媒体类型筛选；复杂条件保留候选和限制，不计算设备特征，待 CI。
-- [ ] 层名、嵌套及导入层原始上下文查询；不再模拟优先级，待 CI。
-- [ ] font/background/all 简写改为原始候选，不展开长属性和默认值；待 CI 验收。
+- [x] 简单 screen/print 媒体类型筛选；复杂条件保留候选和限制，不计算设备特征；3677613 CI 通过。
+- [x] 层名、嵌套及导入层原始上下文查询；不再模拟优先级；3677613 CI 通过。
+- [x] font/background/all 简写改为原始候选，不展开长属性和默认值；3677613 CI 通过。
 - [x] 自定义变量改为原始声明及直接依赖查询；删除递归求值，a620238 的 macOS 和 Linux 回归已通过。
 - [x] 选择器静态依赖与未匹配规则查询、Embedded CSS 独立规则/声明 CRUD。
 - [x] 显式跨文档 Head 样式复制及 URI 重定位。
@@ -203,7 +205,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 静态 TrueType、非 CID CFF1 及已验证受限可变 TrueType 子集化；可选 Unicode Range 同步、字符覆盖校验与许可确认。
 - [x] 标准 IDPF 字体混淆识别及授权解除；其他保护保持安全拒绝。
 - [x] 先前精简后的 font_usage 与移除实例化/匹配模拟契约：d6eaa18 的 Checks、Cloud verification 和 Real EPUB benchmarks 均成功。
-- [ ] P0：font_usage 已解除获胜声明计算依赖，保留字体候选及可验证覆盖事实，待 CI 验收。
+- [x] P0：font_usage 已解除获胜声明计算依赖，保留字体候选及可验证覆盖事实；3677613 CI 通过。
 - [ ] P1：真实书籍的字体管理与中英混排优化验收；现有合成流水线通过精简前完整回归。
 - [ ] P2：仅在实际书籍无法编辑时评估其他标准字体混淆或特殊格式；不将字体工程作为独立路线。
 
@@ -268,6 +270,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- 3677613（CSS/字体分析精简）：[macOS Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48291036779)、[Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48291036868)、[Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48291036766) 均成功。此基线确认层叠、媒体、简写精简和只读规则遍历重构；后续内部实现调整需独立回归。
 
 - a620238（CSS 变量精简后）：[macOS Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48288050520) 与 [Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48288050533) 成功；[Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48288050460) 尚未完成。
 

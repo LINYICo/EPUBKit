@@ -22,14 +22,13 @@ from epubkit.tools.content import (
     read_document,
     slot_digest,
 )
-from epubkit.tools.css_media import media_matches
 from epubkit.tools.css_selectors import (
     compile_static,
     css_uri,
     meaningful,
     namespace_bindings,
+    selector_branches,
 )
-from epubkit.tools.css_values import variable_names
 from epubkit.tools.styles import (
     css,
     inventory_declarations,
@@ -66,6 +65,53 @@ def canonical_property(name: str) -> str:
     return "font-width" if name == "font-stretch" else name
 
 
+def media_matches(tokens: list[Any], context: MediaContext | None) -> bool | None:
+    if not meaningful(tokens):
+        return True
+    unknown = False
+    for branch in selector_branches(tokens):
+        parts = meaningful(branch)
+        if len(parts) != 1 or parts[0].type != "ident":
+            unknown = True
+            continue
+        name = parts[0].lower_value
+        if name == "all":
+            return True
+        if (
+            name not in {"screen", "print", "handheld", "speech"}
+            or context is None
+            or context.media_type is None
+        ):
+            unknown = True
+        elif name == context.media_type:
+            return True
+    return None if unknown else False
+
+
+def variable_names(tokens: list[Any], depth: int = 0) -> set[str]:
+    if depth > 32:
+        raise EPUBError("RESOURCE_LIMIT", "CSS value nesting exceeds limit")
+    names: set[str] = set()
+    for token in tokens:
+        if token.type == "function":
+            if token.lower_name == "var":
+                args = meaningful(token.arguments)
+                if (
+                    args
+                    and args[0].type == "ident"
+                    and args[0].value.startswith("--")
+                    and (
+                        len(args) == 1
+                        or (args[1].type == "literal" and args[1].value == ",")
+                    )
+                ):
+                    names.add(args[0].value)
+            names.update(variable_names(token.arguments, depth + 1))
+        elif token.type in {"() block", "[] block", "{} block"}:
+            names.update(variable_names(token.content, depth + 1))
+    return names
+
+
 class CascadeScan:
     def __init__(
         self,
@@ -78,6 +124,7 @@ class CascadeScan:
         self.package = package
         self.resource = resource
         self.prop = prop
+        self.node_path = path
         self.media = media
         self.tree = read_document(package, resource)
         if sum(1 for _ in self.tree.iter()) > 100_000:
@@ -175,7 +222,7 @@ class CascadeScan:
                 self.candidates.append(
                     CascadeCandidate(
                         declaration=row,
-                        matched_path=element_path(self.chain[depth].etree_element),
+                        matched_path=self.node_path[: len(self.node_path) - depth],
                         specificity=specificity,
                         source_order=self.source_order,
                         inheritance_depth=depth,
@@ -472,7 +519,6 @@ class CascadeScan:
         return (
             -row.inheritance_depth,
             row.declaration.important,
-            row.specificity[0],
             row.specificity,
             row.source_order,
         )
@@ -491,16 +537,17 @@ class CascadeScan:
         return row.declaration.value
 
     def winner(self, ranked: list[CascadeCandidate]) -> CascadeCandidate | None:
-        ranked = [row for row in ranked if not row.precedence_unknown]
+        by_depth: dict[int, CascadeCandidate] = {}
+        for row in ranked:
+            if not row.precedence_unknown:
+                by_depth.setdefault(row.inheritance_depth, row)
         inherited = self.prop in INHERITED
         force_inherit = False
         for depth in range(len(self.chain)):
             if depth and not (inherited or force_inherit):
                 return None
             force_inherit = False
-            row = next(
-                (item for item in ranked if item.inheritance_depth == depth), None
-            )
+            row = by_depth.get(depth)
             if row is None:
                 if not inherited:
                     return None

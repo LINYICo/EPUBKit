@@ -23,6 +23,7 @@ from epubkit.models import (
     FontSubset,
     QueryRequest,
     QueryResult,
+    ResourceInfo,
 )
 
 tt: Any = import_module("fontTools.ttLib")
@@ -401,7 +402,15 @@ def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
         if not items:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
     end = request.offset + request.limit
-    result = QueryResult(next_offset=end if end < len(items) else None)
+    result = inspect_fonts(package, items[request.offset : end], request.characters)
+    result.next_offset = end if end < len(items) else None
+    return result
+
+
+def inspect_fonts(
+    package: Package, items: list[ResourceInfo], characters: str | None
+) -> QueryResult:
+    result = QueryResult()
     obfuscated: set[str] = set()
     key = b""
     if package.protected:
@@ -411,7 +420,7 @@ def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
         except (EPUBError, KeyError) as exc:
             result.issues.append(str(exc))
             return result
-    for item in items[request.offset : end]:
+    for item in items:
         if item.resource is None:
             result.issues.append(f"{item.id}: {item.issue}")
             continue
@@ -422,7 +431,7 @@ def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
                 item.resource,
                 item.media_type,
                 transform_obfuscation(data, key) if encoded else data,
-                request.characters,
+                characters,
             )
             if encoded:
                 row.sha256 = hashlib.sha256(data).hexdigest()

@@ -469,6 +469,19 @@ def test_static_cascade_reports_conditions(book: Path, tmp_path: Path) -> None:
     assert result.cascade.winner.declaration.value == "purple"
 
 
+def test_cascade_inherited_candidate_paths(book: Path, tmp_path: Path) -> None:
+    request = cascade_with_css(
+        book, tmp_path, b"html { color: blue; } p { color: inherit; }"
+    )
+    result = query_book(request)
+    assert result.cascade is not None
+    assert result.cascade.resolved_value == "blue"
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.matched_path == []
+    assert result.cascade.winner.inheritance_depth == 2
+    assert result.cascade_candidates[0].matched_path == request.path
+
+
 def test_cascade_import_order_and_pagination(book: Path, tmp_path: Path) -> None:
     source = tmp_path / "imported.epub"
     imported = "OPS/imported.css"

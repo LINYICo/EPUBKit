@@ -444,6 +444,15 @@ def test_idpf_obfuscation(book: Path, tmp_path: Path) -> None:
     assert not result.issues and result.fonts[0].obfuscation == "idpf"
     assert result.fonts[0].sha256 == sha256(encoded).hexdigest()
     assert result.encryption_sha256 == sha256(xml).hexdigest()
+    usage = query_book(
+        QueryRequest(
+            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+        )
+    )
+    assert usage.fonts[0].obfuscation == "idpf"
+    assert usage.fonts[0].sha256 == sha256(encoded).hexdigest()
+    assert usage.font_usage is not None
+    assert usage.font_usage.combined_covered_characters == 5
     plan = EditRequest(
         source=str(source),
         output=str(output),
@@ -811,6 +820,41 @@ def test_font_combined_coverage_and_pagination(book: Path, tmp_path: Path) -> No
     assert result.font_usage.coverage_scope == "page"
     assert result.font_usage.combined_missing_characters == ["猫"]
     assert result.next_offset == 1
+
+
+def test_font_usage_multiple_resources(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "font-multiple.epub"
+    second = "OPS/fonts/second.ttf"
+    sheet = (
+        '@font-face { font-family: Test; src: url("fonts/test.ttf"); } '
+        '@font-face { font-family: Test; src: url("fonts/second.ttf"); } '
+        "body, p { font-family: Test; }"
+    )
+    with ZipFile(book) as archive:
+        opf = archive.read("OPS/book.opf").replace(
+            b"</manifest>",
+            b'<item id="second" href="fonts/second.ttf" media-type="font/ttf"/>'
+            b"</manifest>",
+        )
+        write_candidate(
+            archive,
+            source,
+            {"OPS/book.opf": opf, "OPS/style.css": sheet.encode()},
+            additions={second: archive.read(FONT)},
+        )
+    original = path_digest(source)
+    result = query_book(
+        QueryRequest(
+            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+        )
+    )
+    assert not result.issues
+    assert result.font_usage is not None
+    assert result.font_usage.families == ["Test"]
+    assert result.font_usage.matching_faces == 2
+    assert result.font_usage.combined_covered_characters == 5
+    assert [row.resource for row in result.fonts] == [second, FONT]
+    assert path_digest(source) == original
 
 
 def test_font_width_alias_and_shorthand_reset(book: Path, tmp_path: Path) -> None:
