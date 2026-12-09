@@ -25,6 +25,7 @@ on:
       - tests/test_chapters.py
       - src/epubkit/tools/fonts.py
       - src/epubkit/tools/font_usage.py
+      - src/epubkit/tools/font_migration.py
       - tests/test_fonts.py
       - src/epubkit/tools/publication.py
       - src/epubkit/tools/export.py

@@ -60,3 +60,5 @@ For an explicit cross-document stylesheet attachment, use style.copy_between wit
 Use font_usage for a selected node and optional explicit character sample; inspect the authored family candidate, matching font-face descriptors and each local font's cmap coverage. Treat fallback, shaping, unicode-range and actual rendered font selection separately.
 
 Use font_references to identify conservative unreferenced font candidates; review issues before explicit resource.remove. For font_usage, distinguish raw cmap coverage from per-face coverage after unicode-range filtering.
+
+Use font.convert with migrate_references=true and expected_references from font_references only when all source links are explicitly authorized for migration. Re-query the old and new fonts after validation before deciding on removal.

@@ -172,7 +172,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 已有嵌入字体包装格式转换及未引用字体移除。
 - [ ] P1：指定节点 font-family 候选、加载的 @font-face 及字体 cmap 字符覆盖联合查询已提交，待回归。
 - [ ] P1：字体引用诊断与 Unicode 范围、逐字体声明字符覆盖已提交，待回归。
-- [ ] P1：复杂字体与 CSS 同步任务验收。
+- [ ] P1：font.convert 可选静态 @font-face 引用同步已提交，待回归；复杂字体与 CSS 同步任务继续验收。
 - [ ] P1：字形 shaping/复杂脚本的实际兼容性与渲染验证。
 
 ### 资源与引用管理

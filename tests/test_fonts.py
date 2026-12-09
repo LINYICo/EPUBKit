@@ -629,3 +629,105 @@ def test_font_references_partial(book: Path, tmp_path: Path) -> None:
     assert result.issues
     assert result.font_references[0].status == "partial"
     assert not result.font_references[0].removable_candidate
+
+
+@pytest.mark.parametrize("embedded", [False, True])
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_convert_and_migrate_font_sources(
+    book: Path, tmp_path: Path, embedded: bool
+) -> None:
+    source = tmp_path / "font-migration.epub"
+    css = (
+        '@font-face { font-family: Test; src: url("fonts/test.ttf") '
+        'format("truetype"); } p { font-family: Test; }'
+    )
+    with ZipFile(book) as archive:
+        changes = {"OPS/style.css": css.encode()}
+        if embedded:
+            changes["OPS/style.css"] = b""
+            changes[CHAPTER] = archive.read(CHAPTER).replace(
+                b"</head>", ("<style>" + css + "</style></head>").encode()
+            )
+        write_candidate(archive, source, changes)
+    original = path_digest(source)
+    row = query_book(
+        QueryRequest(source=str(source), kind="font_references", resource=FONT)
+    ).font_references[0]
+    destination = "OPS/web/converted.woff2"
+    output = tmp_path / "migrated.epub"
+    result = execute(
+        EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                FontConvert(
+                    operation="font.convert",
+                    resource=FONT,
+                    expected_sha256=row.sha256,
+                    destination=destination,
+                    id="converted",
+                    format="woff2",
+                    license_confirmed=True,
+                    migrate_references=True,
+                    expected_references=row.reference_count,
+                )
+            ],
+        )
+    )
+    assert result.validated and result.changes[0].reference_count == 1
+    assert path_digest(source) == original
+    with ZipFile(source) as before, ZipFile(output) as archive:
+        assert before.read(FONT) == archive.read(FONT)
+        assert archive.read(destination).startswith(b"wOF2")
+        data = archive.read(CHAPTER if embedded else "OPS/style.css")
+        assert b'url("web/converted.woff2")' in data
+        assert b'format("woff2")' in data
+        assert b"fonts/test.ttf" not in data
+    old = query_book(
+        QueryRequest(source=str(output), kind="font_references", resource=FONT)
+    ).font_references[0]
+    assert old.removable_candidate
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_font_migration_rejects_incomplete_sources(
+    book: Path, tmp_path: Path, stale: bool
+) -> None:
+    source = tmp_path / "font-migration-rejected.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {
+                "OPS/style.css": CSS.encode()
+                + (b"" if stale else b"p { background: url(fonts/test.ttf); }")
+            },
+        )
+    original = path_digest(source)
+    row = query_book(
+        QueryRequest(source=str(source), kind="font_references", resource=FONT)
+    ).font_references[0]
+    output = tmp_path / "rejected.epub"
+    with pytest.raises(EPUBError, match="count differs" if stale else "editable font"):
+        execute(
+            EditRequest(
+                source=str(source),
+                output=str(output),
+                source_sha256=original,
+                operations=[
+                    FontConvert(
+                        operation="font.convert",
+                        resource=FONT,
+                        expected_sha256=row.sha256,
+                        destination="OPS/web/converted.woff2",
+                        id="converted",
+                        format="woff2",
+                        license_confirmed=True,
+                        migrate_references=True,
+                        expected_references=0 if stale else row.reference_count,
+                    )
+                ],
+            )
+        )
+    assert not output.exists() and path_digest(source) == original

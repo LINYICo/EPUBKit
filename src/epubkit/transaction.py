@@ -412,7 +412,9 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     from epubkit.tools.fonts import convert_embedded_font
 
                     structural = True
-                    change = convert_embedded_font(package, operation, additions)
+                    change = convert_embedded_font(
+                        package, operation, additions, overlay
+                    )
                 elif isinstance(operation, ImageTransform):
                     from epubkit.tools.images import transform_image
 

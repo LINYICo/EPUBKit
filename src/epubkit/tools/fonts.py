@@ -677,7 +677,10 @@ def embed_font(
 
 
 def convert_embedded_font(
-    package: Package, operation: FontConvert, additions: dict[str, bytes]
+    package: Package,
+    operation: FontConvert,
+    additions: dict[str, bytes],
+    overlay: dict[str, bytes],
 ) -> Change:
     items = [
         item for item in package.resources() if item.resource == operation.resource
@@ -696,6 +699,19 @@ def convert_embedded_font(
     if before != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
     converted = convert_font(data, operation.format)
+    references = None
+    if operation.migrate_references:
+        from epubkit.tools.font_migration import migrate_font_sources
+
+        if operation.expected_references is None:
+            raise EPUBError("INVALID_TARGET", "Expected font reference count required")
+        with open_font(data) as original:
+            old_format = CSS_FORMAT[font_format(original)]
+        references = migrate_font_sources(
+            package, operation, old_format, CSS_FORMAT[operation.format], overlay
+        )
+    elif operation.expected_references is not None:
+        raise EPUBError("INVALID_TARGET", "Reference count requires migration mode")
     package.add_manifest_resource(
         operation.destination, operation.id, FONT_FORMAT_MEDIA[operation.format]
     )
@@ -705,6 +721,7 @@ def convert_embedded_font(
         resource=operation.destination,
         before=before,
         after=hashlib.sha256(converted).hexdigest(),
+        reference_count=references,
         before_bytes=len(data),
         after_bytes=len(converted),
     )

@@ -187,6 +187,8 @@ class ImageTransform(Contract):
 
 class FontConvert(Contract):
     operation: Literal["font.convert"]
+    migrate_references: bool = False
+    expected_references: Annotated[int, Field(ge=0, le=100_000)] | None = None
     resource: str
     expected_sha256: SHA256
     destination: str

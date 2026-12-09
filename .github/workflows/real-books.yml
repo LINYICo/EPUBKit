@@ -14,6 +14,7 @@ on:
       - src/epubkit/tools/css_values.py
       - src/epubkit/tools/css_dependencies.py
       - src/epubkit/tools/font_usage.py
+      - src/epubkit/tools/font_migration.py
       - src/epubkit/tools/css_selectors.py
       - tests/test_styles.py
       - tests/test_chapters.py
