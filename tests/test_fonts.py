@@ -1298,6 +1298,7 @@ def test_cff_subset(book: Path, tmp_path: Path, flavor: str | None) -> None:
         assert new.flavor == flavor
         assert "CFF " in new and "glyf" not in new
         old_cmap, new_cmap = old.getBestCmap(), new.getBestCmap()
+        assert old_cmap is not None and new_cmap is not None
         assert ord("丁") not in new_cmap
         for char in "ABC猫é一":
             point = ord(char)

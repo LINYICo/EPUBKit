@@ -12,10 +12,10 @@ from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
     EPUBError,
+    FontAxisInfo,
     FontConvert,
     FontDeobfuscate,
     FontEmbed,
-    FontAxisInfo,
     FontInfo,
     FontInstanceInfo,
     FontReferenceInfo,
@@ -107,9 +107,10 @@ def subset_allowed(font: Any) -> bool:
         if not tables.issubset(SUBSET_TABLES):
             return False
     else:
-        allowed = (
-            SUBSET_TABLES - {"glyf", "loca", "cvt ", "fpgm", "prep", "gasp"}
-        ) | {"CFF ", "VORG"}
+        allowed = (SUBSET_TABLES - {"glyf", "loca", "cvt ", "fpgm", "prep", "gasp"}) | {
+            "CFF ",
+            "VORG",
+        }
         if not tables.issubset(allowed):
             return False
         cff = font["CFF "].cff
