@@ -1,6 +1,6 @@
 # SQLite 专项设计
 
-状态：已授权开发。首批 Linux 回归、迁移及性能通过；静态格式和类型问题已修正，增量精细编辑待完整 CI。通用功能见 [ROADMAP.md](ROADMAP.md)。
+状态：新书工作区主要功能已实施。0d68a45 的 Linux 全量回归 406 项通过，迁移及性能通过；8eea190 的静态检查仅余一处 Ruff 格式问题，本次已修复。最终验收以同一提交的完整 Linux 与 macOS CI 为准。通用功能见 [ROADMAP.md](ROADMAP.md)。
 
 ## 架构
 
@@ -35,3 +35,10 @@
 ## 跨章节结构编辑
 
 新增 content.node_move_between、chapter.split、chapter.merge，复用原生章节与引用迁移逻辑。通过未出版的一致性快照执行，变化的原生资源在同一个 SQLite 事务写回，并重新检查引用。章节分合使用稳定草稿 ID 顺序作为 expected_order，仅支持无封面、平面 TOC、流式章节，拆分目标固定 EPUB/text/；合并暂不支持 migrate_references=true（现有草稿 TOC 无法表示合并后的片段导航）。跨文档节点移动复用原有锚点及引用约束。结构编辑要求当前全书引用完整；普通草稿编辑仍可暂时不完整。新增测试待 CI。
+
+## CI 验收记录
+
+- [be47023 Linux](https://github.com/LINYICo/EPUBKit/actions/runs/48341820621)：400 项全量回归通过，迁移及性能通过；静态类型与格式问题在后续提交修正。
+- [5843a4a Linux](https://github.com/LINYICo/EPUBKit/actions/runs/48343065141)：402 项全量回归通过，迁移及性能通过；格式问题在后续提交修正。
+- [0d68a45 Linux](https://github.com/LINYICo/EPUBKit/actions/runs/48344002845)：406 项全量回归通过，迁移及性能通过；导入排序已在 8eea190 修正。
+- [8eea190 Linux](https://github.com/LINYICo/EPUBKit/actions/runs/48344763016)：lint、ty 及性能通过；Ruff format 仅一处折行差异已修复，迁移及回归尚待最终结果。macOS 仍待验收。

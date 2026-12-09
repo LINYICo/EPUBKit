@@ -51,7 +51,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 ### 阶段 4：需求驱动扩展（SQLite 新书工作区已授权）
 
 - [ ] 仅在具体 EPUB 编辑需求无法由既有工具满足时评估新的编辑能力。
-- [ ] SQLite 新书草稿工作区进入开发，见 [SQLite.md](SQLite.md)。不用于现有 EPUB 编辑。
+- [ ] SQLite 新书草稿工作区主要功能已实施，见 [SQLite.md](SQLite.md)。0d68a45 Linux 全量 406 项回归、迁移和性能通过；最新跨章节操作及同提交完整 CI 待验收。不用于现有 EPUB 编辑。
 
 ## 范围约束与复审（2026-12-09）
 

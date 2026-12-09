@@ -1024,9 +1024,7 @@ def edit_structure(
     from epubkit.tools.resources import check_references
 
     book = book_for(connection)
-    rows = connection.execute(
-        "SELECT * FROM chapters ORDER BY position, id"
-    ).fetchall()
+    rows = connection.execute("SELECT * FROM chapters ORDER BY position, id").fetchall()
     by_path = {row["resource"]: row for row in rows}
     if operation.resource not in by_path:
         raise EPUBError("INVALID_TARGET", "Expected a draft chapter")
