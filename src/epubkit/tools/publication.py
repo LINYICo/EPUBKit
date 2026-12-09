@@ -477,9 +477,7 @@ def publication_resources(
         if filename.casefold() in filenames:
             raise EPUBError("OUTPUT_CONFLICT", "Duplicate chapter filename")
         filenames.add(filename.casefold())
-        source, data = reader(
-            chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter"
-        )
+        source, data = reader(chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter")
         imported = import_chapter(chapter, data, request.language)
         if chapter.viewport is not None:
             imported = add_viewport(imported, chapter.viewport)

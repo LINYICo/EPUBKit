@@ -958,7 +958,6 @@ def snapshot_plan(
         else:
             materials[target] = data
 
-
     check_limits(connection)
     if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
         raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
@@ -1179,9 +1178,7 @@ def query_draft_references(
             "issues": ["No chapters"],
         }
     materials: dict[Path, bytes] = {}
-    plan = snapshot_plan(
-        connection, book, Path("snapshot"), "", materials=materials
-    )
+    plan = snapshot_plan(connection, book, Path("snapshot"), "", materials=materials)
 
     def reader(
         source: str, expected: str, limit: int, label: str

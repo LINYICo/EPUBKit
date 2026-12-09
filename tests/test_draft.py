@@ -402,6 +402,7 @@ def test_draft_removal_and_reference_diagnostics(
         kind="references",
         resource=resource,
     )
+
     def no_materialization(*args: object, **kwargs: object) -> None:
         pytest.fail("Reference query attempted to materialize a temporary file")
 
