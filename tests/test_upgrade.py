@@ -22,7 +22,10 @@ from epubkit.models import (
     MetadataNodeEdit,
     NodeInfo,
     QueryRequest,
+    TextLocation,
+    TextRangeReplace,
 )
+from epubkit.tools.content import node_sha256
 from epubkit.transaction import execute
 
 CONTAINER = b'<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
@@ -492,10 +495,15 @@ def test_legacy_table_summary_and_typed_subject(tmp_path: Path) -> None:
     legacy(
         source,
         opf=OPF.replace(
+            b"<dc:language>en</dc:language>",
+            b'<dc:language xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+            b'xmlns:dcterms="http://purl.org/dc/terms/" xsi:type="dcterms:RFC4646">'
+            b"en</dc:language>",
+        ).replace(
             b"</metadata>",
             b'<dc:subject xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
             b'xmlns:dcterms="http://purl.org/dc/terms/" xsi:type="dcterms:LCC">PR'
-            b'</dc:subject></metadata>',
+            b"</dc:subject></metadata>",
         ),
         xhtml=XHTML.replace(
             b"</body>",
@@ -509,7 +517,54 @@ def test_legacy_table_summary_and_typed_subject(tmp_path: Path) -> None:
         opf = archive.read("OPS/book.opf")
         chapter = archive.read("OPS/chapter.xhtml")
         assert b"xsi:type=" not in opf
+        assert b">en</dc:language>" in opf
         assert b'property="authority"' in opf and b">LCC</meta>" in opf
         assert b'property="term"' in opf and b">PR</meta>" in opf
         assert b'aria-description="Chapter data"' in chapter
         assert b" summary=" not in chapter
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_text_range_with_real_epubcheck(tmp_path: Path) -> None:
+    source, modern = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(
+        source,
+        xhtml=XHTML.replace(
+            b'<p id="section">Text</p>',
+            b'<p id="section">One <em>two</em> three</p>',
+        ),
+    )
+    assert execute(upgrade_request(source, modern)).validated
+    resource = "OPS/chapter.xhtml"
+    with ZipFile(modern) as archive:
+        root = etree.fromstring(archive.read(resource))
+        paragraph = root.xpath("//*[@id='section']")[0]
+    output = tmp_path / "edited.epub"
+    original = path_digest(modern)
+    result = execute(
+        EditRequest(
+            source=str(modern),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                TextRangeReplace(
+                    operation="content.replace_range",
+                    resource=resource,
+                    container_path=[2, 2],
+                    expected_sha256=node_sha256(paragraph),
+                    start=TextLocation(resource=resource, path=[2, 2], slot="text"),
+                    start_offset=0,
+                    end=TextLocation(resource=resource, path=[2, 2, 1], slot="text"),
+                    end_offset=3,
+                    expected="One two",
+                    value="New",
+                )
+            ],
+        )
+    )
+    assert result.validated and path_digest(modern) == original
+    with ZipFile(output) as archive:
+        root = etree.fromstring(archive.read(resource))
+        paragraph = root.xpath("//*[@id='section']")[0]
+        assert "".join(paragraph.itertext()) == "New three"
+        assert paragraph[0].tag.endswith("}em")

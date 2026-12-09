@@ -126,7 +126,9 @@ def migrate_metadata_type(package: Package, node: Any) -> None:
         typed.text = text
         if node.get(XML_LANG) is not None:
             typed.set(XML_LANG, node.get(XML_LANG))
-    elif node.tag == DC + "date" and local == "W3CDTF":
+    elif (node.tag == DC + "date" and local == "W3CDTF") or (
+        node.tag == DC + "language" and local in {"RFC4646", "RFC5646"}
+    ):
         pass
     else:
         raise EPUBError(

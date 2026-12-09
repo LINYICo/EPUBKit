@@ -88,7 +88,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] EPUB 2 基础迁移：NCX 多层 TOC、Page List、常见 Guide 到 Landmarks、封面声明、作者角色/排序与部分 ISBN 元数据、已识别的旧 XHTML DOCTYPE。
 - [x] EPUB 3.3 目标发布及官方 EPUBCheck；不输出 EPUB 2。
 - [x] 旧 XHTML 根语言属性补齐、URI 类 Identifier、出版/创建/转换日期迁移。
-- [ ] P0：更多旧 XHTML/OPF/NCX 不规范结构的精确诊断和显式修复；旧 table summary、部分 DCTERMS xsi:type 迁移已提交待验证。
+- [ ] P0：更多旧 XHTML/OPF/NCX 不规范结构的精确诊断和显式修复；旧 table summary、部分 DCTERMS xsi:type（含 RFC4646 语言）迁移已提交待验证。
 - [ ] P0：复杂旧书、非标准字体声明、扩展元数据及导航迁移。
 - [ ] P1：多 rootfile 出版物的检查与显式选择（当前拒绝）。
 - [ ] P1：完整固定版式、SVG/MathML 内容兼容验收。
