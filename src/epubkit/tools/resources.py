@@ -141,6 +141,7 @@ class ReferenceScan:
         count_targets: set[str] | None = None,
         anchor: AnchorRename | None = None,
         external_selectors: dict[str, str] | None = None,
+        shared_ids: dict[str, set[str]] | None = None,
         relocate: Callable[[str, str, str, str, str | None, Any], str] | None = None,
         xml_trees: dict[str, Any] | None = None,
     ):
@@ -148,9 +149,11 @@ class ReferenceScan:
         self.rename = rename
         self.anchor = anchor
         self.external_selectors = external_selectors or {}
+        self.shared_ids = shared_ids or {}
         self.relocate = relocate
         self.xml_trees = xml_trees or {}
         self.stylesheet_links: dict[str, list[str]] = {}
+        self.document_ids: dict[str, set[str]] = {}
         self.anchor_found = False
         self.request = request
         self.collect_text = collect_text
@@ -233,7 +236,7 @@ class ReferenceScan:
             self.issue(source, f"Unsupported URI in {attribute}")
         if target is not None and target in self.counts and status == "local":
             self.counts[target] += 1
-            if stylesheet_link and fragment is None:
+            if (stylesheet_link or attribute == "css.import") and fragment is None:
                 self.stylesheet_links.setdefault(target, []).append(source)
         self.scanned_count += 1
         if self.scanned_count > MAX_REFERENCES:
@@ -334,6 +337,13 @@ class ReferenceScan:
                 if local_selector and token.is_identifier:
                     href = "#" + quote(token.value, safe="-._~")
                     owner = self.external_selectors.get(source, source)
+                    if (
+                        self.anchor is not None
+                        and token.value in {self.anchor.expected_id, self.anchor.value}
+                        and self.shared_ids.get(source, set())
+                        & {self.anchor.expected_id, self.anchor.value}
+                    ):
+                        self.issue(source, "Shared CSS selector has another document ID")
                     new = self.uri(
                         source, "css.id-selector", href, selector_owner=owner
                     )
@@ -712,6 +722,10 @@ class ReferenceScan:
                             ncx=item.media_type == "application/x-dtbncx+xml",
                             parser=parser,
                         )
+                    if self.counts and item.media_type == "application/xhtml+xml":
+                        self.document_ids[resource] = set(
+                            tree.xpath("//@id | //@xml:id")
+                        )
                     if self.xml(resource, tree):
                         self.overlay[resource] = etree.tostring(
                             tree, encoding="UTF-8", xml_declaration=True
@@ -728,37 +742,65 @@ class ReferenceScan:
                 self.issue(info.filename, "Unscanned archive member")
 
 
-def exclusive_stylesheets(package: Package, owner: str | None) -> dict[str, str]:
+def stylesheet_scope(
+    package: Package, owner: str | None
+) -> tuple[dict[str, str], dict[str, set[str]]]:
     if owner is None or owner not in {
         document.resource for document in package.documents()
     }:
-        return {}
+        return {}, {}
     targets = {
         item.resource
         for item in package.resources()
         if item.resource is not None and item.media_type == "text/css"
     }
     if not targets:
-        return {}
+        return {}, {}
     inventory = ReferenceScan(package, count_targets=targets)
     inventory.run()
     if inventory.issues:
-        return {}
-    return {
-        target: owner
+        return {}, {}
+    pending = {
+        target: set(links)
         for target, links in inventory.stylesheet_links.items()
-        if links
-        and set(links) == {owner}
-        and inventory.counts[target] == len(links) + 1
+        if links and inventory.counts[target] == len(links) + 1
     }
+    scopes: dict[str, set[str]] = {
+        document: {document} for document in inventory.document_ids
+    }
+    dependents: dict[str, list[str]] = {}
+    ready = []
+    remaining = {}
+    for target, sources in pending.items():
+        remaining[target] = len(sources)
+        for source in sources:
+            dependents.setdefault(source, []).append(target)
+    ready.extend(scopes)
+    while ready:
+        source = ready.pop()
+        for target in dependents.get(source, []):
+            remaining[target] -= 1
+            if remaining[target] == 0:
+                scopes[target] = set().union(
+                    *(scopes[parent] for parent in pending[target])
+                )
+                ready.append(target)
+    mapped = {
+        target: owner for target in targets if owner in scopes.get(target, set())
+    }
+    shared_ids = {
+        target: set().union(
+            *(inventory.document_ids[doc] for doc in scopes[target] - {owner})
+        )
+        for target in mapped
+        if scopes[target] != {owner}
+    }
+    return mapped, shared_ids
 
 
 def query_references(package: Package, request: QueryRequest) -> QueryResult:
-    scan = ReferenceScan(
-        package,
-        request=request,
-        external_selectors=exclusive_stylesheets(package, request.resource),
-    )
+    selectors, _ = stylesheet_scope(package, request.resource)
+    scan = ReferenceScan(package, request=request, external_selectors=selectors)
     scan.run()
     end = request.offset + request.limit
     return QueryResult(
@@ -932,11 +974,13 @@ def rename_anchor(
         )
     if member_digest(package.archive, operation.resource) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Anchor resource digest differs")
+    selectors, shared_ids = stylesheet_scope(package, operation.resource)
     scan = ReferenceScan(
         package,
         anchor=operation,
         reject_external=True,
-        external_selectors=exclusive_stylesheets(package, operation.resource),
+        external_selectors=selectors,
+        shared_ids=shared_ids,
     )
     scan.run()
     if scan.issues or not scan.anchor_found:

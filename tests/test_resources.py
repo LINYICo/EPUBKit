@@ -445,10 +445,12 @@ def test_shared_css_anchor_rejected(book: Path, tmp_path: Path) -> None:
             {
                 chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">'),
                 "OPS/Styles/main.css": CSS.encode() + b"\n#old { color: red; }",
-                "OPS/nav.xhtml": archive.read("OPS/nav.xhtml").replace(
+                "OPS/nav.xhtml": archive.read("OPS/nav.xhtml")
+                .replace(
                     b"</head>",
                     b'<link rel="stylesheet" href="Styles/main.css"/></head>',
-                ),
+                )
+                .replace(b"<body>", b'<body id="old">'),
             },
         )
     with ZipFile(source) as archive:
@@ -590,3 +592,68 @@ def test_exclusive_external_css_anchor(book: Path, tmp_path: Path) -> None:
     with ZipFile(output) as archive:
         assert b'id="new"' in archive.read(chapter)
         assert b"@media screen { #new { color: red; } }" in archive.read(stylesheet)
+
+
+@pytest.mark.parametrize("imported", [False, True])
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_shared_css_without_conflicting_ids(
+    book: Path, tmp_path: Path, imported: bool
+) -> None:
+    source, output = tmp_path / "shared.epub", tmp_path / "updated.epub"
+    chapter = "OPS/Text/chapter.xhtml"
+    stylesheet = "OPS/Styles/main.css"
+    imported_css = "OPS/Styles/imported.css"
+    with ZipFile(book) as archive:
+        opf = next(name for name in archive.namelist() if name.endswith(".opf"))
+        replacements = {
+            chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">'),
+            "OPS/nav.xhtml": archive.read("OPS/nav.xhtml").replace(
+                b"</head>",
+                b'<link rel="stylesheet" href="Styles/main.css"/></head>',
+            ),
+            stylesheet: CSS.encode() + b"\n#old { color: red; }",
+        }
+        if imported:
+            replacements[stylesheet] = b'@import "imported.css";\n' + CSS.encode()
+            replacements[opf] = archive.read(opf).replace(
+                b"</manifest>",
+                b'<item id="imported" href="Styles/imported.css" media-type="text/css"/>'
+                b"</manifest>",
+            )
+        write_candidate(
+            archive,
+            source,
+            replacements,
+            additions={imported_css: b"#old { color: red; }"} if imported else {},
+        )
+    original = path_digest(source)
+    with ZipFile(source) as archive:
+        sha = member_digest(archive, chapter)
+    refs = query_book(
+        QueryRequest(source=str(source), kind="references", resource=chapter)
+    )
+    matching = [ref for ref in refs.references if ref.fragment == "old"]
+    assert len(matching) == 1
+    assert matching[0].source == (imported_css if imported else stylesheet)
+    result = execute(
+        EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                AnchorRename(
+                    operation="content.anchor_rename",
+                    resource=chapter,
+                    expected_sha256=sha,
+                    expected_id="old",
+                    value="new",
+                    expected_references=1,
+                )
+            ],
+        )
+    )
+    assert result.validated and path_digest(source) == original
+    with ZipFile(output) as archive:
+        assert b"#new { color: red; }" in archive.read(
+            imported_css if imported else stylesheet
+        )
