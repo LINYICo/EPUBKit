@@ -33,6 +33,7 @@ NAV = (
     '<li><a href="a.xhtml#start">First</a><ol><li><a href="a.xhtml#sub">Nested</a></li></ol></li>'
     '<li><a href="b.xhtml"><em>Second</em></a></li></ol></nav>'
     '<nav epub:type="landmarks"><ol><li><a href="a.xhtml">Landmark</a></li></ol></nav>'
+    '<nav epub:type="page-list"><ol><li><a href="a.xhtml#start">1</a></li></ol></nav>'
     "</body></html>"
 )
 NCX = (
@@ -85,6 +86,7 @@ def book(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
 def rename(entry: NavigationEntry, value: str) -> NavigationRename:
     return NavigationRename(
         operation="navigation.rename",
+        section=entry.section,
         resource=entry.resource,
         path=entry.path,
         expected_href=entry.href,
@@ -262,3 +264,26 @@ def test_shared_nav_and_content_tree(
                 operations=[rename(entries[2], "Invalid")],
             )
         )
+
+
+def test_navigation_sections(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    entries = query_book(
+        QueryRequest(source=str(book), kind="navigation", navigation_section="all")
+    ).navigation
+    assert [entry.section for entry in entries] == ["toc", "toc", "toc", "landmarks", "page-list"]
+    output = tmp_path / "sections.epub"
+    result = execute(
+        EditRequest(
+            source=str(book), output=str(output), source_sha256=path_digest(book),
+            operations=[rename(entries[3], "Start"), rename(entries[4], "i")],
+        )
+    )
+    assert result.validated
+    for section, label in [("landmarks", "Start"), ("page-list", "i")]:
+        request = QueryRequest.model_validate({
+            "source": str(output), "kind": "navigation", "navigation_section": section,
+        })
+        rows = query_book(request).navigation
+        assert len(rows) == 1 and rows[0].label == label
+    assert len(query_book(QueryRequest(source=str(output), kind="navigation")).navigation) == 3

@@ -186,6 +186,8 @@ def replace_identifier(edits: ContentEdits, operation: IdentifierReplace) -> Cha
     ]
     if len(matches) != 1 or len(matches[0]) or matches[0].text != operation.expected:
         raise EPUBError("STALE_TARGET", "Identifier ID or expected value differs")
+    if not operation.id or len(package.tree.xpath("//@id[.=$identifier] | //@xml:id[.=$identifier]", identifier=operation.id)) != 1:
+        raise EPUBError("AMBIGUOUS_TARGET", "Identifier must have a unique package ID")
     if not operation.value.strip():
         raise EPUBError("INVALID_METADATA", "Identifier value cannot be blank")
     if operation.value == operation.expected:

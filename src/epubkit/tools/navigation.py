@@ -159,4 +159,4 @@ def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
             resource=operation.resource,
             path=entry.path,
         )
-    raise EPUBError("INVALID_TARGET", "Navigation path is not a toc label")
+    raise EPUBError("INVALID_TARGET", "Navigation path is not a label in the selected section")

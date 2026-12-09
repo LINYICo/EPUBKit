@@ -50,3 +50,6 @@ No release tag has been created. Known limitations are documented in references/
 
 - Canonical mimetype recovery for safely readable archives; automatic EPUB 2 migration with recognized XHTML DOCTYPE normalization, XPath node selection, independent acceptance properties, and verified Ruff formatting baseline.
 - Same Linux runner profile recorded CLI help median 252.31 to 133.20 ms, Memray peak 18.833 to 15.240 MB. See benchmark caveats.
+
+- Added metadata node queries and guarded plain DC/property metadata CRUD, identifier replacement with associated NCX UID update, NAV section queries and label changes, and narrower conservative CSS selector analysis.
+- Added metadata migration/identifier and reference selector regression cases. The new docs/ROADMAP.md tracks implemented and remaining features by Agent and underlying tools.

@@ -47,6 +47,8 @@ URI_ATTRIBUTES = {
     "code",
     "lowsrc",
     "dynsrc",
+    "altimg",
+    "definitionURL",
     XLINK,
 }
 KNOWN_NAMESPACES = {
@@ -60,6 +62,33 @@ KNOWN_NAMESPACES = {
 MAX_REFERENCES = 100_000
 MAX_SCAN_BYTES = 128 * 1024**2
 MAX_ISSUES = 200
+
+
+SAFE_SELECTOR_ATTRIBUTES = {
+    "class", "lang", "dir", "role", "type", "rel", "media", "title", "alt",
+}
+
+
+def independent_attribute_selector(tokens: list[Any]) -> bool:
+    parts = [token for token in tokens if token.type not in {"whitespace", "comment"}]
+    if (
+        not parts
+        or parts[0].type != "ident"
+        or parts[0].value.lower() not in SAFE_SELECTOR_ATTRIBUTES
+    ):
+        return False
+    if len(parts) == 1:
+        return True
+    if (
+        len(parts) not in {3, 4}
+        or parts[1].type != "literal"
+        or parts[1].value not in {"=", "~=", "|=", "^=", "$=", "*="}
+        or parts[2].type not in {"ident", "string"}
+    ):
+        return False
+    return len(parts) == 3 or (
+        parts[3].type == "ident" and parts[3].value.lower() in {"i", "s"}
+    )
 
 
 class ReferenceScan:
@@ -245,7 +274,7 @@ class ReferenceScan:
                         self.css_tokens(source, token.arguments, depth + 1) or changed
                     )
             elif kind in {"[] block", "{} block", "() block"}:
-                if kind == "[] block":
+                if kind == "[] block" and not independent_attribute_selector(token.content):
                     self.issue(
                         source, "CSS attribute selector may depend on resource URI"
                     )
