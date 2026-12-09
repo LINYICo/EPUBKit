@@ -9,6 +9,7 @@ from epubkit.models import (
     FontFaceCoverage,
     FontFaceInfo,
     FontFallbackCandidate,
+    FontFallbackSource,
     FontFamilyCoverage,
     FontUsageInfo,
     QueryRequest,
@@ -216,8 +217,7 @@ def rank_faces(
         groups.setdefault(face.family.casefold(), []).append(face)
     for group in groups.values():
         priorities = [
-            nearest_priority(face.descriptors, weight, style, width)
-            for face in group
+            nearest_priority(face.descriptors, weight, style, width) for face in group
         ]
         if any(priority is None for priority in priorities):
             continue
@@ -230,6 +230,14 @@ def rank_faces(
         for face, priority in zip(group, priorities, strict=True):
             assert priority is not None
             face.nearest_rank = order[priority]
+
+
+def composite_signature(face: FontFaceInfo) -> dict[str, str]:
+    return {
+        key: value
+        for key, value in face.descriptors.items()
+        if key not in {"src", "unicode-range"}
+    }
 
 
 def best_group_coverage(
@@ -246,6 +254,7 @@ def best_group_coverage(
     remaining = set(sample)
     partial = False
     rows: list[FontFallbackCandidate] = []
+    report_size = 0
     for name, generic in families:
         group = [] if generic else groups.get(name.casefold(), [])
         if not group or any(face.nearest_rank is None for face in group):
@@ -255,7 +264,8 @@ def best_group_coverage(
         best = [face for face in group if face.nearest_rank == 1]
         available: set[str] = set()
         uncertain = False
-        for face in best:
+        known_sources: list[tuple[FontFaceInfo, str, set[str]]] = []
+        for face in reversed(best):
             if (
                 face.eligible_characters is None
                 or len(face.coverage) != len(face.font_resources)
@@ -267,9 +277,35 @@ def best_group_coverage(
                 continue
             eligible = sample - set(face.excluded_characters)
             for coverage in face.coverage:
-                available.update(eligible - set(coverage.missing_characters))
-        if len(best) > 1:
+                supported = eligible - set(coverage.missing_characters)
+                available.update(supported)
+                known_sources.append((face, coverage.resource, supported))
+        composite = len(best) > 1 and all(
+            composite_signature(face) == composite_signature(best[0])
+            for face in best
+        )
+        if len(best) > 1 and not composite:
             uncertain = True
+        ordered: list[FontFallbackSource] = []
+        if not uncertain:
+            assigned: set[str] = set()
+            for face, resource, supported in known_sources:
+                points = supported - assigned
+                assigned.update(points)
+                report_size += 1 + len(points)
+                if report_size > 1_000_000:
+                    raise EPUBError(
+                        "RESOURCE_LIMIT", "Font fallback sources exceed limit"
+                    )
+                ordered.append(
+                    FontFallbackSource(
+                        resource=resource,
+                        stylesheet=face.resource,
+                        path=face.path,
+                        rule_path=face.rule_path,
+                        characters=sorted(points),
+                    )
+                )
         newly = remaining.intersection(available)
         remaining.difference_update(newly)
         rows.append(
@@ -279,6 +315,10 @@ def best_group_coverage(
                 best_faces=len(best),
                 covered_characters=len(available),
                 newly_covered=sorted(newly),
+                source_order=(
+                    "ambiguous" if uncertain else "composite" if composite else "single"
+                ),
+                sources=ordered,
             )
         )
         partial = partial or uncertain

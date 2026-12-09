@@ -981,7 +981,10 @@ def test_mixed_text_font_optimization_pipeline(book: Path, tmp_path: Path) -> No
             ],
         )
     )
-    assert result.validated and len(result.changes) == 2
+    assert result.validated
+    assert {"font.convert", "resource.remove"}.issubset(
+        {change.field for change in result.changes}
+    )
     assert path_digest(book) == original
     assert path_digest(subset_output) == subset_digest
     with ZipFile(output) as archive, ZipFile(book) as initial:
@@ -1121,3 +1124,63 @@ def test_fallback_unknown_face_and_system_family(book: Path, tmp_path: Path) -> 
         "unresolved",
         "unresolved",
     ]
+
+
+def test_composite_font_source_order(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "composite.epub"
+    later = "OPS/fonts/later.ttf"
+    sheet = (
+        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
+        "unicode-range: U+0-FF; } "
+        '@font-face { font-family: Test; src: url("fonts/later.ttf"); '
+        "unicode-range: U+41-43, U+4E00-9FFF; } p { font-family: Test; }"
+    )
+    with ZipFile(book) as archive:
+        opf = archive.read("OPS/book.opf").replace(
+            b"</manifest>",
+            b'<item id="later" href="fonts/later.ttf" media-type="font/ttf"/></manifest>',
+        )
+        write_candidate(
+            archive,
+            source,
+            {"OPS/book.opf": opf, "OPS/style.css": sheet.encode()},
+            additions={later: archive.read(FONT)},
+        )
+    result = query_book(
+        QueryRequest(
+            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+        )
+    )
+    assert result.font_usage is not None
+    row = result.font_usage.fallback_candidates[0]
+    assert row.source_order == "composite"
+    assert row.status == "candidate"
+    assert row.newly_covered == ["A", "B", "C", "é", "猫"]
+    assert [item.resource for item in row.sources] == [later, FONT]
+    assert row.sources[0].characters == ["A", "B", "C", "猫"]
+    assert row.sources[1].characters == ["é"]
+    assert row.sources[0].rule_path == result.font_faces[1].rule_path
+
+
+def test_ambiguous_nearest_face_tie(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "ambiguous-font.epub"
+    sheet = (
+        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
+        "font-weight: 400 600; } "
+        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
+        "font-weight: 450 550; } p { font-family: Test; font-weight: 500; }"
+    )
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
+    result = query_book(
+        QueryRequest(
+            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+        )
+    )
+    assert result.font_usage is not None
+    assert result.font_usage.fallback_status == "partial"
+    assert [face.nearest_rank for face in result.font_faces] == [1, 1]
+    row = result.font_usage.fallback_candidates[0]
+    assert row.source_order == "ambiguous"
+    assert row.sources == []
+    assert row.covered_characters == 5

@@ -649,12 +649,24 @@ class FontFaceInfo(Contract):
     nearest_rank: int | None = None
 
 
+class FontFallbackSource(Contract):
+    resource: str
+    stylesheet: str
+    path: list[int] | None = None
+    rule_path: list[int]
+    characters: list[str] = Field(default_factory=list)
+
+
 class FontFallbackCandidate(Contract):
     family: str
     status: Literal["candidate", "partial", "unresolved"]
     best_faces: int = 0
     covered_characters: int = 0
     newly_covered: list[str] = Field(default_factory=list)
+    source_order: Literal["single", "composite", "ambiguous", "unresolved"] = (
+        "unresolved"
+    )
+    sources: list[FontFallbackSource] = Field(default_factory=list)
 
 
 class FontUsageInfo(Contract):
