@@ -207,20 +207,22 @@ class ReferenceScan:
             self.anchor is not None
             and target == self.anchor.resource
             and status == "local"
+            and fragment is not None
         ):
-            if fragment is not None:
-                try:
-                    decoded = unquote(fragment, errors="strict")
-                except ValueError:
-                    self.issue(source, "Invalid fragment encoding")
-                    return href
-                if decoded == self.anchor.expected_id:
-                    self.count += 1
-                    return (
-                        href.rsplit("#", 1)[0]
-                        + "#"
-                        + quote(self.anchor.value, safe="-._~")
-                    )
+            try:
+                decoded = unquote(fragment, errors="strict")
+            except ValueError:
+                self.issue(source, "Invalid fragment encoding")
+                return href
+            if decoded.startswith("epubcfi("):
+                self.issue(source, "CFI fragment requires explicit anchor analysis")
+            if decoded == self.anchor.expected_id:
+                self.count += 1
+                return (
+                    href.rsplit("#", 1)[0]
+                    + "#"
+                    + quote(self.anchor.value, safe="-._~")
+                )
         if self.rename is not None and status == "local" and target is not None:
             moving_target = target == self.rename.resource
             moving_source = source == self.rename.resource
