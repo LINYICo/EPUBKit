@@ -423,6 +423,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
 
                     if content is None:
                         content = ContentEdits(package)
+                    assert content is not None
                     structural = True
                     change = edit_embedded(content, operation)
                 elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)):

@@ -98,21 +98,26 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
         issues.append(f"{resource}: invalid stylesheet namespaces")
     if any(rule.type == "error" for rule in rules):
         issues.append(f"{resource}: stylesheet parse errors")
+    if package.protected:
+        issues.append("Protected publication requires review")
     roots = []
     total = 0
+    elements = 0
     for document in documents:
         total += package.archive.getinfo(document).file_size
         if total > 128 * 1024**2:
             raise EPUBError("RESOURCE_LIMIT", "Selector dependency byte limit exceeded")
         tree = read_document(package, document)
-        if (
-            tree.xpath("//processing-instruction()")
-            or any(
-                node.tag.rsplit("}", 1)[-1] == "script"
-                or any(name.lower().startswith("on") for name in node.attrib)
-                for node in tree.iter()
-                if isinstance(node.tag, str)
+        elements += sum(1 for _ in tree.iter())
+        if elements > 200_000:
+            raise EPUBError(
+                "RESOURCE_LIMIT", "Selector dependency element limit exceeded"
             )
+        if tree.xpath("//processing-instruction()") or any(
+            node.tag.rsplit("}", 1)[-1] == "script"
+            or any(name.lower().startswith("on") for name in node.attrib)
+            for node in tree.iter()
+            if isinstance(node.tag, str)
         ):
             issues.append(f"{document}: dynamic document requires review")
         roots.append((document, selectors.ElementWrapper.from_xml_root(tree.getroot())))
@@ -155,7 +160,7 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
             complete = False
         count = 0
         examples = []
-        for document, root in roots:
+        for document, root in roots if compiled else []:
             for element in root.iter_subtree():
                 checked += max(1, len(compiled))
                 if checked > 1_000_000:

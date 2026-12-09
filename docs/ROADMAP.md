@@ -152,7 +152,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 静态伪类、命名空间及显式媒体环境分析。
 - [x] 顶层命名 Cascade Layers 及普通/important 优先级。
 - [x] 嵌套、点分隔命名及匿名层；Linux 完整回归通过。
-- [ ] P1：import layer。
+- [ ] P1：无条件命名/匿名 import layer 已提交，待回归；条件层顺序仍待完善。
 - [x] 受限 font/background/all 简写及自定义变量解析；Linux 完整回归通过。
 - [ ] P1：选择器静态依赖与未匹配规则查询、Embedded CSS 独立规则/声明 CRUD 已提交，待回归。
 - [ ] P1：其他 CSS 语法及复杂依赖；不开发浏览器排版引擎。

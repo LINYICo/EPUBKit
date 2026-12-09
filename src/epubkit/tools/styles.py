@@ -155,9 +155,7 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> None:
                     )
                 rules[index] = new
     else:
-        if operation.rule >= len(rules) or not declaration_rule(
-            rules[operation.rule]
-        ):
+        if operation.rule >= len(rules) or not declaration_rule(rules[operation.rule]):
             raise EPUBError("INVALID_CSS", "Expected existing declaration rule")
         rule = rules[operation.rule]
         declarations = css.parse_declaration_list(rule.content)

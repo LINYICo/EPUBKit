@@ -958,9 +958,7 @@ def test_embedded_rule_crud(book: Path, tmp_path: Path) -> None:
         ("remove", "style.rule_remove"),
     ]:
         rules = query_book(
-            QueryRequest(
-                source=str(source), kind="rules", resource=CHAPTER, path=path
-            )
+            QueryRequest(source=str(source), kind="rules", resource=CHAPTER, path=path)
         )
         assert rules.stylesheet_sha256 is not None
         edit: DeclarationEdit | RuleEdit
@@ -1042,8 +1040,107 @@ def test_embedded_dependencies(book: Path, tmp_path: Path) -> None:
             source=str(source),
             kind="style_dependencies",
             resource=CHAPTER,
-            path=row.path
+            path=row.path,
         )
     )
     assert result.style_dependencies[0].documents == [CHAPTER]
     assert result.style_dependencies[0].match_count == 3
+
+
+@pytest.mark.parametrize("attached", [False, True])
+def test_dependency_import_scope(book: Path, tmp_path: Path, attached: bool) -> None:
+    source = tmp_path / "dependency-import.epub"
+    imported = "OPS/imported.css"
+    with ZipFile(book) as archive:
+        opf = archive.read("OPS/book.opf").replace(
+            b"</manifest>",
+            b'<item id="imported" href="imported.css" media-type="text/css"/>'
+            b"</manifest>",
+        )
+        write_candidate(
+            archive,
+            source,
+            {
+                "OPS/book.opf": opf,
+                RESOURCE: b'@import "imported.css";' if attached else b"",
+            },
+            additions={imported: b"p.lead { color: red; }"},
+        )
+    result = query_book(
+        QueryRequest(source=str(source), kind="style_dependencies", resource=imported)
+    )
+    row = result.style_dependencies[0]
+    assert row.status == ("matched" if attached else "unlinked")
+    assert row.documents == ([CHAPTER] if attached else [])
+    assert row.match_count == (2 if attached else 0)
+
+
+def test_embedded_rule_stale_digest(book: Path, tmp_path: Path) -> None:
+    source = inventory_book(book, tmp_path)
+    original = path_digest(source)
+    result = query_book(
+        QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
+    )
+    row = next(row for row in result.style_inventory if row.origin == "embedded")
+    output = tmp_path / "rejected-embedded.epub"
+    with pytest.raises(EPUBError, match="node digest"):
+        execute(
+            EditRequest(
+                source=str(source),
+                output=str(output),
+                source_sha256=original,
+                operations=[
+                    RuleEdit(
+                        operation="style.rule_remove",
+                        resource=CHAPTER,
+                        path=row.path,
+                        expected_sha256="0" * 64,
+                        index=row.rule_path[-1],
+                    )
+                ],
+            )
+        )
+    assert not output.exists() and path_digest(source) == original
+
+
+@pytest.mark.parametrize(
+    ("layer_clause", "expected_layer"),
+    [("layer(base)", "base"), ("layer", "<anonymous:1>")],
+)
+def test_cascade_import_layer(
+    book: Path, tmp_path: Path, layer_clause: str, expected_layer: str
+) -> None:
+    source = tmp_path / "layer-import.epub"
+    imported = "OPS/imported.css"
+    with ZipFile(book) as archive:
+        opf = archive.read("OPS/book.opf").replace(
+            b"</manifest>",
+            b'<item id="imported" href="imported.css" media-type="text/css"/>'
+            b"</manifest>",
+        )
+        write_candidate(
+            archive,
+            source,
+            {
+                "OPS/book.opf": opf,
+                RESOURCE: (
+                    f'@import "imported.css" {layer_clause}; '
+                    "p { color: blue !important; }"
+                ).encode(),
+            },
+            additions={imported: b"p { color: red !important; }"},
+        )
+    result = query_book(
+        QueryRequest(
+            source=str(source),
+            kind="style_cascade",
+            resource=CHAPTER,
+            path=[2, 2],
+            style_property="color",
+        )
+    )
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.layer == expected_layer
+    assert result.cascade.winner.declaration.resource == imported
+    assert result.cascade.resolved_value == "red"

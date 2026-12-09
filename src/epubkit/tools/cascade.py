@@ -190,7 +190,13 @@ class CascadeScan:
                         "RESOURCE_LIMIT", "Cascade candidate limit exceeded"
                     )
 
-    def external(self, resource: str, stack: tuple[str, ...]) -> None:
+    def external(
+        self,
+        resource: str,
+        stack: tuple[str, ...],
+        layer: str | None = None,
+        conditions: tuple[str, ...] = (),
+    ) -> None:
         if resource in stack or len(stack) >= 32:
             self.issue(resource, "Cyclic or excessively deep CSS import")
             return
@@ -206,6 +212,8 @@ class CascadeScan:
             checksum=slot_digest(css.serialize(rules)),
             path=None,
             stack=(*stack, resource),
+            layer=layer,
+            conditions=conditions,
         )
 
     def register_layer(self, names: list[str], parent: str | None) -> str:
@@ -340,11 +348,56 @@ class CascadeScan:
                 if name == "import" and rule.content is None and not prefix:
                     tokens = meaningful(rule.prelude)
                     href = css_uri(tokens[0]) if tokens else None
-                    active = media_matches(tokens[1:], self.media)
+                    rest = tokens[1:]
+                    layer_tokens = None
+                    if (
+                        rest
+                        and rest[0].type == "ident"
+                        and rest[0].lower_value == "layer"
+                    ):
+                        layer_tokens = []
+                        rest = rest[1:]
+                    elif (
+                        rest
+                        and rest[0].type == "function"
+                        and rest[0].lower_name == "layer"
+                    ):
+                        layer_tokens = rest[0].arguments
+                        rest = rest[1:]
+                        if not meaningful(layer_tokens):
+                            self.issue(resource, "Invalid CSS import layer")
+                            continue
+                    active = media_matches(rest, self.media)
+                    if layer_tokens is not None and rest:
+                        self.issue(
+                            resource, "Conditional import layer order requires review"
+                        )
                     if href is None or active is None:
                         self.issue(resource, "Conditional or unsupported CSS import")
-                    elif active and (target := self.local_sheet(resource, href)):
-                        self.external(target, stack)
+                    elif active:
+                        imported_layer = layer
+                        imported_conditions = conditions
+                        if layer_tokens is not None:
+                            if len(selector_branches(layer_tokens)) != 1:
+                                self.issue(resource, "Invalid CSS import layer")
+                                continue
+                            names = self.register_layers(
+                                layer_tokens, layer, anonymous=True
+                            )
+                            if names is None:
+                                self.issue(resource, "Unsupported CSS import layer")
+                                continue
+                            imported_layer = names[0]
+                            imported_conditions = (*conditions, "@layer " + names[0])
+                        if rest:
+                            imported_conditions = (
+                                *imported_conditions,
+                                "@media " + css.serialize(rest).strip(),
+                            )
+                        if target := self.local_sheet(resource, href):
+                            self.external(
+                                target, stack, imported_layer, imported_conditions
+                            )
                     continue
                 self.issue(resource, f"Unevaluated @{name} rule")
                 continue
