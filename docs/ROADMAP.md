@@ -151,7 +151,7 @@
 - [x] 显式图片、CSS、封面及章节顺序；原始输入哈希验证。
 - [x] JSON 文本块导入及显式多级 NAV 创建。
 - [ ] P1：丰富结构 JSON。
-- [ ] 后续：SQLite 新书创建、编辑及持久化工作区，详见 [FEATURE.md](FEATURE.md)；当前只记录规划，暂不开发。
+- [ ] 后续：SQLite 新书创建、编辑及持久化工作区，详见 [SQLite.md](SQLite.md)；当前只记录规划，暂不开发。
 - [x] 全固定版式 XHTML 创建及每页显式 viewport。
 - [ ] P2：混合版式、SVG spine 及阅读器外观验收。
 - [x] TXT、单文档 HTML/XHTML、JSON 内容导出及损失报告。

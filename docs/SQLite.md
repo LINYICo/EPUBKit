@@ -1,4 +1,4 @@
-# EPUBKit docs-feature
+# EPUBKit SQLite
 
 本文件记录尚未完成的功能规划。实现状态和验收基线以 [ROADMAP.md](ROADMAP.md) 为准。仓库文档由开发者维护，不主动同步 Craft。
 

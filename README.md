@@ -41,7 +41,7 @@ Complex navigation surgery, general anchor migration, nested/inline CSS CRUD, co
 
 ## Development and validation
 
-See [ROADMAP](docs/ROADMAP.md), [FEATURE](docs/FEATURE.md), [AGENTS.md](AGENTS.md), [CHANGELOG.md](CHANGELOG.md), [environment setup](references/environment.md) and [benchmark notes](benchmarks/README.md). Run Ruff, ty and pytest in the verified environment; use the existing Hypothesis and Memray development tools as needed. CI runs on macOS and includes actual EPUBCheck integration tests. Benchmark results are measurements, not universal performance guarantees.
+See [ROADMAP](docs/ROADMAP.md), [SQLite](docs/SQLite.md), [AGENTS.md](AGENTS.md), [CHANGELOG.md](CHANGELOG.md), [environment setup](references/environment.md) and [benchmark notes](benchmarks/README.md). Run Ruff, ty and pytest in the verified environment; use the existing Hypothesis and Memray development tools as needed. CI runs on macOS and includes actual EPUBCheck integration tests. Benchmark results are measurements, not universal performance guarantees.
 
 ## License
 
