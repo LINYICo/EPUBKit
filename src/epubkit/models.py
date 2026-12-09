@@ -428,6 +428,13 @@ Operation = (
 )
 
 
+class MediaContext(Contract):
+    media_type: Literal["screen", "print"] | None = None
+    width_px: Annotated[int, Field(ge=1, le=32768)] | None = None
+    height_px: Annotated[int, Field(ge=1, le=32768)] | None = None
+    color_scheme: Literal["light", "dark"] | None = None
+
+
 class QueryRequest(Contract):
     source: str
     repairable: bool = False
@@ -451,6 +458,7 @@ class QueryRequest(Contract):
     resource: str | None = None
     rule_parent: RulePath = Field(default_factory=list)
     style_property: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    media_context: MediaContext | None = None
     node_scope: Literal["body", "head"] = "body"
     navigation_section: Literal["toc", "landmarks", "page-list", "all"] = "toc"
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
@@ -549,6 +557,7 @@ class CascadeInfo(Contract):
     inherited: bool
     status: Literal["authored_candidate", "partial", "unspecified"]
     winner: CascadeCandidate | None = None
+    media_context: MediaContext | None = None
 
 
 class SelectorMatch(Contract):

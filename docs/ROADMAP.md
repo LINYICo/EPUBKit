@@ -147,8 +147,10 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 常见嵌套规则、@media、@supports、@font-face 等受控规则和声明编辑。
 - [ ] P1：其余复杂规则语法与安全覆盖。
 - [x] Inline Style 整属性和静态 Head style 元素 CRUD。
-- [ ] P1：Inline Style 独立声明操作及统一样式清单已提交，待回归。
-- [ ] P1：静态层叠/继承与选择器依赖分析；受限属性的 authored cascade 查询已提交，待回归；不开发浏览器排版引擎。
+- [x] Inline Style 独立声明 CRUD 及 External/Embedded/Inline CSS 统一样式清单。
+- [x] 12 项受限属性的静态作者样式层叠候选及继承查询。
+- [ ] P1：静态伪类、命名空间及显式媒体环境分析已提交，待回归。
+- [ ] P1：层叠层、简写/变量及选择器依赖分析；不开发浏览器排版引擎。
 - [x] 普通非 URI 属性选择器的静态引用覆盖改善；不确定属性仍拒绝。
 - [ ] P1：动态 CSS 及复杂 URL 表达式的安全诊断。
 
@@ -225,6 +227,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- 69636a4：macOS [48254895849](https://github.com/LINYICo/EPUBKit/actions/runs/48254895849) 269 项测试通过；Linux [48254895824](https://github.com/LINYICo/EPUBKit/actions/runs/48254895824) 成功；[公开样本](https://github.com/LINYICo/EPUBKit/actions/runs/48254895821) 五本书的样式清单和层叠诊断成功、原始哈希不变；层叠覆盖均为 partial，已定位命名空间、媒体和伪类限制。
 
 - c1d9bd5：macOS [48252049266](https://github.com/LINYICo/EPUBKit/actions/runs/48252049266) 259 项测试通过；Linux [48252049241](https://github.com/LINYICo/EPUBKit/actions/runs/48252049241) 成功；[公开样本](https://github.com/LINYICo/EPUBKit/actions/runs/48252049330) 五本原书不变，Frankenstein 严格迁移和编辑通过。
 

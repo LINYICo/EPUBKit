@@ -12,6 +12,7 @@ from epubkit.models import (
     EditRequest,
     EPUBError,
     InlineDeclarationEdit,
+    MediaContext,
     QueryRequest,
     RuleEdit,
     StyleDeclaration,
@@ -522,3 +523,91 @@ def test_cascade_shorthand_is_partial(book: Path, tmp_path: Path) -> None:
     )
     assert result.cascade is not None and result.cascade.status == "partial"
     assert any("Shorthand font" in issue for issue in result.issues)
+
+
+def cascade_with_css(book: Path, tmp_path: Path, sheet: bytes) -> QueryRequest:
+    source = tmp_path / "cascade-case.epub"
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {RESOURCE: sheet})
+    return QueryRequest(
+        source=str(source),
+        kind="style_cascade",
+        resource=CHAPTER,
+        path=[2, 2],
+        style_property="color",
+    )
+
+
+@pytest.mark.parametrize(
+    ("sheet", "expected", "status"),
+    [
+        (
+            b'@namespace h "http://www.w3.org/1999/xhtml";'
+            b"h|p:nth-child(2):not(.other) { color: red; }",
+            "red",
+            "authored_candidate",
+        ),
+        (
+            b'@namespace "http://www.w3.org/2000/svg";'
+            b"p { color: red; } *|p:where(.lead) { color: blue; }",
+            "blue",
+            "authored_candidate",
+        ),
+        (
+            b"p:hover, p.lead { color: red; }",
+            "red",
+            "partial",
+        ),
+        (
+            b"p:is(:hover, .lead) { color: red; } p { color: black; }",
+            "black",
+            "partial",
+        ),
+        (
+            b'p[title="x:y"], p:first-of-type { color: blue; }',
+            "blue",
+            "authored_candidate",
+        ),
+    ],
+)
+def test_cascade_static_selectors(
+    book: Path, tmp_path: Path, sheet: bytes, expected: str, status: str
+) -> None:
+    result = query_book(cascade_with_css(book, tmp_path, sheet))
+    assert result.cascade is not None and result.cascade.status == status
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.value == expected
+
+
+@pytest.mark.parametrize(
+    ("context", "expected", "status"),
+    [
+        (None, "black", "partial"),
+        (MediaContext(media_type="screen", width_px=800), "red", "authored_candidate"),
+        (MediaContext(media_type="print", width_px=800), "black", "authored_candidate"),
+        (MediaContext(media_type="screen", width_px=400), "black", "authored_candidate"),
+    ],
+)
+def test_cascade_media_context(
+    book: Path,
+    tmp_path: Path,
+    context: MediaContext | None,
+    expected: str,
+    status: str,
+) -> None:
+    request = cascade_with_css(
+        book,
+        tmp_path,
+        b"p { color: black; } "
+        b"@media screen and (min-width: 600px) { p.lead { color: red; } }",
+    )
+    result = query_book(request.model_copy(update={"media_context": context}))
+    assert result.cascade is not None and result.cascade.status == status
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.value == expected
+    assert result.cascade.media_context == context
+    if expected == "red":
+        assert result.cascade.winner.declaration.conditions == [
+            "@media screen and (min-width: 600px)"
+        ]
+        assert len(result.cascade.winner.declaration.rule_path) == 2

@@ -8,6 +8,7 @@ from epubkit.models import (
     CascadeCandidate,
     CascadeInfo,
     EPUBError,
+    MediaContext,
     QueryRequest,
     QueryResult,
     StyleInventoryEntry,
@@ -20,6 +21,13 @@ from epubkit.tools.content import (
     node_sha256,
     read_document,
     slot_digest,
+)
+from epubkit.tools.css_media import media_matches
+from epubkit.tools.css_selectors import (
+    compile_static,
+    css_uri,
+    meaningful,
+    namespace_bindings,
 )
 from epubkit.tools.styles import (
     css,
@@ -51,10 +59,18 @@ FONT_PROPERTIES = {
 
 
 class CascadeScan:
-    def __init__(self, package: Package, resource: str, path: list[int], prop: str):
+    def __init__(
+        self,
+        package: Package,
+        resource: str,
+        path: list[int],
+        prop: str,
+        media: MediaContext | None,
+    ):
         self.package = package
         self.resource = resource
         self.prop = prop
+        self.media = media
         self.tree = read_document(package, resource)
         if sum(1 for _ in self.tree.iter()) > 100_000:
             raise EPUBError("RESOURCE_LIMIT", "Cascade document element limit exceeded")
@@ -183,14 +199,19 @@ class CascadeScan:
         checksum: str,
         path: list[int] | None,
         stack: tuple[str, ...],
+        namespaces: dict[str | None, str] | None = None,
+        prefix: tuple[int, ...] = (),
+        conditions: tuple[str, ...] = (),
     ) -> None:
-        if any(
-            rule.type == "at-rule" and rule.lower_at_keyword == "namespace"
-            for rule in rules
-        ):
-            self.issue(resource, "CSS namespaces require separate analysis")
-            return
+        if len(prefix) > 32:
+            raise EPUBError("RESOURCE_LIMIT", "Cascade nesting exceeds limit")
+        if namespaces is None:
+            namespaces, valid = namespace_bindings(rules)
+            if not valid:
+                self.issue(resource, "Invalid or unsupported CSS namespace")
+                return
         for index, rule in enumerate(rules):
+            address = (*prefix, index)
             self.rule_count += 1
             if self.rule_count > 100_000:
                 raise EPUBError("RESOURCE_LIMIT", "Cascade rule limit exceeded")
@@ -200,34 +221,37 @@ class CascadeScan:
                 name = rule.lower_at_keyword
                 if name in {"charset", "font-face", "page", "counter-style"}:
                     continue
-                if name == "import" and rule.content is None:
-                    tokens = [
-                        token
-                        for token in rule.prelude
-                        if token.type not in {"whitespace", "comment"}
-                    ]
-                    if len(tokens) == 1 and tokens[0].type in {"string", "url"}:
-                        href = tokens[0].value
-                    elif (
-                        len(tokens) == 1
-                        and tokens[0].type == "function"
-                        and tokens[0].lower_name == "url"
-                    ):
-                        args = [
-                            arg
-                            for arg in tokens[0].arguments
-                            if arg.type not in {"whitespace", "comment"}
-                        ]
-                        href = (
-                            args[0].value
-                            if len(args) == 1 and args[0].type == "string"
-                            else None
+                if name == "namespace" and not prefix:
+                    continue
+                if name == "media" and rule.content is not None:
+                    condition = css.serialize(rule.prelude).strip()
+                    active = (
+                        media_matches(rule.prelude, self.media)
+                        if condition
+                        else None
+                    )
+                    if active is None:
+                        self.issue(resource, f"Unevaluated @media {condition[:100]}")
+                    elif active:
+                        self.rules(
+                            css.parse_rule_list(rule.content),
+                            resource=resource,
+                            origin=origin,
+                            checksum=checksum,
+                            path=path,
+                            stack=stack,
+                            namespaces=namespaces,
+                            prefix=address,
+                            conditions=(*conditions, "@media " + condition),
                         )
-                    else:
-                        href = None
-                    if href is None:
+                    continue
+                if name == "import" and rule.content is None and not prefix:
+                    tokens = meaningful(rule.prelude)
+                    href = css_uri(tokens[0]) if tokens else None
+                    active = media_matches(tokens[1:], self.media)
+                    if href is None or active is None:
                         self.issue(resource, "Conditional or unsupported CSS import")
-                    elif target := self.local_sheet(resource, href):
+                    elif active and (target := self.local_sheet(resource, href)):
                         self.external(target, stack)
                     continue
                 self.issue(resource, f"Unevaluated @{name} rule")
@@ -239,13 +263,10 @@ class CascadeScan:
             if len(selector) > 1000:
                 self.issue(resource, "Selector exceeds analysis length limit")
                 continue
-            if ":" in selector:
-                self.issue(resource, "Pseudo-class or pseudo-element requires analysis")
-                continue
-            try:
-                compiled = selectors.compile_selector_list(selector)
-            except selectors.SelectorError, RecursionError:
-                self.issue(resource, "Unsupported selector")
+            compiled, complete = compile_static(rule.prelude, namespaces)
+            if not complete:
+                self.issue(resource, "Unsupported or dynamic selector branch")
+            if not compiled:
                 continue
             self.match_checks += len(compiled) * len(self.chain)
             if self.match_checks > 100_000:
@@ -269,9 +290,11 @@ class CascadeScan:
                 origin=origin,
                 checksum=checksum,
                 path=path,
-                rule_path=[index],
+                rule_path=list(address),
                 selector=selector,
             )
+            for row in rows:
+                row.conditions = list(conditions)
             self.add(rows, matches)
 
     def run(self) -> None:
@@ -302,12 +325,19 @@ class CascadeScan:
             ):
                 continue
             if (
-                node.get("media", "").strip().lower() not in {"", "all"}
-                or node.get("type", "").strip().lower() not in {"", "text/css"}
+                node.get("type", "").strip().lower() not in {"", "text/css"}
                 or node.get("title") is not None
                 or node.get("disabled") is not None
             ):
                 self.issue(self.resource, "Conditional or alternate stylesheet")
+                continue
+            active = media_matches(
+                css.parse_component_value_list(node.get("media", "")), self.media
+            )
+            if active is None:
+                self.issue(self.resource, "Unevaluated stylesheet media condition")
+                continue
+            if not active:
                 continue
             if node.tag == XHTML + "link":
                 if node.get("rel", "").lower().split() != ["stylesheet"]:
@@ -388,7 +418,9 @@ def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
         raise EPUBError("INVALID_QUERY", "Unsupported static cascade property")
     if request.resource not in {doc.resource for doc in package.documents()}:
         raise EPUBError("INVALID_TARGET", "Expected a declared XHTML document")
-    scan = CascadeScan(package, request.resource, request.path, prop)
+    scan = CascadeScan(
+        package, request.resource, request.path, prop, request.media_context
+    )
     scan.run()
     ranked = scan.ranked()
     winner = scan.winner(ranked)
@@ -405,6 +437,7 @@ def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
                 else "unspecified"
             ),
             winner=winner,
+            media_context=request.media_context,
         ),
         cascade_candidates=ranked[request.offset : end],
         next_offset=end if end < len(ranked) else None,

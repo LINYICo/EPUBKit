@@ -69,8 +69,12 @@ def query_book(request: QueryRequest) -> QueryResult:
                     "INVALID_QUERY",
                     "Path is only supported by node, metadata and cascade queries",
                 )
-            if request.style_property is not None and request.kind != "style_cascade":
-                raise EPUBError("INVALID_QUERY", "Property requires a cascade query")
+            if (
+                request.style_property is not None or request.media_context is not None
+            ) and request.kind != "style_cascade":
+                raise EPUBError(
+                    "INVALID_QUERY", "Property and media require a cascade query"
+                )
             if request.node_scope != "body" and request.kind != "nodes":
                 raise EPUBError("INVALID_QUERY", "Node scope requires node query")
             if request.rule_parent and request.kind != "rules":
