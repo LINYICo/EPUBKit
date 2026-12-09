@@ -19,7 +19,14 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
-from epubkit.tools.content import node_sha256, slot_digest
+from epubkit.tools.content import (
+    element_path,
+    eligible,
+    node_sha256,
+    parse_document,
+    query_document_matches,
+    slot_digest,
+)
 from epubkit.transaction import execute
 
 CONTAINER = (
@@ -360,3 +367,69 @@ def test_query_rejects_invalid_parameters_before_io(
     with pytest.raises(EPUBError) as error:
         query_book(query)
     assert error.value.code == "INVALID_QUERY"
+
+
+@pytest.mark.parametrize("needle", ["猫", "猫猫", "é", "absent"])
+@pytest.mark.parametrize("offset", [0, 1, 3, 17, 1000])
+def test_search_matches_legacy_traversal(needle: str, offset: int) -> None:
+    body = (
+        '<p>猫猫<em>猫</em>猫<!--猫-->猫<?test 猫?>猫'
+        '<script>猫<span>猫</span></script>猫'
+        '<svg xmlns="http://www.w3.org/2000/svg"><text>猫</text></svg>猫'
+        '<span>é猫猫</span>猫</p>'
+    )
+    raw = (
+        '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>猫</title></head>'
+        "<body>" + body * 8 + "</body></html>"
+    ).encode()
+    tree = parse_document(raw)
+    expected = []
+    root = tree.getroot().find("{http://www.w3.org/1999/xhtml}body")
+    for event, node in etree.iterwalk(root, events=("start", "end")):
+        if not isinstance(node.tag, str):
+            continue
+        if event == "start" and node.text and eligible(node):
+            slot, value = "text", node.text
+        elif (
+            event == "end"
+            and node is not root
+            and node.tail
+            and eligible(node.getparent())
+        ):
+            slot, value = "tail", node.tail
+        else:
+            continue
+        start = 0
+        while (position := value.find(needle, start)) != -1:
+            start = position + len(needle)
+            expected.append(
+                TextMatch(
+                    target=TextLocation.model_validate(
+                        {"resource": RESOURCE, "path": element_path(node), "slot": slot}
+                    ),
+                    slot_sha256=slot_digest(value),
+                    offset=position,
+                    expected=needle,
+                    context=value[max(0, position - 80) : start + 80],
+                )
+            )
+    request = QueryRequest(source="test", text=needle, offset=offset, limit=5)
+    result = query_document_matches([(RESOURCE, tree)], request)
+    assert result.matches == expected[offset : offset + 5]
+    assert result.next_offset == (offset + 5 if len(expected) > offset + 5 else None)
+
+
+def test_search_wide_document_and_large_slot() -> None:
+    raw = (
+        '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+        + "<p>other</p>" * 3000
+        + "<p>" + "猫" * 10000 + "</p></body></html>"
+    ).encode()
+    tree = parse_document(raw)
+    result = query_document_matches(
+        [(RESOURCE, tree)],
+        QueryRequest(source="test", text="猫猫", offset=4998, limit=2),
+    )
+    assert [match.offset for match in result.matches] == [9996, 9998]
+    assert all(match.target.path == [1, 3001] for match in result.matches)
+    assert result.next_offset is None

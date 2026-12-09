@@ -1,6 +1,6 @@
 # SQLite 专项设计
 
-状态：新书工作区主要功能已实施。0d68a45 的 Linux 全量回归 406 项通过，迁移及性能通过；8eea190 的静态检查仅余一处 Ruff 格式问题，本次已修复。最终验收以同一提交的完整 Linux 与 macOS CI 为准。通用功能见 [ROADMAP.md](ROADMAP.md)。
+状态：新书工作区主要功能已实施。c22d41a Linux 四项任务全部通过，415 项全量回归；独立恢复/性能复测及 macOS 最终验收尚待完成。通用功能见 [ROADMAP.md](ROADMAP.md)。
 
 ## 架构
 

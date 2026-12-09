@@ -128,20 +128,40 @@ def scoped_node(node: Any, scope: Literal["head", "body"]) -> bool:
     )
 
 
-def slots(tree: Any) -> Iterator[tuple[Any, Literal["text", "tail"], str]]:
+def search_slots(
+    tree: Any,
+) -> Iterator[tuple[list[int], Literal["text", "tail"], str]]:
     body = tree.getroot().find(XHTML + "body")
+    path = element_path(body)
+    counts: list[int] = []
+    allowed: list[bool] = []
     for event, node in etree.iterwalk(body, events=("start", "end")):
-        if not isinstance(node.tag, str):
+        tag = node.tag
+        if not isinstance(tag, str):
             continue
-        if event == "start" and node.text and eligible(node):
-            yield node, "text", node.text
-        if (
-            event == "end"
-            and node is not body
-            and node.tail
-            and eligible(node.getparent())
-        ):
-            yield node, "tail", node.tail
+        if event == "start":
+            if counts:
+                counts[-1] += 1
+                path.append(counts[-1])
+            counts.append(0)
+            if tag == XHTML + "body":
+                editable = node.getparent().tag == XHTML + "html"
+            else:
+                editable = (
+                    allowed[-1]
+                    and tag.startswith(XHTML)
+                    and tag[len(XHTML) :] not in EXCLUDED
+                )
+            allowed.append(editable)
+            if editable and node.text:
+                yield path, "text", node.text
+        else:
+            if len(allowed) > 1 and allowed[-2] and node.tail:
+                yield path, "tail", node.tail
+            counts.pop()
+            allowed.pop()
+            if counts:
+                path.pop()
 
 
 def element_path(node: Any) -> list[int]:
@@ -393,37 +413,46 @@ def query_document_matches(
     if request.text is None:
         raise EPUBError("INVALID_QUERY", "Text search requires literal text")
     matches = []
-    skipped = 0
+    remaining = request.offset
+    needle = request.text
+    width = len(needle)
     for resource, tree in documents:
-        for node, slot, value in slots(tree):
-            start = 0
-            location = None
-            checksum = None
-            while (position := value.find(request.text, start)) != -1:
-                start = position + len(request.text)
-                if skipped < request.offset:
-                    skipped += 1
+        for path, slot, value in search_slots(tree):
+            if remaining:
+                count = value.count(needle)
+                if count <= remaining:
+                    remaining -= count
                     continue
+            start = 0
+            while remaining:
+                position = value.find(needle, start)
+                start = position + width
+                remaining -= 1
+            position = value.find(needle, start)
+            if position == -1:
+                continue
+            if len(matches) == request.limit:
+                return QueryResult(
+                    matches=matches, next_offset=request.offset + request.limit
+                )
+            location = TextLocation(resource=resource, path=path.copy(), slot=slot)
+            checksum = slot_digest(value)
+            while position != -1:
                 if len(matches) == request.limit:
                     return QueryResult(
                         matches=matches, next_offset=request.offset + request.limit
                     )
-                if location is None:
-                    location = TextLocation(
-                        resource=resource, path=element_path(node), slot=slot
-                    )
-                    checksum = slot_digest(value)
-                if checksum is None:
-                    raise RuntimeError("Missing text digest")
+                start = position + width
                 matches.append(
                     TextMatch(
                         target=location,
                         slot_sha256=checksum,
                         offset=position,
-                        expected=request.text,
+                        expected=needle,
                         context=value[max(0, position - 80) : start + 80],
                     )
                 )
+                position = value.find(needle, start)
     return QueryResult(matches=matches)
 
 

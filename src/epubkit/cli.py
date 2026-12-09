@@ -92,15 +92,16 @@ def request_object(path: Path) -> dict[str, object]:
 
 @app.command()
 def query(request: Path) -> None:
-    from epubkit.draft import DraftQuery, query_draft
-    from epubkit.engine import query_book
-    from epubkit.models import QueryRequest
-
     def dispatch() -> object:
         payload = request_object(request)
         if "operation" not in payload:
+            from epubkit.engine import query_book
+            from epubkit.models import QueryRequest
+
             return query_book(QueryRequest.model_validate(payload))
         if payload["operation"] == "draft.query":
+            from epubkit.draft import DraftQuery, query_draft
+
             return query_draft(DraftQuery.model_validate(payload))
         raise ValueError("Unknown query operation")
 

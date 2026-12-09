@@ -244,7 +244,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 显式图片、CSS、封面及章节顺序；原始输入哈希验证。
 - [x] JSON 文本块导入及显式多级 NAV 创建。
 - [ ] P2：明确创作/导入任务证明必要时评估扩展结构 JSON。
-- [ ] 后续：SQLite 新书创建、编辑及持久化工作区，详见 [SQLite.md](SQLite.md)；当前只记录规划，暂不开发。
+- [x] SQLite 新书创建、编辑及持久化工作区已实施；独立验收和修复复测见 [SQLite.md](SQLite.md)。
 - [x] 全固定版式 XHTML 创建及每页显式 viewport。
 - [ ] P2：有明确输入/任务时评估混合版式、SVG spine；外观在阅读器中验证。
 - [x] TXT、单文档 HTML/XHTML、JSON 内容导出及损失报告。
@@ -278,7 +278,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 
 - 多语言内容转换、音视频处理、无障碍阅读专项开发。
 - 商业 DRM 处理、EPUB 2 创建/输出、降级转换。
-- Calibre 依赖、自动清理决策、默认排版、独立 LLM 调度框架、现有 EPUB 的持久化索引、插件框架。SQLite 新书工作区是另行排期的未来功能。
+- Calibre 依赖、自动清理决策、默认排版、独立 LLM 调度框架、现有 EPUB 的持久化索引、插件框架。SQLite 仅用于已实施的新书工作区。
 - 字体生产（实例化、设计轴修改、复杂度量表、CID/CFF2 或集合专项编辑）、字体最近匹配/回退/复合选择算法、字形塑造与阅读器渲染；不扩展为浏览器 CSS 计算引擎。
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
@@ -351,4 +351,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [ ] FMT-V02：仅在 color/background-color 声明位置允许 var()；仍扫描实际 URL，不解析变量值，其他动态引用维持保守拒绝。
 - [ ] FMT-C03 和 DOC-DIVERGENCE：按 operation 分派请求，统一字体/内联及嵌套 CSS 契约、摘要与引用计数文档。
 - [ ] 大型 SQLite 草稿引用查询已去除临时素材及 ZIP 文件物化，复用出版构建和原生资源视图；待 CI 和 I/O/内存对照测量。
-- [ ] 同环境复测正文查询性能信号；28 本真实样本及独立 macOS 阅读器验收。未证实的性能差异不作为重构依据。
+- [ ] 正文搜索已改用单次路径/作用域遍历、C 层非重叠计数跳页和按命中计算摘要，普通 EPUB 查询延迟导入 SQLite；保留现有文本槽语义。新增旧实现等价测试和深页/未命中基准；待同提交 CI 及同环境前后测量。
+- [ ] 28 本真实样本专项复测及独立 macOS 阅读器验收。
+
+修复基线 c22d41a：[Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48367697690) 四项全部通过，415 项完整回归；macOS 与真实样本仍待完成。本轮正文搜索重构需要重新验收。
