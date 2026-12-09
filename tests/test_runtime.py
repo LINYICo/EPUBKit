@@ -18,7 +18,8 @@ def test_doctor_smoke_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("epubkit.runtime.installed", lambda name: "test")
     monkeypatch.setattr("epubkit.runtime.import_module", lambda name: object())
     monkeypatch.setattr(
-        "epubkit.runtime.command_version", lambda path, args: {"available": True, "version": "EPUBCheck v5.3.0"}
+        "epubkit.runtime.command_version",
+        lambda path, args: {"available": True, "version": "EPUBCheck v5.3.0"},
     )
     monkeypatch.setattr("epubkit.runtime.sys.version_info", (3, 15, 2))
     monkeypatch.setattr("epubkit.runtime.sys.prefix", "/test/venv")

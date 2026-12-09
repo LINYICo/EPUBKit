@@ -487,9 +487,7 @@ class ReferenceScan:
             item.type not in {"declaration", "whitespace", "comment"}
             for item in declarations
         ):
-            return self.css_tokens(
-                source, tokens, namespaces=namespaces, origin=origin
-            )
+            return self.css_tokens(source, tokens, namespaces=namespaces, origin=origin)
         changed = False
         start = 0
         for end in range(len(tokens) + 1):
@@ -499,7 +497,9 @@ class ReferenceScan:
                 continue
             segment = tokens[start:end]
             significant = [
-                token for token in segment if token.type not in {"whitespace", "comment"}
+                token
+                for token in segment
+                if token.type not in {"whitespace", "comment"}
             ]
             color = (
                 len(significant) >= 2

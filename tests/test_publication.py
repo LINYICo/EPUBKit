@@ -529,9 +529,7 @@ def test_color_variable_reference_scope(
         encoding="utf-8",
     )
     request.stylesheets = [
-        CreateStylesheet(
-            source=str(css), sha256=path_digest(css), filename="style.css"
-        )
+        CreateStylesheet(source=str(css), sha256=path_digest(css), filename="style.css")
     ]
     if unsafe:
         with pytest.raises(EPUBError, match="unresolved references"):

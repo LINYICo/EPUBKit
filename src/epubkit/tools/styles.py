@@ -159,19 +159,24 @@ SCALAR_PROPERTIES = {
 
 
 def scalar_declaration(item: Any) -> bool:
-    return item.type == "declaration" and item.lower_name in SCALAR_PROPERTIES and all(
-        token.type in {
-            "whitespace",
-            "comment",
-            "ident",
-            "number",
-            "dimension",
-            "percentage",
-            "hash",
-            "string",
-        }
-        or (token.type == "literal" and token.value == ",")
-        for token in item.value
+    return (
+        item.type == "declaration"
+        and item.lower_name in SCALAR_PROPERTIES
+        and all(
+            token.type
+            in {
+                "whitespace",
+                "comment",
+                "ident",
+                "number",
+                "dimension",
+                "percentage",
+                "hash",
+                "string",
+            }
+            or (token.type == "literal" and token.value == ",")
+            for token in item.value
+        )
     )
 
 

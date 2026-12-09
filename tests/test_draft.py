@@ -734,12 +734,12 @@ os._exit(17)
     assert path_digest(source) == interrupted
     assert path_digest(journal) == journal_digest
     recovered = recover_draft(
-        DraftRecover(
-            operation="draft.recover", source=str(source), expected_revision=1
-        )
+        DraftRecover(operation="draft.recover", source=str(source), expected_revision=1)
     )
     assert recovered["accepted"] and recovered["revision"] == 1
-    assert query_draft(DraftQuery(operation="draft.query", source=str(source))) == before
+    assert (
+        query_draft(DraftQuery(operation="draft.query", source=str(source))) == before
+    )
     assert not journal.exists()
     assert query_draft(
         DraftQuery(operation="draft.query", source=str(source), kind="integrity")

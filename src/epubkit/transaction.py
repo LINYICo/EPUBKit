@@ -321,7 +321,8 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         ),
                     )
                     or (
-                        isinstance(operation, DeclarationEdit) and operation.path is not None
+                        isinstance(operation, DeclarationEdit)
+                        and operation.path is not None
                     )
                     or (
                         isinstance(operation, FontSubset)
