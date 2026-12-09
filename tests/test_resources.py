@@ -8,6 +8,7 @@ import pytest
 from PIL import Image
 
 from epubkit.book.archive import member_digest, path_digest, write_candidate
+from epubkit.book.package import Package
 from epubkit.engine import query_book
 from epubkit.models import (
     AnchorRename,
@@ -17,6 +18,7 @@ from epubkit.models import (
     QueryRequest,
     ResourceRename,
 )
+from epubkit.tools.resources import ReferenceScan, check_references
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -657,3 +659,20 @@ def test_shared_css_without_conflicting_ids(
         assert b"#new { color: red; }" in archive.read(
             imported_css if imported else stylesheet
         )
+
+
+def test_reference_scan_collects_ids_only_when_requested(book: Path) -> None:
+    with ZipFile(book) as archive:
+        package = Package(archive)
+        plain = ReferenceScan(package, count_targets={IMAGE})
+        plain.run()
+        scoped = ReferenceScan(
+            package, count_targets={IMAGE}, collect_document_ids=True
+        )
+        scoped.run()
+        assert plain.counts == scoped.counts
+        assert plain.issues == scoped.issues
+        assert not plain.document_ids
+        assert scoped.document_ids
+        checked = check_references(package)
+        assert not checked.references and checked.request is None

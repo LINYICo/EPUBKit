@@ -16,7 +16,6 @@ from epubkit.models import (
     ChapterSplit,
     CreateChapter,
     EPUBError,
-    QueryRequest,
 )
 from epubkit.tools.content import XHTML, ContentEdits, read_document
 from epubkit.tools.navigation import (
@@ -31,34 +30,8 @@ from epubkit.tools.resources import (
     ARIA_IDREF_ATTRIBUTES,
     XHTML_IDREF_ATTRIBUTES,
     ReferenceScan,
+    check_references,
 )
-
-
-def check_references(
-    package: Package,
-    resource: str | None = None,
-    *,
-    count_targets: set[str] | None = None,
-    relocate: Callable[[str, str, str, str, str | None, Any], str] | None = None,
-    xml_trees: dict[str, Any] | None = None,
-) -> ReferenceScan:
-    request = QueryRequest(source="", kind="references", resource=resource, limit=3)
-    scan = ReferenceScan(
-        package,
-        request=request,
-        reject_external=True,
-        count_targets=count_targets,
-        relocate=relocate,
-        xml_trees=xml_trees,
-    )
-    scan.run()
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Chapter operation requires complete static reference coverage",
-            {"issues": scan.issues},
-        )
-    return scan
 
 
 def flat_navigation(

@@ -7,7 +7,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name, member_digest, read_xml
 from epubkit.book.package import FONT_MEDIA, Package, parse_xml, xml_bytes, xml_parser
-from epubkit.book.paths import resolve_resource
+from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     AnchorRename,
     Change,
@@ -145,6 +145,7 @@ class ReferenceScan:
         relocate: Callable[[str, str, str, str, str | None, Any], str] | None = None,
         xml_trees: dict[str, Any] | None = None,
         virtual_resources: set[str] | None = None,
+        collect_document_ids: bool = False,
     ):
         self.package = package
         self.rename = rename
@@ -156,6 +157,7 @@ class ReferenceScan:
         self.virtual_resources = virtual_resources or set()
         self.stylesheet_links: dict[str, list[str]] = {}
         self.document_ids: dict[str, set[str]] = {}
+        self.collect_document_ids = collect_document_ids
         self.anchor_found = False
         self.request = request
         self.collect_text = collect_text
@@ -305,10 +307,7 @@ class ReferenceScan:
                 parsed = urlsplit(href)
                 if not parsed.path and new_source == new_target:
                     return href
-                relative = posixpath.relpath(
-                    new_target, posixpath.dirname(new_source) or "."
-                )
-                return quote(relative, safe="/-._~") + href[len(parsed.path) :]
+                return relative_href(new_source, new_target) + href[len(parsed.path) :]
         return href
 
     def idrefs(self, source: str, attribute: str, value: str, origin: Any) -> str:
@@ -742,7 +741,10 @@ class ReferenceScan:
                             ncx=item.media_type == "application/x-dtbncx+xml",
                             parser=parser,
                         )
-                    if self.counts and item.media_type == "application/xhtml+xml":
+                    if (
+                        self.collect_document_ids
+                        and item.media_type == "application/xhtml+xml"
+                    ):
                         self.document_ids[resource] = set(
                             tree.xpath("//@id | //@xml:id")
                         )
@@ -760,6 +762,37 @@ class ReferenceScan:
                 self.issue(info.filename, "Unscanned archive member")
 
 
+def check_references(
+    package: Package,
+    resource: str | None = None,
+    *,
+    count_targets: set[str] | None = None,
+    relocate: Callable[[str, str, str, str, str | None, Any], str] | None = None,
+    xml_trees: dict[str, Any] | None = None,
+) -> ReferenceScan:
+    request = (
+        QueryRequest(source="", kind="references", resource=resource, limit=3)
+        if resource is not None
+        else None
+    )
+    scan = ReferenceScan(
+        package,
+        request=request,
+        reject_external=True,
+        count_targets=count_targets,
+        relocate=relocate,
+        xml_trees=xml_trees,
+    )
+    scan.run()
+    if scan.issues:
+        raise EPUBError(
+            "INCOMPLETE_REFERENCES",
+            "Operation requires complete static reference coverage",
+            {"issues": scan.issues},
+        )
+    return scan
+
+
 def stylesheet_scope(
     package: Package, owner: str | None
 ) -> tuple[dict[str, str], dict[str, set[str]]]:
@@ -774,7 +807,9 @@ def stylesheet_scope(
     }
     if not targets:
         return {}, {}
-    inventory = ReferenceScan(package, count_targets=targets)
+    inventory = ReferenceScan(
+        package, count_targets=targets, collect_document_ids=True
+    )
     inventory.run()
     if inventory.issues:
         return {}, {}

@@ -86,6 +86,7 @@ def test_property_archive_staging_model(ops: list[tuple[str, int, bytes]]) -> No
                 else:
                     view.apply({}, {}, {}, {name})
                     del model[name]
+            view.apply({}, {}, {}, set())
             assert set(view.namelist()) == set(model)
             for name, val in model.items():
                 with view.open(name) as stream:

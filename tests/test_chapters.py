@@ -489,7 +489,7 @@ def test_merge_scans_source_once(
     original = ReferenceScan.run
 
     def counted(scan: ReferenceScan) -> None:
-        scans.append(scan.package.path)
+        scans.append(scan.request)
         original(scan)
 
     monkeypatch.setattr(ReferenceScan, "run", counted)
@@ -510,7 +510,7 @@ def test_merge_scans_source_once(
             ],
         )
     )
-    assert len(scans) == 2
+    assert scans == [None, None]
 
 
 @pytest.mark.parametrize("destination", [THIRD, "EPUB/parts/deep/third.xhtml"])

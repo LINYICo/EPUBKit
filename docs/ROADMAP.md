@@ -23,7 +23,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 
 ### 阶段 2：核心 EPUB 编辑（P0/P1，当前开发）
 
-- [ ] 统一节点移除与尾部文本保留；统一 XML 序列化和输出大小限制，补齐元数据、引用迁移和字体 CSS 修改的边界检查。新增回归待 CI。
+- [x] 统一节点移除与尾部文本保留；统一 XML 序列化和输出大小限制，补齐元数据、引用迁移和字体 CSS 修改的边界检查。90cb94a 的 macOS 与 Linux 回归通过，真实书籍基准待完成。
+- [ ] 事务空提交短路、集中结构操作判定、资源扫描按需收集 ID，统一完整引用校验与相对 URI 生成。本次提交待 CI。
 
 - [ ] 完善 EPUB 2 到 3.3 的迁移诊断和修复、容器安全与事务完整性。
 - [ ] 完善正文范围及通用节点编辑、章节分合、目录同步、跨文档和跨目录引用迁移。
@@ -272,6 +273,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- 90cb94a（XML 公共操作）：[macOS Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48303400099) 与 [Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48303400130) 成功；[Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48303400084) 尚未完成。
 
 - 4495bbc（CSS 与字体专项精简完成）：[macOS Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48295310719)、[Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48295310626)、[Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48295310683) 均成功。真实书籍基准仅覆盖公开样本和已执行场景；27 本真实书籍完整验收仍待完成。
 

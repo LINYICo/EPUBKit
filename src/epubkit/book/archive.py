@@ -277,6 +277,8 @@ class ArchiveView:
         additions: dict[str, bytes],
         deletions: set[str],
     ) -> None:
+        if not (overlay or renames or additions or deletions):
+            return
         for name, data in overlay.items():
             info = copy(self.getinfo(name))
             info.file_size = len(data)

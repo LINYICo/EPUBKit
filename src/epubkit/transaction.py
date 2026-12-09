@@ -261,7 +261,6 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             renames: dict[str, str] = {}
             additions: dict[str, bytes] = {}
             deletions: set[str] = set()
-            structural = False
             styles: StyleEdits | None = None
 
             def flush() -> None:
@@ -277,6 +276,38 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 renames.clear()
                 additions.clear()
                 deletions.clear()
+
+            structural = any(
+                isinstance(
+                    operation,
+                    (
+                        FontDeobfuscate,
+                        ChapterAdd,
+                        ChapterRemove,
+                        ChapterSplit,
+                        ChapterMerge,
+                        AssetEdit,
+                        ResourceRemove,
+                        AnchorRename,
+                        NodeMoveBetween,
+                        StyleCopyBetween,
+                        ResourceRename,
+                        FontConvert,
+                        ImageTransform,
+                        RuleEdit,
+                        DeclarationEdit,
+                        InlineDeclarationEdit,
+                        AttributeEdit,
+                        NodeTransfer,
+                        NodeEdit,
+                    ),
+                )
+                or (
+                    isinstance(operation, FontSubset)
+                    and operation.synchronize_unicode_range
+                )
+                for operation in request.operations
+            )
 
             for index, operation in enumerate(request.operations):
                 resource_operation = isinstance(
@@ -317,7 +348,6 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     )
                     flush()
                     package.protected = False
-                    structural = True
                     continue
                 if isinstance(operation, MetadataAdd):
                     change = package.add(operation)
@@ -355,7 +385,6 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         split_chapter,
                     )
 
-                    structural = True
                     if isinstance(operation, ChapterAdd):
                         change = add_chapter(
                             package, operation, overlay, additions, inputs
@@ -369,34 +398,28 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 elif isinstance(operation, AssetEdit):
                     from epubkit.tools.assets import edit_asset
 
-                    structural = True
                     change = edit_asset(
                         package, operation, overlay, additions, deletions, inputs
                     )
                 elif isinstance(operation, ResourceRemove):
                     from epubkit.tools.resources import remove_unused
 
-                    structural = True
                     change = remove_unused(package, operation, deletions)
                 elif isinstance(operation, AnchorRename):
                     from epubkit.tools.resources import rename_anchor
 
-                    structural = True
                     change = rename_anchor(package, operation, overlay)
                 elif isinstance(operation, NodeMoveBetween):
                     from epubkit.tools.content import move_between
 
-                    structural = True
                     change = move_between(package, operation, overlay)
                 elif isinstance(operation, StyleCopyBetween):
                     from epubkit.tools.styles import copy_style_between
 
-                    structural = True
                     change = copy_style_between(package, operation, overlay)
                 elif isinstance(operation, ResourceRename):
                     from epubkit.tools.resources import rename_resource
 
-                    structural = True
                     change = rename_resource(package, operation, overlay, renames)
                 elif isinstance(operation, (FontEmbed, FontReplace)):
                     from epubkit.tools.fonts import embed_font, replace_font
@@ -411,19 +434,16 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 elif isinstance(operation, FontConvert):
                     from epubkit.tools.fonts import convert_embedded_font
 
-                    structural = True
                     change = convert_embedded_font(
                         package, operation, additions, overlay
                     )
                 elif isinstance(operation, ImageTransform):
                     from epubkit.tools.images import transform_image
 
-                    structural = True
                     change = transform_image(package, operation, additions)
                 elif isinstance(operation, FontSubset):
                     from epubkit.tools.fonts import subset_font
 
-                    structural = structural or operation.synchronize_unicode_range
                     change = subset_font(package, operation, overlay)
                 elif (
                     isinstance(operation, (RuleEdit, DeclarationEdit))
@@ -434,7 +454,6 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     if content is None:
                         content = ContentEdits(package)
                     assert content is not None
-                    structural = True
                     change = edit_embedded(content, operation)
                 elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)):
                     if styles is None:
@@ -443,8 +462,6 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         styles = StyleEdits(package)
                     assert styles is not None
                     change = styles.replace(operation)
-                    if isinstance(operation, (RuleEdit, DeclarationEdit)):
-                        structural = True
                 elif isinstance(operation, SpineReorder):
                     change = package.reorder(operation)
                 elif isinstance(
@@ -469,16 +486,12 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     elif isinstance(operation, InlineDeclarationEdit):
                         from epubkit.tools.styles import edit_inline
 
-                        structural = True
                         change = edit_inline(content, operation)
                     elif isinstance(operation, AttributeEdit):
-                        structural = True
                         change = content.edit_attribute(operation)
                     elif isinstance(operation, NodeTransfer):
-                        structural = True
                         change = content.transfer(operation)
                     elif isinstance(operation, NodeEdit):
-                        structural = True
                         change = content.edit_node(operation)
                     elif isinstance(operation, TextRangeReplace):
                         change = content.replace_range(operation)
@@ -512,14 +525,14 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 overlay[package.path] = data
                 if modified is not None:
                     changes.append(modified)
+            flush()
             with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
                 candidate = Path(temporary) / "candidate.epub"
-                view.apply(overlay, renames, additions, deletions)
                 view.write(candidate)
                 with ZipFile(candidate) as changed_archive:
                     check_archive(changed_archive)
                     if structural:
-                        from epubkit.tools.chapters import check_references
+                        from epubkit.tools.resources import check_references
 
                         check_references(Package(changed_archive))
                 result = EditResult(

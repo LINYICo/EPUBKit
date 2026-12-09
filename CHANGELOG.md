@@ -14,6 +14,8 @@
 
 ### Changed
 
+- Skipped empty archive staging, centralized structural validation dispatch, and moved complete-reference validation to the resource scanner without allocating unused query rows. Collect XHTML IDs only for stylesheet scope analysis; use the shared relative URI builder for resource relocation.
+
 - Consolidated XML node removal with source-tail preservation and bounded XML serialization across content, metadata, chapter creation, resource relocation and font reference edits. Added rollback regressions for oversized XML and chapter boundaries.
 
 - Consolidated the remaining media and variable-reference helpers into cascade analysis, reused the validated node path and selected the baseline declaration once per depth. Font coverage now inspects the selected resource batch with one protection check and aggregates coverage in one pass. Public query contracts remain unchanged.
