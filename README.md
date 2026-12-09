@@ -18,7 +18,7 @@ An agent-first EPUB processing toolkit for macOS. The Agent decides what to chan
 
 ## Install
 
-Read [environment setup](references/environment.md). Use project-local uv, the latest stable compatible Python and dependencies, and Homebrew-managed uv, EPUBCheck and Java. Do not change the environment without authorization.
+Read [environment setup](references/environment.md). Use project-local uv, the latest stable compatible Python and dependencies, and Homebrew-managed uv and Java, and the pinned official EPUBCheck 5.3.0 distribution. Do not change the environment without authorization.
 
 ## Use
 

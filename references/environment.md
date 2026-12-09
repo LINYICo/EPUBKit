@@ -2,9 +2,19 @@
 
 macOS target. Reuse existing usable Homebrew tools. Obtain approval before installation or upgrades. If Homebrew is absent, use its official installation instructions only after approval.
 
-Homebrew manages uv, EPUBCheck and its OpenJDK dependency:
+Homebrew manages uv and OpenJDK. EPUBKit targets EPUB 3.3 exclusively, so use the official EPUBCheck 5.3.0 distribution rather than the Homebrew EPUBCheck formula:
 
-    brew install uv epubcheck
+    brew install uv openjdk
+    export PATH="$(brew --prefix openjdk)/bin:$PATH"
+    mkdir -p "$PWD/.epubcheck/bin"
+    curl --fail --location --silent --show-error https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip -o "$PWD/.epubcheck/epubcheck.zip"
+    echo "6c07e68584b2e2ce2f89fe06e1246dfead3eb36b46b340e7d93524f29dcff6c5  $PWD/.epubcheck/epubcheck.zip" | shasum -a 256 -c
+    unzip -q "$PWD/.epubcheck/epubcheck.zip" -d "$PWD/.epubcheck"
+    printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$PWD/.epubcheck/epubcheck-5.3.0/epubcheck.jar" > "$PWD/.epubcheck/bin/epubcheck"
+    chmod +x "$PWD/.epubcheck/bin/epubcheck"
+    export PATH="$PWD/.epubcheck/bin:$PATH"
+
+Use the same verified executable for all commands. Doctor and validation reject other versions. Do not upgrade the validator until the target standard is explicitly revised. Verified 2026-12-10: [EPUBCheck 5.3.0](https://github.com/w3c/epubcheck/releases/tag/v5.3.0), [EPUB 3.3](https://www.w3.org/TR/epub-33/).
 
 From the project root:
 
@@ -16,7 +26,7 @@ From the project root:
     uv sync --python 3.15 --no-dev --upgrade
     .venv/bin/epubkit doctor --smoke
 
-For an authorized refresh of an existing environment, run `brew update`, `brew upgrade uv epubcheck`, `uv python upgrade 3.15`, and `uv sync --python 3.15 --upgrade` with the project-local environment variables above. Check `uv --version`, `uv python list 3.15`, and `epubcheck --version`; a newly released CPython patch may not yet be available through uv. Keep the supported minimum at 3.15.2 until a higher minimum is actually required; verify the newest managed stable patch rather than silently treating an older installation as the latest.
+For an authorized refresh of an existing environment, run `brew update`, `brew upgrade uv openjdk`, `uv python upgrade 3.15`, and `uv sync --python 3.15 --upgrade` with the project-local environment variables above. Check `uv --version`, `uv python list 3.15`, and `epubcheck --version`; a newly released CPython patch may not yet be available through uv. Keep the supported minimum at 3.15.2 until a higher minimum is actually required; verify the newest managed stable patch rather than silently treating an older installation as the latest.
 
 For development, use uv sync --python 3.15 --upgrade and run .venv/bin/ruff check, .venv/bin/ruff format --check, .venv/bin/ty check, and .venv/bin/pytest. Local lock and environments are ignored. Do not silently fall back to an older incompatible release. Run commands using the verified environment instead of resolving dependencies on every call.
 

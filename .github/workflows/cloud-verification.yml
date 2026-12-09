@@ -55,11 +55,11 @@ jobs:
         if: matrix.task != 'static'
         run: |
           java -version
-          curl --fail --location --silent --show-error --max-time 120 https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip -o "$RUNNER_TEMP/epubcheck.zip"
-          echo "33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c  $RUNNER_TEMP/epubcheck.zip" | sha256sum -c
+          curl --fail --location --silent --show-error --max-time 120 https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip -o "$RUNNER_TEMP/epubcheck.zip"
+          echo "6c07e68584b2e2ce2f89fe06e1246dfead3eb36b46b340e7d93524f29dcff6c5  $RUNNER_TEMP/epubcheck.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/epubcheck.zip" -d "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/epubcheck-bin"
-          printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$RUNNER_TEMP/epubcheck-5.4.0/epubcheck.jar" > "$RUNNER_TEMP/epubcheck-bin/epubcheck"
+          printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$RUNNER_TEMP/epubcheck-5.3.0/epubcheck.jar" > "$RUNNER_TEMP/epubcheck-bin/epubcheck"
           chmod +x "$RUNNER_TEMP/epubcheck-bin/epubcheck"
           echo "$RUNNER_TEMP/epubcheck-bin" >> "$GITHUB_PATH"
       - name: Focused migration integration

@@ -10,6 +10,7 @@ from zipfile import ZipFile
 from epubkit.book.archive import member_digest, open_regular, read_bounded
 from epubkit.models import EPUBError
 
+EPUBCHECK_VERSION = "5.3.0"
 MAX_REPORT_BYTES = 32 * 1024**2
 
 
@@ -39,6 +40,14 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
             ) from exc
         if not isinstance(report, dict) or not isinstance(report.get("messages"), list):
             raise EPUBError("VALIDATOR_FAILED", "Unexpected EPUBCheck report format")
+        checker = report.get("checker")
+        actual = checker.get("checkerVersion") if isinstance(checker, dict) else None
+        if actual != EPUBCHECK_VERSION:
+            raise EPUBError(
+                "VALIDATOR_VERSION",
+                f"EPUB 3.3 requires EPUBCheck {EPUBCHECK_VERSION}",
+                {"actual": actual},
+            )
         messages = report["messages"]
         if any(
             not isinstance(message, dict) or "severity" not in message

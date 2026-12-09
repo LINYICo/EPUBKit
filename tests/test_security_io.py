@@ -104,9 +104,37 @@ def test_validator_severity(
     )
 
     def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
-        Path(args[2]).write_text(json.dumps({"messages": [{"severity": severity}]}))
+        Path(args[2]).write_text(
+            json.dumps(
+                {
+                    "checker": {"checkerVersion": "5.3.0"},
+                    "messages": [{"severity": severity}],
+                }
+            )
+        )
         return CompletedProcess(args, 0)
 
     monkeypatch.setattr("epubkit.validation.subprocess.run", run)
     actual, _ = validate(candidate)
     assert actual is accepted
+
+
+def test_validator_rejects_different_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    candidate = tmp_path / "candidate.epub"
+    candidate.write_bytes(b"candidate")
+    monkeypatch.setattr(
+        "epubkit.validation.shutil.which", lambda name: "/test/epubcheck"
+    )
+
+    def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
+        Path(args[2]).write_text(
+            json.dumps({"checker": {"checkerVersion": "5.4.0"}, "messages": []})
+        )
+        return CompletedProcess(args, 0)
+
+    monkeypatch.setattr("epubkit.validation.subprocess.run", run)
+    with pytest.raises(EPUBError) as error:
+        validate(candidate)
+    assert error.value.code == "VALIDATOR_VERSION"
