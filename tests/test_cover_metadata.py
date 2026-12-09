@@ -244,6 +244,7 @@ def test_cli_tools_contract() -> None:
         "cover.replace",
         "cover.set",
         "content.replace_text",
+        "content.replace_range",
         "spine.reorder",
         "navigation.rename",
         "resource.rename",

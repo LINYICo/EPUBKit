@@ -88,7 +88,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] EPUB 2 基础迁移：NCX 多层 TOC、Page List、常见 Guide 到 Landmarks、封面声明、作者角色/排序与部分 ISBN 元数据、已识别的旧 XHTML DOCTYPE。
 - [x] EPUB 3.3 目标发布及官方 EPUBCheck；不输出 EPUB 2。
 - [x] 旧 XHTML 根语言属性补齐、URI 类 Identifier、出版/创建/转换日期迁移。
-- [ ] P0：更多旧 XHTML/OPF/NCX 不规范结构的精确诊断和显式修复；旧 table summary、部分 DCTERMS xsi:type（含 RFC4646 语言）迁移已提交待验证。
+- [x] 旧表格 summary、已识别 DCTERMS xsi:type 迁移；Frankenstein 严格验证通过。
+- [ ] P0：更多旧 XHTML/OPF/NCX 不规范结构的精确诊断和显式修复。
 - [ ] P0：复杂旧书、非标准字体声明、扩展元数据及导航迁移。
 - [ ] P1：多 rootfile 出版物的检查与显式选择（当前拒绝）。
 - [ ] P1：完整固定版式、SVG/MathML 内容兼容验收。
@@ -115,7 +116,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] XHTML 文档清单、文字槽查询、分页、Unicode 偏移与精确替换。
 - [x] XPath 1.0 元素查询、节点路径、子树摘要与正文节点 CRUD。
 - [x] 批次内复用 DOM，检查重复 ID、保留未修改资源字节。
-- [ ] P1：跨节点文本范围编辑；单容器内跨 inline 节点范围替换已提交，待新回归；跨块操作仍待完善。
+- [ ] P1：跨节点文本范围编辑；单容器内跨 inline 节点范围替换及 EPUBCheck 测试通过；跨块操作仍待完善。
 - [x] 同文档节点移动/复制、常用属性及静态 Head CRUD。
 - [ ] P1：跨文档节点移动及引用迁移。
 - [x] XHTML ID/锚点精确改名及支持的本地 URI fragment 同步。
@@ -134,7 +135,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [ ] P1：复杂目录结构同步专项验收。
 - [x] 显式带链接章节分合、同目录及跨目录路径重定位、区间内 IDREF 保留。
 - [x] 嵌套 NAV 与受限 NAV/NCX 双目录分合同步、锚点迁移、NCX playOrder 和深度更新。
-- [ ] P0：复杂章节分合、锚点迁移、章节路径迁移；NCX pageList/navList 同步已提交待回归；目录歧义及更广泛章节结构仍待完善。
+- [ ] P0：复杂章节分合、锚点迁移、章节路径迁移；NCX pageList/navList 同步通过专项回归；目录歧义及更广泛章节结构仍待完善。
 - [ ] P1：固定版式及多层级章节结构的可靠编辑。
 
 ### CSS 与排版管理
@@ -222,6 +223,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- e2b1070：公开样本 [48250112361](https://github.com/LINYICo/EPUBKit/actions/runs/48250112361) 中 Frankenstein 严格迁移及编辑均通过，原书不变；macOS 252 项通过、1 项 CLI 操作清单断言失败（新增 content.replace_range 后清单未同步），已修正并等待重新验收。
 
 - 83ca749：macOS [48244855332](https://github.com/LINYICo/EPUBKit/actions/runs/48244855332) 246 项测试通过；Linux [48244855421](https://github.com/LINYICo/EPUBKit/actions/runs/48244855421) 成功。公开样本 [48244855504](https://github.com/LINYICo/EPUBKit/actions/runs/48244855504)：5 本原书哈希不变，Moby Dick 严格编辑通过，Bible/Illustrated 保留原有错误，儿童文学跳过编辑，Frankenstein 候选未通过严格验证。共享 CSS、跨目录分合、双目录同步通过完整回归。
 
