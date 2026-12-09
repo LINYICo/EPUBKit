@@ -131,7 +131,7 @@ def test_edit_spine_and_navigation(
     entries = query_book(QueryRequest(source=source, kind="navigation")).navigation
     output = tmp_path / "output.epub"
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     result = execute(
         EditRequest(
@@ -232,7 +232,7 @@ def test_shared_nav_and_content_tree(
         QueryRequest(source=str(book), resource=entries[0].resource, text="Landmark")
     ).matches[0]
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     execute(
         EditRequest(
@@ -272,7 +272,7 @@ def test_navigation_sections(
     book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     entries = query_book(
         QueryRequest(source=str(book), kind="navigation", navigation_section="all")

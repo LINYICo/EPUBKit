@@ -92,7 +92,7 @@ def test_mixed_transaction(
         calls.append(path)
         return True, {"messages": []}
 
-    monkeypatch.setattr("epubkit.transaction.validate", validate)
+    monkeypatch.setattr("epubkit.publication.atomic.validate", validate)
     result = execute(
         EditRequest(
             source=str(publication),

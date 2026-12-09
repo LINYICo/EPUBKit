@@ -18,7 +18,7 @@ from epubkit.models import (
     PreviewManifest,
     PreviewRecover,
 )
-from epubkit.transaction import (
+from epubkit.publication.atomic import (
     mark_published,
     output_path,
     sync_directory,

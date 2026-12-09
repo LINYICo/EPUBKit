@@ -97,7 +97,7 @@ def test_upgrade(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad_mime: bool
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_upgrade(tmp_path, bad_mime)
 
@@ -237,7 +237,7 @@ def exercise_metadata(tmp_path: Path) -> None:
 
 def test_metadata_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     exercise_metadata(tmp_path)
 
@@ -251,7 +251,7 @@ def test_metadata_stale_and_missing_refinement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     source, modern = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(source)
@@ -650,7 +650,7 @@ def test_legacy_navigation_encoded_fragment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(

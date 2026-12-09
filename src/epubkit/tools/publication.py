@@ -25,9 +25,9 @@ from epubkit.models import (
     EPUBError,
     Viewport,
 )
+from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content import XHTML, parse_document
 from epubkit.tools.images import MAX_IMAGE_BYTES, verify_image
-from epubkit.transaction import mark_published, output_path, validate_and_publish
 
 EPUB_NS = "http://www.idpf.org/2007/ops"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"

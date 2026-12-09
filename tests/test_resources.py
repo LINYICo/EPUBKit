@@ -146,7 +146,7 @@ def assert_move(book: Path, output: Path) -> None:
 
 def test_move(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_move(book, tmp_path / "output.epub")
 
@@ -232,7 +232,7 @@ def test_independent_css_attribute_selector(
     book: Path, tmp_path: Path, selector: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     with ZipFile(book) as source:
         entries = [(info, source.read(info)) for info in source.infolist()]
@@ -486,7 +486,7 @@ def test_epub_type_selector(
     book: Path, tmp_path: Path, namespace: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     with ZipFile(book) as source:
         entries = [(info, source.read(info)) for info in source.infolist()]
@@ -739,7 +739,7 @@ def test_rename_allows_case_only_change(
     book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     original = path_digest(book)
     output = tmp_path / "renamed.epub"

@@ -98,7 +98,7 @@ def assert_creation(request: CreateRequest) -> None:
 
 def test_create(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_creation(plan(tmp_path))
 
@@ -153,7 +153,7 @@ def test_unsafe_import(tmp_path: Path, markup: str) -> None:
 def test_failed_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     request = plan(tmp_path)
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (False, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (False, {"messages": []})
     )
     with pytest.raises(EPUBError, match="did not pass"):
         create(request)
@@ -169,7 +169,7 @@ def test_source_change_during_validation(
         Path(request.chapters[0].source).write_text("Changed")
         return True, {"messages": []}
 
-    monkeypatch.setattr("epubkit.transaction.validate", validate)
+    monkeypatch.setattr("epubkit.publication.atomic.validate", validate)
     with pytest.raises(EPUBError, match="changed during creation"):
         create(request)
     assert not Path(request.output).exists()
@@ -180,7 +180,7 @@ def test_cli_creation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "request.json"
     path.write_text(request.model_dump_json())
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     runner = CliRunner()
     schema = runner.invoke(app, ["tools", "--schema"])
@@ -244,7 +244,7 @@ def assert_illustrated(request: CreateRequest) -> None:
 
 def test_illustrated_creation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_illustrated(illustrated_plan(tmp_path))
 
@@ -340,7 +340,7 @@ def assert_styled(request: CreateRequest) -> None:
 
 def test_stylesheet_import(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_styled(styled_plan(tmp_path))
 
@@ -402,7 +402,7 @@ def exercise_fixed_json(tmp_path: Path) -> None:
 
 def test_fixed_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     exercise_fixed_json(tmp_path)
 
@@ -430,7 +430,7 @@ def test_invalid_navigation_depth(tmp_path: Path) -> None:
 
 def test_content_exports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     request = plan(tmp_path)
     create(request)
@@ -485,7 +485,7 @@ def test_xhtml_export_reads_member_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     request = plan(tmp_path)
     create(request)
@@ -518,7 +518,7 @@ def test_color_variable_reference_scope(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsafe: bool
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     request = plan(tmp_path)
     css = tmp_path / "style.css"

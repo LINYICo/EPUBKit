@@ -79,7 +79,7 @@ def test_commit_same_candidate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         calls.append(path_digest(candidate))
         return True, {"messages": []}
 
-    monkeypatch.setattr("epubkit.transaction.validate", validate)
+    monkeypatch.setattr("epubkit.publication.atomic.validate", validate)
     preview = prepared(plan)
     assert not calls
     assert path_digest(Path(preview.candidate)) == preview.candidate_sha256
@@ -139,7 +139,7 @@ def test_failed_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     plan = make_plan(tmp_path)
     preview = prepared(plan)
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (False, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (False, {"messages": []})
     )
     with pytest.raises(EPUBError, match="did not pass"):
         action(approval(plan.output, preview))
@@ -209,7 +209,7 @@ def test_cli_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.preview is not None
     path.write_text(approval(plan.output, result.preview).model_dump_json())
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     response = runner.invoke(app, ["execute", str(path)])
     assert response.exit_code == 0, response.output
@@ -226,7 +226,7 @@ def test_candidate_changes_during_validation(
         candidate.write_bytes(candidate.read_bytes() + b"changed")
         return True, {"messages": []}
 
-    monkeypatch.setattr("epubkit.transaction.validate", validate)
+    monkeypatch.setattr("epubkit.publication.atomic.validate", validate)
     with pytest.raises(EPUBError, match="Candidate changed before publication"):
         action(approval(plan.output, preview))
     assert not Path(plan.output).exists()
@@ -259,7 +259,7 @@ def test_output_created_during_validation(
         Path(plan.output).write_bytes(b"other process")
         return True, {"messages": []}
 
-    monkeypatch.setattr("epubkit.transaction.validate", validate)
+    monkeypatch.setattr("epubkit.publication.atomic.validate", validate)
     with pytest.raises(EPUBError, match="already exists"):
         action(approval(plan.output, preview))
     assert Path(plan.output).read_bytes() == b"other process"
@@ -272,7 +272,7 @@ def test_commit_cleanup_failure_reports_published(
     plan = make_plan(tmp_path)
     preview = prepared(plan)
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
 
     def fail_cleanup(directory: Path) -> None:
@@ -290,7 +290,7 @@ def test_failed_commit_preserves_original_error(
     plan = make_plan(tmp_path)
     preview = prepared(plan)
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (False, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (False, {"messages": []})
     )
 
     def fail_cleanup(directory: Path) -> None:
@@ -322,7 +322,7 @@ def test_recover_published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     plan = make_plan(tmp_path)
     preview = prepared(plan)
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     monkeypatch.setattr(
         "epubkit.preview.validate", lambda path: (True, {"messages": []})
@@ -343,7 +343,7 @@ def test_overwrite_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     plan.output = plan.source
     plan.overwrite_source = True
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     result = execute(plan)
     assert result.published and result.validated
@@ -358,7 +358,7 @@ def test_overwrite_preview(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert result.preview is not None and not result.published
     assert path_digest(Path(plan.source)) == plan.source_sha256
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     committed = action(approval(plan.output, result.preview))
     assert (
@@ -386,7 +386,7 @@ def test_overwrite_rejects_stale_input(
         Path(plan.source).write_bytes(b"other writer")
         return True, {"messages": []}
 
-    monkeypatch.setattr("epubkit.transaction.validate", validator)
+    monkeypatch.setattr("epubkit.publication.atomic.validate", validator)
     with pytest.raises(EPUBError, match="Source changed"):
         execute(plan)
     assert Path(plan.source).read_bytes() == b"other writer"
@@ -409,7 +409,7 @@ def test_directory_sync_failure_preserves_success(
 ) -> None:
     plan = make_plan(tmp_path)
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     original = os.fsync
 
@@ -418,7 +418,7 @@ def test_directory_sync_failure_preserves_success(
             raise OSError("Directory sync failed")
         original(fd)
 
-    monkeypatch.setattr("epubkit.transaction.os.fsync", fsync)
+    monkeypatch.setattr("epubkit.publication.atomic.os.fsync", fsync)
     result = execute(plan)
     assert result.published and result.validated
     assert result.validation is not None and "durability_issue" in result.validation
@@ -449,7 +449,7 @@ def test_overwrite_locked_source(
     plan.output = plan.source
     plan.overwrite_source = True
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     with Path(plan.source).open("rb") as stream:
         flock(stream.fileno(), LOCK_EX | LOCK_NB)

@@ -124,7 +124,7 @@ def test_batch_preserves_markup_and_other_resources(
     before = path_digest(publication)
     output = tmp_path / "output.epub"
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     result = execute(
         EditRequest(
@@ -195,7 +195,7 @@ def test_current_slot_allows_sequential_edit(
         }
     )
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     execute(
         EditRequest(
@@ -299,7 +299,7 @@ def test_cross_node_text_range(
     publication: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     original = path_digest(publication)
     output = tmp_path / "range.epub"

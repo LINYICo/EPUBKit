@@ -31,7 +31,7 @@ Read [SKILL.md](SKILL.md) and [the tool reference](references/tools.md). Discove
     .venv/bin/epubkit execute plan.json
     .venv/bin/epubkit validate book.epub
 
-The engine preserves original inputs, checks the requested preconditions, and validates modified candidates before publishing to a distinct new path. Prepare returns an unpublished, unvalidated candidate for review. Commit validates the approved bytes before publication. No default typography, automatic editorial cleanup or arbitrary content selection is imposed.
+The engine preserves original inputs by default, checks the requested preconditions, and validates modified candidates before publishing to a distinct new path. Editing the original path requires explicit `overwrite_source` authorization and its matching SHA-256. Prepare returns an unpublished, unvalidated candidate for review. Commit validates the approved bytes before publication. No default typography, automatic editorial cleanup or arbitrary content selection is imposed.
 
 Content export supports TXT, JSON and single-document HTML/XHTML with explicit loss reports.
 
@@ -41,7 +41,7 @@ General navigation surgery, unrestricted anchor migration, computed styles, arbi
 
 ## Development and validation
 
-Keep development centered on concrete book-editing tasks. See the scope and deferred items in the ROADMAP before expanding a capability. The Agent maintains local repository and GitHub documentation; the developer maintains Craft documentation. See [ROADMAP](docs/ROADMAP.md), [SQLite](docs/SQLite.md), [AGENTS.md](AGENTS.md), [CHANGELOG.md](CHANGELOG.md), [environment setup](references/environment.md) and [benchmark notes](benchmarks/README.md). Run Ruff, ty and pytest in the verified environment; use the existing Hypothesis and Memray development tools as needed. CI runs on macOS and includes actual EPUBCheck integration tests. Benchmark results are measurements, not universal performance guarantees.
+Keep development centered on concrete book-editing tasks. See the scope and deferred items in the ROADMAP before expanding a capability. See [architecture](docs/ARCHITECTURE.md) for the refactoring plan. The Agent maintains local repository and GitHub documentation; the developer maintains Craft documentation. See [ROADMAP](docs/ROADMAP.md), [SQLite](docs/SQLite.md), [AGENTS.md](AGENTS.md), [CHANGELOG.md](CHANGELOG.md), [environment setup](references/environment.md) and [benchmark notes](benchmarks/README.md). Run Ruff, ty and pytest in the verified environment; use the existing Hypothesis and Memray development tools as needed. CI runs on macOS and includes actual EPUBCheck integration tests. Benchmark results are measurements, not universal performance guarantees.
 
 ## License
 

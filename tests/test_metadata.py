@@ -57,7 +57,7 @@ def test_metadata_node_pagination(book: Path) -> None:
 
 def test_replace(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     before = book.read_bytes()
     output = tmp_path / "output.epub"
@@ -73,7 +73,7 @@ def test_failed_validation(
     book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (False, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (False, {"messages": []})
     )
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="did not pass"):

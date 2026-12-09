@@ -14,9 +14,9 @@ from epubkit.book.archive import (
 )
 from epubkit.book.package import Package, etree
 from epubkit.models import EPUBError, ExportRequest, ExportResult
+from epubkit.publication.atomic import output_path, sync_directory
 from epubkit.tools.content import XHTML, eligible, parse_document
 from epubkit.tools.resources import ReferenceScan
-from epubkit.transaction import output_path, sync_directory
 
 MAX_EXPORT_BYTES = 128 * 1024**2
 BLOCKS = {

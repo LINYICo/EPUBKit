@@ -172,7 +172,7 @@ def assert_roundtrip(tmp_path: Path) -> None:
 
 def test_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_roundtrip(tmp_path)
 
@@ -186,7 +186,7 @@ def test_incoming_link_blocks_removal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path, linked=True)
     output = tmp_path / "removed.epub"
@@ -197,7 +197,7 @@ def test_incoming_link_blocks_removal(
 
 def test_stale_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     request = insertion(book, tmp_path)
@@ -213,7 +213,7 @@ def test_new_chapter_missing_reference(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     request = insertion(book, tmp_path)
@@ -236,7 +236,7 @@ def test_new_chapter_missing_reference(
 
 def test_changed_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     request = insertion(book, tmp_path)
@@ -245,7 +245,7 @@ def test_changed_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         (tmp_path / "third.txt").write_text("Changed")
         return True, {"messages": []}
 
-    monkeypatch.setattr("epubkit.transaction.validate", validate)
+    monkeypatch.setattr("epubkit.publication.atomic.validate", validate)
     with pytest.raises(EPUBError, match="Chapter input changed"):
         execute(request)
     assert not Path(request.output).exists()
@@ -253,7 +253,7 @@ def test_changed_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_chapter_collision(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     request = insertion(book, tmp_path)
@@ -336,7 +336,7 @@ def assert_split_merge(tmp_path: Path) -> None:
 
 def test_split_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_split_merge(tmp_path)
 
@@ -350,7 +350,7 @@ def test_split_invalid_boundary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     output = tmp_path / "split.epub"
@@ -363,7 +363,7 @@ def test_split_rejects_direct_body_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     source = tmp_path / "mixed-body.epub"
@@ -382,7 +382,7 @@ def test_chapter_manifest_semantics_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     source = tmp_path / "manifest-semantics.epub"
@@ -428,7 +428,7 @@ def test_linked_chapter_merge_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path, linked=True)
     output = tmp_path / "merged.epub"
@@ -489,7 +489,7 @@ def assert_unused_removal(tmp_path: Path) -> None:
 
 def test_unused_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_unused_removal(tmp_path)
 
@@ -503,7 +503,7 @@ def test_used_image_removal_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     output = tmp_path / "cleaned.epub"
@@ -529,7 +529,7 @@ def test_merge_scans_source_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     scans = []
@@ -646,7 +646,7 @@ def test_linked_merge_requires_boundary_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path, linked=True)
     output = tmp_path / "merged.epub"
@@ -677,7 +677,7 @@ def test_split_cross_boundary_idref_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     source = tmp_path / "idref.epub"
@@ -814,7 +814,7 @@ def test_node_move_between_preserves_source_tail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     source = node_move_fixture(tmp_path)
     tailed = tmp_path / "tailed.epub"
@@ -835,7 +835,7 @@ def test_node_move_between_rejects_conflicts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, conflict: str
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     source = node_move_fixture(tmp_path, conflict)
     original = path_digest(source)
@@ -853,7 +853,7 @@ def test_structural_edit_rejects_uncertain_css_fragment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = node_move_fixture(tmp_path)
     source = tmp_path / "local-css-fragment.epub"

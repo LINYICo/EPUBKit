@@ -219,7 +219,7 @@ def assert_crud(tmp_path: Path) -> None:
 
 def test_crud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_crud(tmp_path)
 
@@ -234,7 +234,7 @@ def test_serialized_xml_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation_kind: str
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     original = path_digest(book)
@@ -271,7 +271,7 @@ def test_bad_fragment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, markup: str
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     body = node(book, [2])
@@ -294,7 +294,7 @@ def test_bad_fragment(
 
 def test_stale_node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     output = tmp_path / "invalid.epub"
@@ -314,7 +314,7 @@ def test_stale_node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_declaration_injection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     output = tmp_path / "invalid.epub"
@@ -336,7 +336,7 @@ def test_declaration_injection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 def test_asset_crud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     sheet = tmp_path / "extra.css"
@@ -433,7 +433,7 @@ def test_asset_and_content_single_transaction(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     sheet = tmp_path / "extra.css"
@@ -469,7 +469,7 @@ def test_asset_and_content_single_transaction(
         calls.append(path)
         return True, {"messages": []}
 
-    monkeypatch.setattr("epubkit.transaction.validate", validator)
+    monkeypatch.setattr("epubkit.publication.atomic.validate", validator)
     result = execute(
         EditRequest(
             source=str(book),
@@ -486,7 +486,7 @@ def test_asset_and_content_single_transaction(
 
 def test_xpath_nodes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     result = query_book(
@@ -577,7 +577,7 @@ def assert_staged_relocation(tmp_path: Path) -> None:
 
 def test_staged_relocation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_staged_relocation(tmp_path)
 
@@ -591,7 +591,7 @@ def test_staged_asset_failure_rolls_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     original = path_digest(book)
@@ -631,7 +631,7 @@ def test_staged_asset_failure_rolls_back(
 
 def test_nested_css_and_inline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     result = query_book(QueryRequest(source=str(book), kind="rules", resource=CSS))
@@ -695,7 +695,7 @@ def test_nested_css_and_inline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 
 def test_node_transfer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     parent = node(book, [2, 1])
@@ -736,7 +736,7 @@ def test_node_transfer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_cover_declaration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     image = tmp_path / "cover.png"
@@ -786,7 +786,7 @@ def test_head_and_navigation_link(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     book = publication(tmp_path)
     head = query_book(

@@ -48,6 +48,7 @@ from epubkit.models import (
     TextReplace,
     Viewport,
 )
+from epubkit.publication.atomic import output_path, sync_directory
 from epubkit.tools.content import (
     DocumentEdits,
     node_sha256,
@@ -73,7 +74,6 @@ from epubkit.tools.styles import (
     embedded_node,
     query_rule_rows,
 )
-from epubkit.transaction import output_path, sync_directory
 
 APPLICATION_ID = 0x45504B54
 SCHEMA_VERSION = 1

@@ -176,7 +176,7 @@ def assert_subset(book: Path, output: Path) -> None:
 
 def test_subset(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_subset(book, tmp_path / "output.epub")
 
@@ -272,7 +272,7 @@ def test_font_replacement(
     output = tmp_path / "replaced.epub"
     before = path_digest(book)
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     result = execute(replacement_plan(book, output, font))
     assert result.validated and result.changes[0].field == "font.replace"
@@ -376,7 +376,7 @@ def assert_embed(book: Path, tmp_path: Path) -> None:
 
 def test_embed(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_embed(book, tmp_path)
 
@@ -1401,7 +1401,7 @@ def test_draft_font_and_metadata_publication(
     from epubkit.models import CreateChapter, CreateFont, CreateMetadata
 
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     source = tmp_path / "book.epubkit"
     font = tmp_path / "test.ttf"

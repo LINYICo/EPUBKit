@@ -185,7 +185,7 @@ def test_batch_styles(
     book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     assert_edit(book, tmp_path / "output.epub")
 
@@ -233,7 +233,7 @@ def test_mixed_css_batch(
     book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     with ZipFile(book) as archive:
         sheet = Stylesheet(Package(archive), RESOURCE)
@@ -1299,7 +1299,7 @@ def test_nested_scalar_edit_with_unrelated_external_link(
     book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsafe: bool
 ) -> None:
     monkeypatch.setattr(
-        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     source = tmp_path / "linked.epub"
     chapter = XHTML.replace(
