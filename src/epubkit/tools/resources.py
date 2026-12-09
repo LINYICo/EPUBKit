@@ -146,10 +146,15 @@ class ReferenceScan:
         xml_trees: dict[str, Any] | None = None,
         virtual_resources: set[str] | None = None,
         collect_document_ids: bool = False,
+        relocating_ids: set[str] | None = None,
     ):
         self.package = package
         self.rename = rename
         self.anchor = anchor
+        self.affected_ids = (relocating_ids or set()) | (
+            {anchor.expected_id, anchor.value} if anchor is not None else set()
+        )
+        self.stylesheet_resources: set[str] = set()
         self.external_selectors = external_selectors or {}
         self.shared_ids = shared_ids or {}
         self.relocate = relocate
@@ -273,9 +278,7 @@ class ReferenceScan:
             and status == "local"
             and fragment is not None
         ):
-            if decoded_fragment is not None and decoded_fragment.startswith(
-                "epubcfi("
-            ):
+            if decoded_fragment is not None and decoded_fragment.startswith("epubcfi("):
                 self.issue(source, "CFI fragment requires explicit anchor analysis")
             if decoded_fragment == self.anchor.expected_id:
                 self.count += 1
@@ -283,13 +286,10 @@ class ReferenceScan:
                     href.rsplit("#", 1)[0] + "#" + quote(self.anchor.value, safe="-._~")
                 )
         if (
-            self.anchor is not None
-            and attribute == "css.url"
+            attribute == "css.url"
             and target == source
-            and source != self.anchor.resource
-            and fragment is not None
-            and source.lower().endswith(".css")
-            and decoded_fragment in {self.anchor.expected_id, self.anchor.value}
+            and source in self.stylesheet_resources
+            and decoded_fragment in self.affected_ids
         ):
             self.issue(source, "External CSS fragment has uncertain document scope")
         if self.relocate is not None and status == "local" and target is not None:
@@ -554,6 +554,8 @@ class ReferenceScan:
         return changed
 
     def stylesheet(self, source: str, data: bytes) -> None:
+        if self.affected_ids:
+            self.stylesheet_resources.add(source)
         rules, encoding = css.parse_stylesheet_bytes(data)
         if self.stylesheet_rules(
             source, rules, local_selectors=source in self.external_selectors
@@ -772,6 +774,7 @@ def check_references(
     count_targets: set[str] | None = None,
     relocate: Callable[[str, str, str, str, str | None, Any], str] | None = None,
     xml_trees: dict[str, Any] | None = None,
+    relocating_ids: set[str] | None = None,
 ) -> ReferenceScan:
     request = (
         QueryRequest(source="", kind="references", resource=resource, limit=3)
@@ -785,6 +788,7 @@ def check_references(
         count_targets=count_targets,
         relocate=relocate,
         xml_trees=xml_trees,
+        relocating_ids=relocating_ids,
     )
     scan.run()
     if scan.issues:

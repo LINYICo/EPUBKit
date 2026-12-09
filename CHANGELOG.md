@@ -14,6 +14,8 @@
 
 ### Changed
 
+- Guard uncertain external CSS fragment scope consistently for anchor renames and reference-aware chapter splits, merges and cross-document node moves, using declared stylesheet media type rather than filename extensions.
+
 - Validate original legacy navigation URIs before parsing and share strict fragment decoding across migration, reference scanning and chapter edits. Preserve valid encoded anchors and report unsupported legacy URIs before publication.
 
 - Shared bounded external stylesheet serialization across direct CSS edits, resource relocation and font reference migration; reject oversized rewrites before publication.

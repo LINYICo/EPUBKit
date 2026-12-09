@@ -846,3 +846,68 @@ def test_node_move_between_rejects_conflicts(
         "DUPLICATE_ID" if conflict == "id" else "INCOMPLETE_REFERENCES"
     )
     assert not output.exists() and path_digest(source) == original
+
+
+@pytest.mark.parametrize("kind", ["split", "merge", "move"])
+def test_structural_edit_rejects_uncertain_css_fragment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    book = node_move_fixture(tmp_path)
+    source = tmp_path / "local-css-fragment.epub"
+    with ZipFile(book) as archive:
+        opf = archive.read("EPUB/book.opf").replace(
+            b"</manifest>",
+            (
+                b'<item id="shared-style" href="shared.style" media-type="text/css"/>'
+                b"</manifest>"
+            ),
+        )
+        link = b'<link rel="stylesheet" href="../shared.style"/></head>'
+        first = archive.read(FIRST).replace(b"</head>", link)
+        second = archive.read(SECOND).replace(b"</head>", link)
+        second = second.replace(b"<p>Second", b'<p id="section">Second')
+        fragment = "section" if kind == "merge" else "art"
+        write_candidate(
+            archive,
+            source,
+            {"EPUB/book.opf": opf, FIRST: first, SECOND: second},
+            additions={
+                "EPUB/shared.style": f"p {{ filter: url(#{fragment}); }}".encode()
+            },
+        )
+    original = path_digest(source)
+    output = tmp_path / "rejected.epub"
+    if kind == "split":
+        request = split_plan(source, output)
+        request.operations[0] = request.operations[0].model_copy(
+            update={"migrate_references": True}
+        )
+    elif kind == "move":
+        request = node_move_request(source, output, SECOND)
+    else:
+        request = EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                ChapterMerge(
+                    operation="chapter.merge",
+                    resource=FIRST,
+                    expected_sha256=resource_digest(source, FIRST),
+                    following=SECOND,
+                    following_sha256=resource_digest(source, SECOND),
+                    expected_order=["chapter-1", "chapter-2"],
+                    migrate_references=True,
+                )
+            ],
+        )
+    with pytest.raises(EPUBError) as error:
+        execute(request)
+    assert error.value.code == "INCOMPLETE_REFERENCES"
+    assert "External CSS fragment has uncertain document scope" in str(
+        error.value.details
+    )
+    assert not output.exists() and path_digest(source) == original

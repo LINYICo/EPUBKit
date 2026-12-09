@@ -710,6 +710,7 @@ def split_chapter(
                 moved_nodes,
             ),
             xml_trees=trees,
+            relocating_ids=moved,
         )
         overlay.update(scan.overlay)
     second = deepcopy(tree)
@@ -853,17 +854,19 @@ def merge_chapters(
         }
         if ncx_resource is not None:
             trees[ncx_resource] = ncx_tree
+        following_ids = anchor_ids(other)
         scan = check_references(
             package,
             relocate=merge_relocator(
                 package.path,
                 operation.resource,
                 operation.following,
-                anchor_ids(other),
+                following_ids,
                 boundary,
                 ncx_resource,
             ),
             xml_trees=trees,
+            relocating_ids=following_ids,
         )
         overlay.update(
             {

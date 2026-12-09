@@ -3,7 +3,7 @@ from collections.abc import Iterable, Iterator
 from copy import deepcopy
 from itertools import chain
 from typing import Any, Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 from epubkit.book.archive import read_xml
 from epubkit.book.package import (
@@ -14,7 +14,7 @@ from epubkit.book.package import (
     xml_bytes,
     xml_parser,
 )
-from epubkit.book.paths import relative_href
+from epubkit.book.paths import decode_fragment, relative_href
 from epubkit.models import (
     AttributeEdit,
     Change,
@@ -753,7 +753,7 @@ def move_between(
         new_target = target
         if target == source and fragment is not None:
             if attribute == "css.id-selector":
-                if unquote(fragment, errors="strict") in moved:
+                if decode_fragment(fragment) in moved:
                     raise EPUBError(
                         "UNSUPPORTED_TARGET",
                         "Moved anchor has an embedded CSS selector",
@@ -777,14 +777,6 @@ def move_between(
         if attribute == "css.id-selector":
             return href
         if attribute == "css.url" and not urlsplit(href).path:
-            if (
-                resource.lower().endswith(".css")
-                and fragment is not None
-                and unquote(fragment, errors="strict") in moved
-            ):
-                raise EPUBError(
-                    "UNSUPPORTED_TARGET", "External CSS fragment has uncertain scope"
-                )
             if new_target != new_source:
                 raise EPUBError(
                     "UNSUPPORTED_TARGET", "Local CSS fragment crosses the move boundary"
@@ -803,7 +795,11 @@ def move_between(
     if ncx is not None:
         trees[ncx] = read_navigation(edits, ncx, "ncx")
     scan = ReferenceScan(
-        package, relocate=relocate, xml_trees=trees, reject_external=True
+        package,
+        relocate=relocate,
+        xml_trees=trees,
+        reject_external=True,
+        relocating_ids=moved,
     )
     scan.run()
     if scan.issues:
