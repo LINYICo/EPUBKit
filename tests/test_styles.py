@@ -510,7 +510,7 @@ def test_cascade_shorthand_is_partial(book: Path, tmp_path: Path) -> None:
         write_candidate(
             archive,
             source,
-            {RESOURCE: b"p.lead { font-size: 2em; font: 1em serif; }"},
+            {RESOURCE: b"p.lead { font-size: 2em; font: menu; }"},
         )
     result = query_book(
         QueryRequest(
@@ -774,3 +774,95 @@ def test_cascade_conditional_import(book: Path, tmp_path: Path) -> None:
     )
     assert printed.cascade is not None and printed.cascade.winner is not None
     assert printed.cascade.winner.declaration.value == "black"
+
+
+@pytest.mark.parametrize(
+    ("prop", "expected"),
+    [
+        ("font-size", "1.5em"),
+        ("font-family", '"Book Serif", serif'),
+        ("font-style", "italic"),
+        ("font-weight", "700"),
+        ("line-height", "1.4"),
+    ],
+)
+def test_cascade_font_shorthand(
+    book: Path, tmp_path: Path, prop: str, expected: str
+) -> None:
+    request = cascade_with_css(
+        book, tmp_path, b'p { font: italic 700 1.5em/1.4 "Book Serif", serif; }'
+    )
+    result = query_book(request.model_copy(update={"style_property": prop}))
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.property == "font"
+    assert result.cascade.winner.effective_value == expected
+    assert result.cascade.resolved_value == expected
+
+
+@pytest.mark.parametrize(
+    ("prop", "sheet", "expected"),
+    [
+        ("background-color", b"p { background: #abc; }", "#abc"),
+        ("background-color", b"p { background: none; }", "transparent"),
+        ("font-weight", b"p { font-weight: bold; font: 1em serif; }", "normal"),
+        ("color", b"p { color: red; all: initial; }", "initial"),
+    ],
+)
+def test_cascade_shorthand_resets(
+    book: Path, tmp_path: Path, prop: str, sheet: bytes, expected: str
+) -> None:
+    request = cascade_with_css(book, tmp_path, sheet)
+    result = query_book(request.model_copy(update={"style_property": prop}))
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.resolved_value == expected
+
+
+@pytest.mark.parametrize(
+    ("sheet", "expected"),
+    [
+        (b"body { --ink: red; } p { color: var(--ink); }", "red"),
+        (b"p { --ink: blue; --Ink: red; color: var(--Ink); }", "red"),
+        (b"p { --ink: red !important; --ink: blue; color: var(--ink); }", "red"),
+        (b"p { color: var(--missing, var(--other, red)); }", "red"),
+        (b"p { --a: var(--b); --b: var(--a); color: var(--a, red); }", "red"),
+        (
+            (
+                b"body { --base: red; --ink: var(--base); }"
+                b"p { --base: blue; color: var(--ink); }"
+            ),
+            "red",
+        ),
+        (b"body { --ink: red; color: var(--ink); } p { --ink: blue; }", "red"),
+        (b"body { --ink: red; } p { --ink: initial; color: var(--ink, blue); }", "blue"),
+    ],
+)
+def test_cascade_custom_properties(
+    book: Path, tmp_path: Path, sheet: bytes, expected: str
+) -> None:
+    result = query_book(cascade_with_css(book, tmp_path, sheet))
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.resolved_value == expected
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.value.startswith("var(")
+
+
+def test_cascade_unresolved_variable(book: Path, tmp_path: Path) -> None:
+    result = query_book(
+        cascade_with_css(book, tmp_path, b"p { color: red; color: var(--missing); }")
+    )
+    assert result.cascade is not None and result.cascade.status == "partial"
+    assert result.cascade.resolved_value is None
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.value == "var(--missing)"
+
+
+def test_cascade_variable_shorthand(book: Path, tmp_path: Path) -> None:
+    request = cascade_with_css(
+        book, tmp_path, b"body { --type: italic 2em serif; } p { font: var(--type); }"
+    )
+    result = query_book(request.model_copy(update={"style_property": "font-size"}))
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.resolved_value == "2em"
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.value == "var(--type)"

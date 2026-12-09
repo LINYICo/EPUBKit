@@ -30,6 +30,7 @@ from epubkit.tools.css_selectors import (
     namespace_bindings,
     selector_branches,
 )
+from epubkit.tools.css_values import VariableResolver, shorthand_value, variable_names
 from epubkit.tools.styles import (
     css,
     inventory_declarations,
@@ -94,6 +95,8 @@ class CascadeScan:
         self.rule_count = 0
         self.match_checks = 0
         self.layers: dict[str, int] = {}
+        self.custom: list[CascadeCandidate] = []
+        self.resolved_value: str | None = None
 
     def issue(self, resource: str, message: str) -> None:
         value = f"{resource}: {message}"
@@ -150,18 +153,26 @@ class CascadeScan:
                 raise EPUBError("RESOURCE_LIMIT", "Cascade declaration limit exceeded")
             if not matches:
                 continue
-            name = row.property.lower()
-            if (
+            custom = row.property.startswith("--")
+            name = row.property if custom else row.property.lower()
+            shorthand = (
                 name == "all"
                 or (name == "font" and self.prop in FONT_PROPERTIES)
                 or (name == "background" and self.prop == "background-color")
+            )
+            if not custom and not shorthand and name != self.prop:
+                continue
+            effective = None
+            if shorthand and not variable_names(
+                css.parse_component_value_list(row.value)
             ):
-                self.issue(row.resource, f"Shorthand {name} can affect {self.prop}")
-                continue
-            if name != self.prop:
-                continue
+                effective = shorthand_value(name, self.prop, row.value)
+                if effective is None:
+                    self.issue(row.resource, f"Shorthand {name} can affect {self.prop}")
+                    continue
+            collection = self.custom if custom else self.candidates
             for depth, specificity in matches:
-                self.candidates.append(
+                collection.append(
                     CascadeCandidate(
                         declaration=row,
                         matched_path=element_path(self.chain[depth].etree_element),
@@ -169,9 +180,10 @@ class CascadeScan:
                         source_order=self.source_order,
                         inheritance_depth=depth,
                         layer=layer,
+                        effective_value=effective,
                     )
                 )
-                if len(self.candidates) > 100_000:
+                if len(self.custom) + len(self.candidates) > 100_000:
                     raise EPUBError(
                         "RESOURCE_LIMIT", "Cascade candidate limit exceeded"
                     )
@@ -423,19 +435,58 @@ class CascadeScan:
         index = self.layers[row.layer]
         return len(self.layers) - index if row.declaration.important else index
 
-    def ranked(self) -> list[CascadeCandidate]:
-        return sorted(
-            self.candidates,
-            key=lambda row: (
-                -row.inheritance_depth,
-                row.declaration.important,
-                row.specificity[0],
-                self.layer_priority(row),
-                row.specificity,
-                row.source_order,
-            ),
-            reverse=True,
+    def priority(self, row: CascadeCandidate) -> tuple[Any, ...]:
+        return (
+            -row.inheritance_depth,
+            row.declaration.important,
+            row.specificity[0],
+            self.layer_priority(row),
+            row.specificity,
+            row.source_order,
         )
+
+    def ranked(self) -> list[CascadeCandidate]:
+        return sorted(self.candidates, key=self.priority, reverse=True)
+
+    def variables_at(self, depth: int) -> VariableResolver:
+        groups: dict[int, dict[str, str]] = {}
+        for row in sorted(self.custom, key=self.priority, reverse=True):
+            values = groups.setdefault(row.inheritance_depth, {})
+            values.setdefault(row.declaration.property, row.declaration.value)
+        inherited: dict[str, list[Any] | None] = {}
+        resolver = VariableResolver({}, inherited)
+        for index in range(len(self.chain) - 1, depth - 1, -1):
+            local = groups.get(index, {})
+            if len(local.keys() | inherited.keys()) > 512:
+                raise EPUBError("RESOURCE_LIMIT", "CSS custom property limit exceeded")
+            if any(
+                value.lower().strip() in {"revert", "revert-layer"}
+                for value in local.values()
+            ):
+                self.issue(self.resource, "Custom property cascade rollback is unresolved")
+            resolver = VariableResolver(local, inherited)
+            inherited = resolver.environment()
+        return resolver
+
+    def candidate_value(self, row: CascadeCandidate) -> str | None:
+        value = row.effective_value or row.declaration.value
+        tokens = css.parse_component_value_list(value)
+        if variable_names(tokens):
+            resolver = self.variables_at(row.inheritance_depth)
+            expanded = resolver.expand(tokens)
+            if expanded is None:
+                self.issue(
+                    row.declaration.resource, "CSS variable substitution is unresolved"
+                )
+                return None
+            value = css.serialize(expanded).strip()
+            if len(value) > 100_000:
+                raise EPUBError("RESOURCE_LIMIT", "CSS expanded value exceeds limit")
+        if row.declaration.property.lower() != self.prop and row.effective_value is None:
+            value = shorthand_value(row.declaration.property.lower(), self.prop, value)
+            if value is None:
+                self.issue(row.declaration.resource, "Resolved shorthand is unsupported")
+        return value
 
     def winner(self, ranked: list[CascadeCandidate]) -> CascadeCandidate | None:
         inherited = self.prop in INHERITED
@@ -451,8 +502,13 @@ class CascadeScan:
                 if not inherited:
                     return None
                 continue
-            value = row.declaration.value.strip().lower()
+            candidate = self.candidate_value(row)
+            if candidate is None:
+                return row
+            self.resolved_value = candidate
+            value = candidate.strip().lower()
             if value == "inherit" or (value == "unset" and inherited):
+                self.resolved_value = None
                 force_inherit = True
                 continue
             if "var(" in value or "env(" in value:
@@ -496,6 +552,7 @@ def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
             winner=winner,
             media_context=request.media_context,
             layer_order=list(scan.layers),
+            resolved_value=scan.resolved_value,
         ),
         cascade_candidates=ranked[request.offset : end],
         next_offset=end if end < len(ranked) else None,

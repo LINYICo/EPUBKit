@@ -551,6 +551,7 @@ class CascadeCandidate(Contract):
     source_order: int
     inheritance_depth: int
     layer: str | None = None
+    effective_value: str | None = None
 
 
 class CascadeInfo(Contract):
@@ -560,6 +561,7 @@ class CascadeInfo(Contract):
     winner: CascadeCandidate | None = None
     media_context: MediaContext | None = None
     layer_order: list[str] = Field(default_factory=list)
+    resolved_value: str | None = None
 
 
 class SelectorMatch(Contract):
