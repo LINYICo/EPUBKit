@@ -94,7 +94,9 @@ class CascadeScan:
         self.total_bytes = 0
         self.rule_count = 0
         self.match_checks = 0
-        self.layers: dict[str, int] = {}
+        self.layers: dict[str, tuple[int, ...]] = {}
+        self.layer_counts: dict[str | None, int] = {}
+        self.anonymous_layers = 0
         self.custom: list[CascadeCandidate] = []
         self.resolved_value: str | None = None
 
@@ -206,24 +208,54 @@ class CascadeScan:
             stack=(*stack, resource),
         )
 
-    def register_layers(self, tokens: list[Any]) -> list[str] | None:
-        names = []
-        for branch in selector_branches(tokens):
-            parts = meaningful(branch)
-            if (
-                len(parts) != 1
-                or parts[0].type != "ident"
-                or parts[0].lower_value
-                in {"initial", "inherit", "unset", "revert", "revert-layer", "default"}
-            ):
-                return None
-            names.append(parts[0].value)
+    def register_layer(self, names: list[str], parent: str | None) -> str:
         for name in names:
-            if name not in self.layers:
-                self.layers[name] = len(self.layers)
+            label = name if parent is None else parent + "." + name
+            if label not in self.layers:
+                count = self.layer_counts.get(parent, 0)
+                order = () if parent is None else self.layers[parent]
+                self.layers[label] = (*order, count)
+                self.layer_counts[parent] = count + 1
                 if len(self.layers) > 10_000:
                     raise EPUBError("RESOURCE_LIMIT", "Cascade layer limit exceeded")
-        return names
+            parent = label
+        assert parent is not None
+        return parent
+
+    def register_layers(
+        self, tokens: list[Any], parent: str | None, *, anonymous: bool
+    ) -> list[str] | None:
+        if not meaningful(tokens):
+            if not anonymous:
+                return None
+            self.anonymous_layers += 1
+            return [
+                self.register_layer([f"<anonymous:{self.anonymous_layers}>"], parent)
+            ]
+        branches = selector_branches(tokens)
+        names: list[list[str]] = []
+        for branch in branches:
+            parts = meaningful(branch)
+            if not parts or len(parts) % 2 == 0:
+                return None
+            path = []
+            for index, token in enumerate(parts):
+                if index % 2:
+                    if token.type != "literal" or token.value != ".":
+                        return None
+                    continue
+                if token.type != "ident" or token.lower_value in {
+                    "initial",
+                    "inherit",
+                    "unset",
+                    "revert",
+                    "revert-layer",
+                    "default",
+                }:
+                    return None
+                path.append(css.serialize([token]))
+            names.append(path)
+        return [self.register_layer(path, parent) for path in names]
 
     def rules(
         self,
@@ -260,16 +292,15 @@ class CascadeScan:
                 if name == "namespace" and not prefix:
                     continue
                 if name == "layer":
-                    if prefix or layer is not None:
-                        self.issue(resource, "Nested cascade layer is unsupported")
-                        continue
                     branches = selector_branches(rule.prelude)
                     if rule.content is not None and len(branches) != 1:
                         self.issue(resource, "Invalid cascade layer block")
                         continue
-                    names = self.register_layers(rule.prelude)
+                    names = self.register_layers(
+                        rule.prelude, layer, anonymous=rule.content is not None
+                    )
                     if names is None:
-                        self.issue(resource, "Anonymous or complex cascade layer")
+                        self.issue(resource, "Unsupported cascade layer name")
                         continue
                     if rule.content is not None:
                         self.rules(
@@ -429,11 +460,11 @@ class CascadeScan:
                 )
                 self.add(rows, [(depth, (1, 0, 0, 0))])
 
-    def layer_priority(self, row: CascadeCandidate) -> int:
-        if row.layer is None:
-            return -1 if row.declaration.important else len(self.layers)
-        index = self.layers[row.layer]
-        return len(self.layers) - index if row.declaration.important else index
+    def layer_priority(self, row: CascadeCandidate) -> tuple[int, ...]:
+        order = () if row.layer is None else self.layers[row.layer]
+        if row.declaration.important:
+            return tuple(-index for index in order) + (-10_001,)
+        return (*order, self.layer_counts.get(row.layer, 0))
 
     def priority(self, row: CascadeCandidate) -> tuple[Any, ...]:
         return (

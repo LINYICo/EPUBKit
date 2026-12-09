@@ -206,23 +206,63 @@ class VariableResolver:
             for name, tokens in self.local.items()
         }
         self.cycles: set[str] = set()
-        self.visited: set[str] = set()
+        self.indices: dict[str, int] = {}
+        self.low: dict[str, int] = {}
+        self.stack: list[str] = []
+        self.active: set[str] = set()
         self.steps = 0
         self.expanded_bytes = 0
         for name in self.graph:
-            self.visit(name, ())
+            if name not in self.indices:
+                self.visit(name, 0)
 
-    def visit(self, name: str, stack: tuple[str, ...]) -> None:
-        if name in stack:
-            self.cycles.update(stack[stack.index(name) :])
-            return
-        if name in self.visited:
-            return
-        if len(stack) >= 32:
+    def visit(self, name: str, depth: int) -> None:
+        if depth >= 32:
             raise EPUBError("RESOURCE_LIMIT", "CSS variable dependency depth exceeded")
-        for target in self.graph[name]:
-            self.visit(target, (*stack, name))
-        self.visited.add(name)
+        index = len(self.indices)
+        self.indices[name] = self.low[name] = index
+        self.stack.append(name)
+        self.active.add(name)
+        for target in sorted(self.graph[name]):
+            if target not in self.indices:
+                self.visit(target, depth + 1)
+                self.low[name] = min(self.low[name], self.low[target])
+            elif target in self.active:
+                self.low[name] = min(self.low[name], self.indices[target])
+        if self.low[name] != index:
+            return
+        component = []
+        while self.stack:
+            member = self.stack.pop()
+            self.active.remove(member)
+            component.append(member)
+            if member == name:
+                break
+        if len(component) > 1 or name in self.graph[name]:
+            self.cycles.update(component)
+
+    def check_expansion(self, tokens: list[Any]) -> None:
+        remaining = 100_000
+        stack = [(iter(tokens), 0)]
+        while stack:
+            iterator, depth = stack[-1]
+            token = next(iterator, None)
+            if token is None:
+                stack.pop()
+                continue
+            remaining -= 1
+            children = token_children(token)
+            if children is None:
+                remaining -= len(css.serialize([token]))
+            else:
+                if depth >= 32:
+                    raise EPUBError(
+                        "RESOURCE_LIMIT", "CSS expanded nesting exceeds limit"
+                    )
+                remaining -= len(getattr(token, "name", "")) + 4
+                stack.append((iter(children[1]), depth + 1))
+            if remaining < 0:
+                raise EPUBError("RESOURCE_LIMIT", "CSS expanded value exceeds limit")
 
     def resolve(self, name: str, depth: int = 0) -> list[Any] | None:
         if depth > 32:
@@ -245,6 +285,7 @@ class VariableResolver:
         else:
             value = self.expand(tokens, depth + 1)
         if value is not None:
+            self.check_expansion(value)
             size = len(css.serialize(value))
             self.expanded_bytes += size
             if size > 100_000 or self.expanded_bytes > 1_000_000:
@@ -284,6 +325,7 @@ class VariableResolver:
                 result.append(token)
             if len(result) > 10_000:
                 raise EPUBError("RESOURCE_LIMIT", "CSS expanded value exceeds limit")
+        self.check_expansion(result)
         return result
 
     def environment(self) -> dict[str, list[Any] | None]:

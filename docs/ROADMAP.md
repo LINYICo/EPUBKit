@@ -151,7 +151,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 12 项受限属性的静态作者样式层叠候选及继承查询。
 - [x] 静态伪类、命名空间及显式媒体环境分析。
 - [x] 顶层命名 Cascade Layers 及普通/important 优先级。
-- [ ] P1：嵌套、匿名及 import layer。
+- [ ] P1：嵌套、点分隔命名及匿名层已提交，待回归；import layer 仍待完善。
 - [ ] P1：受限 font/background/all 简写及自定义变量解析已提交，待回归；其他语法和选择器依赖仍待完善；不开发浏览器排版引擎。
 - [x] 普通非 URI 属性选择器的静态引用覆盖改善；不确定属性仍拒绝。
 - [ ] P1：动态 CSS 及复杂 URL 表达式的安全诊断。

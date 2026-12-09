@@ -684,16 +684,57 @@ def test_cascade_important_inline_over_layer(book: Path, tmp_path: Path) -> None
     assert result.cascade.winner.declaration.value == "blue"
 
 
-def test_cascade_nested_layer_is_partial(book: Path, tmp_path: Path) -> None:
-    result = query_book(
-        cascade_with_css(
-            book,
-            tmp_path,
-            b"p { color: black; } @layer outer { @layer inner { p { color: red; } } }",
-        )
-    )
-    assert result.cascade is not None and result.cascade.status == "partial"
-    assert any("Nested cascade layer" in issue for issue in result.issues)
+@pytest.mark.parametrize(
+    ("sheet", "expected", "layer"),
+    [
+        (
+            (
+                b"@layer outer { @layer inner { #a { color: red; } } "
+                b"p { color: blue; } }"
+            ),
+            "blue",
+            "outer",
+        ),
+        (
+            (
+                b"@layer outer { @layer inner { p { color: red !important; } } "
+                b"#a { color: blue !important; } }"
+            ),
+            "red",
+            "outer.inner",
+        ),
+        (
+            (
+                b"@layer outer.inner, outer.theme;"
+                b"@layer outer.theme { p { color: blue; } }"
+                b"@layer outer.inner { #a { color: red; } }"
+            ),
+            "blue",
+            "outer.theme",
+        ),
+        (
+            b"@layer { #a { color: red; } } @layer { p { color: blue; } }",
+            "blue",
+            "<anonymous:2>",
+        ),
+        (
+            (
+                b"@layer base { @layer theme { #a { color: red; } } }"
+                b"@layer later { p { color: blue; } }"
+            ),
+            "blue",
+            "later",
+        ),
+    ],
+)
+def test_cascade_nested_and_anonymous_layers(
+    book: Path, tmp_path: Path, sheet: bytes, expected: str, layer: str
+) -> None:
+    result = query_book(cascade_with_css(book, tmp_path, sheet))
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.value == expected
+    assert result.cascade.winner.layer == layer
 
 
 @pytest.mark.parametrize(
@@ -866,3 +907,31 @@ def test_cascade_variable_shorthand(book: Path, tmp_path: Path) -> None:
     assert result.cascade.resolved_value == "2em"
     assert result.cascade.winner is not None
     assert result.cascade.winner.declaration.value == "var(--type)"
+
+
+def test_cascade_cycles_include_fallback_dependencies(book: Path, tmp_path: Path) -> None:
+    result = query_book(
+        cascade_with_css(
+            book,
+            tmp_path,
+            b"p { --a: var(--b); --b: var(--a, var(--c)); "
+            b"--c: var(--b, blue); color: var(--c, red); }",
+        )
+    )
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.resolved_value == "red"
+
+
+def test_cascade_variable_layer_precedence(book: Path, tmp_path: Path) -> None:
+    result = query_book(
+        cascade_with_css(
+            book,
+            tmp_path,
+            b"@layer base, theme; "
+            b"@layer base { p { --ink: red !important; } } "
+            b"@layer theme { #a { --ink: blue !important; } } "
+            b"p { color: var(--ink); }",
+        )
+    )
+    assert result.cascade is not None and result.cascade.status == "authored_candidate"
+    assert result.cascade.resolved_value == "red"
