@@ -12,7 +12,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 
 ### 阶段 1：收缩 CSS 与字体分析（P0，当前开发）
 
-- [ ] 删除 CSS 自定义变量递归计算、循环求解和继承环境；保留原始声明、变量依赖、查询定位及 partial 诊断。本次实现提交待 CI 验收。
+- [x] 删除 CSS 自定义变量递归计算、循环求解和继承环境；保留原始声明、变量依赖、查询定位及 partial 诊断。a620238 的 macOS Checks 和 Linux Cloud verification 已通过；真实书籍基准待完成。
 - [ ] 已移除层叠层优先级模拟和设备特征求值；保留原始条件、层名及匹配事实，未知优先级候选不参与简单基线选择。本次提交待 CI 验收。
 - [ ] 精简复杂 shorthand 解释，仅保留能够证明服务实际 EPUB 编辑的有限解析；其他语法报告原始声明和限制。
 - [ ] 已解除 font_usage 对获胜声明计算的依赖，汇集节点及祖先的字体族候选、@font-face、资源、Unicode 范围及 cmap 覆盖事实。本次提交待 CI 验收。
@@ -187,7 +187,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [ ] 简单 screen/print 媒体类型筛选；复杂条件保留候选和限制，不计算设备特征，待 CI。
 - [ ] 层名、嵌套及导入层原始上下文查询；不再模拟优先级，待 CI。
 - [x] 受限字面 font/background/all 简写解析（保留现有回归基线）。
-- [ ] 自定义变量改为原始声明及直接依赖查询；删除递归求值，本次提交待 CI 验收。
+- [x] 自定义变量改为原始声明及直接依赖查询；删除递归求值，a620238 的 macOS 和 Linux 回归已通过。
 - [x] 选择器静态依赖与未匹配规则查询、Embedded CSS 独立规则/声明 CRUD。
 - [x] 显式跨文档 Head 样式复制及 URI 重定位。
 - [ ] P0：真实章节移动中的样式依赖迁移与安全拒绝验收。
@@ -268,6 +268,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- a620238（CSS 变量精简后）：[macOS Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48288050520) 与 [Linux Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48288050533) 成功；[Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48288050460) 尚未完成。
 
 - d6eaa18（字体精简后）：[Checks](https://github.com/LINYICo/EPUBKit/actions/runs/48283703061)、[Cloud verification](https://github.com/LINYICo/EPUBKit/actions/runs/48283703118)、[Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48283703206) 均成功。本次 CSS 变量精简需单独回归，不能继承前一提交的验收结论。
 

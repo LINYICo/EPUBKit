@@ -789,7 +789,9 @@ def test_cascade_media_features_and_pseudo_elements(
     assert result.cascade is not None and result.cascade.status == status
     assert result.cascade.winner is not None
     assert result.cascade.winner.declaration.value == "black"
-    assert any(row.precedence_unknown for row in result.cascade_candidates) == conditional
+    assert (
+        any(row.precedence_unknown for row in result.cascade_candidates) == conditional
+    )
 
 
 def test_cascade_conditional_import(book: Path, tmp_path: Path) -> None:

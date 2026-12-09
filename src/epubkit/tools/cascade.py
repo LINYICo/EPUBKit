@@ -314,7 +314,9 @@ class CascadeScan:
                     unknown = precedence_unknown
                     if rest and (
                         (rest[0].type == "ident" and rest[0].lower_value == "layer")
-                        or (rest[0].type == "function" and rest[0].lower_name == "layer")
+                        or (
+                            rest[0].type == "function" and rest[0].lower_name == "layer"
+                        )
                     ):
                         token = rest.pop(0)
                         part = (
@@ -441,7 +443,10 @@ class CascadeScan:
                     continue
                 if target := self.local_sheet(self.resource, node.get("href", "")):
                     self.external(
-                        target, (), conditions=conditions, precedence_unknown=active is None
+                        target,
+                        (),
+                        conditions=conditions,
+                        precedence_unknown=active is None,
                     )
             else:
                 self.rules(

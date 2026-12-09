@@ -16,9 +16,11 @@ def media_matches(tokens: list[Any], context: MediaContext | None) -> bool | Non
         name = parts[0].lower_value
         if name == "all":
             return True
-        if name not in {"screen", "print", "handheld", "speech"}:
-            unknown = True
-        elif context is None or context.media_type is None:
+        if (
+            name not in {"screen", "print", "handheld", "speech"}
+            or context is None
+            or context.media_type is None
+        ):
             unknown = True
         elif name == context.media_type:
             return True
