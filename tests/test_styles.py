@@ -1158,6 +1158,11 @@ def style_copy_fixture(book: Path, tmp_path: Path, fragment: bool = False) -> Pa
             b'<item id="second" href="parts/second.xhtml" media-type="application/xhtml+xml"/>'
             b"</manifest>",
         )
+        opf = opf.replace(b"</spine>", b'<itemref idref="second"/></spine>')
+        nav = archive.read("OPS/nav.xhtml").replace(
+            b"</ol>",
+            b'<li><a href="parts/second.xhtml">Second</a></li></ol>',
+        )
         sheet = (
             b"<style>p { background: url(#a); }</style>"
             if fragment
@@ -1170,7 +1175,7 @@ def style_copy_fixture(book: Path, tmp_path: Path, fragment: bool = False) -> Pa
         write_candidate(
             archive,
             source,
-            {"OPS/book.opf": opf, CHAPTER: first},
+            {"OPS/book.opf": opf, CHAPTER: first, "OPS/nav.xhtml": nav},
             additions={destination: second},
         )
     return source

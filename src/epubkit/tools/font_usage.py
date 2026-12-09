@@ -95,9 +95,7 @@ class FontUsageScan(CascadeScan):
             css.parse_component_value_list(descriptors.get("src", ""))
         ):
             tokens = meaningful(branch)
-            href = (
-                css_uri(tokens[0]) if tokens and tokens[0].type != "string" else None
-            )
+            href = css_uri(tokens[0]) if tokens and tokens[0].type != "string" else None
             if href is None:
                 problems.append("Local or unsupported font source")
                 continue
@@ -111,6 +109,9 @@ class FontUsageScan(CascadeScan):
                 continue
             if target not in self.font_paths:
                 problems.append("Source is not a declared font")
+                continue
+            if target not in self.package.archive.NameToInfo:
+                problems.append("Declared font source is missing")
                 continue
             targets.append(target)
             if len(tokens) > 1:
@@ -197,9 +198,10 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
         result.issues.extend(font.issues[: 100 - len(result.issues)])
     matched_names = {face.family.casefold() for face in faces}
     unresolved = any(
-        generic or name.casefold() not in matched_names
-        for name, generic in families
+        generic or name.casefold() not in matched_names for name, generic in families
     )
+    if unresolved and len(result.issues) < 100:
+        result.issues.append("Generic or non-embedded family fallback requires review")
     result.font_usage = FontUsageInfo(
         families=[name for name, _ in families],
         sample_source="provided" if request.characters is not None else "direct_text",

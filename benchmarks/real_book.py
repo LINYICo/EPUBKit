@@ -173,6 +173,50 @@ def profile(book: Path) -> dict[str, object]:
             metrics["style_dependencies"] = {"skipped": "No declared external CSS"}
     except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
         metrics["style_dependencies"] = failure(exc)
+    try:
+        documents = query_book(
+            QueryRequest(source=str(book), repairable=True, limit=1)
+        ).documents
+        if documents:
+            start = perf_counter()
+            usage = query_book(
+                QueryRequest(
+                    source=str(book),
+                    repairable=True,
+                    kind="font_usage",
+                    resource=documents[0].resource,
+                    path=[2],
+                    characters="ABC猫é",
+                    media_context=MediaContext(
+                        media_type="screen",
+                        width_px=800,
+                        height_px=1200,
+                        color_scheme="light",
+                    ),
+                )
+            )
+            metrics["font_usage"] = {
+                "ok": True,
+                "seconds": perf_counter() - start,
+                "resource": documents[0].resource,
+                "status": usage.font_usage.status if usage.font_usage else None,
+                "families": usage.font_usage.families if usage.font_usage else [],
+                "face_count": (
+                    usage.font_usage.matching_faces if usage.font_usage else 0
+                ),
+                "fonts": [
+                    {
+                        "resource": font.resource,
+                        "covered_characters": font.covered_characters,
+                        "missing_characters": font.missing_characters,
+                    }
+                    for font in usage.fonts
+                ],
+                "coverage_issues": len(usage.issues),
+                "issue_examples": usage.issues[:5],
+            }
+    except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
+        metrics["font_usage"] = failure(exc)
     if not inspection.protected and (
         inspection.version == "2.0" or inspection.container_issue is not None
     ):
