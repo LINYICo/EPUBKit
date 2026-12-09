@@ -4,7 +4,13 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 
-from epubkit.book.archive import MIMETYPE, check_archive, member_digest, path_digest
+from epubkit.book.archive import (
+    MIMETYPE,
+    check_archive,
+    member_digest,
+    path_digest,
+    write_candidate,
+)
 from epubkit.book.package import etree
 from epubkit.engine import inspect_book, query_book
 from epubkit.models import (
@@ -369,13 +375,36 @@ def test_legacy_creation_date(tmp_path: Path, event: str) -> None:
         assert b"opf:event" not in archive.read("OPS/book.opf")
 
 
+@pytest.mark.parametrize("auxiliary", [False, True])
 @pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
-def test_dual_navigation_chapter_split_merge(tmp_path: Path) -> None:
+def test_dual_navigation_chapter_split_merge(tmp_path: Path, auxiliary: bool) -> None:
     source, modern = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(source)
     original = path_digest(source)
     assert execute(upgrade_request(source, modern)).validated
     chapter, destination = "OPS/chapter.xhtml", "OPS/parts/new.xhtml"
+    if auxiliary:
+        expanded = tmp_path / "auxiliary.epub"
+        with ZipFile(modern) as archive:
+            ncx = archive.read("OPS/toc.ncx").replace(
+                b"</ncx>",
+                b'<pageList><navLabel><text>Pages</text></navLabel>'
+                b'<pageTarget id="page-1" type="normal" value="1" playOrder="2">'
+                b'<navLabel><text>1</text></navLabel>'
+                b'<content src="chapter.xhtml#section"/></pageTarget></pageList>'
+                b'<navList id="extras"><navLabel><text>Extras</text></navLabel>'
+                b'<navTarget id="extra-1" playOrder="2">'
+                b'<navLabel><text>Extra</text></navLabel>'
+                b'<content src="chapter.xhtml#section"/></navTarget></navList></ncx>',
+            ).replace(
+                b'name="dtb:totalPageCount" content="0"',
+                b'name="dtb:totalPageCount" content="1"',
+            ).replace(
+                b'name="dtb:maxPageNumber" content="0"',
+                b'name="dtb:maxPageNumber" content="1"',
+            )
+            write_candidate(archive, expanded, {"OPS/toc.ncx": ncx})
+        modern = expanded
     split = tmp_path / "split.epub"
     with ZipFile(modern) as archive:
         digest = member_digest(archive, chapter)
@@ -407,6 +436,16 @@ def test_dual_navigation_chapter_split_merge(tmp_path: Path) -> None:
     with ZipFile(split) as archive:
         first_sha = member_digest(archive, chapter)
         following_sha = member_digest(archive, destination)
+        if auxiliary:
+            root = etree.fromstring(archive.read("OPS/toc.ncx"))
+            targets = root.xpath("//*[@id='section' or @id='page-1' or @id='extra-1']")
+            assert len(targets) == 3
+            assert {node.get("playOrder") for node in targets} == {"3"}
+            assert all(
+                node.xpath("./*[local-name()='content']/@src")
+                == ["parts/new.xhtml#section"]
+                for node in targets
+            )
     merged = tmp_path / "merged.epub"
     assert execute(
         EditRequest(
@@ -430,4 +469,13 @@ def test_dual_navigation_chapter_split_merge(tmp_path: Path) -> None:
         assert destination not in archive.namelist()
         assert b"chapter.xhtml#section" in archive.read("OPS/toc.ncx")
         assert b"chapter.xhtml#section" in archive.read("OPS/epubkit-nav.xhtml")
+        if auxiliary:
+            root = etree.fromstring(archive.read("OPS/toc.ncx"))
+            targets = root.xpath("//*[@id='section' or @id='page-1' or @id='extra-1']")
+            assert {node.get("playOrder") for node in targets} == {"2"}
+            assert all(
+                node.xpath("./*[local-name()='content']/@src")
+                == ["chapter.xhtml#section"]
+                for node in targets
+            )
     assert path_digest(source) == original

@@ -15,11 +15,24 @@ from epubkit.validation import validate
 
 
 def failure(exc: Exception) -> dict[str, object]:
-    return {
+    result: dict[str, object] = {
         "ok": False,
         "code": exc.code if isinstance(exc, EPUBError) else type(exc).__name__,
         "message": str(exc)[:500],
     }
+    if isinstance(exc, EPUBError) and exc.details:
+        payload = exc.details.get("report")
+        messages = payload.get("messages", []) if isinstance(payload, dict) else []
+        errors = [
+            message
+            for message in messages
+            if isinstance(message, dict)
+            and str(message.get("severity", "")).lower() in {"error", "fatal"}
+        ]
+        if errors:
+            result["error_count"] = len(errors)
+            result["error_examples"] = errors[:10]
+    return result
 
 
 def profile(book: Path) -> dict[str, object]:

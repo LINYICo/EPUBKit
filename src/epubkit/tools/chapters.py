@@ -172,11 +172,6 @@ def linked_ncx(package: Package, order: list[str]) -> tuple[str | None, Any, lis
         return None, None, []
     tree = read_navigation(ContentEdits(package), resource, "ncx")
     root = tree.getroot()
-    if root.findall(NCX + "pageList") or root.findall(NCX + "navList"):
-        raise EPUBError(
-            "UNSUPPORTED_NAVIGATION",
-            "NCX page and custom lists require explicit editing",
-        )
     resources = [entry.resource for entry in package.reading_order()]
     primary = []
     targets = []
@@ -195,7 +190,11 @@ def linked_ncx(package: Package, order: list[str]) -> tuple[str | None, Any, lis
         raise EPUBError(
             "UNSUPPORTED_NAVIGATION", "NCX primary entries must match Spine order"
         )
-    points = list(root.iter(NCX + "navPoint"))
+    points = ncx_targets(tree)
+    for point in points:
+        contents = point.findall(NCX + "content")
+        if len(contents) != 1 or not contents[0].get("src"):
+            raise EPUBError("UNSUPPORTED_NAVIGATION", "Ambiguous NCX target")
     if any(point.get("playOrder") is not None for point in points) and any(
         not (point.get("playOrder") or "").isdigit() or int(point.get("playOrder")) < 1
         for point in points
@@ -204,26 +203,70 @@ def linked_ncx(package: Package, order: list[str]) -> tuple[str | None, Any, lis
     return resource, tree, primary
 
 
-def sync_ncx_order(tree: Any, resource: str) -> None:
+def ncx_targets(tree: Any) -> list[Any]:
+    tags = {NCX + name for name in ("navPoint", "pageTarget", "navTarget")}
+    return [node for node in tree.getroot().iter() if node.tag in tags]
+
+
+def sync_ncx_order(
+    tree: Any,
+    resource: str,
+    package: Package,
+    chapters: dict[str, Any],
+) -> None:
     root = tree.getroot()
-    points = list(root.iter(NCX + "navPoint"))
+    points = ncx_targets(tree)
     if any(point.get("playOrder") is not None for point in points):
-        orders: dict[tuple[str, str], int] = {}
-        previous = 0
+        items = package.manifest_items()
+        order = {
+            resolve_resource(package.path, items[node.get("idref")].get("href")): index
+            for index, node in enumerate(package.spine_node().findall(OPF + "itemref"))
+        }
+        positions: dict[str, dict[str, int]] = {}
+        targets = []
         for point in points:
             href = point.find(NCX + "content").get("src")
             parsed = urlsplit(href)
-            key = (resolve_resource(resource, parsed.path), unquote(parsed.fragment))
-            rank = orders.setdefault(key, len(orders) + 1)
-            if rank < previous:
-                raise EPUBError(
-                    "UNSUPPORTED_NAVIGATION", "Nonconsecutive duplicate NCX targets"
-                )
-            point.set("playOrder", str(rank))
-            previous = rank
+            if parsed.scheme or parsed.netloc or parsed.query or not parsed.path:
+                raise EPUBError("UNSUPPORTED_NAVIGATION", "Unsupported NCX target URI")
+            target = resolve_resource(resource, parsed.path)
+            if target not in order:
+                raise EPUBError("UNSUPPORTED_NAVIGATION", "NCX target is outside Spine")
+            fragment = unquote(parsed.fragment, errors="strict")
+            position = -1
+            if fragment:
+                if target not in positions:
+                    document = chapters.get(target)
+                    if document is None:
+                        document = read_document(package, target)
+                    anchors: dict[str, int] = {}
+                    for index, node in enumerate(document.getroot().iter()):
+                        if not isinstance(node.tag, str):
+                            continue
+                        for attribute in (
+                            "id",
+                            "{http://www.w3.org/XML/1998/namespace}id",
+                        ):
+                            value = node.get(attribute)
+                            if value is not None:
+                                if value in anchors:
+                                    raise EPUBError(
+                                        "DUPLICATE_ID", "Ambiguous NCX anchor"
+                                    )
+                                anchors[value] = index
+                    positions[target] = anchors
+                if fragment not in positions[target]:
+                    raise EPUBError(
+                        "UNSUPPORTED_NAVIGATION", "Unresolved NCX fragment"
+                    )
+                position = positions[target][fragment]
+            targets.append((order[target], position))
+        ranks = {key: index + 1 for index, key in enumerate(sorted(set(targets)))}
+        for point, key in zip(points, targets, strict=True):
+            point.set("playOrder", str(ranks[key]))
     depths = [
         sum(1 for ancestor in point.iterancestors(NCX + "navPoint")) + 1
-        for point in points
+        for point in root.iter(NCX + "navPoint")
     ]
     metadata = root.xpath(
         "./ncx:head/ncx:meta[@name='dtb:depth']", namespaces={"ncx": NCX[1:-1]}
@@ -257,7 +300,6 @@ def split_ncx(tree: Any, resource: str, primary: Any, operation: ChapterSplit) -
         point.append(child)
     parent = primary.getparent()
     parent.insert(parent.index(primary) + 1, point)
-    sync_ncx_order(tree, resource)
 
 
 def add_chapter(
@@ -740,6 +782,12 @@ def split_chapter(
         ordered.insert(index + 1, item)
     if ncx_resource is not None:
         split_ncx(ncx_tree, ncx_resource, ncx_primary[index], operation)
+        sync_ncx_order(
+            ncx_tree,
+            ncx_resource,
+            package,
+            {operation.resource: tree, operation.destination: second},
+        )
         overlay[ncx_resource] = xml_bytes(ncx_tree)
     overlay[operation.resource] = xml_bytes(tree)
     overlay[nav_resource] = xml_bytes(nav_tree)
@@ -874,7 +922,7 @@ def merge_chapters(
         ordered.remove(ordered[following_index])
     package.dirty = True
     if ncx_resource is not None:
-        sync_ncx_order(ncx_tree, ncx_resource)
+        sync_ncx_order(ncx_tree, ncx_resource, package, {operation.resource: first})
         overlay[ncx_resource] = xml_bytes(ncx_tree)
     overlay[operation.resource] = xml_bytes(first)
     overlay[nav_resource] = xml_bytes(nav_tree)

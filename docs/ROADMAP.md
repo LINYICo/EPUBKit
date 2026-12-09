@@ -134,7 +134,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [ ] P1：复杂目录结构同步专项验收。
 - [x] 显式带链接章节分合、同目录及跨目录路径重定位、区间内 IDREF 保留。
 - [x] 嵌套 NAV 与受限 NAV/NCX 双目录分合同步、锚点迁移、NCX playOrder 和深度更新。
-- [ ] P0：复杂章节分合、锚点迁移、章节路径迁移；复杂 NCX pageList/navList、目录歧义及更广泛章节结构仍待完善。
+- [ ] P0：复杂章节分合、锚点迁移、章节路径迁移；NCX pageList/navList 同步已提交待回归；目录歧义及更广泛章节结构仍待完善。
 - [ ] P1：固定版式及多层级章节结构的可靠编辑。
 
 ### CSS 与排版管理
