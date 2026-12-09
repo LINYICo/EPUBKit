@@ -13,7 +13,7 @@ An agent-first EPUB processing toolkit for macOS. The Agent decides what to chan
 | CSS | Static selector matching, external UTF-8 top-level qualified rule and declaration CRUD |
 | Fonts | Single-face inspection, guarded IDPF font obfuscation handling, Unicode coverage, conservative TrueType subsetting, same-format replacement, EPUB 3 embedding and supported wrapper conversion |
 | Resources | Bounded byte reads, image/CSS asset CRUD, guarded declared resource relocation and unused raster candidates |
-| Creation | Reflowable EPUB 3 from UTF-8 TXT, static HTML/XHTML, explicit images and CSS, optional cover |
+| Creation | Reflowable or explicit fixed-layout EPUB 3.3 from TXT, text-block JSON, static HTML/XHTML; explicit images, CSS, cover and NAV depth |
 | Transactions | Ordered staged edits across structural/resource operations, prepare/commit/abort |
 
 ## Install
@@ -35,7 +35,7 @@ The engine preserves original inputs, checks the requested preconditions, and va
 
 ## Limits
 
-Complex navigation surgery, general anchor migration, nested/inline CSS CRUD, computed styles, arbitrary resource types, fixed-layout creation, signed/encrypted book editing, and complete font-format/variable-font support are outside the current supported scope. Static reference checks can refuse otherwise valid complex books. EPUBCheck does not guarantee reader rendering. See the [tool reference](references/tools.md) for precise restrictions.
+Complex navigation surgery, general anchor migration, nested/inline CSS CRUD, computed styles, arbitrary resource types, advanced mixed fixed-layout creation, signed/encrypted book editing, and complete font-format/variable-font support are outside the current supported scope. Static reference checks can refuse otherwise valid complex books. EPUBCheck does not guarantee reader rendering. See the [tool reference](references/tools.md) for precise restrictions.
 
 ## Development and validation
 

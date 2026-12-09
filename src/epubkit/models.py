@@ -194,7 +194,7 @@ class ChapterAdd(Contract):
     language: Annotated[str, Field(min_length=1, max_length=128)]
     source: str
     sha256: SHA256
-    format: Literal["txt", "html", "xhtml"]
+    format: Literal["txt", "html", "xhtml", "json"]
     expected_order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
     position: Annotated[int, Field(ge=0)]
 
@@ -536,11 +536,27 @@ class EditRequest(Contract):
     repair_mimetype: bool = True
 
 
+class Viewport(Contract):
+    width: Annotated[int, Field(ge=1, le=32768)]
+    height: Annotated[int, Field(ge=1, le=32768)]
+
+
+class TextBlock(Contract):
+    tag: Literal["p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote"]
+    text: Annotated[str, Field(max_length=100_000)]
+
+
+class ChapterJSON(Contract):
+    blocks: Annotated[list[TextBlock], Field(min_length=1, max_length=100_000)]
+
+
 class CreateChapter(Contract):
     title: Annotated[str, Field(min_length=1, max_length=1000)]
     source: str
     sha256: SHA256
-    format: Literal["txt", "xhtml", "html"]
+    format: Literal["txt", "xhtml", "html", "json"]
+    nav_depth: Annotated[int, Field(ge=0, le=32)] = 0
+    viewport: Viewport | None = None
     filename: (
         Annotated[
             str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.xhtml$", max_length=128)
@@ -573,10 +589,12 @@ class CreateCover(Contract):
     filename: str
     title: Annotated[str, Field(min_length=1, max_length=1000)]
     alt: Annotated[str, Field(max_length=1000)]
+    viewport: Viewport | None = None
 
 
 class CreateRequest(Contract):
     operation: Literal["publication.create"]
+    layout: Literal["reflowable", "pre-paginated"] = "reflowable"
     output: str
     title: Annotated[str, Field(min_length=1, max_length=1000)]
     language: Annotated[str, Field(min_length=1, max_length=128)]

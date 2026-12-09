@@ -20,6 +20,7 @@ from epubkit.models import (
     CreateStylesheet,
     EPUBError,
     QueryRequest,
+    Viewport,
 )
 from epubkit.tools.publication import create
 
@@ -355,5 +356,57 @@ def test_stylesheet_external_import(tmp_path: Path) -> None:
         update={"sha256": path_digest(source)}
     )
     with pytest.raises(EPUBError, match="unresolved references"):
+        create(request)
+    assert not Path(request.output).exists()
+
+
+def exercise_fixed_json(tmp_path: Path) -> None:
+    request = plan(tmp_path)
+    request.layout = "pre-paginated"
+    content = tmp_path / "blocks.json"
+    content.write_text(json.dumps({"blocks": [
+        {"tag": "h1", "text": "Chapter"},
+        {"tag": "p", "text": "猫 & dog"},
+    ]}, ensure_ascii=False), encoding="utf-8")
+    request.chapters[0] = CreateChapter(
+        title="First", source=str(content), sha256=path_digest(content), format="json",
+        filename="first.xhtml", viewport=Viewport(width=800, height=1200),
+    )
+    request.chapters[1].viewport = Viewport(width=900, height=1200)
+    request.chapters[1].nav_depth = 1
+    result = create(request)
+    assert result.validated and result.published
+    output = Path(request.output)
+    entries = query_book(QueryRequest(source=str(output), kind="navigation")).navigation
+    assert [(row.label, row.depth) for row in entries] == [("First", 0), ("Second", 1)]
+    with ZipFile(output) as archive:
+        assert b'rendition:layout">pre-paginated' in archive.read("EPUB/book.opf")
+        assert b'width=800, height=1200' in archive.read("EPUB/text/first.xhtml")
+        assert "猫 &amp; dog" in archive.read("EPUB/text/first.xhtml").decode()
+        assert b'width=900, height=1200' in archive.read("EPUB/text/chapter-0002.xhtml")
+
+
+def test_fixed_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    exercise_fixed_json(tmp_path)
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_fixed_json_with_epubcheck(tmp_path: Path) -> None:
+    exercise_fixed_json(tmp_path)
+
+
+def test_invalid_fixed_layout(tmp_path: Path) -> None:
+    request = plan(tmp_path)
+    request.layout = "pre-paginated"
+    with pytest.raises(EPUBError, match="explicit viewports"):
+        create(request)
+    assert not Path(request.output).exists()
+
+
+def test_invalid_navigation_depth(tmp_path: Path) -> None:
+    request = plan(tmp_path)
+    request.chapters[1].nav_depth = 2
+    with pytest.raises(EPUBError, match="depth"):
         create(request)
     assert not Path(request.output).exists()

@@ -15,11 +15,13 @@ from epubkit.book.archive import (
 )
 from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml
 from epubkit.models import (
+    ChapterJSON,
     Change,
     CreateChapter,
     CreateRequest,
     EditResult,
     EPUBError,
+    Viewport,
 )
 from epubkit.tools.content import XHTML
 from epubkit.tools.images import MAX_IMAGE_BYTES, verify_image
@@ -206,6 +208,17 @@ def import_html(data: bytes, title: str, language: str) -> bytes:
 
 
 def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
+    if chapter.format == "json":
+        from pydantic import ValidationError
+
+        try:
+            content = ChapterJSON.model_validate_json(data)
+        except ValidationError as exc:
+            raise EPUBError("INVALID_JSON_CONTENT", "Expected explicit text blocks") from exc
+        root, body = document(chapter.title, language)
+        for block in content.blocks:
+            element(body, XHTML + block.tag, block.text)
+        return xml_bytes(root)
     if chapter.format == "txt":
         try:
             text = data.decode("utf-8-sig")
@@ -231,6 +244,33 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
     return data
 
 
+def add_viewport(data: bytes, viewport: Viewport) -> bytes:
+    tree = parse_xml(data, xhtml=True)
+    heads = tree.getroot().findall(XHTML + "head")
+    if len(heads) != 1:
+        raise EPUBError("INVALID_XHTML", "Fixed-layout XHTML requires one head")
+    head = heads[0]
+    existing = [
+        node for node in head.findall(XHTML + "meta")
+        if node.get("name", "").strip().lower() == "viewport"
+    ]
+    width, height = str(viewport.width), str(viewport.height)
+    content = f"width={width}, height={height}"
+    if existing:
+        parts = [
+            tuple(part.strip() for part in item.split("=", 1))
+            for item in existing[0].get("content", "").split(",")
+        ]
+        if (
+            len(existing) != 1
+            or sorted(parts) != [("height", height), ("width", width)]
+        ):
+            raise EPUBError("INVALID_VIEWPORT", "Existing viewport differs from explicit dimensions")
+        return data
+    element(head, XHTML + "meta", name="viewport", content=content)
+    return xml_bytes(tree)
+
+
 def build_publication(
     request: CreateRequest, candidate: Path
 ) -> list[tuple[Path, str]]:
@@ -240,6 +280,19 @@ def build_publication(
         raise EPUBError("INVALID_METADATA", "Identifier must not be blank")
     if any(not creator.strip() for creator in request.creators):
         raise EPUBError("INVALID_METADATA", "Creator must not be blank")
+    fixed = request.layout == "pre-paginated"
+    viewports = [chapter.viewport for chapter in request.chapters]
+    if request.cover is not None:
+        viewports.append(request.cover.viewport)
+    if any((viewport is not None) != fixed for viewport in viewports):
+        raise EPUBError(
+            "INVALID_VIEWPORT", "Fixed-layout pages require explicit viewports; reflowable pages do not"
+        )
+    previous_depth = -1
+    for chapter in request.chapters:
+        if chapter.nav_depth > previous_depth + 1:
+            raise EPUBError("INVALID_NAVIGATION", "Navigation depth must increase by at most one")
+        previous_depth = chapter.nav_depth
     container = etree.Element(OCF + "container", nsmap={None: OCF[1:-1]}, version="1.0")
     roots = element(container, OCF + "rootfiles")
     element(
@@ -276,6 +329,8 @@ def build_publication(
         datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         property="dcterms:modified",
     )
+    if fixed:
+        element(metadata, OPF + "meta", "pre-paginated", property="rendition:layout")
     manifest = element(root, OPF + "manifest")
     element(
         manifest,
@@ -364,7 +419,10 @@ def build_publication(
         element(
             cover_body, XHTML + "img", src="images/" + cover.filename, alt=cover.alt
         )
-        resources["EPUB/cover.xhtml"] = xml_bytes(cover_root)
+        cover_data = xml_bytes(cover_root)
+        if cover.viewport is not None:
+            cover_data = add_viewport(cover_data, cover.viewport)
+        resources["EPUB/cover.xhtml"] = cover_data
         element(
             manifest,
             OPF + "item",
@@ -375,6 +433,8 @@ def build_publication(
         element(spine, OPF + "itemref", idref="cover-page")
         item = element(ordered, XHTML + "li")
         element(item, XHTML + "a", cover.title, href="cover.xhtml")
+    nav_lists = [ordered]
+    previous_items: list[Any] = []
     for index, chapter in enumerate(request.chapters, 1):
         if not chapter.title.strip():
             raise EPUBError("INVALID_METADATA", "Chapter title must not be blank")
@@ -386,6 +446,8 @@ def build_publication(
             chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter"
         )
         imported = import_chapter(chapter, data, request.language)
+        if chapter.viewport is not None:
+            imported = add_viewport(imported, chapter.viewport)
         total += len(data) + len(imported)
         if total > MAX_IMPORT_BYTES:
             raise EPUBError("RESOURCE_LIMIT", "Publication import exceeds byte limit")
@@ -401,8 +463,15 @@ def build_publication(
             **{"media-type": "application/xhtml+xml"},
         )
         element(spine, OPF + "itemref", idref=identifier)
-        item = element(ordered, XHTML + "li")
+        depth = chapter.nav_depth
+        if depth == len(nav_lists):
+            nav_lists.append(element(previous_items[-1], XHTML + "ol"))
+        else:
+            nav_lists = nav_lists[: depth + 1]
+        previous_items = previous_items[:depth]
+        item = element(nav_lists[depth], XHTML + "li")
         element(item, XHTML + "a", chapter.title, href=href)
+        previous_items.append(item)
     resources["META-INF/container.xml"] = xml_bytes(container)
     resources[PACKAGE_PATH] = xml_bytes(root)
     resources["EPUB/nav.xhtml"] = xml_bytes(nav_root)

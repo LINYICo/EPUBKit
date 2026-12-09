@@ -42,3 +42,5 @@ Use resource.rename for supported declared resources with exact current digest a
 For nested CSS, inspect rule_parent and use matching parent_path with the full stylesheet snapshot. Inline style uses content.attribute and exact previous value. Node transfers require source and parent digests; use explicit new markup for copies with IDs. Cover declaration uses cover.set after adding the chosen image; update cover-page links or structure explicitly as needed.
 
 Use font.deobfuscate only when the user's font license permits unobfuscated embedding. Query stored font hashes and encryption_sha256, bind the complete font set, and place the operation first. Unknown protection or a signature is a blocker. Do not infer permission from fsType alone.
+
+CreateRequest layout=pre-paginated requires explicit width/height viewport for every chapter and optional cover page. Do not infer dimensions or apply automatic typography. Chapter nav_depth expresses explicit nesting in spine order. JSON chapter input contains blocks with tag and text; use XHTML for rich markup.

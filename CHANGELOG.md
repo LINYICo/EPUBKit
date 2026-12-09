@@ -59,3 +59,5 @@ No release tag has been created. Known limitations are documented in references/
 - Added nested CSS rule and declaration editing, inline attribute editing, same-document node moves/copies and cover declaration management; new regression tests pending complete acceptance.
 
 - Added explicit IDPF font obfuscation inspection and license-bound removal; unknown encryption and signed books remain unsupported. New integration cases pending acceptance.
+
+- Added structured JSON text-block import, explicit NAV nesting and all-fixed-layout XHTML creation with per-page viewport metadata. New integration cases pending acceptance.
