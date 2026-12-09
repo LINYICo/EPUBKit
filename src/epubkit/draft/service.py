@@ -12,7 +12,6 @@ from epubkit.draft.contracts import (
     DraftCreate,
     DraftEdit,
     DraftMetadataSet,
-    DraftPublish,
     DraftQuery,
     DraftRecover,
     DraftReorder,

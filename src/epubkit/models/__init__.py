@@ -95,6 +95,7 @@ from epubkit.models.results import (
 )
 
 __all__ = [
+    "SHA256",
     "AnchorRename",
     "AssetEdit",
     "AttributeEdit",
@@ -170,7 +171,6 @@ __all__ = [
     "RuleEdit",
     "RuleInfo",
     "RulePath",
-    "SHA256",
     "SelectorMatch",
     "SpineEntry",
     "SpineReorder",

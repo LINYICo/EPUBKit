@@ -26,7 +26,6 @@ from epubkit.models import (
 from epubkit.publication.atomic import output_path, sync_directory
 from epubkit.tools.publication import IMAGE_TYPES
 
-
 APPLICATION_ID = 0x45504B54
 SCHEMA_VERSION = 1
 MAX_DRAFT_BYTES = 64 * 1024**2
