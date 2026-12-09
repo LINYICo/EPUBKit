@@ -83,16 +83,28 @@ def read_request(path: Path) -> bytes:
 
 @app.command()
 def query(request: Path) -> None:
+    from pydantic import TypeAdapter
+
+    from epubkit.draft import DraftQuery, query_draft
     from epubkit.engine import query_book
     from epubkit.models import QueryRequest
 
-    run(lambda: query_book(QueryRequest.model_validate_json(read_request(request))))
+    def dispatch() -> object:
+        submitted = TypeAdapter(QueryRequest | DraftQuery).validate_json(
+            read_request(request)
+        )
+        if isinstance(submitted, DraftQuery):
+            return query_draft(submitted)
+        return query_book(submitted)
+
+    run(dispatch)
 
 
 @app.command()
 def execute(request: Path) -> None:
     from pydantic import TypeAdapter
 
+    from epubkit.draft import DraftCreate, DraftEdit, DraftPublish, execute_draft
     from epubkit.models import (
         CreateRequest,
         EditRequest,
@@ -111,7 +123,12 @@ def execute(request: Path) -> None:
             | PreviewPrepare
             | PreviewAction
             | PreviewRecover
+            | DraftCreate
+            | DraftEdit
+            | DraftPublish
         ).validate_json(read_request(request))
+        if isinstance(submitted, (DraftCreate, DraftEdit, DraftPublish)):
+            return execute_draft(submitted)
         if isinstance(submitted, ExportRequest):
             from epubkit.tools.export import export
 

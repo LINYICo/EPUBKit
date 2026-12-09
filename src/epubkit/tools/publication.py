@@ -266,6 +266,17 @@ def add_viewport(data: bytes, viewport: Viewport) -> bytes:
     return xml_bytes(tree)
 
 
+def validate_stylesheet(data: bytes) -> None:
+    css: Any = import_module("tinycss2")
+    try:
+        data.decode("utf-8-sig")
+    except UnicodeError as exc:
+        raise EPUBError("INVALID_CSS", "Stylesheet must be UTF-8") from exc
+    rules, encoding = css.parse_stylesheet_bytes(data)
+    if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
+        raise EPUBError("INVALID_CSS", "Stylesheet must be valid UTF-8 CSS")
+
+
 def build_publication(
     request: CreateRequest, candidate: Path
 ) -> list[tuple[Path, str]]:
@@ -374,7 +385,6 @@ def build_publication(
         )
         resources["EPUB/" + href] = data
     if request.stylesheets:
-        css: Any = import_module("tinycss2")
         stylesheet_names: set[str] = set()
         for index, stylesheet in enumerate(request.stylesheets, 1):
             if stylesheet.filename.casefold() in stylesheet_names:
@@ -383,13 +393,7 @@ def build_publication(
             source, data = read_input(
                 stylesheet.source, stylesheet.sha256, MAX_XML_BYTES, "Stylesheet"
             )
-            try:
-                data.decode("utf-8-sig")
-            except UnicodeError as exc:
-                raise EPUBError("INVALID_CSS", "Stylesheet must be UTF-8") from exc
-            rules, encoding = css.parse_stylesheet_bytes(data)
-            if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
-                raise EPUBError("INVALID_CSS", "Stylesheet must be valid UTF-8 CSS")
+            validate_stylesheet(data)
             total += len(data)
             if total > MAX_IMPORT_BYTES:
                 raise EPUBError(

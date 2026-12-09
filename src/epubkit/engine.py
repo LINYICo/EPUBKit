@@ -204,6 +204,8 @@ def query_book(request: QueryRequest) -> QueryResult:
 
 
 def tool_specs(schema: bool) -> dict[str, object]:
+    from epubkit.draft import draft_specs
+
     result: dict[str, object] = {
         "operations": [
             tag
@@ -228,4 +230,5 @@ def tool_specs(schema: bool) -> dict[str, object]:
         result["prepare_schema"] = PreviewPrepare.model_json_schema()
         result["preview_action_schema"] = PreviewAction.model_json_schema()
         result["recover_schema"] = PreviewRecover.model_json_schema()
+    result.update(draft_specs(schema))
     return result
