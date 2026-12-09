@@ -23,7 +23,7 @@ Baseline: [CI 48058953921](https://github.com/LINYICo/EPUBKit/actions/runs/48058
 
 ## Real publications
 
-The independent Real EPUB benchmarks workflow downloads two public-domain Project Gutenberg editions, without committing the books:
+The independent Real EPUB benchmarks workflow downloads five public samples from Project Gutenberg and the EPUB 3 Samples Project, without committing the books. The first two Gutenberg samples are:
 
 - [eBook 10](https://www.gutenberg.org/ebooks/10): long text, EPUB 3.
 - [eBook 56588](https://www.gutenberg.org/ebooks/56588): illustrated book, approximately 13.3 MB according to the source catalog.
@@ -33,7 +33,7 @@ For an existing local EPUB:
     .venv/bin/python -m memray run -o /tmp/real-book.bin benchmarks/real_book.py /path/to/book.epub
     .venv/bin/python -m memray stats /tmp/real-book.bin
 
-The JSON report includes actual SHA-256, archive and expanded size, entry count, OPF version, median/p95 query timings, static coverage issues, baseline EPUBCheck acceptance, conditional metadata edit and process peak RSS. An invalid, protected or ambiguous-title source skips editing. Unsupported operations are recorded as failures; a successful benchmark process alone does not mean every operation succeeded. Source files are preserved. Downloads may change, so compare matching hashes and versions. Do not redistribute books or modified copies without checking applicable rights.
+The JSON report includes actual SHA-256, archive and expanded size, entry count, OPF version, median/p95 query timings, static coverage issues, baseline EPUBCheck acceptance, conditional metadata edit and process peak RSS. An invalid, protected or ambiguous-title source skips editing. Unsupported operations are recorded as failures; a successful benchmark process alone does not mean every operation succeeded. A top-level profile failure exits nonzero. The workflow runs on changes to source code, benchmarks, tests or dependencies. Source files are preserved. Downloads may change, so compare matching hashes and versions. Do not redistribute books or modified copies without checking applicable rights.
 
 First real-book run: [CI 48066490160](https://github.com/LINYICo/EPUBKit/actions/runs/48066490160). Both samples completed inspection, content and navigation queries and preserved the original bytes. Bible: 1.717 MB archive, 79 members, reference scan median 122.57 ms, Memray peak 11.805 MB. Illustrated: 13.935 MB, 711 members, reference scan median 466.99 ms, Memray peak 13.898 MB. Both triggered a conservative CSS attribute selector coverage issue and failed original EPUBCheck; edits were skipped. These are read-only performance results, not successful real-book edit validation. Subsequent runs report example baseline errors.
 
@@ -42,6 +42,20 @@ The matrix also includes Moby Dick and Children's Literature from the [EPUB 3 Sa
 Independent Linux acceptance at 996931d (Python 3.15.2, EPUBCheck 5.4.0): 191/191 project tests; 38 independent PASS and 30 SAFE_REJECT, one format-only failure, one platform block, three skipped. 27 real publications preserved their original hashes; 22 metadata edits published (7 strictly validated, 15 baseline exceptions). Four-operation synthetic batch P50 17.780 s versus 83.535 s for separate edits (4.70x, 3 paired repetitions). The later EPUB 3.3-only policy changes legacy input behavior; do not assume these older compatibility outcomes still apply. The Linux benchmark reported XML parsing as the largest allocation source (125.24 MB of cumulative allocations in the synthetic run), and CLI help P50 965.85 ms. Parser reuse and deferred CLI imports require new measurements; the synthetic benchmark now records CLI startup separately. No private books, source text, or private sample hashes are committed.
 
 The real-book matrix includes Gutenberg #84 EPUB 2 specifically to exercise the new strict EPUB 3.3 migration target. Source inspection retains the actual OPF version. An EPUB 2 candidate must fully validate after migration; previous-version error exemptions are not carried across standards.
+
+## Post-refactor public sample acceptance
+
+[Real EPUB benchmarks 48307213168](https://github.com/LINYICo/EPUBKit/actions/runs/48307213168), commit 03252eb: all five samples completed their profiles and retained their original SHA-256. All ten recorded query scenarios completed for every sample; static coverage diagnostics remain visible.
+
+| Sample | Original OPF | Metadata edit | Strict migration |
+| --- | --- | --- | --- |
+| Bible | 3.0 | Baseline exception | Not applicable |
+| Illustrated | 3.0 | Baseline exception | Not applicable |
+| Frankenstein | 2.0 | Strictly validated | Strictly validated, OPF 3.0 |
+| Moby Dick | 3.0 | Strictly validated | Not applicable |
+| Children's Literature | 3.0 | Skipped by protection/title precondition | Not applicable |
+
+These are historical results from that commit, not acceptance of all 27 prior samples. Five private legacy books require an authorized local environment; no private books or their hashes are uploaded.
 
 ## Second optimization round
 

@@ -14,6 +14,8 @@
 
 ### Changed
 
+- Broadened Linux and public EPUB benchmark workflow triggers to all source, test, benchmark and dependency changes. Top-level real-book profiling failures now exit nonzero; per-operation coverage diagnostics remain in the report.
+
 - Validate query argument combinations before opening the EPUB; share input fingerprint verification and publication result handling across creation, editing and preview commit. Reuse XHTML parsing checks and read the exported original XHTML member only once.
 
 - Shared chapter target guards and node report pagination across XHTML and package metadata. Moved navigation query execution to the navigation module while preserving public query contracts.

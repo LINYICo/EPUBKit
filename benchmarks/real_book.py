@@ -331,7 +331,10 @@ def main() -> None:
     try:
         result = profile(book)
     except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
-        result = {"sample": book.name, "profile": failure(exc)}
+        print(
+            json.dumps({"sample": book.name, "profile": failure(exc)}, ensure_ascii=False)
+        )
+        raise SystemExit(1) from exc
     print(json.dumps(result, ensure_ascii=False))
 
 
