@@ -4,22 +4,11 @@ on:
   push:
     branches: [main]
     paths:
-      - benchmarks/real_book.py
-      - src/epubkit/tools/upgrade.py
-      - src/epubkit/tools/resources.py
-      - src/epubkit/tools/chapters.py
-      - src/epubkit/tools/styles.py
-      - src/epubkit/tools/cascade.py
-      - src/epubkit/tools/css_media.py
-      - src/epubkit/tools/css_values.py
-      - src/epubkit/tools/css_dependencies.py
-      - src/epubkit/tools/font_usage.py
-      - src/epubkit/tools/font_migration.py
-      - src/epubkit/tools/fonts.py
-      - tests/test_fonts.py
-      - src/epubkit/tools/css_selectors.py
-      - tests/test_styles.py
-      - tests/test_chapters.py
+      - 'src/epubkit/**'
+      - 'benchmarks/**'
+      - 'tests/**'
+      - pyproject.toml
+      - uv.lock
       - .github/workflows/real-books.yml
   workflow_dispatch:
 

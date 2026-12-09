@@ -87,13 +87,13 @@ def validate_query(request: QueryRequest) -> None:
         "style_dependencies",
         "selector",
     }:
-        raise EPUBError(
-            "INVALID_QUERY", "Selector is only supported by style queries"
-        )
+        raise EPUBError("INVALID_QUERY", "Selector is only supported by style queries")
     if request.text is not None and request.kind != "content":
         raise EPUBError("INVALID_QUERY", "Text is only supported by content queries")
     if request.kind == "spine" and request.resource is not None:
-        raise EPUBError("INVALID_QUERY", "Spine queries do not accept a resource filter")
+        raise EPUBError(
+            "INVALID_QUERY", "Spine queries do not accept a resource filter"
+        )
 
 
 def query_book(request: QueryRequest) -> QueryResult:
