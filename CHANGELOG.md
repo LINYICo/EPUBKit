@@ -4,6 +4,8 @@
 
 ### Added
 
+- Shared creation support for licensed font resources and additional Dublin Core metadata; draft font queries, explicit asset removal and unpublished snapshot reference diagnostics.
+
 - Draft-native text, node and CSS queries and precise edits reuse the existing resource editors without intermediate EPUB creation.
 
 - Initial SQLite new-book draft workspace with revision-bound batch edits, paged queries, persisted XHTML and assets, and strict publication through the existing builder. Existing EPUB editing remains unchanged.

@@ -8,6 +8,7 @@ from PIL import Image
 from epubkit.book.archive import path_digest
 from epubkit.draft import (
     DraftAssetPut,
+    DraftAssetRemove,
     DraftChapterPut,
     DraftCoverSet,
     DraftCreate,
@@ -340,3 +341,79 @@ def test_native_draft_edits(tmp_path: Path) -> None:
             )
         )
     assert path_digest(path) == before
+
+
+def test_draft_removal_and_reference_diagnostics(tmp_path: Path) -> None:
+    source = new_draft(tmp_path)
+    chapter_source = tmp_path / "first.xhtml"
+    chapter_source.write_text(
+        '<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">'
+        '<head><title>First</title><link rel="stylesheet" href="../styles/a.css"/>'
+        "</head><body><p>Text</p></body></html>",
+        encoding="utf-8",
+    )
+    stylesheet = tmp_path / "a.css"
+    stylesheet.write_text("p { color: red; }", encoding="utf-8")
+    digest = path_digest(stylesheet)
+    resource = "EPUB/styles/a.css"
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=0,
+            operations=[
+                DraftChapterPut(
+                    operation="draft.chapter_put",
+                    id="first",
+                    chapter=CreateChapter(
+                        source=str(chapter_source),
+                        sha256=path_digest(chapter_source),
+                        title="First",
+                        format="xhtml",
+                        filename="first.xhtml",
+                    ),
+                ),
+                DraftAssetPut(
+                    operation="draft.asset_put",
+                    asset=CreateStylesheet(
+                        source=str(stylesheet), sha256=digest, filename="a.css"
+                    ),
+                ),
+            ],
+        )
+    )
+    query = DraftQuery(
+        operation="draft.query",
+        source=str(source),
+        kind="references",
+        resource=resource,
+    )
+    refs = query_draft(query)
+    assert resource in str(refs["references"])
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=1,
+            operations=[
+                DraftAssetRemove(
+                    operation="draft.asset_remove",
+                    resource=resource,
+                    expected_sha256=digest,
+                )
+            ],
+        )
+    )
+    refs = query_draft(query)
+    assert refs["revision"] == 2 and refs["issues"]
+    output = tmp_path / "invalid.epub"
+    with pytest.raises(EPUBError, match="unresolved references"):
+        publish_draft(
+            DraftPublish(
+                operation="draft.publish",
+                source=str(source),
+                expected_revision=2,
+                output=str(output),
+            )
+        )
+    assert not output.exists()

@@ -1380,3 +1380,96 @@ def test_font_migration_rejects_oversized_css(
         execute(request)
     assert error.value.code == "RESOURCE_LIMIT"
     assert not output.exists() and path_digest(source) == original
+
+
+def test_draft_font_and_metadata_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from epubkit.draft import (
+        DraftAssetPut,
+        DraftChapterPut,
+        DraftCreate,
+        DraftEdit,
+        DraftMetadata,
+        DraftPublish,
+        DraftQuery,
+        create_draft,
+        edit_draft,
+        publish_draft,
+        query_draft,
+    )
+    from epubkit.models import CreateChapter, CreateFont, CreateMetadata
+
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    source = tmp_path / "book.epubkit"
+    font = tmp_path / "test.ttf"
+    font.write_bytes(synthetic_font())
+    chapter = tmp_path / "first.txt"
+    chapter.write_text("ABC 猫", encoding="utf-8")
+    create_draft(
+        DraftCreate(
+            operation="draft.create",
+            output=str(source),
+            metadata=DraftMetadata(
+                title="Book",
+                language="en",
+                extra=[CreateMetadata(field="description", value="Description")],
+            ),
+        )
+    )
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=0,
+            operations=[
+                DraftChapterPut(
+                    operation="draft.chapter_put",
+                    id="first",
+                    chapter=CreateChapter(
+                        source=str(chapter),
+                        sha256=path_digest(chapter),
+                        filename="first.xhtml",
+                        title="First",
+                        format="txt",
+                    ),
+                ),
+                DraftAssetPut(
+                    operation="draft.asset_put",
+                    asset=CreateFont(
+                        source=str(font),
+                        sha256=path_digest(font),
+                        filename="test.ttf",
+                        license_confirmed=True,
+                    ),
+                ),
+            ],
+        )
+    )
+    original = font.read_bytes()
+    font.unlink()
+    result = query_draft(
+        DraftQuery(
+            operation="draft.query",
+            source=str(source),
+            kind="fonts",
+            characters="猫",
+        )
+    )
+    assert "EPUBKit Test" in str(result["fonts"])
+    output = tmp_path / "book.epub"
+    assert publish_draft(
+        DraftPublish(
+            operation="draft.publish",
+            source=str(source),
+            expected_revision=1,
+            output=str(output),
+        )
+    ).validated
+    with ZipFile(output) as archive:
+        assert archive.read("EPUB/fonts/test.ttf") == original
+        assert b"<dc:description>Description</dc:description>" in archive.read(
+            "EPUB/book.opf"
+        )
