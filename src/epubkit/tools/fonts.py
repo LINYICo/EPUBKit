@@ -18,6 +18,7 @@ from epubkit.models import (
     FontEmbed,
     FontInfo,
     FontInstanceInfo,
+    FontInstantiate,
     FontReferenceInfo,
     FontReplace,
     FontSubset,
@@ -51,6 +52,7 @@ SUBSET_TABLES = {
     "vhea",
     "vmtx",
 }
+VARIATION_TABLES = {"fvar", "gvar", "STAT", "avar"}
 MAX_FONT_BYTES = 32 * 1024**2
 
 
@@ -93,6 +95,19 @@ def outline_type(font: Any) -> Literal["truetype", "cff", "cff2", "unknown"]:
     return "unknown"
 
 
+def supported_variable(font: Any) -> bool:
+    tables = set(font.keys())
+    if (
+        outline_type(font) != "truetype"
+        or not {"fvar", "gvar", "STAT"}.issubset(tables)
+        or not tables.issubset(SUBSET_TABLES | VARIATION_TABLES)
+    ):
+        return False
+    if "avar" in font and font["avar"].majorVersion != 1:
+        return False
+    return bool(font["fvar"].axes)
+
+
 def subset_allowed(font: Any) -> bool:
     outline = outline_type(font)
     tables = set(font.keys())
@@ -104,7 +119,10 @@ def subset_allowed(font: Any) -> bool:
     ):
         return False
     if outline == "truetype":
-        if not tables.issubset(SUBSET_TABLES):
+        if "fvar" in font:
+            if not supported_variable(font):
+                return False
+        elif not tables.issubset(SUBSET_TABLES):
             return False
     else:
         allowed = (SUBSET_TABLES - {"glyf", "loca", "cvt ", "fpgm", "prep", "gasp"}) | {
@@ -231,6 +249,8 @@ def inspect_font(
                 if characters is not None
                 else None,
                 subset_supported=subset_allowed(font),
+                instantiate_supported=supported_variable(font)
+                and subset_allowed(font),
             )
     except EPUBError:
         raise
@@ -530,6 +550,8 @@ def subset_font(
             original_outline = outline_type(font)
             original_format = font_format(font)
             original_flags = font["OS/2"].fsType
+            original_variations = variation_info(font)
+            original_variable = "fvar" in font
             all_mapped = set().union(*(table.cmap for table in font["cmap"].tables))
             characters.update(
                 point
@@ -577,6 +599,13 @@ def subset_font(
                 or "OS/2" not in verified
                 or verified["OS/2"].fsType != original_flags
                 or not retained.issubset(verified_cmap)
+                or (
+                    original_variable
+                    and (
+                        not supported_variable(verified)
+                        or variation_info(verified) != original_variations
+                    )
+                )
                 or (
                     original_outline == "cff"
                     and any(
@@ -857,4 +886,87 @@ def convert_embedded_font(
         reference_count=references,
         before_bytes=len(data),
         after_bytes=len(converted),
+    )
+
+
+def instantiate_embedded_font(
+    package: Package, operation: FontInstantiate, additions: dict[str, bytes]
+) -> Change:
+    items = [
+        item for item in package.resources() if item.resource == operation.resource
+    ]
+    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
+        raise EPUBError("INVALID_TARGET", "Expected one declared font")
+    if any(
+        name.casefold() == operation.destination.casefold()
+        for name in package.archive.NameToInfo
+    ):
+        raise EPUBError("OUTPUT_CONFLICT", "Destination must be a new resource")
+    data = font_data(package, operation.resource)
+    before = hashlib.sha256(data).hexdigest()
+    if before != operation.expected_sha256:
+        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    try:
+        with open_font(data) as font:
+            if not supported_variable(font) or not subset_allowed(font):
+                raise EPUBError("UNSUPPORTED_FONT", "Unsupported variable font tables")
+            axes, _ = variation_info(font)
+            coordinates = operation.coordinates
+            if coordinates.keys() != {axis.tag for axis in axes}:
+                raise EPUBError("INVALID_TARGET", "Specify every variation axis")
+            if any(
+                not isfinite(coordinates[axis.tag])
+                or not axis.minimum <= coordinates[axis.tag] <= axis.maximum
+                for axis in axes
+            ):
+                raise EPUBError(
+                    "INVALID_TARGET", "Variation coordinate outside axis bounds"
+                )
+            format = font_format(font)
+            if Path(operation.destination).suffix.lower() != "." + format:
+                raise EPUBError(
+                    "INVALID_TARGET", "Destination extension differs from format"
+                )
+            cmap = set(font.getBestCmap() or {})
+            glyph_count = len(font.getGlyphOrder())
+            flags = font["OS/2"].fsType
+            instancer = import_module("fontTools.varLib.instancer")
+            instancer.instantiateVariableFont(
+                font,
+                coordinates,
+                inplace=True,
+                static=True,
+                updateFontNames=True,
+            )
+            stream = BytesIO()
+            font.save(stream)
+            output = stream.getvalue()
+        if len(output) > MAX_FONT_BYTES:
+            raise EPUBError("RESOURCE_LIMIT", "Instantiated font exceeds byte limit")
+        with open_font(output) as verified:
+            if (
+                font_format(verified) != format
+                or outline_type(verified) != "truetype"
+                or {"fvar", "gvar", "avar"}.intersection(verified.keys())
+                or set(verified.getBestCmap() or {}) != cmap
+                or len(verified.getGlyphOrder()) != glyph_count
+                or verified["OS/2"].fsType != flags
+            ):
+                raise EPUBError("INVALID_FONT", "Static instance failed verification")
+            require_embedding(verified)
+    except EPUBError:
+        raise
+    except Exception as exc:
+        raise EPUBError("INVALID_FONT", "Font instantiation failed") from exc
+    package.add_manifest_resource(
+        operation.destination, operation.id, FONT_FORMAT_MEDIA[format]
+    )
+    additions[operation.destination] = output
+    return Change(
+        field=operation.operation,
+        resource=operation.destination,
+        before=before,
+        after=hashlib.sha256(output).hexdigest(),
+        before_bytes=len(data),
+        after_bytes=len(output),
     )

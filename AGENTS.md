@@ -7,6 +7,7 @@
 - Preserve the source; target EPUB 3.3 for every publication; validate every modified candidate before atomic publication.
 - Do not add dependencies, default typography, persistent indexes, or concurrency frameworks without a demonstrated need.
 - Use project-local uv environments and latest stable compatible releases. Run Ruff, ty, pytest and Hypothesis; use Memray when profiling.
+- Before implementing a new capability or changing a technology/API, verify current official standards, stable releases and upstream API documentation. Prefer maintained public APIs; do not introduce deprecated APIs or obsolete technologies. Record relevant authoritative links and verification date in the tool documentation. Use drafts only where explicitly identified and compatible with the EPUB 3.3 target.
 - The Agent maintains documentation in the local repository and on GitHub, including docs/ROADMAP.md and docs/SQLite.md. Craft documentation is maintained by the developer. Do not proactively synchronize or edit Craft; only do so on explicit request. Preserve any separate developer-managed planning document.
 - Record future SQLite-backed new-book creation, editing and persistence in docs/SQLite.md as pending; do not implement it until that phase is authorized. Do not introduce a database for existing EPUB editing.
 

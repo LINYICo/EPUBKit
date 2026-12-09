@@ -6,10 +6,12 @@ from zipfile import ZIP_STORED, ZipFile
 
 import pytest
 from fontTools.fontBuilder import FontBuilder
+from fontTools.otlLib.builder import buildStatTable
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.pens.t2CharStringPen import T2CharStringPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 from epubkit.book.archive import path_digest, write_candidate
 from epubkit.engine import query_book
@@ -20,6 +22,7 @@ from epubkit.models import (
     FontConvert,
     FontDeobfuscate,
     FontEmbed,
+    FontInstantiate,
     FontReplace,
     FontSubset,
     QueryRequest,
@@ -1333,7 +1336,33 @@ def synthetic_variable() -> bytes:
                 }
             ],
         )
-        builder.setupGvar({name: [] for name in font.getGlyphOrder()})
+        glyph = (font.getBestCmap() or {})[ord("A")]
+        variations = {name: [] for name in font.getGlyphOrder()}
+        variations[glyph] = [
+            TupleVariation(
+                {"wght": (0, 1, 1)},
+                [(0, 0), (80, 0), (80, 0), (0, 0)] + [(0, 0)] * 4,
+            )
+        ]
+        builder.setupGvar(variations)
+        buildStatTable(
+            font,
+            [
+                {
+                    "tag": "wght",
+                    "name": "Weight",
+                    "values": [
+                        {"value": 400, "name": "Regular", "flags": 2},
+                        {"value": 700, "name": "Bold"},
+                    ],
+                },
+                {
+                    "tag": "wdth",
+                    "name": "Width",
+                    "values": [{"value": 100, "name": "Normal", "flags": 2}],
+                },
+            ],
+        )
         output = BytesIO()
         font.save(output)
         return output.getvalue()
@@ -1342,7 +1371,7 @@ def synthetic_variable() -> bytes:
 def test_variable_axis_metadata() -> None:
     row = inspect_font("variable.ttf", "font/ttf", synthetic_variable(), "A猫")
     assert row.outline == "truetype" and row.variable
-    assert not row.subset_supported
+    assert row.subset_supported and row.instantiate_supported
     assert row.covered_characters == 2
     assert [
         (axis.tag, axis.minimum, axis.default, axis.maximum) for axis in row.axes
@@ -1351,3 +1380,112 @@ def test_variable_axis_metadata() -> None:
     assert row.instances[0].name == "Bold"
     assert row.instances[0].coordinates == {"wght": 700, "wdth": 100}
     assert row.instances[0].postscript_name == "EPUBKitTest-Bold"
+
+
+def variable_book(book: Path, tmp_path: Path) -> Path:
+    source = tmp_path / "variable.epub"
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {FONT: synthetic_variable()})
+    return source
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_variable_subset(book: Path, tmp_path: Path) -> None:
+    source = variable_book(book, tmp_path)
+    original = path_digest(source)
+    output = tmp_path / "variable-subset.epub"
+    assert execute(plan(source, output)).validated
+    assert path_digest(source) == original
+    before = query_book(
+        QueryRequest(source=str(source), kind="fonts", resource=FONT)
+    ).fonts[0]
+    after = query_book(
+        QueryRequest(source=str(output), kind="fonts", resource=FONT, characters="A猫丁")
+    ).fonts[0]
+    assert after.variable and after.axes == before.axes
+    assert after.instances == before.instances
+    assert after.missing_characters == ["丁"]
+    assert after.size < before.size
+    with ZipFile(source) as initial, ZipFile(output) as final:
+        with (
+            TTFont(BytesIO(initial.read(FONT))) as old,
+            TTFont(BytesIO(final.read(FONT))) as new,
+        ):
+            for weight in (100, 400, 700, 900):
+                old_pen, new_pen = RecordingPen(), RecordingPen()
+                old_name = (old.getBestCmap() or {})[ord("A")]
+                new_name = (new.getBestCmap() or {})[ord("A")]
+                old.getGlyphSet(location={"wght": weight})[old_name].draw(old_pen)
+                new.getGlyphSet(location={"wght": weight})[new_name].draw(new_pen)
+                assert old_pen.value == new_pen.value
+
+
+def instance_plan(
+    source: Path, output: Path, coordinates: dict[str, float]
+) -> EditRequest:
+    info = query_book(
+        QueryRequest(source=str(source), kind="fonts", resource=FONT)
+    ).fonts[0]
+    return EditRequest(
+        source=str(source),
+        output=str(output),
+        source_sha256=path_digest(source),
+        operations=[
+            FontInstantiate(
+                operation="font.instantiate",
+                resource=FONT,
+                expected_sha256=info.sha256,
+                destination="OPS/fonts/bold.ttf",
+                id="bold",
+                coordinates=coordinates,
+                license_confirmed=True,
+            )
+        ],
+    )
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_font_instantiate(book: Path, tmp_path: Path) -> None:
+    source = variable_book(book, tmp_path)
+    original = path_digest(source)
+    output = tmp_path / "instance.epub"
+    assert execute(instance_plan(source, output, {"wght": 700, "wdth": 100})).validated
+    assert path_digest(source) == original
+    destination = "OPS/fonts/bold.ttf"
+    row = query_book(
+        QueryRequest(source=str(output), kind="fonts", resource=destination)
+    ).fonts[0]
+    assert not row.variable and row.weight == 700
+    assert row.axes == [] and row.instances == []
+    with ZipFile(source) as initial, ZipFile(output) as final:
+        assert final.read(FONT) == initial.read(FONT)
+        assert final.read("OPS/style.css") == initial.read("OPS/style.css")
+        with (
+            TTFont(BytesIO(initial.read(FONT))) as old,
+            TTFont(BytesIO(final.read(destination))) as new,
+        ):
+            old_pen, new_pen = RecordingPen(), RecordingPen()
+            old_name = (old.getBestCmap() or {})[ord("A")]
+            new_name = (new.getBestCmap() or {})[ord("A")]
+            old.getGlyphSet(location={"wght": 700, "wdth": 100})[old_name].draw(old_pen)
+            new.getGlyphSet()[new_name].draw(new_pen)
+            assert old_pen.value == new_pen.value
+
+
+@pytest.mark.parametrize(
+    ("coordinates", "message"),
+    [
+        ({"wght": 700}, "every variation axis"),
+        ({"wght": 1000, "wdth": 100}, "outside axis bounds"),
+        ({"wght": 700, "fake": 100}, "every variation axis"),
+    ],
+)
+def test_invalid_instance_coordinates(
+    book: Path, tmp_path: Path, coordinates: dict[str, float], message: str
+) -> None:
+    source = variable_book(book, tmp_path)
+    original = path_digest(source)
+    output = tmp_path / "rejected-instance.epub"
+    with pytest.raises(EPUBError, match=message):
+        execute(instance_plan(source, output, coordinates))
+    assert not output.exists() and path_digest(source) == original

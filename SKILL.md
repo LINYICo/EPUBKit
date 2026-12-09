@@ -70,3 +70,5 @@ Use font.subset with synchronize_unicode_range=true and expected_references only
 Inspect nearest_rank and fallback_candidates for supported normal/italic families. The ordered union only counts potential coverage from best descriptor groups, not actual reader fallback. Unavailable, partial or unresolved results require further review.
 
 Inspect outline, axes and instances before selecting font operations. Supported static non-CID CFF1 subsets use the same guarded font.subset contract. Variable font axis metadata is read-only; do not infer a supported variable-font edit from successful inspection.
+
+For supported TrueType variable subsets, re-query axes and instances after editing. Use font.instantiate only with all axis coordinates, a distinct destination and explicit license confirmation. Inspect the resulting static font before independently changing CSS. Consult current official stable documentation before new technology choices.

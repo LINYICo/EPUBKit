@@ -199,6 +199,16 @@ class FontConvert(Contract):
     license_confirmed: Literal[True]
 
 
+class FontInstantiate(Contract):
+    operation: Literal["font.instantiate"]
+    resource: str
+    expected_sha256: SHA256
+    destination: str
+    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    coordinates: Annotated[dict[str, float], Field(min_length=1, max_length=64)]
+    license_confirmed: Literal[True]
+
+
 class FontDeobfuscate(Contract):
     operation: Literal["font.deobfuscate"]
     encryption_sha256: SHA256
@@ -436,6 +446,7 @@ Operation = (
     | StyleReplace
     | FontSubset
     | FontConvert
+    | FontInstantiate
     | ImageTransform
     | FontDeobfuscate
     | FontReplace
@@ -728,6 +739,7 @@ class FontInfo(Contract):
     missing_characters: list[str] = Field(default_factory=list)
     covered_characters: int | None = None
     subset_supported: bool
+    instantiate_supported: bool = False
     obfuscation: Literal["idpf"] | None = None
 
 

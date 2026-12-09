@@ -169,15 +169,17 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 标准 IDPF 字体混淆识别及授权解除。
 - [ ] P1：Adobe 字体混淆、重新混淆及保留混淆的编辑；不处理商业 DRM。
 - [ ] P1：受限静态 CFF1 子集化及可变字体轴/命名实例查询已提交，待回归。
-- [ ] P1：CID/CFF2、可变字体子集化及 TTC/OTC 字体集合支持。
+- [ ] P1：受限 TrueType 可变字体子集化及完整轴实例化已提交，待回归。
+- [ ] P1：CID/CFF2、复杂变体度量表及 TTC/OTC 字体集合支持。
 - [x] 已有嵌入字体包装格式转换及未引用字体移除。
 - [x] 指定节点 font-family 候选、加载的 @font-face 及字体 cmap 字符覆盖联合查询。
 - [x] 字体引用诊断与 Unicode 范围、逐字体声明字符覆盖（Linux 完整回归）。
 - [x] font.convert 可选静态 @font-face 引用同步（Linux 专项回归）。
 - [x] 字体声明精确兼容性和分页联合覆盖（macOS 与 Linux 各 350 项完整回归通过）。
-- [ ] P1：普通/斜体候选最近匹配、字体族顺序覆盖及复合字体定义顺序已提交，待回归；复杂倾斜角、字体合成及真实渲染仍待分析。
+- [x] 普通/斜体候选最近匹配、字体族顺序覆盖及复合字体定义顺序。
+- [ ] P1：复杂倾斜角、字体合成及真实渲染分析。
 - [x] font.subset 可选 Unicode Range 同步（242 项 Linux 专项回归通过）。
-- [ ] P1：中英混排合成字体优化流水线已通过 EPUBCheck 和 253 项 Linux 专项回归，完整回归待确认。
+- [x] 中英混排合成字体优化流水线通过 EPUBCheck、macOS 与 Linux 完整回归。
 - [ ] P1：字形 shaping/复杂脚本的实际兼容性与渲染验证。
 
 ### 资源与引用管理
@@ -241,7 +243,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 
 ## 验收基线
 
-- 823d73b：Linux [48275029664](https://github.com/LINYICo/EPUBKit/actions/runs/48275029664) 253 项专项回归、静态检查与性能通过；中英混排流水线断言已修复并通过专项回归，完整回归待确认。
+- 823d73b：Linux [48275029664](https://github.com/LINYICo/EPUBKit/actions/runs/48275029664) 253 项专项回归、静态检查与性能通过；Linux 366 项完整回归及 macOS [48275029742](https://github.com/LINYICo/EPUBKit/actions/runs/48275029742) 366 项通过。
 
 - afbd298：macOS [48271730715](https://github.com/LINYICo/EPUBKit/actions/runs/48271730715) 与 Linux [48271730678](https://github.com/LINYICo/EPUBKit/actions/runs/48271730678) 各 350 项完整回归通过；650b847：Linux [48273060112](https://github.com/LINYICo/EPUBKit/actions/runs/48273060112) 242 项专项回归通过，格式已在 7c28ffb 修复。
 
