@@ -5,7 +5,7 @@ from zipfile import ZipFile
 import pytest
 from PIL import Image
 
-from epubkit.book.archive import path_digest
+from epubkit.book.archive import path_digest, write_candidate
 from epubkit.engine import query_book
 from epubkit.models import (
     ChapterAdd,
@@ -491,3 +491,103 @@ def test_merge_scans_source_once(
         )
     )
     assert len(scans) == 2
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_linked_nested_split_merge(tmp_path: Path) -> None:
+    book = publication(tmp_path)
+    source = tmp_path / "linked.epub"
+    with ZipFile(book) as archive:
+        nav = next(name for name in archive.namelist() if name.endswith("/nav.xhtml"))
+        first = archive.read(FIRST).replace(
+            b"<p>First</p>",
+            b'<p id="start">First <a href="#art">Art</a></p>',
+        )
+        first = first.replace(
+            b'<p><img',
+            b'<p id="art"><a href="#start">Back</a><img',
+        )
+        second = archive.read(SECOND).replace(
+            b"<p>Second</p>",
+            b'<p>Second <a href="first.xhtml#art">Art</a></p>',
+        )
+        navigation = archive.read(nav).replace(
+            b">First</a></li>",
+            b'>First</a><ol><li><a href="text/first.xhtml#art">Art</a></li></ol></li>',
+        )
+        write_candidate(
+            archive, source, {FIRST: first, SECOND: second, nav: navigation}
+        )
+    original = path_digest(source)
+    split = tmp_path / "linked-split.epub"
+    request = split_plan(source, split)
+    request.operations[0] = request.operations[0].model_copy(
+        update={"migrate_references": True}
+    )
+    result = execute(request)
+    assert result.validated and path_digest(source) == original
+    with ZipFile(split) as archive:
+        assert b'href="third.xhtml#art"' in archive.read(FIRST)
+        assert b'href="first.xhtml#start"' in archive.read(THIRD)
+        assert b'href="third.xhtml#art"' in archive.read(SECOND)
+        assert b"third.xhtml#art" in archive.read(nav)
+        assert b'id="art"' in archive.read(THIRD)
+    merged = tmp_path / "linked-merged.epub"
+    result = execute(
+        EditRequest(
+            source=str(split),
+            output=str(merged),
+            source_sha256=path_digest(split),
+            operations=[
+                ChapterMerge(
+                    operation="chapter.merge",
+                    resource=FIRST,
+                    expected_sha256=resource_digest(split, FIRST),
+                    following=THIRD,
+                    following_sha256=resource_digest(split, THIRD),
+                    expected_order=["chapter-1", "chapter-new", "chapter-2"],
+                    migrate_references=True,
+                )
+            ],
+        )
+    )
+    assert result.validated
+    with ZipFile(merged) as archive:
+        assert THIRD not in archive.namelist()
+        assert b'id="art"' in archive.read(FIRST)
+        assert b"first.xhtml#art" in archive.read(SECOND)
+        assert b"first.xhtml#art" in archive.read(nav)
+        assert b">Split</a>" in archive.read(nav)
+        assert b">Art</a>" in archive.read(nav)
+    assert path_digest(source) == original
+
+
+def test_linked_merge_requires_boundary_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    book = publication(tmp_path, linked=True)
+    output = tmp_path / "merged.epub"
+    original = path_digest(book)
+    with pytest.raises(EPUBError, match="existing ID"):
+        execute(
+            EditRequest(
+                source=str(book),
+                output=str(output),
+                source_sha256=original,
+                operations=[
+                    ChapterMerge(
+                        operation="chapter.merge",
+                        resource=FIRST,
+                        expected_sha256=resource_digest(book, FIRST),
+                        following=SECOND,
+                        following_sha256=resource_digest(book, SECOND),
+                        expected_order=["chapter-1", "chapter-2"],
+                        migrate_references=True,
+                    )
+                ],
+            )
+        )
+    assert not output.exists() and path_digest(book) == original

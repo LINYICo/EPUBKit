@@ -142,12 +142,14 @@ class ReferenceScan:
         anchor: AnchorRename | None = None,
         external_selectors: dict[str, str] | None = None,
         relocate: Callable[[str, str, str, str, str | None], str] | None = None,
+        xml_trees: dict[str, Any] | None = None,
     ):
         self.package = package
         self.rename = rename
         self.anchor = anchor
         self.external_selectors = external_selectors or {}
         self.relocate = relocate
+        self.xml_trees = xml_trees or {}
         self.stylesheet_links: dict[str, list[str]] = {}
         self.anchor_found = False
         self.request = request
@@ -174,6 +176,7 @@ class ReferenceScan:
         *,
         selector_owner: str | None = None,
         stylesheet_link: bool = False,
+        manifest_href: bool = False,
     ) -> str:
         target = None
         fragment = None
@@ -279,6 +282,8 @@ class ReferenceScan:
         ):
             self.issue(source, "External CSS fragment has uncertain document scope")
         if self.relocate is not None and status == "local" and target is not None:
+            if manifest_href:
+                return href
             return self.relocate(source, attribute, href, target, fragment)
         if self.rename is not None and status == "local" and target is not None:
             moving_target = target == self.rename.resource
@@ -634,6 +639,12 @@ class ReferenceScan:
                         source,
                         attribute,
                         value,
+                        manifest_href=(
+                            source == self.package.path
+                            and namespace == "http://www.idpf.org/2007/opf"
+                            and name == "item"
+                            and attribute == "href"
+                        ),
                         stylesheet_link=(
                             namespace == XHTML
                             and name == "link"
@@ -692,12 +703,14 @@ class ReferenceScan:
                             "RESOURCE_LIMIT", "Publication text exceeds scan limit"
                         )
                 if item.media_type in XML_MEDIA:
-                    tree = parse_xml(
-                        read_xml(package.archive, resource),
-                        xhtml=item.media_type == "application/xhtml+xml",
-                        ncx=item.media_type == "application/x-dtbncx+xml",
-                        parser=parser,
-                    )
+                    tree = self.xml_trees.get(resource)
+                    if tree is None:
+                        tree = parse_xml(
+                            read_xml(package.archive, resource),
+                            xhtml=item.media_type == "application/xhtml+xml",
+                            ncx=item.media_type == "application/x-dtbncx+xml",
+                            parser=parser,
+                        )
                     if self.xml(resource, tree):
                         self.overlay[resource] = etree.tostring(
                             tree, encoding="UTF-8", xml_declaration=True

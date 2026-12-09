@@ -13,6 +13,9 @@ on:
       - src/epubkit/transaction.py
       - tests/test_crud.py
       - src/epubkit/tools/resources.py
+      - src/epubkit/tools/chapters.py
+      - src/epubkit/models.py
+      - tests/test_chapters.py
       - src/epubkit/tools/fonts.py
       - src/epubkit/tools/publication.py
       - src/epubkit/tools/export.py

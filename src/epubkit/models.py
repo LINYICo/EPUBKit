@@ -237,6 +237,7 @@ class ChapterSplit(Contract):
     expected_sha256: SHA256
     expected_order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
     boundary: Annotated[int, Field(ge=1)]
+    migrate_references: bool = False
     destination: str
     id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
     title: Annotated[str, Field(min_length=1, max_length=1000)]
@@ -249,6 +250,7 @@ class ChapterMerge(Contract):
     following: str
     following_sha256: SHA256
     expected_order: Annotated[list[str], Field(min_length=2, max_length=100_000)]
+    migrate_references: bool = False
 
 
 class ResourceRemove(Contract):

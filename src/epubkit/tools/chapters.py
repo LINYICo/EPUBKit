@@ -1,7 +1,9 @@
 import posixpath
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import MAX_XML_BYTES, member_digest, read_input
 from epubkit.book.package import OPF, Package, etree
@@ -19,7 +21,11 @@ from epubkit.models import (
 from epubkit.tools.content import XHTML, ContentEdits, read_document
 from epubkit.tools.navigation import EPUB_TYPE, navigation_resources
 from epubkit.tools.publication import import_chapter, xml_bytes
-from epubkit.tools.resources import ReferenceScan
+from epubkit.tools.resources import (
+    ARIA_IDREF_ATTRIBUTES,
+    XHTML_IDREF_ATTRIBUTES,
+    ReferenceScan,
+)
 
 
 def check_references(
@@ -27,10 +33,17 @@ def check_references(
     resource: str | None = None,
     *,
     count_targets: set[str] | None = None,
+    relocate: Callable[[str, str, str, str, str | None], str] | None = None,
+    xml_trees: dict[str, Any] | None = None,
 ) -> ReferenceScan:
     request = QueryRequest(source="", kind="references", resource=resource, limit=3)
     scan = ReferenceScan(
-        package, request=request, reject_external=True, count_targets=count_targets
+        package,
+        request=request,
+        reject_external=True,
+        count_targets=count_targets,
+        relocate=relocate,
+        xml_trees=xml_trees,
     )
     scan.run()
     if scan.issues:
@@ -42,7 +55,9 @@ def check_references(
     return scan
 
 
-def flat_navigation(package: Package, expected: list[str]) -> tuple[Any, Any, str, Any]:
+def flat_navigation(
+    package: Package, expected: list[str], *, complex_navigation: bool = False
+) -> tuple[Any, Any, str, Any]:
     if package.version != "3.0":
         raise EPUBError("UNSUPPORTED_VERSION", "Chapter structure edits require EPUB 3")
     spine = package.spine_node()
@@ -85,6 +100,33 @@ def flat_navigation(package: Package, expected: list[str]) -> tuple[Any, Any, st
     if len(lists) != 1:
         raise EPUBError("UNSUPPORTED_NAVIGATION", "Expected one flat toc list")
     ordered = lists[0]
+    if complex_navigation:
+        resources = [entry.resource for entry in order]
+        primary = []
+        targets = []
+        for anchor in ordered.iter(XHTML + "a"):
+            href = anchor.get("href")
+            if not href:
+                continue
+            parsed = urlsplit(href)
+            if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
+                continue
+            if not parsed.path:
+                continue
+            target = resolve_resource(resource, parsed.path)
+            if target not in resources:
+                continue
+            item = anchor.getparent()
+            if item.tag != XHTML + "li" or len(item.findall(XHTML + "a")) != 1:
+                raise EPUBError("UNSUPPORTED_NAVIGATION", "Ambiguous primary TOC item")
+            primary.append(item)
+            targets.append(target)
+        if targets != resources or resource in resources:
+            raise EPUBError(
+                "UNSUPPORTED_NAVIGATION",
+                "Expected one primary whole-chapter TOC link per Spine item",
+            )
+        return spine, primary, resource, tree
     if len(ordered) != len(order) or (ordered.text or "").strip():
         raise EPUBError(
             "UNSUPPORTED_NAVIGATION", "TOC and Spine must correspond one-to-one"
@@ -239,7 +281,7 @@ def plain_chapter(
     expected_digest: str,
     order: list[str],
     spine: Any,
-    scan: ReferenceScan,
+    scan: ReferenceScan | None,
 ) -> tuple[int, Any, Any]:
     matches = [item for item in package.resources() if item.resource == resource]
     if (
@@ -268,7 +310,7 @@ def plain_chapter(
                 "REFERENCED_CHAPTER",
                 "Chapter manifest ID has another package reference",
             )
-    if scan.counts[resource] != 2:
+    if scan is not None and scan.counts[resource] != 2:
         raise EPUBError(
             "REFERENCED_CHAPTER", "Chapter has additional incoming references"
         )
@@ -277,7 +319,9 @@ def plain_chapter(
     head = root.find(XHTML + "head")
     body = root.find(XHTML + "body")
     if (
-        tree.docinfo.doctype
+        (tree.docinfo.doctype and scan is not None)
+        or tree.docinfo.public_id
+        or tree.docinfo.system_url
         or root.getprevious() is not None
         or root.getnext() is not None
         or len(root) != 2
@@ -298,6 +342,108 @@ def plain_chapter(
     return index, node, tree
 
 
+def anchor_ids(node: Any) -> set[str]:
+    return set(node.xpath("descendant-or-self::*/@id | descendant-or-self::*/@xml:id"))
+
+
+def fragment_id(fragment: str, known: set[str]) -> str:
+    try:
+        value = unquote(fragment, errors="strict")
+    except ValueError as exc:
+        raise EPUBError("UNSUPPORTED_URI", "Invalid chapter fragment encoding") from exc
+    if value not in known or value.startswith("epubcfi("):
+        raise EPUBError("UNSUPPORTED_URI", "Unresolved or unsupported chapter fragment")
+    return value
+
+
+def split_relocator(
+    resource: str, destination: str, known: set[str], moved: set[str]
+) -> Callable[[str, str, str, str, str | None], str]:
+    def relocate(
+        source: str, attribute: str, href: str, target: str, fragment: str | None
+    ) -> str:
+        if target != resource:
+            return href
+        if attribute in ARIA_IDREF_ATTRIBUTES | XHTML_IDREF_ATTRIBUTES | {
+            "css.id-selector"
+        }:
+            raise EPUBError(
+                "UNSUPPORTED_TARGET",
+                "Split requires explicit local IDREF and embedded selector analysis",
+            )
+        if fragment is not None:
+            value = fragment_id(fragment, known)
+            if source == resource and attribute == "css.url":
+                raise EPUBError(
+                    "UNSUPPORTED_TARGET", "Split requires explicit CSS fragment analysis"
+                )
+            if value in moved:
+                return relative_href(source, destination) + "#" + fragment
+        if source == resource and not urlsplit(href).path:
+            return relative_href(source, resource) + (
+                "#" + fragment if fragment is not None else ""
+            )
+        return href
+
+    return relocate
+
+
+def merge_relocator(
+    package_path: str,
+    resource: str,
+    following: str,
+    known: set[str],
+    boundary: str,
+) -> Callable[[str, str, str, str, str | None], str]:
+    def relocate(
+        source: str, attribute: str, href: str, target: str, fragment: str | None
+    ) -> str:
+        if target != following:
+            return href
+        if source == package_path and fragment is None:
+            raise EPUBError(
+                "UNSUPPORTED_TARGET", "Package references require explicit migration"
+            )
+        if fragment is not None:
+            fragment_id(fragment, known)
+            if source == following and not urlsplit(href).path:
+                return href
+        else:
+            fragment = quote(boundary, safe="-._~")
+        return relative_href(source, resource) + "#" + fragment
+
+    return relocate
+
+
+def move_split_navigation_children(
+    primary: Any, item: Any, nav_resource: str, destination: str
+) -> None:
+    lists = primary.findall(XHTML + "ol")
+    if len(lists) != 1 or lists[0].attrib:
+        return
+    ordered = lists[0]
+    moved = []
+    for child in reversed(list(ordered)):
+        links = list(child.iter(XHTML + "a"))
+        if not links:
+            break
+        if any(
+            not link.get("href")
+            or not urlsplit(link.get("href")).path
+            or resolve_resource(nav_resource, urlsplit(link.get("href")).path)
+            != destination
+            for link in links
+        ):
+            break
+        moved.append(child)
+    if moved:
+        nested = etree.SubElement(item, XHTML + "ol")
+        for child in reversed(moved):
+            nested.append(child)
+        if not len(ordered):
+            primary.remove(ordered)
+
+
 def split_chapter(
     package: Package,
     operation: ChapterSplit,
@@ -305,9 +451,15 @@ def split_chapter(
     additions: dict[str, bytes],
 ) -> Change:
     spine, ordered, nav_resource, nav_tree = flat_navigation(
-        package, operation.expected_order
+        package,
+        operation.expected_order,
+        complex_navigation=operation.migrate_references,
     )
-    scan = check_references(package, count_targets={operation.resource})
+    scan = (
+        None
+        if operation.migrate_references
+        else check_references(package, count_targets={operation.resource})
+    )
     index, _, tree = plain_chapter(
         package,
         operation.resource,
@@ -338,6 +490,21 @@ def split_chapter(
         raise EPUBError(
             "INVALID_BOUNDARY", "Split boundary must divide top-level body elements"
         )
+    if operation.migrate_references:
+        known = anchor_ids(tree.getroot())
+        moved = {
+            value
+            for child in list(body)[operation.boundary :]
+            for value in anchor_ids(child)
+        }
+        scan = check_references(
+            package,
+            relocate=split_relocator(
+                operation.resource, operation.destination, known, moved
+            ),
+            xml_trees={operation.resource: tree, nav_resource: nav_tree},
+        )
+        overlay.update(scan.overlay)
     second = deepcopy(tree)
     second_body = second.getroot().find(XHTML + "body")
     for child in list(body)[operation.boundary :]:
@@ -357,7 +524,13 @@ def split_chapter(
         item, XHTML + "a", href=relative_href(nav_resource, operation.destination)
     )
     anchor.text = operation.title
-    ordered.insert(index + 1, item)
+    if operation.migrate_references:
+        primary = ordered[index]
+        move_split_navigation_children(primary, item, nav_resource, operation.destination)
+        parent = primary.getparent()
+        parent.insert(parent.index(primary) + 1, item)
+    else:
+        ordered.insert(index + 1, item)
     overlay[operation.resource] = xml_bytes(tree)
     overlay[nav_resource] = xml_bytes(nav_tree)
     additions[operation.destination] = xml_bytes(second)
@@ -385,10 +558,16 @@ def merge_chapters(
     deletions: set[str],
 ) -> Change:
     spine, ordered, nav_resource, nav_tree = flat_navigation(
-        package, operation.expected_order
+        package,
+        operation.expected_order,
+        complex_navigation=operation.migrate_references,
     )
-    scan = check_references(
-        package, count_targets={operation.resource, operation.following}
+    scan = (
+        None
+        if operation.migrate_references
+        else check_references(
+            package, count_targets={operation.resource, operation.following}
+        )
     )
     index, _, first = plain_chapter(
         package,
@@ -429,11 +608,41 @@ def merge_chapters(
     ids = root.xpath("//@id | //@xml:id") + other.xpath("//@id | //@xml:id")
     if len(ids) != len(set(ids)):
         raise EPUBError("DUPLICATE_ID", "Merged chapter would contain duplicate IDs")
+    if operation.migrate_references:
+        boundary = next_body[0].get("id") if len(next_body) else None
+        if not boundary:
+            raise EPUBError(
+                "UNSUPPORTED_TARGET",
+                "Reference migration requires an existing ID on the following first block",
+            )
+        scan = check_references(
+            package,
+            relocate=merge_relocator(
+                package.path,
+                operation.resource,
+                operation.following,
+                anchor_ids(other),
+                boundary,
+            ),
+            xml_trees={
+                operation.resource: first,
+                operation.following: second,
+                nav_resource: nav_tree,
+            },
+        )
+        overlay.update(
+            {
+                key: value
+                for key, value in scan.overlay.items()
+                if key != operation.following
+            }
+        )
     for child in list(next_body):
         body.append(child)
     node.getparent().remove(node)
     spine.remove(spine[following_index])
-    ordered.remove(ordered[following_index])
+    if not operation.migrate_references:
+        ordered.remove(ordered[following_index])
     package.dirty = True
     overlay[operation.resource] = xml_bytes(first)
     overlay[nav_resource] = xml_bytes(nav_tree)
