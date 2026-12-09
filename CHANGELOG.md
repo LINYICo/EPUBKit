@@ -61,3 +61,5 @@ No release tag has been created. Known limitations are documented in references/
 - Added explicit IDPF font obfuscation inspection and license-bound removal; unknown encryption and signed books remain unsupported. New integration cases pending acceptance.
 
 - Added structured JSON text-block import, explicit NAV nesting and all-fixed-layout XHTML creation with per-page viewport metadata. New integration cases pending acceptance.
+
+- Added explicit static XHTML Head editing, href/src edits and bounded TXT/HTML/XHTML/JSON content export with loss reporting. No implicit asset collection or output overwrite.

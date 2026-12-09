@@ -55,7 +55,9 @@ if TYPE_CHECKING:
     from epubkit.tools.styles import StyleEdits
 
 
-def output_path(value: str, overwrite_sha256: str | None = None) -> Path:
+def output_path(
+    value: str, overwrite_sha256: str | None = None, *, suffix: str = ".epub"
+) -> Path:
     raw = Path(value).absolute()
     if not raw.parent.is_dir():
         raise EPUBError("INVALID_OUTPUT", "Output directory does not exist")
@@ -69,8 +71,8 @@ def output_path(value: str, overwrite_sha256: str | None = None) -> Path:
         not output.is_file() or path_digest(output) != overwrite_sha256
     ):
         raise EPUBError("STALE_OUTPUT", "Authorized output digest differs")
-    if output.suffix.lower() != ".epub":
-        raise EPUBError("INVALID_OUTPUT", "Output must have an .epub extension")
+    if output.suffix.lower() != suffix:
+        raise EPUBError("INVALID_OUTPUT", f"Output must have a {suffix} extension")
 
     return output
 

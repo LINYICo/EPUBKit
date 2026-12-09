@@ -8,7 +8,7 @@ An agent-first EPUB processing toolkit for macOS. The Agent decides what to chan
 | --- | --- |
 | Inspection | EPUB 3.3 single-rootfile packages; EPUB 2 input inspection and migration, metadata, cover, manifest, Spine, NAV/NCX, static references |
 | Metadata and cover | Dublin Core fields, guarded metadata node CRUD and refinements, identifier replacement; existing declared raster cover replacement |
-| Content | Literal XHTML text search/replacement, XPath node selection, editable body subtree CRUD and guarded anchor rename |
+| Content | Literal XHTML text search/replacement, XPath node selection, editable body/head node operations, static attribute editing and guarded anchor rename |
 | Structure | Spine permutation, NAV TOC, landmarks and page-list label edits and legacy NCX migration; simple flat EPUB 3 chapter add/remove/split/merge |
 | CSS | Static selector matching, external UTF-8 top-level qualified rule and declaration CRUD |
 | Fonts | Single-face inspection, guarded IDPF font obfuscation handling, Unicode coverage, conservative TrueType subsetting, same-format replacement, EPUB 3 embedding and supported wrapper conversion |
@@ -32,6 +32,8 @@ Read [SKILL.md](SKILL.md) and [the tool reference](references/tools.md). Discove
     .venv/bin/epubkit validate book.epub
 
 The engine preserves original inputs, checks the requested preconditions, and validates modified candidates before publishing to a distinct new path. Prepare returns an unpublished, unvalidated candidate for review. Commit validates the approved bytes before publication. No default typography, automatic editorial cleanup or arbitrary content selection is imposed.
+
+Content export supports TXT, JSON and single-document HTML/XHTML with explicit loss reports.
 
 ## Limits
 

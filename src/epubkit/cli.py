@@ -96,6 +96,7 @@ def execute(request: Path) -> None:
     from epubkit.models import (
         CreateRequest,
         EditRequest,
+        ExportRequest,
         PreviewAction,
         PreviewPrepare,
         PreviewRecover,
@@ -106,10 +107,15 @@ def execute(request: Path) -> None:
         submitted = TypeAdapter(
             EditRequest
             | CreateRequest
+            | ExportRequest
             | PreviewPrepare
             | PreviewAction
             | PreviewRecover
         ).validate_json(read_request(request))
+        if isinstance(submitted, ExportRequest):
+            from epubkit.tools.export import export
+
+            return export(submitted)
         if isinstance(submitted, PreviewRecover):
             from epubkit.preview import recover
 

@@ -7,6 +7,7 @@ from epubkit.models import (
     CreateRequest,
     EditRequest,
     EPUBError,
+    ExportRequest,
     Inspection,
     MetadataField,
     Operation,
@@ -64,6 +65,8 @@ def query_book(request: QueryRequest) -> QueryResult:
                     "INVALID_QUERY",
                     "Path is only supported by node and metadata queries",
                 )
+            if request.node_scope != "body" and request.kind != "nodes":
+                raise EPUBError("INVALID_QUERY", "Node scope requires node query")
             if request.rule_parent and request.kind != "rules":
                 raise EPUBError("INVALID_QUERY", "Rule parent requires rules query")
             if request.navigation_section != "toc" and request.kind != "navigation":
@@ -201,7 +204,7 @@ def tool_specs(schema: bool) -> dict[str, object]:
             for tag in get_args(model.model_fields["operation"].annotation)
         ],
         "implemented_fields": list(get_args(MetadataField)),
-        "publication_operations": ["publication.create"],
+        "publication_operations": ["publication.create", "publication.export"],
         "transaction_operations": [
             "transaction.prepare",
             "transaction.commit",
@@ -214,6 +217,7 @@ def tool_specs(schema: bool) -> dict[str, object]:
         result["request_schema"] = EditRequest.model_json_schema()
         result["query_schema"] = QueryRequest.model_json_schema()
         result["create_schema"] = CreateRequest.model_json_schema()
+        result["export_schema"] = ExportRequest.model_json_schema()
         result["prepare_schema"] = PreviewPrepare.model_json_schema()
         result["preview_action_schema"] = PreviewAction.model_json_schema()
         result["recover_schema"] = PreviewRecover.model_json_schema()

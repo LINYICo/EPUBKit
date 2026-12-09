@@ -234,6 +234,7 @@ class ResourceRemove(Contract):
 
 
 class NodeEdit(Contract):
+    scope: Literal["body", "head"] = "body"
     operation: Literal[
         "content.node_add", "content.node_replace", "content.node_remove"
     ]
@@ -261,6 +262,7 @@ class NodeTransfer(Contract):
 
 
 class AttributeEdit(Contract):
+    scope: Literal["body", "head"] = "body"
     operation: Literal["content.attribute"]
     resource: str
     path: Annotated[
@@ -371,6 +373,7 @@ class QueryRequest(Contract):
     ] = "content"
     resource: str | None = None
     rule_parent: RulePath = Field(default_factory=list)
+    node_scope: Literal["body", "head"] = "body"
     navigation_section: Literal["toc", "landmarks", "page-list", "all"] = "toc"
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     xpath: Annotated[str, Field(min_length=1, max_length=512)] | None = None
@@ -611,6 +614,26 @@ class CreateRequest(Contract):
     stylesheets: Annotated[list[CreateStylesheet], Field(max_length=1000)] = Field(
         default_factory=list
     )
+
+
+class ExportRequest(Contract):
+    operation: Literal["publication.export"]
+    source: str
+    source_sha256: SHA256
+    output: str
+    format: Literal["txt", "html", "xhtml", "json"]
+    resource: str | None = None
+
+
+class ExportResult(Contract):
+    path: str
+    format: Literal["txt", "html", "xhtml", "json"]
+    source_sha256: SHA256
+    output_sha256: SHA256
+    resources: list[str]
+    losses: list[str]
+    published: Literal[True] = True
+    durability_issue: str | None = None
 
 
 class Change(Contract):

@@ -50,6 +50,23 @@ def eligible(node: Any) -> bool:
     return False
 
 
+def scoped_node(node: Any, scope: Literal["head", "body"]) -> bool:
+    if scope == "body":
+        return eligible(node)
+    if not isinstance(node.tag, str):
+        return False
+    if node.tag == XHTML + "head":
+        parent = node.getparent()
+        return parent is not None and parent.tag == XHTML + "html"
+    parent = node.getparent()
+    return (
+        parent is not None
+        and parent.tag == XHTML + "head"
+        and node.tag in {XHTML + name for name in ("title", "meta", "link", "style")}
+        and len(node) == 0
+    )
+
+
 def slots(tree: Any) -> Iterator[tuple[Any, Literal["text", "tail"], str]]:
     body = tree.getroot().find(XHTML + "body")
     for event, node in etree.iterwalk(body, events=("start", "end")):
@@ -133,10 +150,10 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
         parent = (
             locate_element(tree, request.path)
             if request.path
-            else tree.getroot().find(XHTML + "body")
+            else tree.getroot().find(XHTML + request.node_scope)
         )
-        if not eligible(parent):
-            raise EPUBError("INVALID_TARGET", "Expected an editable body node")
+        if parent is None or not scoped_node(parent, request.node_scope):
+            raise EPUBError("INVALID_TARGET", "Expected a node in the selected editable scope")
         nodes = (
             iter((parent,))
             if request.path
@@ -146,7 +163,7 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
     matches = []
     skipped = 0
     for node in nodes:
-        if not eligible(node):
+        if not scoped_node(node, request.node_scope):
             continue
         if skipped < request.offset:
             skipped += 1
@@ -171,6 +188,30 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
         if matches[-1].markup is not None:
             remaining_markup -= len(markup)
     return QueryResult(nodes=matches)
+
+
+def head_fragment(markup: str) -> Any:
+    root = parse_xml(markup.encode("utf-8")).getroot()
+    if (
+        root.getprevious() is not None or root.getnext() is not None
+        or root.tag not in {XHTML + name for name in ("title", "meta", "link", "style")}
+        or len(root)
+    ):
+        raise EPUBError("INVALID_NODE", "Expected one static head element")
+    if any(
+        key.rsplit("}", 1)[-1].lower().startswith("on")
+        or key in {"http-equiv", "{http://www.w3.org/XML/1998/namespace}base"}
+        for key in root.attrib
+    ):
+        raise EPUBError("INVALID_NODE", "Unsafe head attribute")
+    if root.tag == XHTML + "link" and root.get("rel") != "stylesheet":
+        raise EPUBError("INVALID_NODE", "Only stylesheet links are supported")
+    if root.tag == XHTML + "style":
+        from epubkit.tools.styles import css
+
+        if any(rule.type == "error" for rule in css.parse_stylesheet(root.text or "")):
+            raise EPUBError("INVALID_CSS", "Invalid style element")
+    return root
 
 
 def parse_fragment(markup: str) -> Any:
@@ -295,7 +336,7 @@ class ContentEdits:
 
     def edit_attribute(self, operation: AttributeEdit) -> Change | None:
         node = locate_element(self.document(operation.resource), operation.path)
-        if not eligible(node) or node_sha256(node) != operation.expected_sha256:
+        if not scoped_node(node, operation.scope) or node_sha256(node) != operation.expected_sha256:
             raise EPUBError("STALE_TARGET", "Node digest differs or node is ineligible")
         allowed = {
             "class",
@@ -307,6 +348,10 @@ class ContentEdits:
             "role",
             "style",
         }
+        if node.tag in {XHTML + "a", XHTML + "link"}:
+            allowed.add("href")
+        if node.tag == XHTML + "img":
+            allowed.add("src")
         if operation.name not in allowed:
             raise EPUBError(
                 "UNSUPPORTED_TARGET",
@@ -392,34 +437,36 @@ class ContentEdits:
     def edit_node(self, operation: NodeEdit) -> Change | None:
         tree = self.document(operation.resource)
         node = locate_element(tree, operation.path)
-        if not eligible(node):
+        if not scoped_node(node, operation.scope):
             raise EPUBError("STALE_TARGET", "Node is ineligible or digest differs")
         before = node_markup(node)
         before_digest = slot_digest(before)
         if before_digest != operation.expected_sha256:
             raise EPUBError("STALE_TARGET", "Node digest differs")
         parent = node.getparent()
+        parse = head_fragment if operation.scope == "head" else parse_fragment
         if operation.operation == "content.node_add":
             if (
                 operation.markup is None
+                or (operation.scope == "head" and node.tag != XHTML + "head")
                 or operation.position is None
                 or operation.position > len(node)
             ):
                 raise EPUBError(
                     "INVALID_NODE", "Insertion requires markup and child position"
                 )
-            fragment = parse_fragment(operation.markup)
+            fragment = parse(operation.markup)
             node.insert(operation.position, fragment)
             after = node_markup(node)
         else:
-            if node.tag == XHTML + "body" or operation.position is not None:
+            if node.tag in {XHTML + "body", XHTML + "head"} or operation.position is not None:
                 raise EPUBError(
-                    "INVALID_NODE", "Cannot replace or remove body or specify position"
+                    "INVALID_NODE", "Cannot replace or remove body/head or specify position"
                 )
             if operation.operation == "content.node_replace":
                 if operation.markup is None:
                     raise EPUBError("INVALID_NODE", "Replacement requires markup")
-                fragment = parse_fragment(operation.markup)
+                fragment = parse(operation.markup)
                 fragment.tail = node.tail
                 parent.replace(node, fragment)
                 after = node_markup(fragment)

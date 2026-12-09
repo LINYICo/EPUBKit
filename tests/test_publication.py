@@ -19,9 +19,11 @@ from epubkit.models import (
     CreateRequest,
     CreateStylesheet,
     EPUBError,
+    ExportRequest,
     QueryRequest,
     Viewport,
 )
+from epubkit.tools.export import export
 from epubkit.tools.publication import create
 
 XHTML = (
@@ -424,3 +426,34 @@ def test_invalid_navigation_depth(tmp_path: Path) -> None:
     with pytest.raises(EPUBError, match="depth"):
         create(request)
     assert not Path(request.output).exists()
+
+
+def test_content_exports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    request = plan(tmp_path)
+    create(request)
+    book = Path(request.output)
+    original = path_digest(book)
+    resource = "EPUB/text/chapter-0002.xhtml"
+    for fmt in ("txt", "html", "xhtml", "json"):
+        output = tmp_path / ("export." + fmt)
+        exported = export(ExportRequest.model_validate({
+            "operation": "publication.export", "source": str(book), "source_sha256": original,
+            "format": fmt, "output": str(output), "resource": resource if fmt in {"html", "xhtml"} else None,
+        }))
+        assert exported.published and exported.losses and path_digest(output) == exported.output_sha256
+        data = output.read_bytes()
+        if fmt == "txt":
+            assert "猫 & dog" in data.decode()
+        elif fmt == "html":
+            assert data.startswith(b"<!DOCTYPE html>")
+        elif fmt == "xhtml":
+            assert data == XHTML.encode()
+        else:
+            assert len(json.loads(data)["chapters"]) == 2
+        with pytest.raises(EPUBError, match="new file"):
+            export(ExportRequest.model_validate({
+                "operation": "publication.export", "source": str(book), "source_sha256": original,
+                "format": fmt, "output": str(output), "resource": resource,
+            }))
+    assert path_digest(book) == original

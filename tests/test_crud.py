@@ -749,3 +749,27 @@ def test_cover_declaration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     with ZipFile(book) as archive:
         assert b"cover-image" not in archive.read("EPUB/book.opf")
         assert archive.read(resource) == image.read_bytes()
+
+
+def test_head_and_navigation_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    head = query_book(QueryRequest(source=str(book), kind="nodes", resource=CHAPTER, node_scope="head", path=[1])).nodes[0]
+    book = apply(book, tmp_path / "style.epub", NodeEdit(
+        operation="content.node_add", scope="head", resource=CHAPTER, path=head.path,
+        expected_sha256=head.sha256, position=head.children, markup=f'<style xmlns="{NS}">p {{ color: red; }}</style>',
+    ))
+    style = query_book(QueryRequest(source=str(book), kind="nodes", resource=CHAPTER, node_scope="head", xpath="//h:style")).nodes[0]
+    book = apply(book, tmp_path / "removed.epub", NodeEdit(
+        operation="content.node_remove", scope="head", resource=CHAPTER,
+        path=style.path, expected_sha256=style.sha256,
+    ))
+    nav = query_book(QueryRequest(source=str(book), kind="navigation")).navigation[0]
+    label = query_book(QueryRequest(source=str(book), kind="nodes", resource=nav.resource, path=nav.path)).nodes[0]
+    book = apply(book, tmp_path / "retarget.epub", AttributeEdit(
+        operation="content.attribute", resource=nav.resource, path=label.path, expected_sha256=label.sha256,
+        name="href", expected=nav.href, value="text/chapter-0001.xhtml#a",
+    ))
+    with ZipFile(book) as archive:
+        assert b"<style" not in archive.read(CHAPTER)
+        assert b"chapter-0001.xhtml#a" in archive.read(nav.resource)
