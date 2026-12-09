@@ -15,6 +15,7 @@ from epubkit.models import (
     FontDeobfuscate,
     FontEmbed,
     FontInfo,
+    FontReferenceInfo,
     FontReplace,
     FontSubset,
     QueryRequest,
@@ -308,6 +309,65 @@ def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
             result.fonts.append(row)
         except EPUBError as exc:
             result.issues.append(f"{item.resource}: {exc}")
+    return result
+
+
+def query_font_references(package: Package, request: QueryRequest) -> QueryResult:
+    from epubkit.book.archive import member_digest
+    from epubkit.tools.resources import ReferenceScan
+
+    items = [
+        item
+        for item in package.resources()
+        if item.media_type in FONT_MEDIA and item.resource is not None
+    ]
+    if request.resource is not None:
+        items = [item for item in items if item.resource == request.resource]
+        if not items:
+            raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
+    targets = {item.resource for item in items if item.resource is not None}
+    scan = ReferenceScan(package, count_targets=targets, reject_external=True)
+    scan.run()
+    issues = list(scan.issues)
+    if package.protected and len(issues) < 100:
+        issues.append("Protected publication requires review")
+    manifest = package.manifest_items()
+    idrefs = {
+        token
+        for node in package.tree.iter()
+        if isinstance(node.tag, str)
+        for key, value in node.attrib.items()
+        if key not in {"id", "{http://www.w3.org/XML/1998/namespace}id"}
+        for token in value.replace("#", " ").split()
+    }
+    end = request.offset + request.limit
+    result = QueryResult(issues=issues, next_offset=end if end < len(items) else None)
+    for item in items[request.offset : end]:
+        resource = item.resource
+        assert resource is not None
+        node = manifest[item.id]
+        count = scan.counts[resource]
+        if resource not in package.archive.NameToInfo:
+            continue
+        ordinary = set(node.attrib) == {"id", "href", "media-type"} and not len(node)
+        referenced = count > 1 or item.id in idrefs
+        incomplete = bool(issues) or count < 1
+        result.font_references.append(
+            FontReferenceInfo(
+                resource=resource,
+                sha256=member_digest(package.archive, resource),
+                status=(
+                    "partial"
+                    if incomplete
+                    else "referenced"
+                    if referenced
+                    else "unreferenced"
+                ),
+                reference_count=max(0, count - 1),
+                package_id_reference=item.id in idrefs,
+                removable_candidate=not incomplete and not referenced and ordinary,
+            )
+        )
     return result
 
 

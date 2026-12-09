@@ -184,6 +184,10 @@ def query_book(request: QueryRequest) -> QueryResult:
                     from epubkit.tools.styles import query_rules
 
                     result = query_rules(package, request)
+                elif request.kind == "font_references":
+                    from epubkit.tools.fonts import query_font_references
+
+                    result = query_font_references(package, request)
                 elif request.kind == "fonts":
                     from epubkit.tools.fonts import query_fonts
 

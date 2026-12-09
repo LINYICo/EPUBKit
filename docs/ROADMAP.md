@@ -171,6 +171,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [ ] P1：CFF 子集化、可变字体、TTC/OTC 字体集合支持。
 - [x] 已有嵌入字体包装格式转换及未引用字体移除。
 - [ ] P1：指定节点 font-family 候选、加载的 @font-face 及字体 cmap 字符覆盖联合查询已提交，待回归。
+- [ ] P1：字体引用诊断与 Unicode 范围、逐字体声明字符覆盖已提交，待回归。
 - [ ] P1：复杂字体与 CSS 同步任务验收。
 - [ ] P1：字形 shaping/复杂脚本的实际兼容性与渲染验证。
 
@@ -235,7 +236,9 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 
 ## 验收基线
 
-- fcfbf85：Linux [48264878108](https://github.com/LINYICo/EPUBKit/actions/runs/48264878108) 208 项专项回归、静态及性能检查通过；完整回归和真实书籍依赖基准仍待确认。
+- 8d7956d：Linux [48266145828](https://github.com/LINYICo/EPUBKit/actions/runs/48266145828) 和 macOS [48266145798](https://github.com/LINYICo/EPUBKit/actions/runs/48266145798) 各 327 项通过、1 项失败（tinycss2 等价 Unicode 区间字符串序列化断言）；已改为区间语义断言，待回归。真实书籍 [48266146281](https://github.com/LINYICo/EPUBKit/actions/runs/48266146281) 完成。
+
+- fcfbf85：Linux [48264878108](https://github.com/LINYICo/EPUBKit/actions/runs/48264878108) 208 项专项回归、321 项完整回归、静态及性能检查通过；macOS CI 成功。
 
 - e7085ce：Linux [48262386609](https://github.com/LINYICo/EPUBKit/actions/runs/48262386609) 313 项完整回归、200 项专项回归通过；macOS [48262386726](https://github.com/LINYICo/EPUBKit/actions/runs/48262386726) 313 项通过；[公开样本](https://github.com/LINYICo/EPUBKit/actions/runs/48262386597) 五本原书哈希不变，显式 screen 场景仍为两本无覆盖问题、三本各一项。
 

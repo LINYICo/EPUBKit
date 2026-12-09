@@ -1,3 +1,4 @@
+from bisect import bisect_right
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -5,6 +6,7 @@ from epubkit.book.package import FONT_MEDIA, Package
 from epubkit.book.paths import resolve_resource
 from epubkit.models import (
     EPUBError,
+    FontFaceCoverage,
     FontFaceInfo,
     FontUsageInfo,
     QueryRequest,
@@ -47,6 +49,27 @@ def family_names(value: str) -> list[tuple[str, bool]] | None:
         else:
             return None
     return names
+
+
+def unicode_ranges(value: str) -> list[tuple[int, int]] | None:
+    intervals = []
+    for branch in selector_branches(css.parse_component_value_list(value)):
+        tokens = meaningful(branch)
+        if len(tokens) != 1 or tokens[0].type != "unicode-range":
+            return None
+        start, end = tokens[0].start, tokens[0].end
+        if not 0 <= start <= end <= 0x10FFFF:
+            return None
+        intervals.append((start, end))
+        if len(intervals) > 4096:
+            raise EPUBError("RESOURCE_LIMIT", "Unicode range count exceeds limit")
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
 
 
 class FontUsageScan(CascadeScan):
@@ -118,8 +141,11 @@ class FontUsageScan(CascadeScan):
                 problems.append("Font format or technology hints are not evaluated")
         if not targets:
             problems.append("No supported local font source")
+        ranges: list[tuple[int, int]] | None = [(0, 0x10FFFF)]
         if "unicode-range" in descriptors:
-            problems.append("Unicode-range descriptor is not evaluated")
+            ranges = unicode_ranges(descriptors["unicode-range"])
+            if ranges is None:
+                problems.append("Unsupported Unicode-range descriptor")
         if any(
             descriptor in descriptors
             for descriptor in ("font-style", "font-weight", "font-stretch")
@@ -137,6 +163,7 @@ class FontUsageScan(CascadeScan):
                 font_resources=list(dict.fromkeys(targets)),
                 conditions=list(conditions),
                 issues=list(dict.fromkeys(problems)),
+                unicode_ranges=ranges,
             )
         )
         if len(self.faces) > 10_000:
@@ -196,6 +223,29 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
         )
         result.fonts.extend(font.fonts)
         result.issues.extend(font.issues[: 100 - len(result.issues)])
+    inspected = {font.resource: font for font in result.fonts}
+    for face in page:
+        if face.unicode_ranges is None:
+            continue
+        starts = [start for start, _ in face.unicode_ranges]
+        eligible = set()
+        for char in characters:
+            index = bisect_right(starts, ord(char)) - 1
+            if index >= 0 and ord(char) <= face.unicode_ranges[index][1]:
+                eligible.add(char)
+        face.eligible_characters = len(eligible)
+        face.excluded_characters = [char for char in characters if char not in eligible]
+        for path in face.font_resources:
+            if path not in inspected:
+                continue
+            missing = sorted(eligible.intersection(inspected[path].missing_characters))
+            face.coverage.append(
+                FontFaceCoverage(
+                    resource=path,
+                    covered_characters=len(eligible) - len(missing),
+                    missing_characters=missing,
+                )
+            )
     matched_names = {face.family.casefold() for face in faces}
     unresolved = any(
         generic or name.casefold() not in matched_names for name, generic in families

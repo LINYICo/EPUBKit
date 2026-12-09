@@ -571,6 +571,61 @@ def test_font_usage_fallback_and_range(book: Path, tmp_path: Path) -> None:
     )
     assert result.font_usage is not None and result.font_usage.status == "partial"
     assert result.font_usage.families == ["Test", "serif"]
-    assert result.font_faces[0].descriptors["unicode-range"] == "U+0041-005A"
+    assert result.font_faces[0].unicode_ranges == [(65, 90)]
+    assert result.font_faces[0].eligible_characters == 3
+    assert result.font_faces[0].excluded_characters == ["é", "猫"]
+    assert result.font_faces[0].coverage[0].covered_characters == 3
+    assert result.font_faces[0].coverage[0].missing_characters == []
     assert result.font_faces[0].issues
     assert result.fonts[0].covered_characters == 5
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("U+0041-005A, U+0061, U+4??", [(65, 90), (97, 97), (1024, 1279)]),
+        ("U+41-5A, U+50-61", [(65, 97)]),
+        ("U+110000", None),
+        ("U+5A-41", None),
+        ("U+41,", None),
+    ],
+)
+def test_unicode_range_parser(
+    value: str, expected: list[tuple[int, int]] | None
+) -> None:
+    from epubkit.tools.font_usage import unicode_ranges
+
+    assert unicode_ranges(value) == expected
+
+
+@pytest.mark.parametrize("referenced", [False, True])
+def test_font_references(book: Path, tmp_path: Path, referenced: bool) -> None:
+    source = tmp_path / "font-references.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive, source, {"OPS/style.css": CSS.encode() if referenced else b""}
+        )
+    result = query_book(
+        QueryRequest(source=str(source), kind="font_references", resource=FONT)
+    )
+    assert not result.issues
+    row = result.font_references[0]
+    assert row.reference_count == int(referenced)
+    assert row.status == ("referenced" if referenced else "unreferenced")
+    assert row.removable_candidate is not referenced
+
+
+def test_font_references_partial(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "font-unknown.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {"OPS/style.css": b"p { background: var(--unknown); }"},
+        )
+    result = query_book(
+        QueryRequest(source=str(source), kind="font_references", resource=FONT)
+    )
+    assert result.issues
+    assert result.font_references[0].status == "partial"
+    assert not result.font_references[0].removable_candidate

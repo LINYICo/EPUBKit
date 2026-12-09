@@ -476,6 +476,7 @@ class QueryRequest(Contract):
         "selector",
         "fonts",
         "font_usage",
+        "font_references",
         "unused",
         "nodes",
         "rules",
@@ -599,6 +600,21 @@ class SelectorMatch(Contract):
     classes: list[str] = Field(default_factory=list)
 
 
+class FontFaceCoverage(Contract):
+    resource: str
+    covered_characters: int
+    missing_characters: list[str] = Field(default_factory=list)
+
+
+class FontReferenceInfo(Contract):
+    resource: str
+    sha256: SHA256
+    status: Literal["referenced", "unreferenced", "partial"]
+    reference_count: int
+    package_id_reference: bool
+    removable_candidate: bool
+
+
 class FontFaceInfo(Contract):
     resource: str
     path: list[int] | None = None
@@ -608,6 +624,10 @@ class FontFaceInfo(Contract):
     font_resources: list[str] = Field(default_factory=list)
     conditions: list[str] = Field(default_factory=list)
     issues: list[str] = Field(default_factory=list)
+    unicode_ranges: list[tuple[int, int]] | None = None
+    eligible_characters: int | None = None
+    excluded_characters: list[str] = Field(default_factory=list)
+    coverage: list[FontFaceCoverage] = Field(default_factory=list)
 
 
 class FontUsageInfo(Contract):
@@ -711,6 +731,7 @@ class QueryResult(Contract):
     cascade_candidates: list[CascadeCandidate] = Field(default_factory=list)
     fonts: list[FontInfo] = Field(default_factory=list)
     font_faces: list[FontFaceInfo] = Field(default_factory=list)
+    font_references: list[FontReferenceInfo] = Field(default_factory=list)
     font_usage: FontUsageInfo | None = None
     selector_matches: list[SelectorMatch] = Field(default_factory=list)
     bytes: ResourceBytes | None = None
