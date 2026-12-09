@@ -225,7 +225,8 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             view = ArchiveView(archive)
             package = Package(view)
             if package.protected and not (
-                request.operations and isinstance(request.operations[0], FontDeobfuscate)
+                request.operations
+                and isinstance(request.operations[0], FontDeobfuscate)
             ):
                 raise EPUBError(
                     "PROTECTED_BOOK", "Signed or encrypted book is not editable yet"
@@ -295,8 +296,13 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     from epubkit.tools.fonts import remove_obfuscation
 
                     if index != 0 or request.allow_existing_errors:
-                        raise EPUBError("PROTECTED_BOOK", "Obfuscation removal must be first and strictly validated")
-                    changes.extend(remove_obfuscation(package, operation, overlay, deletions))
+                        raise EPUBError(
+                            "PROTECTED_BOOK",
+                            "Obfuscation removal must be first and strictly validated",
+                        )
+                    changes.extend(
+                        remove_obfuscation(package, operation, overlay, deletions)
+                    )
                     flush()
                     package.protected = False
                     structural = True

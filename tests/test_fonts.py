@@ -402,19 +402,28 @@ def test_embed_stale_stylesheet(book: Path, tmp_path: Path) -> None:
     assert not output.exists()
 
 
-def obfuscated_book(book: Path, output: Path, *, algorithm: str = "http://www.idpf.org/2008/embedding") -> tuple[bytes, bytes, bytes]:
+def obfuscated_book(
+    book: Path, output: Path, *, algorithm: str = "http://www.idpf.org/2008/embedding"
+) -> tuple[bytes, bytes, bytes]:
     with ZipFile(book) as archive:
         original = archive.read(FONT)
-        key = sha1(b"urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13", usedforsecurity=False).digest()
-        encoded = bytes(value ^ key[i % 20] for i, value in enumerate(original[:1040])) + original[1040:]
+        key = sha1(
+            b"urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13", usedforsecurity=False
+        ).digest()
+        encoded = (
+            bytes(value ^ key[i % 20] for i, value in enumerate(original[:1040]))
+            + original[1040:]
+        )
         xml = (
             '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
             'xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData>'
             f'<enc:EncryptionMethod Algorithm="{algorithm}"/>'
             f'<enc:CipherData><enc:CipherReference URI="{FONT}"/></enc:CipherData>'
-            '</enc:EncryptedData></encryption>'
+            "</enc:EncryptedData></encryption>"
         ).encode()
-        write_candidate(archive, output, {FONT: encoded}, additions={"META-INF/encryption.xml": xml})
+        write_candidate(
+            archive, output, {FONT: encoded}, additions={"META-INF/encryption.xml": xml}
+        )
     return original, encoded, xml
 
 
@@ -423,16 +432,24 @@ def test_idpf_obfuscation(book: Path, tmp_path: Path) -> None:
     source, output = tmp_path / "obfuscated.epub", tmp_path / "decoded.epub"
     original, encoded, xml = obfuscated_book(book, source)
     before = path_digest(source)
-    result = query_book(QueryRequest(source=str(source), kind="fonts", characters="A猫"))
+    result = query_book(
+        QueryRequest(source=str(source), kind="fonts", characters="A猫")
+    )
     assert not result.issues and result.fonts[0].obfuscation == "idpf"
     assert result.fonts[0].sha256 == sha256(encoded).hexdigest()
     assert result.encryption_sha256 == sha256(xml).hexdigest()
     plan = EditRequest(
-        source=str(source), output=str(output), source_sha256=before,
-        operations=[FontDeobfuscate(
-            operation="font.deobfuscate", encryption_sha256=sha256(xml).hexdigest(),
-            fonts={FONT: sha256(encoded).hexdigest()}, license_confirmed=True,
-        )],
+        source=str(source),
+        output=str(output),
+        source_sha256=before,
+        operations=[
+            FontDeobfuscate(
+                operation="font.deobfuscate",
+                encryption_sha256=sha256(xml).hexdigest(),
+                fonts={FONT: sha256(encoded).hexdigest()},
+                license_confirmed=True,
+            )
+        ],
     )
     result_edit = execute(plan)
     assert result_edit.validated and path_digest(source) == before
@@ -443,13 +460,23 @@ def test_idpf_obfuscation(book: Path, tmp_path: Path) -> None:
 
 def test_unknown_encryption_rejected(book: Path, tmp_path: Path) -> None:
     source, output = tmp_path / "unknown.epub", tmp_path / "decoded.epub"
-    _, encoded, xml = obfuscated_book(book, source, algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc")
+    _, encoded, xml = obfuscated_book(
+        book, source, algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"
+    )
     with pytest.raises(EPUBError, match="Only standard IDPF"):
-        execute(EditRequest(
-            source=str(source), output=str(output), source_sha256=path_digest(source),
-            operations=[FontDeobfuscate(
-                operation="font.deobfuscate", encryption_sha256=sha256(xml).hexdigest(),
-                fonts={FONT: sha256(encoded).hexdigest()}, license_confirmed=True,
-            )],
-        ))
+        execute(
+            EditRequest(
+                source=str(source),
+                output=str(output),
+                source_sha256=path_digest(source),
+                operations=[
+                    FontDeobfuscate(
+                        operation="font.deobfuscate",
+                        encryption_sha256=sha256(xml).hexdigest(),
+                        fonts={FONT: sha256(encoded).hexdigest()},
+                        license_confirmed=True,
+                    )
+                ],
+            )
+        )
     assert not output.exists()

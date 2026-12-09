@@ -9,6 +9,7 @@ on:
       - src/epubkit/transaction.py
       - tests/test_crud.py
       - src/epubkit/tools/resources.py
+      - src/epubkit/tools/fonts.py
   workflow_dispatch:
 
 permissions:
@@ -55,7 +56,7 @@ jobs:
           echo "$RUNNER_TEMP/epubcheck-bin" >> "$GITHUB_PATH"
       - name: Focused migration integration
         if: matrix.task == 'migration'
-        run: .venv/bin/pytest -q tests/test_upgrade.py tests/test_navigation.py tests/test_resources.py tests/test_epubcheck.py
+        run: .venv/bin/pytest -q tests/test_upgrade.py tests/test_navigation.py tests/test_resources.py tests/test_epubcheck.py tests/test_fonts.py
       - name: Independent Linux regression
         if: matrix.task == 'regression'
         run: |

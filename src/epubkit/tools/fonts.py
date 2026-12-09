@@ -146,32 +146,46 @@ def obfuscation_entries(package: Package) -> tuple[str, set[str]]:
     if root.tag != OCF + "encryption" or root.attrib or not len(root):
         raise EPUBError("PROTECTED_BOOK", "Unknown encryption container")
     declared = {
-        item.resource for item in package.resources()
+        item.resource
+        for item in package.resources()
         if item.resource is not None and item.media_type in FONT_MEDIA
     }
     resources: set[str] = set()
     if tree.xpath("//processing-instruction() | //comment()"):
-        raise EPUBError("PROTECTED_BOOK", "Encryption extensions require explicit analysis")
+        raise EPUBError(
+            "PROTECTED_BOOK", "Encryption extensions require explicit analysis"
+        )
     for entry in root:
         if (
-            entry.tag != ENC + "EncryptedData" or entry.attrib or len(entry) != 2
+            entry.tag != ENC + "EncryptedData"
+            or entry.attrib
+            or len(entry) != 2
             or entry[0].tag != ENC + "EncryptionMethod"
             or entry[1].tag != ENC + "CipherData"
-            or dict(entry[0].attrib) != {"Algorithm": IDPF} or len(entry[0])
-            or entry[1].attrib or len(entry[1]) != 1
+            or dict(entry[0].attrib) != {"Algorithm": IDPF}
+            or len(entry[0])
+            or entry[1].attrib
+            or len(entry[1]) != 1
         ):
-            raise EPUBError("PROTECTED_BOOK", "Only standard IDPF font obfuscation is supported")
+            raise EPUBError(
+                "PROTECTED_BOOK", "Only standard IDPF font obfuscation is supported"
+            )
         reference = entry[1][0]
         if (
-            reference.tag != ENC + "CipherReference" or len(reference)
+            reference.tag != ENC + "CipherReference"
+            or len(reference)
             or set(reference.attrib) != {"URI"}
         ):
             raise EPUBError("PROTECTED_BOOK", "Unknown encryption reference")
         resource = resolve_resource("container.xml", reference.get("URI"))
         if resource not in declared or resource in resources:
-            raise EPUBError("PROTECTED_BOOK", "Obfuscation must target unique declared fonts")
+            raise EPUBError(
+                "PROTECTED_BOOK", "Obfuscation must target unique declared fonts"
+            )
         resources.add(resource)
-    if any((node.text or "").strip() or (node.tail or "").strip() for node in tree.iter()):
+    if any(
+        (node.text or "").strip() or (node.tail or "").strip() for node in tree.iter()
+    ):
         raise EPUBError("PROTECTED_BOOK", "Unexpected encryption content")
     return hashlib.sha256(data).hexdigest(), resources
 
@@ -179,12 +193,15 @@ def obfuscation_entries(package: Package) -> tuple[str, set[str]]:
 def idpf_key(package: Package) -> bytes:
     identifier = package.tree.getroot().get("unique-identifier")
     nodes = [
-        node for node in package.metadata.findall(DC + "identifier")
+        node
+        for node in package.metadata.findall(DC + "identifier")
         if node.get("id") == identifier and not len(node)
     ]
     if not identifier or len(nodes) != 1 or not nodes[0].text:
-        raise EPUBError("INVALID_METADATA", "Obfuscation requires one primary identifier")
-    value = nodes[0].text.translate(str.maketrans("", "", " \\t\\r\\n"))
+        raise EPUBError(
+            "INVALID_METADATA", "Obfuscation requires one primary identifier"
+        )
+    value = nodes[0].text.translate(str.maketrans("", "", " \t\r\n"))
     if not value:
         raise EPUBError("INVALID_METADATA", "Empty obfuscation identifier")
     return hashlib.sha1(value.encode("utf-8"), usedforsecurity=False).digest()
@@ -192,14 +209,19 @@ def idpf_key(package: Package) -> bytes:
 
 def transform_obfuscation(data: bytes, key: bytes) -> bytes:
     boundary = min(1040, len(data))
-    return bytes(
-        value ^ key[index % len(key)] for index, value in enumerate(data[:boundary])
-    ) + data[boundary:]
+    return (
+        bytes(
+            value ^ key[index % len(key)] for index, value in enumerate(data[:boundary])
+        )
+        + data[boundary:]
+    )
 
 
 def remove_obfuscation(
-    package: Package, operation: FontDeobfuscate,
-    overlay: dict[str, bytes], deletions: set[str],
+    package: Package,
+    operation: FontDeobfuscate,
+    overlay: dict[str, bytes],
+    deletions: set[str],
 ) -> list[Change]:
     if ENCRYPTION not in package.archive.NameToInfo:
         raise EPUBError("STALE_TARGET", "Missing font obfuscation declaration")
@@ -227,13 +249,25 @@ def remove_obfuscation(
         if total > 128 * 1024**2:
             raise EPUBError("RESOURCE_LIMIT", "Decoded fonts exceed transaction limit")
         overlay[resource] = decoded
-        changes.append(Change(
-            field=operation.operation, before=operation.fonts[resource],
-            after=hashlib.sha256(decoded).hexdigest(), resource=resource,
-            before_bytes=len(original), after_bytes=len(decoded),
-        ))
+        changes.append(
+            Change(
+                field=operation.operation,
+                before=operation.fonts[resource],
+                after=hashlib.sha256(decoded).hexdigest(),
+                resource=resource,
+                before_bytes=len(original),
+                after_bytes=len(decoded),
+            )
+        )
     deletions.add(ENCRYPTION)
-    changes.append(Change(field="font.obfuscation_manifest", before=checksum, after=None, resource=ENCRYPTION))
+    changes.append(
+        Change(
+            field="font.obfuscation_manifest",
+            before=checksum,
+            after=None,
+            resource=ENCRYPTION,
+        )
+    )
     return changes
 
 
@@ -262,7 +296,8 @@ def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
             data = font_data(package, item.resource)
             encoded = item.resource in obfuscated
             row = inspect_font(
-                item.resource, item.media_type,
+                item.resource,
+                item.media_type,
                 transform_obfuscation(data, key) if encoded else data,
                 request.characters,
             )
