@@ -37,6 +37,7 @@ from epubkit.models import (
     FontSubset,
     IdentifierReplace,
     ImageTransform,
+    InlineDeclarationEdit,
     MetadataAdd,
     MetadataNodeEdit,
     MetadataRemove,
@@ -434,6 +435,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         NodeEdit,
                         NodeTransfer,
                         AttributeEdit,
+                        InlineDeclarationEdit,
                     ),
                 ):
                     if content is None:
@@ -443,6 +445,11 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         from epubkit.tools.navigation import rename
 
                         change = rename(content, operation)
+                    elif isinstance(operation, InlineDeclarationEdit):
+                        from epubkit.tools.styles import edit_inline
+
+                        structural = True
+                        change = edit_inline(content, operation)
                     elif isinstance(operation, AttributeEdit):
                         structural = True
                         change = content.edit_attribute(operation)

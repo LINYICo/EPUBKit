@@ -355,6 +355,19 @@ class DeclarationEdit(Contract):
     css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
 
 
+class InlineDeclarationEdit(Contract):
+    operation: Literal[
+        "style.inline_add", "style.inline_replace", "style.inline_remove"
+    ]
+    resource: str
+    path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
+    expected_sha256: SHA256
+    index: Annotated[int, Field(ge=0)]
+    css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
+
+
 class AssetEdit(Contract):
     operation: Literal["resource.add", "resource.replace", "resource.remove"]
     resource: str
@@ -410,6 +423,7 @@ Operation = (
     | AttributeEdit
     | RuleEdit
     | DeclarationEdit
+    | InlineDeclarationEdit
     | AssetEdit
 )
 
@@ -424,6 +438,7 @@ class QueryRequest(Contract):
         "resources",
         "references",
         "styles",
+        "style_inventory",
         "selector",
         "fonts",
         "unused",
@@ -505,6 +520,20 @@ class StyleDeclaration(Contract):
     important: bool
 
 
+class StyleInventoryEntry(Contract):
+    resource: str
+    origin: Literal["external", "embedded", "inline"]
+    path: list[int] | None = None
+    rule_path: list[int] = Field(default_factory=list)
+    selector: str | None = None
+    conditions: list[str] = Field(default_factory=list)
+    index: int
+    property: str
+    value: str
+    important: bool
+    expected_sha256: SHA256
+
+
 class SelectorMatch(Contract):
     resource: str
     path: list[int]
@@ -580,6 +609,7 @@ class QueryResult(Contract):
     navigation: list[NavigationEntry] = Field(default_factory=list)
     references: list[ReferenceInfo] = Field(default_factory=list)
     styles: list[StyleDeclaration] = Field(default_factory=list)
+    style_inventory: list[StyleInventoryEntry] = Field(default_factory=list)
     fonts: list[FontInfo] = Field(default_factory=list)
     selector_matches: list[SelectorMatch] = Field(default_factory=list)
     bytes: ResourceBytes | None = None

@@ -39,7 +39,7 @@ For detailed metadata, query kind metadata, then use explicit node edits or iden
 
 Use resource.rename for supported declared resources with exact current digest and incoming count; moving XML/CSS rebases outgoing local references. For an explicit anchor ID rename, use content.anchor_rename after inventorying incoming references, including supported HTML/ARIA IDREF tokens and document-local CSS ID selectors. Resolve reported CSS/IDREF dependencies explicitly; do not bypass incomplete reference coverage.
 
-For nested CSS, inspect rule_parent and use matching parent_path with the full stylesheet snapshot. Inline style uses content.attribute and exact previous value. Node transfers require source and parent digests; use explicit new markup for copies with IDs. Cover declaration uses cover.set after adding the chosen image; update cover-page links or structure explicitly as needed.
+For nested CSS, inspect rule_parent and use matching parent_path with the full stylesheet snapshot. Use style_inventory to inspect external, embedded and inline declarations; use style.inline_add/replace/remove with exact node digest and raw declaration index for individual inline edits. Whole inline style still uses content.attribute and exact previous value. Node transfers require source and parent digests; use explicit new markup for copies with IDs. Cover declaration uses cover.set after adding the chosen image; update cover-page links or structure explicitly as needed.
 
 Use font.deobfuscate only when the user's font license permits unobfuscated embedding. Query stored font hashes and encryption_sha256, bind the complete font set, and place the operation first. Unknown protection or a signature is a blocker. Do not infer permission from fsType alone.
 

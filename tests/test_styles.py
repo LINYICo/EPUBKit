@@ -4,13 +4,14 @@ from zipfile import ZIP_STORED, ZipFile
 
 import pytest
 
-from epubkit.book.archive import path_digest
+from epubkit.book.archive import path_digest, write_candidate
 from epubkit.book.package import Package
 from epubkit.engine import query_book
 from epubkit.models import (
     DeclarationEdit,
     EditRequest,
     EPUBError,
+    InlineDeclarationEdit,
     QueryRequest,
     RuleEdit,
     StyleDeclaration,
@@ -268,3 +269,126 @@ def test_mixed_css_batch(
     with ZipFile(output) as archive:
         assert archive.read(RESOURCE) == expected
         assert archive.read(CHAPTER) == XHTML.encode()
+
+
+def inventory_book(book: Path, tmp_path: Path) -> Path:
+    source = tmp_path / "inventory.epub"
+    with ZipFile(book) as archive:
+        chapter = (
+            archive.read(CHAPTER)
+            .replace(b"</head>", b"<style>p { color: blue; }</style></head>")
+            .replace(
+                b'id="a" class="lead"',
+                b'id="a" class="lead" style="color: green; /*keep*/ font-size: 2em;"',
+            )
+        )
+        write_candidate(archive, source, {CHAPTER: chapter})
+    return source
+
+
+def test_style_inventory(book: Path, tmp_path: Path) -> None:
+    source = inventory_book(book, tmp_path)
+    result = query_book(
+        QueryRequest(source=str(source), kind="style_inventory", limit=100)
+    )
+    assert {row.origin for row in result.style_inventory} == {
+        "external",
+        "embedded",
+        "inline",
+    }
+    inline = [row for row in result.style_inventory if row.origin == "inline"]
+    assert [row.property for row in inline] == ["color", "font-size"]
+    assert all(row.path == [2, 2] for row in inline)
+    assert any(row.conditions == ["@media print"] for row in result.style_inventory)
+    first = query_book(QueryRequest(source=str(source), kind="style_inventory", limit=1))
+    assert first.next_offset == 1
+    second = query_book(
+        QueryRequest(source=str(source), kind="style_inventory", offset=1, limit=1)
+    )
+    assert second.style_inventory[0] == result.style_inventory[1]
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_inline_crud(book: Path, tmp_path: Path) -> None:
+    source = inventory_book(book, tmp_path)
+    original = path_digest(source)
+    for action, name, value in [
+        ("replace", "color", "color: purple !important"),
+        ("add", "font-size", "line-height: 1.5"),
+        ("remove", "font-size", None),
+    ]:
+        result = query_book(
+            QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
+        )
+        row = next(
+            row
+            for row in result.style_inventory
+            if row.origin == "inline" and row.property == name
+        )
+        assert row.path is not None
+        output = tmp_path / f"{action}.epub"
+        operation = InlineDeclarationEdit.model_validate(
+            {
+                "operation": "style.inline_" + action,
+                "resource": CHAPTER,
+                "path": row.path,
+                "expected_sha256": row.expected_sha256,
+                "index": row.index,
+                "css": value,
+            }
+        )
+        assert execute(
+            EditRequest(
+                source=str(source),
+                output=str(output),
+                source_sha256=path_digest(source),
+                operations=[operation],
+            )
+        ).validated
+        source = output
+    result = query_book(
+        QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
+    )
+    inline = [row for row in result.style_inventory if row.origin == "inline"]
+    assert [(row.property, row.value, row.important) for row in inline] == [
+        ("color", "purple", True),
+        ("line-height", "1.5", False),
+    ]
+    assert path_digest(tmp_path / "inventory.epub") == original
+    with ZipFile(source) as archive:
+        assert b"/*keep*/" in archive.read(CHAPTER)
+        assert archive.read(RESOURCE) == CSS.encode()
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_inline_edit_rejects_invalid(book: Path, tmp_path: Path, stale: bool) -> None:
+    source = inventory_book(book, tmp_path)
+    original = path_digest(source)
+    row = next(
+        row
+        for row in query_book(
+            QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
+        ).style_inventory
+        if row.origin == "inline"
+    )
+    assert row.path is not None
+    output = tmp_path / "rejected.epub"
+    with pytest.raises(EPUBError, match="digest" if stale else "one inline"):
+        execute(
+            EditRequest(
+                source=str(source),
+                output=str(output),
+                source_sha256=original,
+                operations=[
+                    InlineDeclarationEdit(
+                        operation="style.inline_replace",
+                        resource=CHAPTER,
+                        path=row.path,
+                        expected_sha256="0" * 64 if stale else row.expected_sha256,
+                        index=row.index,
+                        css="color: red; color: blue",
+                    )
+                ],
+            )
+        )
+    assert not output.exists() and path_digest(source) == original

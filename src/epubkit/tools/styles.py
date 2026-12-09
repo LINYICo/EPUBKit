@@ -8,15 +8,26 @@ from epubkit.models import (
     Change,
     DeclarationEdit,
     EPUBError,
+    InlineDeclarationEdit,
     QueryRequest,
     QueryResult,
     RuleEdit,
     RuleInfo,
     SelectorMatch,
     StyleDeclaration,
+    StyleInventoryEntry,
     StyleReplace,
 )
-from epubkit.tools.content import element_path, read_document, slot_digest
+from epubkit.tools.content import (
+    XHTML,
+    ContentEdits,
+    element_path,
+    locate_element,
+    node_sha256,
+    read_document,
+    scoped_node,
+    slot_digest,
+)
 
 css: Any = import_module("tinycss2")
 selectors: Any = import_module("cssselect2")
@@ -463,3 +474,215 @@ def query_rules(package: Package, request: QueryRequest) -> QueryResult:
         stylesheet_sha256=checksum,
         next_offset=end if end < len(rules) else None,
     )
+
+
+def edit_inline(edits: ContentEdits, operation: InlineDeclarationEdit) -> Change | None:
+    node = locate_element(edits.document(operation.resource), operation.path)
+    if not scoped_node(node, "body") or node_sha256(node) != operation.expected_sha256:
+        raise EPUBError("STALE_TARGET", "Inline style node digest differs")
+    before = node.get("style")
+    declarations = css.parse_declaration_list(before or "")
+    if any(
+        item.type not in {"declaration", "comment", "whitespace"}
+        or (item.type == "declaration" and not valid_tokens(item.value))
+        for item in declarations
+    ):
+        raise EPUBError("INVALID_CSS", "Unsupported inline declaration list")
+    index = operation.index
+    if operation.operation == "style.inline_remove":
+        if (
+            operation.css is not None
+            or index >= len(declarations)
+            or declarations[index].type != "declaration"
+        ):
+            raise EPUBError("INVALID_CSS", "Expected existing inline declaration")
+        declarations.pop(index)
+    else:
+        if operation.css is None or index > len(declarations):
+            raise EPUBError("INVALID_CSS", "Invalid inline declaration edit")
+        parsed = css.parse_declaration_list(
+            operation.css, skip_comments=True, skip_whitespace=True
+        )
+        if (
+            len(parsed) != 1
+            or parsed[0].type != "declaration"
+            or not value_text(parsed[0])
+            or not valid_tokens(parsed[0].value)
+        ):
+            raise EPUBError("INVALID_CSS", "Expected one inline declaration")
+        if operation.operation == "style.inline_add":
+            declarations.insert(index, parsed[0])
+        else:
+            if index >= len(declarations) or declarations[index].type != "declaration":
+                raise EPUBError("INVALID_CSS", "Expected existing inline declaration")
+            declarations[index] = parsed[0]
+    after = css.serialize(declarations) if declarations else None
+    if after == before:
+        return None
+    if after is None:
+        del node.attrib["style"]
+    else:
+        node.set("style", after)
+    edits.dirty.add(operation.resource)
+    return Change(
+        field=operation.operation,
+        before=before,
+        after=after,
+        resource=operation.resource,
+        path=operation.path,
+        declaration=index,
+    )
+
+
+def inventory_declarations(
+    declarations: list[Any],
+    issues: list[str],
+    *,
+    resource: str,
+    origin: Any,
+    checksum: str,
+    path: list[int] | None = None,
+    rule_path: list[int] | None = None,
+    selector: str | None = None,
+    conditions: list[str] | None = None,
+) -> Iterator[StyleInventoryEntry]:
+    for index, item in enumerate(declarations):
+        if item.type in {"whitespace", "comment"}:
+            continue
+        if item.type != "declaration" or not valid_tokens(item.value):
+            if len(issues) < 100:
+                issues.append(f"{resource}: unsupported declaration")
+            continue
+        yield StyleInventoryEntry(
+            resource=resource,
+            origin=origin,
+            path=path,
+            rule_path=rule_path or [],
+            selector=selector,
+            conditions=conditions or [],
+            index=index,
+            property=item.name,
+            value=value_text(item),
+            important=item.important,
+            expected_sha256=checksum,
+        )
+
+
+def inventory_rules(
+    rules: list[Any],
+    issues: list[str],
+    *,
+    resource: str,
+    origin: Any,
+    checksum: str,
+    path: list[int] | None = None,
+    prefix: tuple[int, ...] = (),
+    conditions: tuple[str, ...] = (),
+) -> Iterator[StyleInventoryEntry]:
+    if len(prefix) > 32:
+        raise EPUBError("RESOURCE_LIMIT", "CSS inventory nesting exceeds limit")
+    for index, rule in enumerate(rules):
+        address = (*prefix, index)
+        if declaration_rule(rule):
+            label = css.serialize(rule.prelude).strip()
+            if rule.type == "at-rule":
+                label = "@" + rule.lower_at_keyword + " " + label
+            yield from inventory_declarations(
+                css.parse_declaration_list(rule.content),
+                issues,
+                resource=resource,
+                origin=origin,
+                checksum=checksum,
+                path=path,
+                rule_path=list(address),
+                selector=label,
+                conditions=list(conditions),
+            )
+        elif (
+            rule.type == "at-rule"
+            and rule.lower_at_keyword in GROUP_RULES
+            and rule.content is not None
+        ):
+            label = (
+                "@" + rule.lower_at_keyword + " " + css.serialize(rule.prelude).strip()
+            )
+            yield from inventory_rules(
+                css.parse_rule_list(rule.content),
+                issues,
+                resource=resource,
+                origin=origin,
+                checksum=checksum,
+                path=path,
+                prefix=address,
+                conditions=(*conditions, label),
+            )
+        elif rule.type not in {"whitespace", "comment"} and len(issues) < 100:
+            issues.append(f"{resource}: unexpanded {rule.type} rule at {list(address)}")
+
+
+def query_style_inventory(package: Package, request: QueryRequest) -> QueryResult:
+    paths = stylesheet_paths(package)
+    documents = {doc.resource for doc in package.documents()}
+    if request.resource is not None and request.resource not in paths | documents:
+        raise EPUBError("INVALID_TARGET", "Expected declared CSS or XHTML resource")
+    issues: list[str] = []
+
+    def entries() -> Iterator[StyleInventoryEntry]:
+        total = 0
+        for resource in sorted(paths | documents):
+            if request.resource is not None and resource != request.resource:
+                continue
+            total += package.archive.getinfo(resource).file_size
+            if total > 128 * 1024**2:
+                raise EPUBError("RESOURCE_LIMIT", "Style inventory exceeds byte limit")
+            if resource in paths:
+                sheet = Stylesheet(package, resource)
+                yield from inventory_rules(
+                    sheet.rules,
+                    issues,
+                    resource=resource,
+                    origin="external",
+                    checksum=sheet.snapshot(),
+                )
+                continue
+            tree = read_document(package, resource)
+            for node in tree.iter():
+                if node.tag == XHTML + "style":
+                    yield from inventory_rules(
+                        css.parse_stylesheet(node.text or ""),
+                        issues,
+                        resource=resource,
+                        origin="embedded",
+                        checksum=node_sha256(node),
+                        path=element_path(node),
+                    )
+                if scoped_node(node, "body") and node.get("style") is not None:
+                    yield from inventory_declarations(
+                        css.parse_declaration_list(node.get("style")),
+                        issues,
+                        resource=resource,
+                        origin="inline",
+                        checksum=node_sha256(node),
+                        path=element_path(node),
+                    )
+
+    rows = []
+    matched = 0
+    for count, row in enumerate(entries()):
+        if count >= 100_000:
+            raise EPUBError(
+                "RESOURCE_LIMIT", "Style inventory exceeds declaration limit"
+            )
+        if request.selector is not None and row.selector != request.selector:
+            continue
+        if matched < request.offset:
+            matched += 1
+            continue
+        if len(rows) == request.limit:
+            return QueryResult(
+                style_inventory=rows,
+                issues=issues,
+                next_offset=request.offset + request.limit,
+            )
+        rows.append(row)
+    return QueryResult(style_inventory=rows, issues=issues)

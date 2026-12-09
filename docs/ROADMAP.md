@@ -116,9 +116,11 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] XHTML 文档清单、文字槽查询、分页、Unicode 偏移与精确替换。
 - [x] XPath 1.0 元素查询、节点路径、子树摘要与正文节点 CRUD。
 - [x] 批次内复用 DOM，检查重复 ID、保留未修改资源字节。
-- [ ] P1：跨节点文本范围编辑；单容器内跨 inline 节点范围替换及 EPUBCheck 测试通过；相邻文本块范围编辑已提交，待回归；任意嵌套结构仍待完善。
+- [x] 单容器跨 inline 节点和相邻文本块的范围编辑。
+- [ ] P1：任意嵌套块范围编辑。
 - [x] 同文档节点移动/复制、常用属性及静态 Head CRUD。
-- [ ] P1：跨文档节点移动及引用迁移；显式跨文档子树移动已提交，待新回归。
+- [x] 显式跨文档子树移动及静态引用迁移（受限范围）。
+- [ ] P1：复杂跨文档节点移动及样式依赖迁移。
 - [x] XHTML ID/锚点精确改名及支持的本地 URI fragment 同步。
 - [x] 常见 HTML/ARIA IDREF、文档内顶层 CSS ID 选择器及支持的选择器函数的精确迁移。
 - [ ] P0：外部或复杂 CSS ID 选择器、其余 IDREF 与锚点迁移。
@@ -145,7 +147,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [x] 常见嵌套规则、@media、@supports、@font-face 等受控规则和声明编辑。
 - [ ] P1：其余复杂规则语法与安全覆盖。
 - [x] Inline Style 整属性和静态 Head style 元素 CRUD。
-- [ ] P1：Inline Style 独立声明操作。
+- [ ] P1：Inline Style 独立声明操作及统一样式清单已提交，待回归。
 - [ ] P1：静态层叠/继承与选择器依赖分析；不开发浏览器排版引擎。
 - [x] 普通非 URI 属性选择器的静态引用覆盖改善；不确定属性仍拒绝。
 - [ ] P1：动态 CSS 及复杂 URL 表达式的安全诊断。
@@ -223,6 +225,8 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- c1d9bd5：macOS [48252049266](https://github.com/LINYICo/EPUBKit/actions/runs/48252049266) 259 项测试通过；Linux [48252049241](https://github.com/LINYICo/EPUBKit/actions/runs/48252049241) 成功；[公开样本](https://github.com/LINYICo/EPUBKit/actions/runs/48252049330) 五本原书不变，Frankenstein 严格迁移和编辑通过。
 
 - e2b1070：公开样本 [48250112361](https://github.com/LINYICo/EPUBKit/actions/runs/48250112361) 中 Frankenstein 严格迁移及编辑均通过，原书不变；macOS 252 项通过、1 项 CLI 操作清单断言失败（新增 content.replace_range 后清单未同步），已修正并等待重新验收。
 

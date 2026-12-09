@@ -79,6 +79,7 @@ def query_book(request: QueryRequest) -> QueryResult:
                 )
             if request.selector is not None and request.kind not in {
                 "styles",
+                "style_inventory",
                 "selector",
             }:
                 raise EPUBError(
@@ -131,6 +132,10 @@ def query_book(request: QueryRequest) -> QueryResult:
                         if request.kind == "styles"
                         else query_selector(package, request)
                     )
+                elif request.kind == "style_inventory":
+                    from epubkit.tools.styles import query_style_inventory
+
+                    result = query_style_inventory(package, request)
                 elif request.kind == "bytes":
                     from epubkit.tools.assets import query_bytes
 
