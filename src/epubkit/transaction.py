@@ -17,6 +17,7 @@ from epubkit.book.archive import (
 from epubkit.book.package import Package
 from epubkit.models import (
     AnchorRename,
+    AttributeEdit,
     AssetEdit,
     Change,
     ChapterAdd,
@@ -24,6 +25,7 @@ from epubkit.models import (
     ChapterRemove,
     ChapterSplit,
     CoverReplace,
+    CoverSet,
     DeclarationEdit,
     EditRequest,
     EditResult,
@@ -37,6 +39,7 @@ from epubkit.models import (
     MetadataRemove,
     NavigationRename,
     NodeEdit,
+    NodeTransfer,
     ResourceRemove,
     ResourceRename,
     RuleEdit,
@@ -268,6 +271,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     operation,
                     (
                         CoverReplace,
+                        CoverSet,
                         ChapterAdd,
                         ChapterRemove,
                         ChapterSplit,
@@ -298,6 +302,10 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         content = ContentEdits(package)
                     assert content is not None
                     change = replace_identifier(content, operation)
+                elif isinstance(operation, CoverSet):
+                    from epubkit.tools.images import set_cover
+
+                    change = set_cover(package, operation)
                 elif isinstance(operation, CoverReplace):
                     from epubkit.tools.images import replace_cover
 
@@ -373,7 +381,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         structural = True
                 elif isinstance(operation, SpineReorder):
                     change = package.reorder(operation)
-                elif isinstance(operation, (TextReplace, NavigationRename, NodeEdit)):
+                elif isinstance(operation, (TextReplace, NavigationRename, NodeEdit, NodeTransfer, AttributeEdit)):
                     if content is None:
                         content = ContentEdits(package)
                     assert content is not None
@@ -381,6 +389,12 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         from epubkit.tools.navigation import rename
 
                         change = rename(content, operation)
+                    elif isinstance(operation, AttributeEdit):
+                        structural = True
+                        change = content.edit_attribute(operation)
+                    elif isinstance(operation, NodeTransfer):
+                        structural = True
+                        change = content.transfer(operation)
                     elif isinstance(operation, NodeEdit):
                         structural = True
                         change = content.edit_node(operation)

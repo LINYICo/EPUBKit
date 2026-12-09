@@ -64,6 +64,8 @@ def query_book(request: QueryRequest) -> QueryResult:
                     "INVALID_QUERY",
                     "Path is only supported by node and metadata queries",
                 )
+            if request.rule_parent and request.kind != "rules":
+                raise EPUBError("INVALID_QUERY", "Rule parent requires rules query")
             if request.navigation_section != "toc" and request.kind != "navigation":
                 raise EPUBError(
                     "INVALID_QUERY", "Navigation section requires navigation query"

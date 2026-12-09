@@ -73,6 +73,13 @@ class CoverReplace(Contract):
     image_sha256: SHA256
 
 
+class CoverSet(Contract):
+    operation: Literal["cover.set"]
+    expected_resource: str | None
+    resource: str | None
+    expected_sha256: SHA256 | None = None
+
+
 class TextLocation(Contract):
     resource: str
     path: Annotated[
@@ -230,8 +237,38 @@ class NodeEdit(Contract):
     position: Annotated[int, Field(ge=0)] | None = None
 
 
+class NodeTransfer(Contract):
+    operation: Literal["content.node_move", "content.node_copy"]
+    resource: str
+    path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
+    expected_sha256: SHA256
+    parent_path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
+    parent_sha256: SHA256
+    position: Annotated[int, Field(ge=0)]
+
+
+class AttributeEdit(Contract):
+    operation: Literal["content.attribute"]
+    resource: str
+    path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
+    expected_sha256: SHA256
+    name: Annotated[str, Field(min_length=1, max_length=128)]
+    expected: str | None
+    value: Annotated[str, Field(max_length=100_000)] | None
+
+
+RulePath = Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=32)]
+
+
 class RuleEdit(Contract):
     operation: Literal["style.rule_add", "style.rule_replace", "style.rule_remove"]
+    parent_path: RulePath = Field(default_factory=list)
     resource: str
     expected_sha256: SHA256
     index: Annotated[int, Field(ge=0)]
@@ -239,7 +276,8 @@ class RuleEdit(Contract):
 
 
 class DeclarationEdit(Contract):
-    operation: Literal["style.declaration_add", "style.declaration_remove"]
+    operation: Literal["style.declaration_add", "style.declaration_remove", "style.declaration_replace"]
+    parent_path: RulePath = Field(default_factory=list)
     resource: str
     expected_sha256: SHA256
     rule: Annotated[int, Field(ge=0)]
@@ -277,6 +315,7 @@ Operation = (
     | MetadataNodeEdit
     | IdentifierReplace
     | CoverReplace
+    | CoverSet
     | TextReplace
     | SpineReorder
     | NavigationRename
@@ -292,6 +331,8 @@ Operation = (
     | ChapterMerge
     | ResourceRemove
     | NodeEdit
+    | NodeTransfer
+    | AttributeEdit
     | RuleEdit
     | DeclarationEdit
     | AssetEdit
@@ -317,6 +358,7 @@ class QueryRequest(Contract):
         "metadata",
     ] = "content"
     resource: str | None = None
+    rule_parent: RulePath = Field(default_factory=list)
     navigation_section: Literal["toc", "landmarks", "page-list", "all"] = "toc"
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     xpath: Annotated[str, Field(min_length=1, max_length=512)] | None = None
@@ -427,6 +469,7 @@ class NodeInfo(Contract):
 
 class RuleInfo(Contract):
     resource: str
+    parent_path: RulePath = Field(default_factory=list)
     index: int
     type: str
     css: str | None = None

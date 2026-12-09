@@ -10,6 +10,8 @@ from epubkit.book.archive import check_archive, path_digest
 from epubkit.engine import query_book
 from epubkit.models import (
     AssetEdit,
+    AttributeEdit,
+    CoverSet,
     CreateChapter,
     CreateRequest,
     CreateStylesheet,
@@ -18,6 +20,7 @@ from epubkit.models import (
     EPUBError,
     NodeEdit,
     NodeInfo,
+    NodeTransfer,
     Operation,
     QueryRequest,
     ResourceRename,
@@ -593,3 +596,76 @@ def test_staged_asset_failure_rolls_back(
         )
     assert not output.exists()
     assert path_digest(book) == original
+
+
+def test_nested_css_and_inline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    result = query_book(QueryRequest(source=str(book), kind="rules", resource=CSS))
+    assert result.stylesheet_sha256 is not None
+    book = apply(book, tmp_path / "group.epub", RuleEdit(
+        operation="style.rule_add", resource=CSS, expected_sha256=result.stylesheet_sha256,
+        index=len(result.rules), css="@media print { p { color: black; } }",
+    ))
+    group = next(rule for rule in query_book(QueryRequest(source=str(book), kind="rules", resource=CSS)).rules if rule.type == "at-rule")
+    result = query_book(QueryRequest(source=str(book), kind="rules", resource=CSS, rule_parent=[group.index]))
+    rule = next(row for row in result.rules if row.type == "qualified-rule")
+    assert result.stylesheet_sha256 is not None
+    book = apply(book, tmp_path / "nested.epub", DeclarationEdit(
+        operation="style.declaration_replace", resource=CSS, parent_path=[group.index],
+        expected_sha256=result.stylesheet_sha256, rule=rule.index, index=1, css="color: blue",
+    ))
+    target = node(book, [2, 1, 1])
+    book = apply(book, tmp_path / "inline.epub", AttributeEdit(
+        operation="content.attribute", resource=CHAPTER, path=target.path, expected_sha256=target.sha256,
+        name="style", expected=None, value="margin: 1em",
+    ))
+    with ZipFile(book) as archive:
+        assert b"color: blue" in archive.read(CSS)
+        assert b'style="margin: 1em"' in archive.read(CHAPTER)
+
+
+def test_node_transfer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    parent = node(book, [2, 1])
+    target = node(book, [2, 1, 2])
+    book = apply(book, tmp_path / "copied.epub", NodeTransfer(
+        operation="content.node_copy", resource=CHAPTER, path=target.path, expected_sha256=target.sha256,
+        parent_path=parent.path, parent_sha256=parent.sha256, position=2,
+    ))
+    target = node(book, [2, 1, 1])
+    parent = node(book, [2, 1])
+    book = apply(book, tmp_path / "moved.epub", NodeTransfer(
+        operation="content.node_move", resource=CHAPTER, path=target.path, expected_sha256=target.sha256,
+        parent_path=parent.path, parent_sha256=parent.sha256, position=3,
+    ))
+    with ZipFile(book) as archive:
+        chapter = archive.read(CHAPTER)
+        assert chapter.count(b"<p>Two</p>") == 2
+        assert b'tail<p>Two</p><p>Two</p><p id="a">One</p>' in chapter
+
+
+def test_cover_declaration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    book = publication(tmp_path)
+    image = tmp_path / "cover.png"
+    with Image.new("RGB", (4, 4), "blue") as bitmap:
+        bitmap.save(image)
+    resource = "EPUB/images/cover.png"
+    sha = path_digest(image)
+    book = apply(book, tmp_path / "image.epub", AssetEdit(
+        operation="resource.add", resource=resource, id="cover", media_type="image/png",
+        source=str(image), sha256=sha,
+    ))
+    book = apply(book, tmp_path / "covered.epub", CoverSet(
+        operation="cover.set", expected_resource=None, resource=resource, expected_sha256=sha,
+    ))
+    with ZipFile(book) as archive:
+        assert b'properties="cover-image"' in archive.read("EPUB/book.opf")
+    book = apply(book, tmp_path / "uncovered.epub", CoverSet(
+        operation="cover.set", expected_resource=resource, resource=None,
+    ))
+    with ZipFile(book) as archive:
+        assert b"cover-image" not in archive.read("EPUB/book.opf")
+        assert archive.read(resource) == image.read_bytes()

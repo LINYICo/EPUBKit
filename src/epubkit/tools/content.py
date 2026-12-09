@@ -1,4 +1,5 @@
 import hashlib
+from copy import deepcopy
 from collections.abc import Iterator
 from itertools import chain
 from typing import Any, Literal
@@ -6,10 +7,12 @@ from typing import Any, Literal
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import Package, etree, parse_xml, xml_parser
 from epubkit.models import (
+    AttributeEdit,
     Change,
     EPUBError,
     NodeEdit,
     NodeInfo,
+    NodeTransfer,
     QueryRequest,
     QueryResult,
     TextLocation,
@@ -288,6 +291,74 @@ class ContentEdits:
             resource=resource,
             target=operation.target,
             offset=operation.offset,
+        )
+
+    def edit_attribute(self, operation: AttributeEdit) -> Change | None:
+        node = locate_element(self.document(operation.resource), operation.path)
+        if not eligible(node) or node_sha256(node) != operation.expected_sha256:
+            raise EPUBError("STALE_TARGET", "Node digest differs or node is ineligible")
+        allowed = {"class", "lang", "{http://www.w3.org/XML/1998/namespace}lang", "dir", "title", "alt", "role", "style"}
+        if operation.name not in allowed:
+            raise EPUBError("UNSUPPORTED_TARGET", "Attribute requires a specialized or explicit node operation")
+        if node.get(operation.name) != operation.expected:
+            raise EPUBError("STALE_TARGET", "Attribute differs from expectation")
+        if operation.expected == operation.value:
+            return None
+        if operation.name == "style" and operation.value is not None:
+            from epubkit.tools.styles import css, valid_tokens
+
+            declarations = css.parse_declaration_list(operation.value)
+            if any(
+                item.type not in {"declaration", "comment", "whitespace"}
+                or (item.type == "declaration" and not valid_tokens(item.value))
+                for item in declarations
+            ):
+                raise EPUBError("INVALID_CSS", "Invalid inline style declaration list")
+        if operation.value is None:
+            del node.attrib[operation.name]
+        else:
+            node.set(operation.name, operation.value)
+        self.dirty.add(operation.resource)
+        return Change(
+            field=operation.operation, before=operation.expected, after=operation.value,
+            resource=operation.resource, path=operation.path,
+        )
+
+    def transfer(self, operation: NodeTransfer) -> Change:
+        tree = self.document(operation.resource)
+        node = locate_element(tree, operation.path)
+        destination = locate_element(tree, operation.parent_path)
+        if (
+            not eligible(node) or not eligible(destination) or node.tag == XHTML + "body"
+            or node_sha256(node) != operation.expected_sha256
+            or node_sha256(destination) != operation.parent_sha256
+        ):
+            raise EPUBError("STALE_TARGET", "Node transfer digest differs or target is ineligible")
+        if node is destination or node in destination.iterancestors() or operation.position > len(destination):
+            raise EPUBError("INVALID_NODE", "Invalid transfer destination")
+        position = operation.position
+        if operation.operation == "content.node_copy":
+            if node.xpath(".//@id | .//@xml:id"):
+                raise EPUBError("DUPLICATE_ID", "Copying identified nodes requires explicit new IDs")
+            moved = deepcopy(node)
+        else:
+            parent = node.getparent()
+            if parent is destination and parent.index(node) < position:
+                position -= 1
+            if node.tail:
+                previous = node.getprevious()
+                if previous is None:
+                    parent.text = (parent.text or "") + node.tail
+                else:
+                    previous.tail = (previous.tail or "") + node.tail
+            parent.remove(node)
+            moved = node
+        moved.tail = None
+        destination.insert(position, moved)
+        self.dirty.add(operation.resource)
+        return Change(
+            field=operation.operation, before=operation.expected_sha256,
+            after=node_sha256(moved), resource=operation.resource, path=element_path(moved),
         )
 
     def edit_node(self, operation: NodeEdit) -> Change | None:
