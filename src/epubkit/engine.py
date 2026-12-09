@@ -60,11 +60,17 @@ def query_book(request: QueryRequest) -> QueryResult:
                 raise EPUBError(
                     "INVALID_QUERY", "XPath requires a node query without path"
                 )
-            if request.path is not None and request.kind not in {"nodes", "metadata"}:
+            if request.path is not None and request.kind not in {
+                "nodes",
+                "metadata",
+                "style_cascade",
+            }:
                 raise EPUBError(
                     "INVALID_QUERY",
-                    "Path is only supported by node and metadata queries",
+                    "Path is only supported by node, metadata and cascade queries",
                 )
+            if request.style_property is not None and request.kind != "style_cascade":
+                raise EPUBError("INVALID_QUERY", "Property requires a cascade query")
             if request.node_scope != "body" and request.kind != "nodes":
                 raise EPUBError("INVALID_QUERY", "Node scope requires node query")
             if request.rule_parent and request.kind != "rules":
@@ -136,6 +142,10 @@ def query_book(request: QueryRequest) -> QueryResult:
                     from epubkit.tools.styles import query_style_inventory
 
                     result = query_style_inventory(package, request)
+                elif request.kind == "style_cascade":
+                    from epubkit.tools.cascade import query_cascade
+
+                    result = query_cascade(package, request)
                 elif request.kind == "bytes":
                     from epubkit.tools.assets import query_bytes
 

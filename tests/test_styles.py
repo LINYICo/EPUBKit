@@ -392,3 +392,74 @@ def test_inline_edit_rejects_invalid(book: Path, tmp_path: Path, stale: bool) ->
             )
         )
     assert not output.exists() and path_digest(source) == original
+
+
+def cascade_book(book: Path, tmp_path: Path, conditional: bool = False) -> Path:
+    source = tmp_path / "cascade.epub"
+    with ZipFile(book) as archive:
+        chapter = (
+            archive.read(CHAPTER)
+            .replace(
+                b"</head>",
+                b"<style>p { color: blue; } #a { color: purple !important; }</style>"
+                b"</head>",
+            )
+            .replace(b"<body>", b'<body style="font-family: serif;">')
+            .replace(
+                b'id="a" class="lead"',
+                b'id="a" class="lead" style="color: green; font-size: 3em;"',
+            )
+        )
+        sheet = b"p.lead { color: black; font-size: 2em !important; }"
+        if conditional:
+            sheet += b"@media print { p { color: red; } }"
+        write_candidate(archive, source, {CHAPTER: chapter, RESOURCE: sheet})
+    return source
+
+
+@pytest.mark.parametrize(
+    ("prop", "value", "origin", "depth"),
+    [
+        ("color", "purple", "embedded", 0),
+        ("font-size", "2em", "external", 0),
+        ("font-family", "serif", "inline", 1),
+    ],
+)
+def test_static_cascade(
+    book: Path, tmp_path: Path, prop: str, value: str, origin: str, depth: int
+) -> None:
+    source = cascade_book(book, tmp_path)
+    result = query_book(
+        QueryRequest(
+            source=str(source),
+            kind="style_cascade",
+            resource=CHAPTER,
+            path=[2, 2],
+            style_property=prop,
+        )
+    )
+    assert result.cascade is not None
+    assert result.cascade.status == "authored_candidate"
+    winner = result.cascade.winner
+    assert winner is not None
+    assert winner.declaration.value == value
+    assert winner.declaration.origin == origin
+    assert winner.inheritance_depth == depth
+    assert not result.issues
+
+
+def test_static_cascade_reports_conditions(book: Path, tmp_path: Path) -> None:
+    source = cascade_book(book, tmp_path, conditional=True)
+    result = query_book(
+        QueryRequest(
+            source=str(source),
+            kind="style_cascade",
+            resource=CHAPTER,
+            path=[2, 2],
+            style_property="color",
+        )
+    )
+    assert result.cascade is not None and result.cascade.status == "partial"
+    assert any("@media" in issue for issue in result.issues)
+    assert result.cascade.winner is not None
+    assert result.cascade.winner.declaration.value == "purple"

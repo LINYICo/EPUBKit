@@ -1,0 +1,388 @@
+from typing import Any
+from urllib.parse import urlsplit
+
+from epubkit.book.archive import read_xml
+from epubkit.book.package import Package
+from epubkit.book.paths import resolve_resource
+from epubkit.models import (
+    CascadeCandidate,
+    CascadeInfo,
+    EPUBError,
+    QueryRequest,
+    QueryResult,
+    StyleInventoryEntry,
+)
+from epubkit.tools.content import (
+    XHTML,
+    element_path,
+    eligible,
+    locate_element,
+    node_sha256,
+    read_document,
+    slot_digest,
+)
+from epubkit.tools.styles import (
+    css,
+    inventory_declarations,
+    selectors,
+    stylesheet_paths,
+)
+
+INHERITED = {
+    "color",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "line-height",
+    "text-align",
+    "text-indent",
+    "letter-spacing",
+    "word-spacing",
+}
+SUPPORTED = INHERITED | {"background-color", "display"}
+FONT_PROPERTIES = {"font-family", "font-size", "font-style", "font-weight", "line-height"}
+
+
+class CascadeScan:
+    def __init__(self, package: Package, resource: str, path: list[int], prop: str):
+        self.package = package
+        self.resource = resource
+        self.prop = prop
+        self.tree = read_document(package, resource)
+        node = locate_element(self.tree, path)
+        if not eligible(node):
+            raise EPUBError("INVALID_TARGET", "Expected an editable XHTML body node")
+        wrapper = selectors.ElementWrapper.from_xml_root(self.tree.getroot())
+        target = next(
+            (item for item in wrapper.iter_subtree() if item.etree_element is node),
+            None,
+        )
+        if target is None:
+            raise EPUBError("INVALID_TARGET", "Target is not an XHTML element")
+        self.chain = [target, *reversed(target.ancestors)]
+        self.paths = stylesheet_paths(package)
+        self.issues: list[str] = []
+        self.candidates: list[CascadeCandidate] = []
+        self.source_order = 0
+        self.total_bytes = 0
+        self.rule_count = 0
+
+    def issue(self, resource: str, message: str) -> None:
+        value = f"{resource}: {message}"
+        if len(self.issues) < 100 and value not in self.issues:
+            self.issues.append(value)
+
+    def local_sheet(self, source: str, href: str) -> str | None:
+        try:
+            parsed = urlsplit(href)
+            if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
+                raise ValueError("Unsupported stylesheet URI")
+            path = resolve_resource(source, parsed.path)
+        except (EPUBError, ValueError):
+            self.issue(source, "Unsupported stylesheet URI")
+            return None
+        if path not in self.paths:
+            self.issue(source, "Missing declared stylesheet")
+            return None
+        return path
+
+    def declaration_rows(
+        self,
+        declarations: list[Any],
+        *,
+        resource: str,
+        origin: Any,
+        checksum: str,
+        path: list[int] | None,
+        rule_path: list[int],
+        selector: str | None,
+    ) -> list[StyleInventoryEntry]:
+        return list(
+            inventory_declarations(
+                declarations,
+                self.issues,
+                resource=resource,
+                origin=origin,
+                checksum=checksum,
+                path=path,
+                rule_path=rule_path,
+                selector=selector,
+            )
+        )
+
+    def add(
+        self,
+        rows: list[StyleInventoryEntry],
+        matches: list[tuple[int, tuple[int, int, int, int]]],
+    ) -> None:
+        for row in rows:
+            self.source_order += 1
+            if self.source_order > 100_000:
+                raise EPUBError("RESOURCE_LIMIT", "Cascade declaration limit exceeded")
+            if not matches:
+                continue
+            name = row.property.lower()
+            if (
+                name == "all"
+                or (name == "font" and self.prop in FONT_PROPERTIES)
+                or (name == "background" and self.prop == "background-color")
+            ):
+                self.issue(row.resource, f"Shorthand {name} can affect {self.prop}")
+                continue
+            if name != self.prop:
+                continue
+            for depth, specificity in matches:
+                self.candidates.append(
+                    CascadeCandidate(
+                        declaration=row,
+                        matched_path=element_path(self.chain[depth].etree_element),
+                        specificity=specificity,
+                        source_order=self.source_order,
+                        inheritance_depth=depth,
+                    )
+                )
+                if len(self.candidates) > 100_000:
+                    raise EPUBError("RESOURCE_LIMIT", "Cascade candidate limit exceeded")
+
+    def external(self, resource: str, stack: tuple[str, ...]) -> None:
+        if resource in stack or len(stack) >= 32:
+            self.issue(resource, "Cyclic or excessively deep CSS import")
+            return
+        data = read_xml(self.package.archive, resource)
+        self.total_bytes += len(data)
+        if self.total_bytes > 128 * 1024**2:
+            raise EPUBError("RESOURCE_LIMIT", "Cascade stylesheet byte limit exceeded")
+        rules, _ = css.parse_stylesheet_bytes(data)
+        self.rules(
+            rules,
+            resource=resource,
+            origin="external",
+            checksum=slot_digest(css.serialize(rules)),
+            path=None,
+            stack=(*stack, resource),
+        )
+
+    def rules(
+        self,
+        rules: list[Any],
+        *,
+        resource: str,
+        origin: Any,
+        checksum: str,
+        path: list[int] | None,
+        stack: tuple[str, ...],
+    ) -> None:
+        if any(
+            rule.type == "at-rule" and rule.lower_at_keyword == "namespace"
+            for rule in rules
+        ):
+            self.issue(resource, "CSS namespaces require separate analysis")
+            return
+        for index, rule in enumerate(rules):
+            self.rule_count += 1
+            if self.rule_count > 100_000:
+                raise EPUBError("RESOURCE_LIMIT", "Cascade rule limit exceeded")
+            if rule.type in {"whitespace", "comment"}:
+                continue
+            if rule.type == "at-rule":
+                name = rule.lower_at_keyword
+                if name in {"charset", "font-face", "page", "counter-style"}:
+                    continue
+                if name == "import" and rule.content is None:
+                    tokens = [
+                        token
+                        for token in rule.prelude
+                        if token.type not in {"whitespace", "comment"}
+                    ]
+                    if len(tokens) == 1 and tokens[0].type in {"string", "url"}:
+                        href = tokens[0].value
+                    elif (
+                        len(tokens) == 1
+                        and tokens[0].type == "function"
+                        and tokens[0].lower_name == "url"
+                    ):
+                        args = [
+                            arg
+                            for arg in tokens[0].arguments
+                            if arg.type not in {"whitespace", "comment"}
+                        ]
+                        href = (
+                            args[0].value
+                            if len(args) == 1 and args[0].type == "string"
+                            else None
+                        )
+                    else:
+                        href = None
+                    if href is None:
+                        self.issue(resource, "Conditional or unsupported CSS import")
+                    elif target := self.local_sheet(resource, href):
+                        self.external(target, stack)
+                    continue
+                self.issue(resource, f"Unevaluated @{name} rule")
+                continue
+            if rule.type != "qualified-rule":
+                self.issue(resource, "Unsupported stylesheet rule")
+                continue
+            selector = css.serialize(rule.prelude).strip()
+            if ":" in selector:
+                self.issue(resource, "Pseudo-class or pseudo-element requires analysis")
+                continue
+            try:
+                compiled = selectors.compile_selector_list(selector)
+            except selectors.SelectorError:
+                self.issue(resource, "Unsupported selector")
+                continue
+            matches = []
+            for depth, element in enumerate(self.chain):
+                matched = [
+                    item.specificity
+                    for item in compiled
+                    if item.pseudo_element is None and item.test(element)
+                ]
+                if matched:
+                    matches.append((depth, (0, *max(matched))))
+            if not matches:
+                continue
+            rows = self.declaration_rows(
+                css.parse_declaration_list(rule.content),
+                resource=resource,
+                origin=origin,
+                checksum=checksum,
+                path=path,
+                rule_path=[index],
+                selector=selector,
+            )
+            self.add(rows, matches)
+
+    def run(self) -> None:
+        if any(
+            node.get("{http://www.w3.org/XML/1998/namespace}base") is not None
+            or node.tag == XHTML + "base"
+            for node in self.tree.iter()
+            if isinstance(node.tag, str)
+        ):
+            self.issue(self.resource, "Base URI changes require separate analysis")
+            return
+        for node in self.tree.iter():
+            if not isinstance(node.tag, str):
+                continue
+            if node.tag == XHTML + "script" or any(
+                name.lower().startswith("on") for name in node.attrib
+            ):
+                self.issue(self.resource, "Scripted document may change styles")
+            if node.tag not in {XHTML + "link", XHTML + "style"}:
+                continue
+            if node.tag == XHTML + "link" and "stylesheet" not in node.get(
+                "rel", ""
+            ).lower().split():
+                continue
+            if (
+                node.get("media", "").strip().lower() not in {"", "all"}
+                or node.get("type", "").strip().lower() not in {"", "text/css"}
+                or node.get("title") is not None
+                or node.get("disabled") is not None
+            ):
+                self.issue(self.resource, "Conditional or alternate stylesheet")
+                continue
+            if node.tag == XHTML + "link":
+                if node.get("rel", "").lower().split() != ["stylesheet"]:
+                    self.issue(self.resource, "Alternate stylesheet")
+                    continue
+                if target := self.local_sheet(self.resource, node.get("href", "")):
+                    self.external(target, ())
+            else:
+                self.rules(
+                    css.parse_stylesheet(node.text or ""),
+                    resource=self.resource,
+                    origin="embedded",
+                    checksum=node_sha256(node),
+                    path=element_path(node),
+                    stack=(),
+                )
+        for depth, element in enumerate(self.chain):
+            node = element.etree_element
+            if node.get("style") is not None:
+                rows = self.declaration_rows(
+                    css.parse_declaration_list(node.get("style")),
+                    resource=self.resource,
+                    origin="inline",
+                    checksum=node_sha256(node),
+                    path=element_path(node),
+                    rule_path=[],
+                    selector=None,
+                )
+                self.add(rows, [(depth, (1, 0, 0, 0))])
+
+    def ranked(self) -> list[CascadeCandidate]:
+        return sorted(
+            self.candidates,
+            key=lambda row: (
+                -row.inheritance_depth,
+                row.declaration.important,
+                row.specificity,
+                row.source_order,
+            ),
+            reverse=True,
+        )
+
+    def winner(self, ranked: list[CascadeCandidate]) -> CascadeCandidate | None:
+        inherited = self.prop in INHERITED
+        force_inherit = False
+        for depth in range(len(self.chain)):
+            if depth and not (inherited or force_inherit):
+                return None
+            force_inherit = False
+            row = next(
+                (item for item in ranked if item.inheritance_depth == depth), None
+            )
+            if row is None:
+                if not inherited:
+                    return None
+                continue
+            value = row.declaration.value.strip().lower()
+            if value == "inherit" or (value == "unset" and inherited):
+                force_inherit = True
+                continue
+            if "var(" in value or "env(" in value:
+                self.issue(
+                    row.declaration.resource, "Computed value dependency is unresolved"
+                )
+            if value in {"revert", "revert-layer"}:
+                self.issue(
+                    row.declaration.resource, "Cascade origin rollback is unresolved"
+                )
+            return row
+        return None
+
+
+def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
+    if request.resource is None or request.path is None:
+        raise EPUBError("INVALID_QUERY", "Cascade requires a resource and element path")
+    prop = (request.style_property or "").lower()
+    if prop not in SUPPORTED:
+        raise EPUBError("INVALID_QUERY", "Unsupported static cascade property")
+    if request.resource not in {doc.resource for doc in package.documents()}:
+        raise EPUBError("INVALID_TARGET", "Expected a declared XHTML document")
+    scan = CascadeScan(package, request.resource, request.path, prop)
+    scan.run()
+    ranked = scan.ranked()
+    winner = scan.winner(ranked)
+    end = request.offset + request.limit
+    return QueryResult(
+        cascade=CascadeInfo(
+            property=prop,
+            inherited=prop in INHERITED,
+            status=(
+                "partial"
+                if scan.issues
+                else "authored_candidate"
+                if winner
+                else "unspecified"
+            ),
+            winner=winner,
+        ),
+        cascade_candidates=ranked[request.offset : end],
+        next_offset=end if end < len(ranked) else None,
+        issues=scan.issues,
+    )

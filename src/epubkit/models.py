@@ -439,6 +439,7 @@ class QueryRequest(Contract):
         "references",
         "styles",
         "style_inventory",
+        "style_cascade",
         "selector",
         "fonts",
         "unused",
@@ -449,6 +450,7 @@ class QueryRequest(Contract):
     ] = "content"
     resource: str | None = None
     rule_parent: RulePath = Field(default_factory=list)
+    style_property: Annotated[str, Field(min_length=1, max_length=128)] | None = None
     node_scope: Literal["body", "head"] = "body"
     navigation_section: Literal["toc", "landmarks", "page-list", "all"] = "toc"
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
@@ -534,6 +536,21 @@ class StyleInventoryEntry(Contract):
     expected_sha256: SHA256
 
 
+class CascadeCandidate(Contract):
+    declaration: StyleInventoryEntry
+    matched_path: list[int]
+    specificity: tuple[int, int, int, int]
+    source_order: int
+    inheritance_depth: int
+
+
+class CascadeInfo(Contract):
+    property: str
+    inherited: bool
+    status: Literal["authored_candidate", "partial", "unspecified"]
+    winner: CascadeCandidate | None = None
+
+
 class SelectorMatch(Contract):
     resource: str
     path: list[int]
@@ -610,6 +627,8 @@ class QueryResult(Contract):
     references: list[ReferenceInfo] = Field(default_factory=list)
     styles: list[StyleDeclaration] = Field(default_factory=list)
     style_inventory: list[StyleInventoryEntry] = Field(default_factory=list)
+    cascade: CascadeInfo | None = None
+    cascade_candidates: list[CascadeCandidate] = Field(default_factory=list)
     fonts: list[FontInfo] = Field(default_factory=list)
     selector_matches: list[SelectorMatch] = Field(default_factory=list)
     bytes: ResourceBytes | None = None
