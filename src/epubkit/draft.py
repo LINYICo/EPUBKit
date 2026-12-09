@@ -18,6 +18,8 @@ from epubkit.models import (
     SHA256,
     AttributeEdit,
     Change,
+    ChapterMerge,
+    ChapterSplit,
     Contract,
     CreateChapter,
     CreateCover,
@@ -31,6 +33,7 @@ from epubkit.models import (
     EPUBError,
     InlineDeclarationEdit,
     NodeEdit,
+    NodeMoveBetween,
     NodeTransfer,
     QueryRequest,
     RuleEdit,
@@ -176,6 +179,9 @@ DraftOperation = Annotated[
     | TextReplace
     | TextRangeReplace
     | NodeEdit
+    | NodeMoveBetween
+    | ChapterSplit
+    | ChapterMerge
     | NodeTransfer
     | AttributeEdit
     | StyleReplace
@@ -671,6 +677,8 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                     "UPDATE chapters SET position=? WHERE id=?",
                     enumerate(operation.order),
                 )
+            elif isinstance(operation, (ChapterSplit, ChapterMerge, NodeMoveBetween)):
+                edit_structure(connection, operation)
             else:
                 edit_native(connection, operation)
             tags.append(operation.operation)
@@ -1004,6 +1012,114 @@ def snapshot_plan(
             else None
         ),
     )
+
+
+def edit_structure(
+    connection: sqlite3.Connection,
+    operation: ChapterSplit | ChapterMerge | NodeMoveBetween,
+) -> None:
+    from epubkit.book.package import Package
+    from epubkit.tools.chapters import merge_chapters, split_chapter
+    from epubkit.tools.content import move_between
+    from epubkit.tools.resources import check_references
+
+    book = book_for(connection)
+    rows = connection.execute(
+        "SELECT * FROM chapters ORDER BY position, id"
+    ).fetchall()
+    by_path = {row["resource"]: row for row in rows}
+    if operation.resource not in by_path:
+        raise EPUBError("INVALID_TARGET", "Expected a draft chapter")
+    if isinstance(operation, NodeMoveBetween):
+        if operation.destination not in by_path:
+            raise EPUBError("INVALID_TARGET", "Expected a destination draft chapter")
+    else:
+        if (
+            book["layout"] != "reflowable"
+            or book["cover"] is not None
+            or any(row["nav_depth"] != 0 for row in rows)
+        ):
+            raise EPUBError(
+                "UNSUPPORTED_NAVIGATION",
+                "Draft split and merge require reflowable chapters with a flat TOC and no cover",
+            )
+        if operation.expected_order != [row["id"] for row in rows]:
+            raise EPUBError("STALE_TARGET", "Draft chapter order differs")
+        if isinstance(operation, ChapterMerge):
+            if operation.following not in by_path:
+                raise EPUBError("INVALID_TARGET", "Expected a following draft chapter")
+            if operation.migrate_references:
+                raise EPUBError(
+                    "UNSUPPORTED_NAVIGATION",
+                    "Draft merge cannot retain fragment-level TOC entries",
+                )
+        else:
+            if operation.id in {row["id"] for row in rows}:
+                raise EPUBError("OUTPUT_CONFLICT", "Draft chapter ID already exists")
+            filename = operation.destination.rsplit("/", 1)[-1]
+            if operation.destination != "EPUB/text/" + filename:
+                raise EPUBError("INVALID_TARGET", "Draft chapter must use EPUB/text")
+            CreateChapter(
+                title=operation.title,
+                source="",
+                sha256="0" * 64,
+                format="xhtml",
+                filename=filename,
+            )
+    overlay: dict[str, bytes] = {}
+    additions: dict[str, bytes] = {}
+    deletions: set[str] = set()
+    with TemporaryDirectory(prefix="epubkit-draft-structure-") as temp:
+        directory = Path(temp)
+        candidate = directory / "snapshot.epub"
+        plan = snapshot_plan(connection, book, directory, str(candidate))
+        build_publication(plan, candidate)
+        with ZipFile(candidate) as archive:
+            package = Package(archive)
+            if isinstance(operation, NodeMoveBetween):
+                move_between(package, operation, overlay)
+            else:
+                order = [entry.idref for entry in package.reading_order()]
+                if isinstance(operation, ChapterSplit):
+                    translated = operation.model_copy(
+                        update={"expected_order": order, "id": "split-" + uuid4().hex}
+                    )
+                    split_chapter(package, translated, overlay, additions)
+                else:
+                    translated = operation.model_copy(update={"expected_order": order})
+                    merge_chapters(package, translated, overlay, deletions)
+    for resource, data in overlay.items():
+        if resource == "EPUB/nav.xhtml" and not isinstance(operation, NodeMoveBetween):
+            continue
+        row = resource_for(connection, resource)
+        put_resource(connection, resource, row["media_type"], data, row["sha256"])
+    if isinstance(operation, ChapterSplit):
+        data = additions[operation.destination]
+        position = by_path[operation.resource]["position"]
+        connection.execute(
+            "UPDATE chapters SET position=position+1 WHERE position>?", (position,)
+        )
+        put_resource(
+            connection, operation.destination, "application/xhtml+xml", data, None
+        )
+        connection.execute(
+            "INSERT INTO chapters VALUES (?, ?, ?, ?, 0, NULL)",
+            (operation.id, operation.destination, operation.title, position + 1),
+        )
+    elif isinstance(operation, ChapterMerge):
+        if deletions != {operation.following}:
+            raise EPUBError("INVALID_DRAFT", "Unexpected chapter deletions")
+        connection.execute(
+            "DELETE FROM chapters WHERE resource=?", (operation.following,)
+        )
+        connection.execute("DELETE FROM resources WHERE path=?", (operation.following,))
+    with TemporaryDirectory(prefix="epubkit-draft-check-") as temp:
+        directory = Path(temp)
+        candidate = directory / "snapshot.epub"
+        plan = snapshot_plan(connection, book, directory, str(candidate))
+        build_publication(plan, candidate)
+        with ZipFile(candidate) as archive:
+            check_references(Package(archive))
 
 
 def query_draft_references(

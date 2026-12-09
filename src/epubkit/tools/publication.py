@@ -16,8 +16,8 @@ from epubkit.book.archive import (
 from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml, xml_bytes
 from epubkit.models import (
     Change,
-    Contract,
     ChapterJSON,
+    Contract,
     CreateChapter,
     CreateRequest,
     EditResult,

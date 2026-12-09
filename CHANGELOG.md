@@ -4,6 +4,8 @@
 
 ### Added
 
+- Draft cross-document node moves and guarded flat chapter split/merge reuse native EPUB migration and verify references before SQLite commit.
+
 - SQLite draft backup and non-overwriting restore, persistent data integrity checks and digest-bound draft publication previews using the existing approval mechanism.
 
 - Shared creation support for licensed font resources and additional Dublin Core metadata; draft font queries, explicit asset removal and unpublished snapshot reference diagnostics.

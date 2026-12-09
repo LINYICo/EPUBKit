@@ -28,11 +28,14 @@ from epubkit.draft import (
     query_draft,
 )
 from epubkit.models import (
+    ChapterMerge,
+    ChapterSplit,
     CreateChapter,
     CreateCover,
     CreateImage,
     CreateStylesheet,
     EPUBError,
+    NodeMoveBetween,
     PreviewAction,
     QueryRequest,
     QueryResult,
@@ -565,3 +568,126 @@ def test_unknown_draft_schema_rejected(tmp_path: Path) -> None:
         connection.close()
     with pytest.raises(EPUBError, match="Unsupported draft identity or schema"):
         query_draft(DraftQuery(operation="draft.query", source=str(source)))
+
+
+def test_draft_split_merge(tmp_path: Path) -> None:
+    source = new_draft(tmp_path)
+    first = chapter(tmp_path, "first")
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=0,
+            operations=[first],
+        )
+    )
+    resource = "EPUB/text/first.xhtml"
+    second = "EPUB/text/second.xhtml"
+
+    def digest(path: str) -> str:
+        result = query_draft(
+            DraftQuery(
+                operation="draft.query",
+                source=str(source),
+                kind="text",
+                resource=path,
+            )
+        )
+        return str(result["sha256"])
+
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=1,
+            operations=[
+                ChapterSplit(
+                    operation="chapter.split",
+                    resource=resource,
+                    expected_sha256=digest(resource),
+                    expected_order=["first"],
+                    boundary=1,
+                    destination=second,
+                    id="second",
+                    title="Second",
+                )
+            ],
+        )
+    )
+    summary = query_draft(DraftQuery(operation="draft.query", source=str(source)))
+    assert summary["chapter_count"] == 2
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=2,
+            operations=[
+                ChapterMerge(
+                    operation="chapter.merge",
+                    resource=resource,
+                    expected_sha256=digest(resource),
+                    following=second,
+                    following_sha256=digest(second),
+                    expected_order=["first", "second"],
+                )
+            ],
+        )
+    )
+    summary = query_draft(DraftQuery(operation="draft.query", source=str(source)))
+    assert summary["chapter_count"] == 1 and summary["revision"] == 3
+
+
+def test_draft_move_between_chapters(tmp_path: Path) -> None:
+    source = new_draft(tmp_path)
+    first = chapter(tmp_path, "first")
+    second = chapter(tmp_path, "second")
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=0,
+            operations=[first, second],
+        )
+    )
+
+    def nodes(resource: str, xpath: str) -> QueryResult:
+        result = query_draft(
+            DraftQuery(
+                operation="draft.query",
+                source=str(source),
+                kind="native",
+                native=QueryRequest(
+                    source=str(source),
+                    kind="nodes",
+                    resource=resource,
+                    xpath=xpath,
+                ),
+            )
+        )
+        return QueryResult.model_validate({"nodes": result.get("nodes", [])})
+
+    first_resource = "EPUB/text/first.xhtml"
+    second_resource = "EPUB/text/second.xhtml"
+    target = nodes(first_resource, "//h:p").nodes[0]
+    parent = nodes(second_resource, "//h:body").nodes[0]
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=1,
+            operations=[
+                NodeMoveBetween(
+                    operation="content.node_move_between",
+                    resource=first_resource,
+                    destination=second_resource,
+                    path=target.path,
+                    expected_sha256=target.sha256,
+                    parent_path=parent.path,
+                    parent_sha256=parent.sha256,
+                    position=0,
+                )
+            ],
+        )
+    )
+    assert not nodes(first_resource, "//h:p").nodes
+    assert len(nodes(second_resource, "//h:p").nodes) == 2

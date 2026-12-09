@@ -16,7 +16,7 @@
 
 ## 后续开发与验收
 
-- [ ] 已接入原生文本范围、节点、属性、外部/内联/嵌入 CSS 操作，以及单资源 content/nodes/styles/rules 查询；等待 CI。后续增加引用诊断，支持中间未完成引用。
+- [ ] 已接入原生文本范围、节点、属性、外部/内联/嵌入 CSS 操作，以及单资源 content/nodes/styles/rules 查询和全书引用诊断；等待 CI。
 - [ ] 已实现显式许可字体导入/替换、字体查询、额外 Dublin Core 字段、显式素材删除及现有引用扫描复用，待 CI。草稿可暂时存在断链，出版必须拒绝未解决引用；删除封面素材前须清除封面声明。扩展 refinements、字体转换/子集化、跨文档编辑仍待评估。
 - [ ] 已接入一致性备份、恢复到新文件、完整性诊断、出版预览与版本/文件摘要绑定，待 CI。未知 schema 拒绝打开；目前只有 schema 1，尚无实际版本迁移需求。
 - [ ] 验证关闭重开、回滚、版本冲突、真实 EPUBCheck 出版及固定版式。
@@ -31,3 +31,7 @@
 使用 draft.backup 或 draft.restore，指定 source、expected_revision 和新 .epubkit output；两者使用 SQLite Backup API 复制一致性版本，并检查源和目标的数据库结构、外键、修订序列、资源路径及内容摘要。恢复不覆盖当前工作区。draft.query kind=integrity 检查持久化数据，不代表 EPUB 合规。draft.publish prepare=true 生成未出版候选，使用现有 transaction.commit/abort/prune 审批。审批绑定草稿版本、数据库文件 SHA-256 和候选摘要；草稿变更后重新准备。DELETE journal 模式是当前受支持的工作区模式。直接出版仍使用明确版本的一致性快照。
 
 2026-12-10 核查：[SQLite Backup API](https://www.sqlite.org/backup.html)、[SQLite PRAGMA integrity_check/foreign_key_check](https://www.sqlite.org/pragma.html)、[Python sqlite3.Connection.backup](https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.backup)。
+
+## 跨章节结构编辑
+
+新增 content.node_move_between、chapter.split、chapter.merge，复用原生章节与引用迁移逻辑。通过未出版的一致性快照执行，变化的原生资源在同一个 SQLite 事务写回，并重新检查引用。章节分合使用稳定草稿 ID 顺序作为 expected_order，仅支持无封面、平面 TOC、流式章节，拆分目标固定 EPUB/text/；合并暂不支持 migrate_references=true（现有草稿 TOC 无法表示合并后的片段导航）。跨文档节点移动复用原有锚点及引用约束。结构编辑要求当前全书引用完整；普通草稿编辑仍可暂时不完整。新增测试待 CI。
