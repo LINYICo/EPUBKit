@@ -208,26 +208,47 @@ def normalize_xhtml(package: Package, overlay: dict[str, bytes]) -> list[Change]
             language is None or html_language is None or language == html_language,
             f"Conflicting language attributes in {resource}",
         )
-        if not (info.public_id or info.system_url):
-            continue
+        legacy_doctype = bool(info.public_id or info.system_url)
         if language is not None and html_language is None:
             root.set("lang", language)
-        if html_language is not None and language is None:
+            changes.append(
+                Change(
+                    field="publication.xhtml_lang",
+                    before=None,
+                    after=language,
+                    resource=resource,
+                )
+            )
+        elif html_language is not None and language is None:
             root.set(XML_LANG, html_language)
-        info.clear()
+            changes.append(
+                Change(
+                    field="publication.xhtml_xml_lang",
+                    before=None,
+                    after=html_language,
+                    resource=resource,
+                )
+            )
+        elif not legacy_doctype:
+            continue
+        if legacy_doctype:
+            info.clear()
+            changes.append(
+                Change(
+                    field="publication.xhtml_doctype",
+                    before=old_doctype,
+                    after="<!DOCTYPE html>",
+                    resource=resource,
+                )
+            )
         data = etree.tostring(
-            tree, encoding="UTF-8", xml_declaration=True, doctype="<!DOCTYPE html>"
+            tree,
+            encoding="UTF-8",
+            xml_declaration=True,
+            doctype="<!DOCTYPE html>" if legacy_doctype else old_doctype or None,
         )
         require(len(data) <= MAX_XML_BYTES, "Migrated XHTML exceeds XML limit")
         overlay[resource] = data
-        changes.append(
-            Change(
-                field="publication.xhtml_doctype",
-                before=old_doctype,
-                after="<!DOCTYPE html>",
-                resource=resource,
-            )
-        )
     return changes
 
 

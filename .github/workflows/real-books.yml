@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - benchmarks/real_book.py
+      - src/epubkit/tools/upgrade.py
+      - src/epubkit/tools/resources.py
       - .github/workflows/real-books.yml
   workflow_dispatch:
 

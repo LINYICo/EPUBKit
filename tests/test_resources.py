@@ -359,3 +359,103 @@ def test_transform_image(book: Path, tmp_path: Path) -> None:
     request.operations = [operation.model_copy(update={"allow_lossy": False})]
     with pytest.raises(EPUBError, match="explicit permission"):
         execute(request)
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_anchor_idrefs_and_local_selectors(book: Path, tmp_path: Path) -> None:
+    source, output = tmp_path / "idrefs.epub", tmp_path / "updated.epub"
+    chapter = "OPS/Text/chapter.xhtml"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {
+                chapter: archive.read(chapter)
+                .replace(b"<h1>", b'<h1 id="old">')
+                .replace(
+                    b"</head>",
+                    b"<style>#old, :is(#old) { color: #fff; }</style></head>",
+                )
+                .replace(
+                    b"</body>",
+                    b'<p id="other">Other</p><p aria-labelledby="old other" '
+                    b'aria-describedby="old">Text</p><a href="#old">Link</a></body>',
+                ),
+            },
+        )
+    original = path_digest(source)
+    with ZipFile(source) as archive:
+        sha = member_digest(archive, chapter)
+    refs = query_book(
+        QueryRequest(source=str(source), kind="references", resource=chapter)
+    )
+    matching = [ref for ref in refs.references if ref.fragment == "old"]
+    assert len(matching) == 5
+    assert {ref.attribute for ref in matching} == {
+        "aria-labelledby",
+        "aria-describedby",
+        "css.id-selector",
+        "href",
+    }
+    result = execute(
+        EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                AnchorRename(
+                    operation="content.anchor_rename",
+                    resource=chapter,
+                    expected_sha256=sha,
+                    expected_id="old",
+                    value="new",
+                    expected_references=len(matching),
+                )
+            ],
+        )
+    )
+    assert result.validated and path_digest(source) == original
+    with ZipFile(output) as archive:
+        data = archive.read(chapter)
+        assert b'id="new"' in data
+        assert b'aria-labelledby="new other"' in data
+        assert b'aria-describedby="new"' in data
+        assert b"#new, :is(#new)" in data
+        assert b"color: #fff" in data
+        assert b'href="#new"' in data
+        assert archive.read("OPS/Styles/main.css") == CSS.encode()
+
+
+def test_shared_css_anchor_rejected(book: Path, tmp_path: Path) -> None:
+    source, output = tmp_path / "shared.epub", tmp_path / "updated.epub"
+    chapter = "OPS/Text/chapter.xhtml"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {
+                chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">'),
+                "OPS/Styles/main.css": CSS.encode() + b"\n#old { color: red; }",
+            },
+        )
+    with ZipFile(source) as archive:
+        sha = member_digest(archive, chapter)
+    with pytest.raises(EPUBError, match="unresolved reference coverage"):
+        execute(
+            EditRequest(
+                source=str(source),
+                output=str(output),
+                source_sha256=path_digest(source),
+                operations=[
+                    AnchorRename(
+                        operation="content.anchor_rename",
+                        resource=chapter,
+                        expected_sha256=sha,
+                        expected_id="old",
+                        value="new",
+                        expected_references=0,
+                    )
+                ],
+            )
+        )
+    assert not output.exists()

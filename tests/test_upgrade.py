@@ -24,7 +24,12 @@ XHTML = b'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en"><he
 
 
 def legacy(
-    path: Path, *, bad_mime: bool = False, opf: bytes = OPF, ncx: bytes = NCX
+    path: Path,
+    *,
+    bad_mime: bool = False,
+    opf: bytes = OPF,
+    ncx: bytes = NCX,
+    xhtml: bytes = XHTML,
 ) -> None:
     with ZipFile(path, "w") as archive:
         if bad_mime:
@@ -35,7 +40,7 @@ def legacy(
             archive.writestr("META-INF/container.xml", CONTAINER)
         archive.writestr("OPS/book.opf", opf)
         archive.writestr("OPS/toc.ncx", ncx)
-        archive.writestr("OPS/chapter.xhtml", XHTML)
+        archive.writestr("OPS/chapter.xhtml", xhtml)
 
 
 def upgrade_request(source: Path, output: Path) -> EditRequest:
@@ -256,3 +261,25 @@ def test_metadata_stale_and_missing_refinement(
             modern, output, operation.model_copy(update={"expected_sha256": "0" * 64})
         )
     assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("old", "field"),
+    [
+        (b' lang="en"', "publication.xhtml_lang"),
+        (b' xml:lang="en"', "publication.xhtml_xml_lang"),
+    ],
+)
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_legacy_language_normalization(
+    tmp_path: Path, old: bytes, field: str
+) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(source, xhtml=XHTML.replace(old, b""))
+    original = path_digest(source)
+    result = execute(upgrade_request(source, output))
+    assert result.validated and path_digest(source) == original
+    assert any(change.field == field for change in result.changes)
+    with ZipFile(output) as archive:
+        data = archive.read("OPS/chapter.xhtml")
+        assert b'xml:lang="en"' in data and b' lang="en"' in data

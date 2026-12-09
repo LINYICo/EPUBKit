@@ -1,4 +1,5 @@
 import posixpath
+import re
 from collections.abc import Callable
 from importlib import import_module
 from typing import Any, Literal
@@ -63,6 +64,17 @@ KNOWN_NAMESPACES = {
 MAX_REFERENCES = 100_000
 MAX_SCAN_BYTES = 128 * 1024**2
 MAX_ISSUES = 200
+ARIA_IDREF_ATTRIBUTES = {
+    "aria-activedescendant",
+    "aria-controls",
+    "aria-describedby",
+    "aria-details",
+    "aria-errormessage",
+    "aria-flowto",
+    "aria-labelledby",
+    "aria-owns",
+}
+XHTML_IDREF_ATTRIBUTES = {"for", "form", "headers", "itemref", "list"}
 
 
 SAFE_SELECTOR_ATTRIBUTES = {
@@ -238,7 +250,25 @@ class ReferenceScan:
                 return quote(relative, safe="/-._~") + href[len(parsed.path) :]
         return href
 
-    def css_tokens(self, source: str, tokens: list[Any], depth: int = 0) -> bool:
+    def idrefs(self, source: str, attribute: str, value: str) -> str:
+        parts = re.split(r"([ \t\r\n]+)", value)
+        for index in range(0, len(parts), 2):
+            if not parts[index]:
+                continue
+            href = "#" + quote(parts[index], safe="-._~")
+            new = self.uri(source, attribute, href)
+            if new != href:
+                parts[index] = unquote(new[1:], errors="strict")
+        return "".join(parts)
+
+    def css_tokens(
+        self,
+        source: str,
+        tokens: list[Any],
+        depth: int = 0,
+        *,
+        local_selector: bool = False,
+    ) -> bool:
         if depth > 64:
             self.issue(source, "CSS nesting exceeds scan limit")
             return False
@@ -246,12 +276,28 @@ class ReferenceScan:
         import_pending = False
         for index, token in enumerate(tokens):
             kind = token.type
-            if (
-                self.anchor is not None
-                and kind == "hash"
-                and token.value in {self.anchor.expected_id, self.anchor.value}
-            ):
-                self.issue(source, "CSS hash may depend on renamed anchor")
+            if kind == "hash":
+                if local_selector and token.is_identifier:
+                    href = "#" + quote(token.value, safe="-._~")
+                    new = self.uri(source, "css.id-selector", href)
+                    if (
+                        self.anchor is not None
+                        and source == self.anchor.resource
+                        and self.anchor.expected_id != self.anchor.value
+                        and token.value == self.anchor.value
+                    ):
+                        self.issue(source, "CSS selector already uses destination ID")
+                    if new != href:
+                        identifier = css_serializer.serialize_identifier(
+                            unquote(new[1:], errors="strict")
+                        )
+                        tokens[index] = css.parse_one_component_value("#" + identifier)
+                        changed = True
+                elif self.anchor is not None and token.value in {
+                    self.anchor.expected_id,
+                    self.anchor.value,
+                }:
+                    self.issue(source, "CSS hash may depend on renamed anchor")
             if self.collect_text is not None:
                 value = getattr(token, "value", None)
                 if isinstance(value, str):
@@ -311,7 +357,14 @@ class ReferenceScan:
                             f"Unsupported dynamic or string CSS reference: {token.lower_name}",
                         )
                     changed = (
-                        self.css_tokens(source, token.arguments, depth + 1) or changed
+                        self.css_tokens(
+                            source,
+                            token.arguments,
+                            depth + 1,
+                            local_selector=local_selector
+                            and token.lower_name in {"is", "not", "where", "has"},
+                        )
+                        or changed
                     )
             elif kind in {"[] block", "{} block", "() block"}:
                 if kind == "[] block" and not independent_attribute_selector(
@@ -326,8 +379,9 @@ class ReferenceScan:
             import_pending = False
         return changed
 
-    def stylesheet(self, source: str, data: bytes) -> None:
-        rules, encoding = css.parse_stylesheet_bytes(data)
+    def stylesheet_rules(
+        self, source: str, rules: list[Any], *, local_selectors: bool = False
+    ) -> bool:
         changed = False
         for rule in rules:
             if rule.type == "error":
@@ -343,15 +397,33 @@ class ReferenceScan:
                         rule.prelude = tokens[1:]
                     changed = dirty or changed
                 else:
-                    changed = self.css_tokens(source, rule.prelude) or changed
+                    changed = (
+                        self.css_tokens(
+                            source,
+                            rule.prelude,
+                            local_selector=local_selectors
+                            and rule.type == "qualified-rule",
+                        )
+                        or changed
+                    )
                 if rule.content is not None:
                     changed = self.css_tokens(source, rule.content) or changed
-        if changed:
+        return changed
+
+    def stylesheet(self, source: str, data: bytes) -> None:
+        rules, encoding = css.parse_stylesheet_bytes(data)
+        if self.stylesheet_rules(source, rules):
             if encoding.name != "utf-8":
                 self.issue(source, "Only UTF-8 stylesheets can be rewritten")
                 return
             prefix = b"\xef\xbb\xbf" if data.startswith(b"\xef\xbb\xbf") else b""
             self.overlay[source] = prefix + css.serialize(rules).encode("utf-8")
+
+    def embedded_stylesheet(self, source: str, value: str) -> str:
+        rules = css.parse_stylesheet(value)
+        if self.stylesheet_rules(source, rules, local_selectors=True):
+            return css.serialize(rules)
+        return value
 
     def inline_css(self, source: str, value: str) -> str:
         tokens = css.parse_component_value_list(value)
@@ -419,7 +491,7 @@ class ReferenceScan:
                 if len(node):
                     self.issue(source, "Mixed style element")
                 elif node.text:
-                    new = self.inline_css(source, node.text)
+                    new = self.embedded_stylesheet(source, node.text)
                     if new != node.text:
                         node.text = new
                         changed = True
@@ -448,6 +520,11 @@ class ReferenceScan:
                             if parsed.scheme or parsed.netloc:
                                 self.issue(source, "External stylesheet")
                     new = self.uri(source, attribute, value)
+                elif (
+                    namespace in {XHTML, SVG}
+                    and attribute in ARIA_IDREF_ATTRIBUTES
+                ) or (namespace == XHTML and attribute in XHTML_IDREF_ATTRIBUTES):
+                    new = self.idrefs(source, attribute, value)
                 elif (
                     self.anchor is not None
                     and source == self.anchor.resource

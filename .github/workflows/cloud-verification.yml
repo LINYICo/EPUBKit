@@ -6,6 +6,10 @@ on:
     paths:
       - .github/workflows/cloud-verification.yml
       - src/epubkit/tools/metadata.py
+      - src/epubkit/tools/upgrade.py
+      - tests/test_upgrade.py
+      - tests/test_resources.py
+      - pyproject.toml
       - src/epubkit/transaction.py
       - tests/test_crud.py
       - src/epubkit/tools/resources.py

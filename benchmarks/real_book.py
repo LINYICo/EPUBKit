@@ -32,11 +32,11 @@ def profile(book: Path) -> dict[str, object]:
         "platform": sys.platform,
     }
     with ZipFile(book) as archive:
-        check_archive(archive)
+        report["container_issue"] = check_archive(archive, repairable=True)
         infos = archive.infolist()
         report["members"] = len(infos)
         report["expanded_bytes"] = sum(info.file_size for info in infos)
-    inspection = inspect_book(book)
+    inspection = inspect_book(book, repairable=True)
     report["version"] = inspection.version
     report["protected"] = inspection.protected
     report["titles"] = inspection.metadata.get("title", [])
@@ -49,12 +49,13 @@ def profile(book: Path) -> dict[str, object]:
             for _ in range(7):
                 start = perf_counter()
                 if kind == "inspect":
-                    inspect_book(book)
+                    inspect_book(book, repairable=True)
                 else:
                     result = query_book(
                         QueryRequest(
                             source=str(book),
                             kind=kind,
+                            repairable=True,
                             text="the" if kind == "content" else None,
                         )
                     )
@@ -69,6 +70,28 @@ def profile(book: Path) -> dict[str, object]:
             }
         except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
             metrics[kind] = failure(exc)
+    if not inspection.protected and (
+        inspection.version == "2.0" or inspection.container_issue is not None
+    ):
+        try:
+            with TemporaryDirectory() as temporary:
+                start = perf_counter()
+                migrated = execute(
+                    EditRequest(
+                        source=str(book),
+                        output=str(Path(temporary) / "migrated.epub"),
+                        source_sha256=digest,
+                        operations=[],
+                    )
+                )
+                report["migration"] = {
+                    "ok": migrated.published,
+                    "validated": migrated.validated,
+                    "version": migrated.version,
+                    "seconds": perf_counter() - start,
+                }
+        except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
+            report["migration"] = failure(exc)
     try:
         start = perf_counter()
         accepted, diagnostic_report = validate(book)
