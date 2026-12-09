@@ -4,10 +4,12 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 
-from epubkit.book.archive import MIMETYPE, check_archive, path_digest
+from epubkit.book.archive import MIMETYPE, check_archive, member_digest, path_digest
 from epubkit.book.package import etree
 from epubkit.engine import inspect_book, query_book
 from epubkit.models import (
+    ChapterMerge,
+    ChapterSplit,
     EditRequest,
     EPUBError,
     IdentifierReplace,
@@ -365,3 +367,67 @@ def test_legacy_creation_date(tmp_path: Path, event: str) -> None:
         assert nodes[0].text == "2020-01-01"
         assert b"<dc:date>1818-01-01</dc:date>" in archive.read("OPS/book.opf")
         assert b"opf:event" not in archive.read("OPS/book.opf")
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_dual_navigation_chapter_split_merge(tmp_path: Path) -> None:
+    source, modern = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(source)
+    original = path_digest(source)
+    assert execute(upgrade_request(source, modern)).validated
+    chapter, destination = "OPS/chapter.xhtml", "OPS/parts/new.xhtml"
+    split = tmp_path / "split.epub"
+    with ZipFile(modern) as archive:
+        digest = member_digest(archive, chapter)
+    assert execute(
+        EditRequest(
+            source=str(modern),
+            source_sha256=path_digest(modern),
+            output=str(split),
+            operations=[
+                ChapterSplit(
+                    operation="chapter.split",
+                    resource=chapter,
+                    expected_sha256=digest,
+                    expected_order=["chapter"],
+                    boundary=1,
+                    destination=destination,
+                    id="chapter-split",
+                    title="Split",
+                    migrate_references=True,
+                )
+            ],
+        )
+    ).validated
+    entries = query_book(QueryRequest(source=str(split), kind="navigation")).navigation
+    for kind in ("nav", "ncx"):
+        assert [
+            (entry.label, entry.depth) for entry in entries if entry.format == kind
+        ] == [("Chapter", 0), ("Split", 0), ("Section", 1)]
+    with ZipFile(split) as archive:
+        first_sha = member_digest(archive, chapter)
+        following_sha = member_digest(archive, destination)
+    merged = tmp_path / "merged.epub"
+    assert execute(
+        EditRequest(
+            source=str(split),
+            source_sha256=path_digest(split),
+            output=str(merged),
+            operations=[
+                ChapterMerge(
+                    operation="chapter.merge",
+                    resource=chapter,
+                    expected_sha256=first_sha,
+                    following=destination,
+                    following_sha256=following_sha,
+                    expected_order=["chapter", "chapter-split"],
+                    migrate_references=True,
+                )
+            ],
+        )
+    ).validated
+    with ZipFile(merged) as archive:
+        assert destination not in archive.namelist()
+        assert b"chapter.xhtml#section" in archive.read("OPS/toc.ncx")
+        assert b"chapter.xhtml#section" in archive.read("OPS/epubkit-nav.xhtml")
+    assert path_digest(source) == original

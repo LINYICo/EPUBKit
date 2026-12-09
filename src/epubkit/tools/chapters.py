@@ -19,7 +19,13 @@ from epubkit.models import (
     QueryRequest,
 )
 from epubkit.tools.content import XHTML, ContentEdits, read_document
-from epubkit.tools.navigation import EPUB_TYPE, navigation_resources
+from epubkit.tools.navigation import (
+    EPUB_TYPE,
+    NCX,
+    navigation_resources,
+    ncx_nodes,
+    read_navigation,
+)
 from epubkit.tools.publication import import_chapter, xml_bytes
 from epubkit.tools.resources import (
     ARIA_IDREF_ATTRIBUTES,
@@ -73,7 +79,7 @@ def flat_navigation(
         )
     if (
         (spine.text or "").strip()
-        or set(spine.attrib)
+        or set(spine.attrib) - ({"toc"} if complex_navigation else set())
         or any(
             node.tag != OPF + "itemref"
             or set(node.attrib) - {"idref", "linear"}
@@ -85,9 +91,11 @@ def flat_navigation(
     ):
         raise EPUBError("UNSUPPORTED_SPINE", "Complex spine structure is unsupported")
     navs = navigation_resources(package)
-    if len(navs) != 1 or next(iter(navs.values())) != "nav":
+    if not complex_navigation and (
+        len(navs) != 1 or next(iter(navs.values())) != "nav"
+    ):
         raise EPUBError("UNSUPPORTED_NAVIGATION", "Expected only EPUB 3 NAV")
-    resource = next(iter(navs))
+    resource = next(path for path, kind in navs.items() if kind == "nav")
     tree = ContentEdits(package).document(resource)
     tocs = [
         node
@@ -153,6 +161,112 @@ def flat_navigation(
                 "UNSUPPORTED_NAVIGATION", "Expected simple chapter links in Spine order"
             )
     return spine, ordered, resource, tree
+
+
+def linked_ncx(
+    package: Package, order: list[str]
+) -> tuple[str | None, Any, list[Any]]:
+    resource = next(
+        (
+            path
+            for path, kind in navigation_resources(package).items()
+            if kind == "ncx"
+        ),
+        None,
+    )
+    if resource is None:
+        return None, None, []
+    tree = read_navigation(ContentEdits(package), resource, "ncx")
+    root = tree.getroot()
+    if root.findall(NCX + "pageList") or root.findall(NCX + "navList"):
+        raise EPUBError(
+            "UNSUPPORTED_NAVIGATION",
+            "NCX page and custom lists require explicit editing",
+        )
+    resources = [entry.resource for entry in package.reading_order()]
+    primary = []
+    targets = []
+    for label, href, _ in ncx_nodes(tree):
+        if not href:
+            continue
+        parsed = urlsplit(href)
+        if parsed.scheme or parsed.netloc or parsed.query or not parsed.path:
+            raise EPUBError("UNSUPPORTED_NAVIGATION", "Unsupported NCX target URI")
+        target = resolve_resource(resource, parsed.path)
+        if parsed.fragment or target not in resources:
+            continue
+        primary.append(label.getparent().getparent())
+        targets.append(target)
+    if targets != resources or len(primary) != len(order):
+        raise EPUBError(
+            "UNSUPPORTED_NAVIGATION", "NCX primary entries must match Spine order"
+        )
+    points = list(root.iter(NCX + "navPoint"))
+    if any(point.get("playOrder") is not None for point in points) and any(
+        not (point.get("playOrder") or "").isdigit()
+        or int(point.get("playOrder")) < 1
+        for point in points
+    ):
+        raise EPUBError("UNSUPPORTED_NAVIGATION", "Inconsistent NCX playOrder")
+    return resource, tree, primary
+
+
+def sync_ncx_order(tree: Any, resource: str) -> None:
+    root = tree.getroot()
+    points = list(root.iter(NCX + "navPoint"))
+    if any(point.get("playOrder") is not None for point in points):
+        orders: dict[tuple[str, str], int] = {}
+        previous = 0
+        for point in points:
+            href = point.find(NCX + "content").get("src")
+            parsed = urlsplit(href)
+            key = (resolve_resource(resource, parsed.path), unquote(parsed.fragment))
+            rank = orders.setdefault(key, len(orders) + 1)
+            if rank < previous:
+                raise EPUBError(
+                    "UNSUPPORTED_NAVIGATION", "Nonconsecutive duplicate NCX targets"
+                )
+            point.set("playOrder", str(rank))
+            previous = rank
+    depths = [
+        sum(1 for ancestor in point.iterancestors(NCX + "navPoint")) + 1
+        for point in points
+    ]
+    metadata = root.xpath(
+        "./ncx:head/ncx:meta[@name='dtb:depth']", namespaces={"ncx": NCX[1:-1]}
+    )
+    for node in metadata:
+        node.set("content", str(max(depths, default=0)))
+
+
+def split_ncx(
+    tree: Any, resource: str, primary: Any, operation: ChapterSplit
+) -> None:
+    ids = set(tree.xpath("//@id | //@xml:id"))
+    identifier = operation.id
+    if identifier in ids:
+        raise EPUBError("DUPLICATE_ID", "Split NCX ID already exists")
+    point = etree.Element(NCX + "navPoint", id=identifier)
+    label = etree.SubElement(point, NCX + "navLabel")
+    etree.SubElement(label, NCX + "text").text = operation.title
+    etree.SubElement(
+        point, NCX + "content", src=relative_href(resource, operation.destination)
+    )
+    moved = []
+    for child in reversed(primary.findall(NCX + "navPoint")):
+        contents = list(child.iter(NCX + "content"))
+        if not contents or any(
+            resolve_resource(resource, urlsplit(node.get("src")).path)
+            != operation.destination
+            for node in contents
+        ):
+            break
+        moved.append(child)
+    for child in reversed(moved):
+        point.append(child)
+    parent = primary.getparent()
+    parent.insert(parent.index(primary) + 1, point)
+    sync_ncx_order(tree, resource)
 
 
 def add_chapter(
@@ -446,6 +560,7 @@ def merge_relocator(
     following: str,
     known: set[str],
     boundary: str,
+    ncx_resource: str | None,
 ) -> Callable[[str, str, str, str, str | None, Any], str]:
     def relocate(
         source: str,
@@ -475,7 +590,9 @@ def merge_relocator(
             if source == following and not urlsplit(href).path:
                 return href
         else:
-            if attribute != "href":
+            if attribute != "href" and not (
+                source == ncx_resource and attribute == "src"
+            ):
                 raise EPUBError(
                     "UNSUPPORTED_TARGET",
                     "Whole-document non-link reference cannot merge",
@@ -565,6 +682,11 @@ def split_chapter(
         raise EPUBError(
             "INVALID_BOUNDARY", "Split boundary must divide top-level body elements"
         )
+    ncx_resource, ncx_tree, ncx_primary = (
+        linked_ncx(package, operation.expected_order)
+        if operation.migrate_references
+        else (None, None, [])
+    )
     if operation.migrate_references:
         ids = tree.getroot().xpath("//@id | //@xml:id")
         known = set(ids)
@@ -579,6 +701,9 @@ def split_chapter(
         moved_nodes = {
             node for child in list(body)[operation.boundary :] for node in child.iter()
         }
+        trees = {operation.resource: tree, nav_resource: nav_tree}
+        if ncx_resource is not None:
+            trees[ncx_resource] = ncx_tree
         scan = check_references(
             package,
             relocate=split_relocator(
@@ -589,7 +714,7 @@ def split_chapter(
                 body_nodes,
                 moved_nodes,
             ),
-            xml_trees={operation.resource: tree, nav_resource: nav_tree},
+            xml_trees=trees,
         )
         overlay.update(scan.overlay)
     second = deepcopy(tree)
@@ -622,6 +747,9 @@ def split_chapter(
         parent.insert(parent.index(primary) + 1, item)
     else:
         ordered.insert(index + 1, item)
+    if ncx_resource is not None:
+        split_ncx(ncx_tree, ncx_resource, ncx_primary[index], operation)
+        overlay[ncx_resource] = xml_bytes(ncx_tree)
     overlay[operation.resource] = xml_bytes(tree)
     overlay[nav_resource] = xml_bytes(nav_tree)
     additions[operation.destination] = xml_bytes(second)
@@ -705,6 +833,11 @@ def merge_chapters(
     ids = root.xpath("//@id | //@xml:id") + other.xpath("//@id | //@xml:id")
     if len(ids) != len(set(ids)):
         raise EPUBError("DUPLICATE_ID", "Merged chapter would contain duplicate IDs")
+    ncx_resource, ncx_tree, _ = (
+        linked_ncx(package, operation.expected_order)
+        if operation.migrate_references
+        else (None, None, [])
+    )
     if operation.migrate_references:
         boundary = next_body[0].get("id") if len(next_body) else None
         if not boundary:
@@ -712,6 +845,13 @@ def merge_chapters(
                 "UNSUPPORTED_TARGET",
                 "Reference migration requires an existing ID on the following first block",
             )
+        trees = {
+            operation.resource: first,
+            operation.following: second,
+            nav_resource: nav_tree,
+        }
+        if ncx_resource is not None:
+            trees[ncx_resource] = ncx_tree
         scan = check_references(
             package,
             relocate=merge_relocator(
@@ -720,12 +860,9 @@ def merge_chapters(
                 operation.following,
                 anchor_ids(other),
                 boundary,
+                ncx_resource,
             ),
-            xml_trees={
-                operation.resource: first,
-                operation.following: second,
-                nav_resource: nav_tree,
-            },
+            xml_trees=trees,
         )
         overlay.update(
             {
@@ -745,6 +882,9 @@ def merge_chapters(
     if not operation.migrate_references:
         ordered.remove(ordered[following_index])
     package.dirty = True
+    if ncx_resource is not None:
+        sync_ncx_order(ncx_tree, ncx_resource)
+        overlay[ncx_resource] = xml_bytes(ncx_tree)
     overlay[operation.resource] = xml_bytes(first)
     overlay[nav_resource] = xml_bytes(nav_tree)
     deletions.add(operation.following)
