@@ -49,18 +49,18 @@ LENGTH_UNITS = {
 
 def length(token: Any) -> bool:
     return (
-        token.type == "dimension"
-        and token.lower_unit in LENGTH_UNITS
-        and token.value >= 0
-    ) or (token.type == "percentage" and token.value >= 0) or (
-        token.type == "number" and token.value == 0
+        (
+            token.type == "dimension"
+            and token.lower_unit in LENGTH_UNITS
+            and token.value >= 0
+        )
+        or (token.type == "percentage" and token.value >= 0)
+        or (token.type == "number" and token.value == 0)
     )
 
 
 def font_size(token: Any) -> bool:
-    return length(token) or (
-        token.type == "ident" and token.lower_value in SIZE_WORDS
-    )
+    return length(token) or (token.type == "ident" and token.lower_value in SIZE_WORDS)
 
 
 def font_parts(tokens: list[Any]) -> dict[str, str] | None:
@@ -80,8 +80,7 @@ def font_parts(tokens: list[Any]) -> dict[str, str] | None:
             seen.add("font-style")
             values["font-style"] = token.lower_value
         elif (
-            token.type == "ident"
-            and token.lower_value in {"bold", "bolder", "lighter"}
+            token.type == "ident" and token.lower_value in {"bold", "bolder", "lighter"}
         ) or (token.type == "number" and 1 <= token.value <= 1000):
             if "font-weight" in seen:
                 return None
@@ -135,11 +134,7 @@ def font_parts(tokens: list[Any]) -> dict[str, str] | None:
 
 def shorthand_value(name: str, prop: str, value: str) -> str | None:
     tokens = meaningful(css.parse_component_value_list(value))
-    if (
-        len(tokens) == 1
-        and tokens[0].type == "ident"
-        and tokens[0].lower_value in WIDE
-    ):
+    if len(tokens) == 1 and tokens[0].type == "ident" and tokens[0].lower_value in WIDE:
         return tokens[0].lower_value
     if name == "font":
         parts = font_parts(tokens)
@@ -170,11 +165,7 @@ def var_parts(token: Any) -> tuple[str, list[Any] | None] | None:
             break
         before.append(part)
     name = meaningful(before)
-    if (
-        len(name) != 1
-        or name[0].type != "ident"
-        or not name[0].value.startswith("--")
-    ):
+    if len(name) != 1 or name[0].type != "ident" or not name[0].value.startswith("--"):
         return None
     return name[0].value, fallback
 
@@ -274,9 +265,7 @@ class VariableResolver:
         tokens = self.local[name]
         parts = meaningful(tokens)
         word = (
-            parts[0].lower_value
-            if len(parts) == 1 and parts[0].type == "ident"
-            else ""
+            parts[0].lower_value if len(parts) == 1 and parts[0].type == "ident" else ""
         )
         if name in self.cycles or word in {"initial", "revert", "revert-layer"}:
             value = None

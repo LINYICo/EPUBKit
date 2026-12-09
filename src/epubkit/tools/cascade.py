@@ -494,7 +494,9 @@ class CascadeScan:
                 value.lower().strip() in {"revert", "revert-layer"}
                 for value in local.values()
             ):
-                self.issue(self.resource, "Custom property cascade rollback is unresolved")
+                self.issue(
+                    self.resource, "Custom property cascade rollback is unresolved"
+                )
             resolver = VariableResolver(local, inherited)
             inherited = resolver.environment()
         return resolver
@@ -513,10 +515,15 @@ class CascadeScan:
             value = css.serialize(expanded).strip()
             if len(value) > 100_000:
                 raise EPUBError("RESOURCE_LIMIT", "CSS expanded value exceeds limit")
-        if row.declaration.property.lower() != self.prop and row.effective_value is None:
+        if (
+            row.declaration.property.lower() != self.prop
+            and row.effective_value is None
+        ):
             value = shorthand_value(row.declaration.property.lower(), self.prop, value)
             if value is None:
-                self.issue(row.declaration.resource, "Resolved shorthand is unsupported")
+                self.issue(
+                    row.declaration.resource, "Resolved shorthand is unsupported"
+                )
         return value
 
     def winner(self, ranked: list[CascadeCandidate]) -> CascadeCandidate | None:

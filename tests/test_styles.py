@@ -875,7 +875,10 @@ def test_cascade_shorthand_resets(
             "red",
         ),
         (b"body { --ink: red; color: var(--ink); } p { --ink: blue; }", "red"),
-        (b"body { --ink: red; } p { --ink: initial; color: var(--ink, blue); }", "blue"),
+        (
+            b"body { --ink: red; } p { --ink: initial; color: var(--ink, blue); }",
+            "blue",
+        ),
     ],
 )
 def test_cascade_custom_properties(
@@ -909,7 +912,9 @@ def test_cascade_variable_shorthand(book: Path, tmp_path: Path) -> None:
     assert result.cascade.winner.declaration.value == "var(--type)"
 
 
-def test_cascade_cycles_include_fallback_dependencies(book: Path, tmp_path: Path) -> None:
+def test_cascade_cycles_include_fallback_dependencies(
+    book: Path, tmp_path: Path
+) -> None:
     result = query_book(
         cascade_with_css(
             book,
