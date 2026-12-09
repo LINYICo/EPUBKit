@@ -24,6 +24,8 @@ on:
       - src/epubkit/models.py
       - tests/test_chapters.py
       - src/epubkit/tools/fonts.py
+      - src/epubkit/tools/font_usage.py
+      - tests/test_fonts.py
       - src/epubkit/tools/publication.py
       - src/epubkit/tools/export.py
   pull_request:

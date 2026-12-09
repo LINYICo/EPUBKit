@@ -14,8 +14,8 @@ from epubkit.models import (
     RuleEdit,
     RuleInfo,
     SelectorMatch,
-    StyleDeclaration,
     StyleCopyBetween,
+    StyleDeclaration,
     StyleInventoryEntry,
     StyleReplace,
 )

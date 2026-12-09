@@ -265,6 +265,16 @@ class CascadeScan:
             names.append(path)
         return [self.register_layer(path, parent) for path in names]
 
+    def font_face(
+        self,
+        rule: Any,
+        resource: str,
+        path: list[int] | None,
+        address: tuple[int, ...],
+        conditions: tuple[str, ...],
+    ) -> None:
+        pass
+
     def rules(
         self,
         rules: list[Any],
@@ -295,7 +305,10 @@ class CascadeScan:
                 continue
             if rule.type == "at-rule":
                 name = rule.lower_at_keyword
-                if name in {"charset", "font-face", "page", "counter-style"}:
+                if name == "font-face":
+                    self.font_face(rule, resource, path, address, conditions)
+                    continue
+                if name in {"charset", "page", "counter-style"}:
                     continue
                 if name == "namespace" and not prefix:
                     continue
@@ -613,6 +626,23 @@ class CascadeScan:
             return row
         return None
 
+    def info(self, winner: CascadeCandidate | None) -> CascadeInfo:
+        return CascadeInfo(
+            property=self.prop,
+            inherited=self.prop in INHERITED,
+            status=(
+                "partial"
+                if self.issues
+                else "authored_candidate"
+                if winner
+                else "unspecified"
+            ),
+            winner=winner,
+            media_context=self.media,
+            layer_order=list(self.layers),
+            resolved_value=self.resolved_value,
+        )
+
 
 def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or request.path is None:
@@ -630,21 +660,7 @@ def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
     winner = scan.winner(ranked)
     end = request.offset + request.limit
     return QueryResult(
-        cascade=CascadeInfo(
-            property=prop,
-            inherited=prop in INHERITED,
-            status=(
-                "partial"
-                if scan.issues
-                else "authored_candidate"
-                if winner
-                else "unspecified"
-            ),
-            winner=winner,
-            media_context=request.media_context,
-            layer_order=list(scan.layers),
-            resolved_value=scan.resolved_value,
-        ),
+        cascade=scan.info(winner),
         cascade_candidates=ranked[request.offset : end],
         next_offset=end if end < len(ranked) else None,
         issues=scan.issues,

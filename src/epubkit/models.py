@@ -475,6 +475,7 @@ class QueryRequest(Contract):
         "style_dependencies",
         "selector",
         "fonts",
+        "font_usage",
         "unused",
         "nodes",
         "rules",
@@ -598,6 +599,25 @@ class SelectorMatch(Contract):
     classes: list[str] = Field(default_factory=list)
 
 
+class FontFaceInfo(Contract):
+    resource: str
+    path: list[int] | None = None
+    rule_path: list[int]
+    family: str
+    descriptors: dict[str, str]
+    font_resources: list[str] = Field(default_factory=list)
+    conditions: list[str] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
+
+
+class FontUsageInfo(Contract):
+    families: list[str] = Field(default_factory=list)
+    sample_source: Literal["provided", "direct_text"]
+    character_count: int
+    matching_faces: int
+    status: Literal["candidate", "partial", "unspecified"]
+
+
 class FontInfo(Contract):
     resource: str
     media_type: str
@@ -690,6 +710,8 @@ class QueryResult(Contract):
     cascade: CascadeInfo | None = None
     cascade_candidates: list[CascadeCandidate] = Field(default_factory=list)
     fonts: list[FontInfo] = Field(default_factory=list)
+    font_faces: list[FontFaceInfo] = Field(default_factory=list)
+    font_usage: FontUsageInfo | None = None
     selector_matches: list[SelectorMatch] = Field(default_factory=list)
     bytes: ResourceBytes | None = None
     nodes: list[NodeInfo] = Field(default_factory=list)

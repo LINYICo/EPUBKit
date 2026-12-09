@@ -56,3 +56,5 @@ For a range across sibling text blocks, set across_blocks=true and use the commo
 Use style_dependencies to inspect potential selector matches, rule paths, owner documents and static examples. Treat unmatched as a review candidate only, never automatic deletion. For a static head style element, pass its path to rules and the existing style.rule/declaration operations with the node digest.
 
 For an explicit cross-document stylesheet attachment, use style.copy_between with both head node digests and the chosen insertion position. Re-query style_dependencies and style_cascade for the destination; the Agent reviews changes to existing destination content.
+
+Use font_usage for a selected node and optional explicit character sample; inspect the authored family candidate, matching font-face descriptors and each local font's cmap coverage. Treat fallback, shaping, unicode-range and actual rendered font selection separately.

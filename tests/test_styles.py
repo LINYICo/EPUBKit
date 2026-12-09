@@ -1182,15 +1182,14 @@ def style_copy_plan(
     destination = "OPS/parts/second.xhtml"
 
     def digest(resource: str, path: list[int]) -> str:
-        return query_book(
-            QueryRequest(
-                source=str(source),
-                kind="nodes",
-                resource=resource,
-                path=path,
-                node_scope="head",
-            )
-        ).nodes[0].sha256
+        request = QueryRequest(
+            source=str(source),
+            kind="nodes",
+            resource=resource,
+            path=path,
+            node_scope="head",
+        )
+        return query_book(request).nodes[0].sha256
 
     return EditRequest(
         source=str(source),

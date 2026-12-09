@@ -516,3 +516,61 @@ def test_convert_embedded_font(book: Path, tmp_path: Path) -> None:
         QueryRequest(source=str(output), kind="fonts", resource=destination)
     ).fonts[0]
     assert converted.format == "woff2" and converted.family == row.family
+
+
+def test_font_usage_direct_text(book: Path) -> None:
+    result = query_book(
+        QueryRequest(source=str(book), kind="font_usage", resource=CHAPTER, path=[2, 2])
+    )
+    assert result.cascade is not None and result.cascade.resolved_value == "Test"
+    assert result.font_usage is not None
+    assert result.font_usage.families == ["Test"]
+    assert result.font_usage.sample_source == "direct_text"
+    assert result.font_usage.character_count == 5
+    assert result.font_usage.matching_faces == 1
+    assert result.font_usage.status == "candidate"
+    assert result.font_faces[0].font_resources == [FONT]
+    assert result.fonts[0].missing_characters == []
+    assert result.fonts[0].covered_characters == 5
+
+
+def test_font_usage_explicit_sample(book: Path) -> None:
+    result = query_book(
+        QueryRequest(
+            source=str(book),
+            kind="font_usage",
+            resource=CHAPTER,
+            path=[2, 2],
+            characters="A猫🙂",
+        )
+    )
+    assert result.font_usage is not None
+    assert result.font_usage.sample_source == "provided"
+    assert result.font_usage.character_count == 3
+    assert result.fonts[0].missing_characters == ["🙂"]
+
+
+def test_font_usage_fallback_and_range(book: Path, tmp_path: Path) -> None:
+    source = tmp_path / "font-range.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {
+                "OPS/style.css": (
+                    b'@font-face { font-family: Test; src: local("Test"), '
+                    b'url("fonts/test.ttf"); unicode-range: U+0041-005A; } '
+                    b"p { font-family: Test, serif; }"
+                )
+            },
+        )
+    result = query_book(
+        QueryRequest(
+            source=str(source), kind="font_usage", resource=CHAPTER, path=[2, 2]
+        )
+    )
+    assert result.font_usage is not None and result.font_usage.status == "partial"
+    assert result.font_usage.families == ["Test", "serif"]
+    assert result.font_faces[0].descriptors["unicode-range"] == "U+0041-005A"
+    assert result.font_faces[0].issues
+    assert result.fonts[0].covered_characters == 5

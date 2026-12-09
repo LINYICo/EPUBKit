@@ -66,16 +66,20 @@ def query_book(request: QueryRequest) -> QueryResult:
                 "style_cascade",
                 "rules",
                 "style_dependencies",
+                "font_usage",
             }:
                 raise EPUBError(
                     "INVALID_QUERY",
-                    "Path requires a node, metadata or supported style query",
+                    "Path requires a node, metadata, style or font usage query",
                 )
-            if (
-                request.style_property is not None or request.media_context is not None
-            ) and request.kind != "style_cascade":
+            if request.style_property is not None and request.kind != "style_cascade":
+                raise EPUBError("INVALID_QUERY", "Property requires a cascade query")
+            if request.media_context is not None and request.kind not in {
+                "style_cascade",
+                "font_usage",
+            }:
                 raise EPUBError(
-                    "INVALID_QUERY", "Property and media require a cascade query"
+                    "INVALID_QUERY", "Media requires a cascade or font usage query"
                 )
             if request.node_scope != "body" and request.kind != "nodes":
                 raise EPUBError("INVALID_QUERY", "Node scope requires node query")
@@ -85,7 +89,10 @@ def query_book(request: QueryRequest) -> QueryResult:
                 raise EPUBError(
                     "INVALID_QUERY", "Navigation section requires navigation query"
                 )
-            if request.characters is not None and request.kind != "fonts":
+            if request.characters is not None and request.kind not in {
+                "fonts",
+                "font_usage",
+            }:
                 raise EPUBError(
                     "INVALID_QUERY", "Characters are only supported by font queries"
                 )
@@ -153,6 +160,10 @@ def query_book(request: QueryRequest) -> QueryResult:
                     from epubkit.tools.css_dependencies import query_dependencies
 
                     result = query_dependencies(package, request)
+                elif request.kind == "font_usage":
+                    from epubkit.tools.font_usage import query_font_usage
+
+                    result = query_font_usage(package, request)
                 elif request.kind == "style_cascade":
                     from epubkit.tools.cascade import query_cascade
 

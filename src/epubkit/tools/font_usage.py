@@ -1,0 +1,216 @@
+from typing import Any
+from urllib.parse import urlsplit
+
+from epubkit.book.package import FONT_MEDIA, Package
+from epubkit.book.paths import resolve_resource
+from epubkit.models import (
+    EPUBError,
+    FontFaceInfo,
+    FontUsageInfo,
+    QueryRequest,
+    QueryResult,
+)
+from epubkit.tools.cascade import CascadeScan
+from epubkit.tools.css_selectors import css_uri, meaningful, selector_branches
+from epubkit.tools.css_values import WIDE
+from epubkit.tools.fonts import query_fonts
+from epubkit.tools.styles import css, value_text
+
+GENERIC = {
+    "serif",
+    "sans-serif",
+    "monospace",
+    "cursive",
+    "fantasy",
+    "system-ui",
+    "ui-serif",
+    "ui-sans-serif",
+    "ui-monospace",
+    "ui-rounded",
+    "math",
+    "emoji",
+    "fangsong",
+}
+
+
+def family_names(value: str) -> list[tuple[str, bool]] | None:
+    names = []
+    for branch in selector_branches(css.parse_component_value_list(value)):
+        tokens = meaningful(branch)
+        if len(tokens) == 1 and tokens[0].type == "string":
+            names.append((tokens[0].value, False))
+        elif tokens and all(
+            token.type == "ident" and token.lower_value not in WIDE for token in tokens
+        ):
+            name = " ".join(token.value for token in tokens)
+            names.append((name, name.lower() in GENERIC))
+        else:
+            return None
+    return names
+
+
+class FontUsageScan(CascadeScan):
+    def __init__(
+        self, package: Package, resource: str, path: list[int], request: QueryRequest
+    ):
+        super().__init__(package, resource, path, "font-family", request.media_context)
+        self.faces: list[FontFaceInfo] = []
+        self.font_paths = {
+            item.resource
+            for item in package.resources()
+            if item.resource is not None and item.media_type in FONT_MEDIA
+        }
+
+    def font_face(
+        self,
+        rule: Any,
+        resource: str,
+        path: list[int] | None,
+        address: tuple[int, ...],
+        conditions: tuple[str, ...],
+    ) -> None:
+        if rule.content is None:
+            self.issue(resource, "Invalid font-face rule")
+            return
+        declarations = css.parse_declaration_list(
+            rule.content, skip_whitespace=True, skip_comments=True
+        )
+        if any(item.type != "declaration" for item in declarations):
+            self.issue(resource, "Unsupported font-face declaration")
+            return
+        descriptors = {
+            item.lower_name: value_text(item)
+            for item in declarations
+            if not item.important
+        }
+        families = family_names(descriptors.get("font-family", ""))
+        if families is None or len(families) != 1 or families[0][1]:
+            self.issue(resource, "Unsupported font-face family")
+            return
+        problems = []
+        if any(item.important for item in declarations):
+            problems.append("Important descriptor requires review")
+        targets = []
+        for branch in selector_branches(
+            css.parse_component_value_list(descriptors.get("src", ""))
+        ):
+            tokens = meaningful(branch)
+            href = (
+                css_uri(tokens[0]) if tokens and tokens[0].type != "string" else None
+            )
+            if href is None:
+                problems.append("Local or unsupported font source")
+                continue
+            try:
+                parsed = urlsplit(href)
+                if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
+                    raise ValueError("Unsupported font URI")
+                target = resolve_resource(resource, href)
+            except EPUBError, ValueError:
+                problems.append("Unsupported font URI")
+                continue
+            if target not in self.font_paths:
+                problems.append("Source is not a declared font")
+                continue
+            targets.append(target)
+            if len(tokens) > 1:
+                problems.append("Font format or technology hints are not evaluated")
+        if not targets:
+            problems.append("No supported local font source")
+        if "unicode-range" in descriptors:
+            problems.append("Unicode-range descriptor is not evaluated")
+        if any(
+            descriptor in descriptors
+            for descriptor in ("font-style", "font-weight", "font-stretch")
+        ):
+            problems.append(
+                "Face selection by style, weight or stretch is not evaluated"
+            )
+        self.faces.append(
+            FontFaceInfo(
+                resource=resource,
+                path=path,
+                rule_path=list(address),
+                family=families[0][0],
+                descriptors=descriptors,
+                font_resources=list(dict.fromkeys(targets)),
+                conditions=list(conditions),
+                issues=list(dict.fromkeys(problems)),
+            )
+        )
+        if len(self.faces) > 10_000:
+            raise EPUBError("RESOURCE_LIMIT", "Font face limit exceeded")
+
+
+def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
+    if request.resource is None or request.path is None:
+        raise EPUBError("INVALID_QUERY", "Font usage requires document and node path")
+    if request.resource not in {doc.resource for doc in package.documents()}:
+        raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
+    scan = FontUsageScan(package, request.resource, request.path, request)
+    scan.run()
+    winner = scan.winner(scan.ranked())
+    families = family_names(scan.resolved_value or "")
+    if families is None:
+        if winner is not None:
+            scan.issue(request.resource, "Font family candidate is unresolved")
+        families = []
+    names = {name.casefold() for name, generic in families if not generic}
+    faces = [face for face in scan.faces if face.family.casefold() in names]
+    node = scan.chain[0].etree_element
+    sample = (
+        request.characters
+        if request.characters is not None
+        else (node.text or "") + "".join(child.tail or "" for child in node)
+    )
+    characters = "".join(sorted({char for char in sample if not char.isspace()}))
+    if len(characters) > 10_000:
+        raise EPUBError("RESOURCE_LIMIT", "Font sample character limit exceeded")
+    end = request.offset + request.limit
+    page = faces[request.offset : end]
+    result = QueryResult(
+        cascade=scan.info(winner),
+        font_faces=page,
+        next_offset=end if end < len(faces) else None,
+        issues=list(scan.issues),
+    )
+    total = 0
+    paths = sorted({path for face in page for path in face.font_resources})
+    if len(paths) > 100:
+        raise EPUBError("RESOURCE_LIMIT", "Font usage resource count exceeds limit")
+    for path in paths:
+        total += package.archive.getinfo(path).file_size
+        if total > 128 * 1024**2:
+            raise EPUBError(
+                "RESOURCE_LIMIT", "Font usage inspection byte limit exceeded"
+            )
+        font = query_fonts(
+            package,
+            QueryRequest(
+                source=request.source,
+                kind="fonts",
+                resource=path,
+                characters=characters,
+            ),
+        )
+        result.fonts.extend(font.fonts)
+        result.issues.extend(font.issues[: 100 - len(result.issues)])
+    matched_names = {face.family.casefold() for face in faces}
+    unresolved = any(
+        generic or name.casefold() not in matched_names
+        for name, generic in families
+    )
+    result.font_usage = FontUsageInfo(
+        families=[name for name, _ in families],
+        sample_source="provided" if request.characters is not None else "direct_text",
+        character_count=len(characters),
+        matching_faces=len(faces),
+        status=(
+            "partial"
+            if result.issues or unresolved or any(face.issues for face in faces)
+            else "candidate"
+            if faces
+            else "unspecified"
+        ),
+    )
+    return result
