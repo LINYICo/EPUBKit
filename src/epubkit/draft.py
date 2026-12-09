@@ -236,7 +236,13 @@ class DraftBackup(Contract):
     output: str
 
 
-DraftRequest = DraftCreate | DraftEdit | DraftPublish | DraftBackup
+class DraftRecover(Contract):
+    operation: Literal["draft.recover"]
+    source: str
+    expected_revision: Revision
+
+
+DraftRequest = DraftCreate | DraftEdit | DraftPublish | DraftBackup | DraftRecover
 
 
 def checksum(data: bytes) -> str:
@@ -310,6 +316,15 @@ def workspace(source: str, *, write: bool = False) -> Generator[sqlite3.Connecti
         finally:
             connection.close()
     except sqlite3.Error as exc:
+        name = getattr(exc, "sqlite_errorname", "")
+        if name == "SQLITE_READONLY_ROLLBACK":
+            raise EPUBError(
+                "DRAFT_RECOVERY_REQUIRED",
+                "Interrupted draft requires authorized draft.recover",
+                {"sqlite_error": name},
+            ) from exc
+        if name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")):
+            raise EPUBError("DRAFT_BUSY", "Draft is locked by another process") from exc
         raise EPUBError("DRAFT_DATABASE", str(exc)) from exc
 
 
@@ -773,6 +788,18 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
             raise EPUBError("INVALID_DRAFT", "Invalid cover declaration")
 
 
+def recover_draft(request: DraftRecover) -> dict[str, object]:
+    with workspace(request.source, write=True) as connection:
+        book = book_for(connection)
+        require_revision(book, request.expected_revision)
+        check_integrity(connection, book)
+    return {
+        "path": request.source,
+        "revision": request.expected_revision,
+        "accepted": True,
+    }
+
+
 def backup_draft(request: DraftBackup) -> dict[str, object]:
     output = output_path(request.output, suffix=".epubkit")
     try:
@@ -1188,6 +1215,8 @@ def execute_draft(request: DraftRequest) -> object:
         return edit_draft(request)
     if isinstance(request, DraftBackup):
         return backup_draft(request)
+    if isinstance(request, DraftRecover):
+        return recover_draft(request)
     return publish_draft(request)
 
 
@@ -1200,6 +1229,7 @@ def draft_specs(schema: bool) -> dict[str, object]:
             "draft.query",
             "draft.backup",
             "draft.restore",
+            "draft.recover",
         ]
     }
     if schema:

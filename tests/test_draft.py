@@ -1,4 +1,6 @@
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 from shutil import which
 from zipfile import ZipFile
@@ -20,12 +22,14 @@ from epubkit.draft import (
     DraftOperation,
     DraftPublish,
     DraftQuery,
+    DraftRecover,
     DraftReorder,
     backup_draft,
     create_draft,
     edit_draft,
     publish_draft,
     query_draft,
+    recover_draft,
 )
 from epubkit.models import (
     ChapterMerge,
@@ -691,3 +695,69 @@ def test_draft_move_between_chapters(tmp_path: Path) -> None:
     )
     assert not nodes(first_resource, "//h:p").nodes
     assert len(nodes(second_resource, "//h:p").nodes) == 2
+
+
+def test_interrupted_draft_recovery(tmp_path: Path) -> None:
+    source = new_draft(tmp_path)
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=0,
+            operations=[chapter(tmp_path, "first")],
+        )
+    )
+    before = query_draft(DraftQuery(operation="draft.query", source=str(source)))
+    code = """
+import os
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1], autocommit=True)
+connection.execute("PRAGMA cache_size=8")
+connection.execute("BEGIN IMMEDIATE")
+connection.execute("UPDATE resources SET data=zeroblob(5000000)")
+connection.execute("UPDATE book SET revision=99")
+os._exit(17)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(source)], check=False, timeout=30
+    )
+    assert result.returncode == 17
+    journal = source.with_name(source.name + "-journal")
+    assert journal.exists()
+    interrupted = path_digest(source)
+    journal_digest = path_digest(journal)
+    with pytest.raises(EPUBError) as error:
+        query_draft(DraftQuery(operation="draft.query", source=str(source)))
+    assert error.value.code == "DRAFT_RECOVERY_REQUIRED"
+    assert path_digest(source) == interrupted
+    assert path_digest(journal) == journal_digest
+    recovered = recover_draft(
+        DraftRecover(
+            operation="draft.recover", source=str(source), expected_revision=1
+        )
+    )
+    assert recovered["accepted"] and recovered["revision"] == 1
+    assert query_draft(DraftQuery(operation="draft.query", source=str(source))) == before
+    assert not journal.exists()
+    assert query_draft(
+        DraftQuery(operation="draft.query", source=str(source), kind="integrity")
+    )["accepted"]
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=1,
+            operations=[
+                DraftMetadataSet(
+                    operation="draft.metadata_set",
+                    metadata=DraftMetadata(title="Continued", language="en"),
+                )
+            ],
+        )
+    )
+    assert (
+        query_draft(DraftQuery(operation="draft.query", source=str(source)))["revision"]
+        == 2
+    )

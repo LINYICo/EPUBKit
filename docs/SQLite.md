@@ -42,3 +42,7 @@
 - [5843a4a Linux](https://github.com/LINYICo/EPUBKit/actions/runs/48343065141)：402 项全量回归通过，迁移及性能通过；格式问题在后续提交修正。
 - [0d68a45 Linux](https://github.com/LINYICo/EPUBKit/actions/runs/48344002845)：406 项全量回归通过，迁移及性能通过；导入排序已在 8eea190 修正。
 - [8eea190 Linux](https://github.com/LINYICo/EPUBKit/actions/runs/48344763016)：lint、ty 及性能通过；Ruff format 仅一处折行差异已修复，迁移及回归尚待最终结果。macOS 仍待验收。
+
+## 异常中断恢复
+
+普通只读查询遇到 SQLite hot rollback journal 返回 DRAFT_RECOVERY_REQUIRED，保留数据库及日志。经用户授权使用 draft.recover（source、expected_revision），通过 SQLite 自身锁与 rollback journal 完成恢复，在写事务内检查已提交修订及完整性，不增加业务修订，不手动删除日志。活动锁返回 DRAFT_BUSY。预期版本不符时停止；SQLite 可能已完成必要的物理回滚，未执行新的业务修改。测试证据待 CI。核查 2026-12-10：[SQLite locking and hot journals](https://www.sqlite.org/lockingv3.html)。

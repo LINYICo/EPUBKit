@@ -81,34 +81,38 @@ def read_request(path: Path) -> bytes:
         return read_bounded(stream, MAX_XML_BYTES, "Request")
 
 
+def request_object(path: Path) -> dict[str, object]:
+    payload = json.loads(read_request(path))
+    if not isinstance(payload, dict):
+        raise ValueError("Expected a JSON request object")
+    return payload
+
+
 @app.command()
 def query(request: Path) -> None:
-    from pydantic import TypeAdapter
-
     from epubkit.draft import DraftQuery, query_draft
     from epubkit.engine import query_book
     from epubkit.models import QueryRequest
 
     def dispatch() -> object:
-        submitted = TypeAdapter(QueryRequest | DraftQuery).validate_json(
-            read_request(request)
-        )
-        if isinstance(submitted, DraftQuery):
-            return query_draft(submitted)
-        return query_book(submitted)
+        payload = request_object(request)
+        if "operation" not in payload:
+            return query_book(QueryRequest.model_validate(payload))
+        if payload["operation"] == "draft.query":
+            return query_draft(DraftQuery.model_validate(payload))
+        raise ValueError("Unknown query operation")
 
     run(dispatch)
 
 
 @app.command()
 def execute(request: Path) -> None:
-    from pydantic import TypeAdapter
-
     from epubkit.draft import (
         DraftBackup,
         DraftCreate,
         DraftEdit,
         DraftPublish,
+        DraftRecover,
         execute_draft,
     )
     from epubkit.models import (
@@ -122,19 +126,34 @@ def execute(request: Path) -> None:
     from epubkit.transaction import execute as apply
 
     def dispatch() -> object:
-        submitted = TypeAdapter(
-            EditRequest
-            | CreateRequest
-            | ExportRequest
-            | PreviewPrepare
-            | PreviewAction
-            | PreviewRecover
-            | DraftCreate
-            | DraftEdit
-            | DraftPublish
-            | DraftBackup
-        ).validate_json(read_request(request))
-        if isinstance(submitted, (DraftCreate, DraftEdit, DraftPublish, DraftBackup)):
+        payload = request_object(request)
+        if "operation" not in payload:
+            return apply(EditRequest.model_validate(payload))
+        operation = payload["operation"]
+        if not isinstance(operation, str):
+            raise ValueError("Request operation must be a string")
+        contracts = {
+            "publication.create": CreateRequest,
+            "publication.export": ExportRequest,
+            "transaction.prepare": PreviewPrepare,
+            "transaction.commit": PreviewAction,
+            "transaction.abort": PreviewAction,
+            "transaction.prune": PreviewAction,
+            "transaction.recover": PreviewRecover,
+            "draft.create": DraftCreate,
+            "draft.edit": DraftEdit,
+            "draft.publish": DraftPublish,
+            "draft.backup": DraftBackup,
+            "draft.restore": DraftBackup,
+            "draft.recover": DraftRecover,
+        }
+        contract = contracts.get(operation)
+        if contract is None:
+            raise ValueError(f"Unknown execute operation: {operation}")
+        submitted = contract.model_validate(payload)
+        if isinstance(
+            submitted, (DraftCreate, DraftEdit, DraftPublish, DraftBackup, DraftRecover)
+        ):
             return execute_draft(submitted)
         if isinstance(submitted, ExportRequest):
             from epubkit.tools.export import export
@@ -154,7 +173,9 @@ def execute(request: Path) -> None:
             from epubkit.tools.publication import create
 
             return create(plan, prepare=prepare)
-        return apply(plan, prepare=prepare)
+        if isinstance(plan, EditRequest):
+            return apply(plan, prepare=prepare)
+        raise ValueError("Unknown publication plan")
 
     run(dispatch)
 
