@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 from typer.testing import CliRunner
 
-from epubkit.book.archive import path_digest
+from epubkit.book.archive import path_digest, read_xml
 from epubkit.book.package import etree
 from epubkit.cli import app
 from epubkit.engine import inspect_book, query_book
@@ -479,3 +479,35 @@ def test_content_exports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
                 )
             )
     assert path_digest(book) == original
+
+
+def test_xhtml_export_reads_member_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    request = plan(tmp_path)
+    create(request)
+    source = Path(request.output)
+    resource = "EPUB/text/chapter-0002.xhtml"
+    calls: list[str] = []
+
+    def counted(archive: ZipFile, name: str) -> bytes:
+        calls.append(name)
+        return read_xml(archive, name)
+
+    monkeypatch.setattr("epubkit.tools.export.read_xml", counted)
+    output = tmp_path / "chapter.xhtml"
+    export(
+        ExportRequest(
+            operation="publication.export",
+            source=str(source),
+            source_sha256=path_digest(source),
+            output=str(output),
+            format="xhtml",
+            resource=resource,
+        )
+    )
+    assert calls == [resource]
+    assert output.read_bytes() == XHTML.encode()

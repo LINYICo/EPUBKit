@@ -6,7 +6,7 @@ from pathlib import Path
 from time import time
 from uuid import uuid4
 
-from epubkit.book.archive import path_digest, read_bounded
+from epubkit.book.archive import path_digest, read_bounded, verify_input_digests
 from epubkit.models import (
     CreateRequest,
     EditRequest,
@@ -18,7 +18,12 @@ from epubkit.models import (
     PreviewManifest,
     PreviewRecover,
 )
-from epubkit.transaction import output_path, sync_directory, validate_and_publish
+from epubkit.transaction import (
+    mark_published,
+    output_path,
+    sync_directory,
+    validate_and_publish,
+)
 from epubkit.validation import validate
 
 TTL_SECONDS = 3600
@@ -187,11 +192,10 @@ def action(request: PreviewAction) -> EditResult:
                 raise EPUBError("INVALID_PREVIEW", "Invalid candidate file")
 
             def verify_inputs() -> None:
-                for item in manifest.inputs:
-                    if path_digest(Path(item.path)) != item.sha256:
-                        raise EPUBError(
-                            "STALE_SOURCE", "Preview input changed after preparation"
-                        )
+                verify_input_digests(
+                    ((Path(item.path), item.sha256) for item in manifest.inputs),
+                    "Preview input changed after preparation",
+                )
 
             verify_inputs()
             report = validate_and_publish(
@@ -204,12 +208,7 @@ def action(request: PreviewAction) -> EditResult:
                 if manifest.baseline_source
                 else None,
             )
-            manifest.result.validation = report
-            manifest.result.validated = not bool(
-                report.get("baseline_errors_preserved")
-            )
-            manifest.result.published = True
-            manifest.result.output_sha256 = manifest.candidate_sha256
+            mark_published(manifest.result, report)
         except BaseException as exc:
             cleanup_after_failure(directory, exc)
             raise

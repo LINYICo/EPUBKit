@@ -14,7 +14,7 @@ from epubkit.book.archive import (
 )
 from epubkit.book.package import Package, etree
 from epubkit.models import EPUBError, ExportRequest, ExportResult
-from epubkit.tools.content import XHTML, eligible, read_document
+from epubkit.tools.content import XHTML, eligible, parse_document
 from epubkit.tools.resources import ReferenceScan
 from epubkit.transaction import output_path, sync_directory
 
@@ -165,7 +165,8 @@ def export(request: ExportRequest) -> ExportResult:
                     if request.format == "json":
                         target.write(b'{"chapters":[')
                     for index, resource in enumerate(resources):
-                        tree = read_document(package, resource)
+                        data = read_xml(archive, resource)
+                        tree = parse_document(data)
                         if request.format == "txt":
                             if index:
                                 target.write(b"\n\n")
@@ -173,7 +174,7 @@ def export(request: ExportRequest) -> ExportResult:
                         else:
                             ensure_static(package, resource, tree)
                             if request.format == "xhtml":
-                                target.write(read_xml(archive, resource))
+                                target.write(data)
                             elif request.format == "html":
                                 target.write(as_html(tree))
                             else:

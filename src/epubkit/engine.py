@@ -38,86 +38,79 @@ def inspect_book(
         return result
 
 
+def validate_query(request: QueryRequest) -> None:
+    if request.kind != "bytes" and (
+        request.byte_offset != 0 or request.byte_limit != 65536
+    ):
+        raise EPUBError(
+            "INVALID_QUERY", "Byte ranges are only supported by byte queries"
+        )
+    if request.xpath is not None and (
+        request.kind != "nodes" or request.path is not None
+    ):
+        raise EPUBError("INVALID_QUERY", "XPath requires a node query without path")
+    if request.path is not None and request.kind not in {
+        "nodes",
+        "metadata",
+        "style_cascade",
+        "rules",
+        "style_dependencies",
+        "font_usage",
+    }:
+        raise EPUBError(
+            "INVALID_QUERY",
+            "Path requires a node, metadata, style or font usage query",
+        )
+    if request.style_property is not None and request.kind != "style_cascade":
+        raise EPUBError("INVALID_QUERY", "Property requires a cascade query")
+    if request.media_context is not None and request.kind not in {
+        "style_cascade",
+        "font_usage",
+    }:
+        raise EPUBError("INVALID_QUERY", "Media requires a cascade or font usage query")
+    if request.node_scope != "body" and request.kind != "nodes":
+        raise EPUBError("INVALID_QUERY", "Node scope requires node query")
+    if request.rule_parent and request.kind != "rules":
+        raise EPUBError("INVALID_QUERY", "Rule parent requires rules query")
+    if request.navigation_section != "toc" and request.kind != "navigation":
+        raise EPUBError("INVALID_QUERY", "Navigation section requires navigation query")
+    if request.characters is not None and request.kind not in {
+        "fonts",
+        "font_usage",
+    }:
+        raise EPUBError(
+            "INVALID_QUERY", "Characters are only supported by font queries"
+        )
+    if request.selector is not None and request.kind not in {
+        "styles",
+        "style_inventory",
+        "style_dependencies",
+        "selector",
+    }:
+        raise EPUBError(
+            "INVALID_QUERY", "Selector is only supported by style queries"
+        )
+    if request.text is not None and request.kind != "content":
+        raise EPUBError("INVALID_QUERY", "Text is only supported by content queries")
+    if request.kind == "spine" and request.resource is not None:
+        raise EPUBError("INVALID_QUERY", "Spine queries do not accept a resource filter")
+
+
 def query_book(request: QueryRequest) -> QueryResult:
     from epubkit.book.package import Package
     from epubkit.tools.content import query_content
 
+    validate_query(request)
     source = Path(request.source)
     with open_regular(source) as stream:
         sha256 = digest(stream) if request.include_digest else None
         with ZipFile(stream) as archive:
             check_archive(archive, repairable=request.repairable)
             package = Package(archive)
-            if request.kind != "bytes" and (
-                request.byte_offset != 0 or request.byte_limit != 65536
-            ):
-                raise EPUBError(
-                    "INVALID_QUERY", "Byte ranges are only supported by byte queries"
-                )
-            if request.xpath is not None and (
-                request.kind != "nodes" or request.path is not None
-            ):
-                raise EPUBError(
-                    "INVALID_QUERY", "XPath requires a node query without path"
-                )
-            if request.path is not None and request.kind not in {
-                "nodes",
-                "metadata",
-                "style_cascade",
-                "rules",
-                "style_dependencies",
-                "font_usage",
-            }:
-                raise EPUBError(
-                    "INVALID_QUERY",
-                    "Path requires a node, metadata, style or font usage query",
-                )
-            if request.style_property is not None and request.kind != "style_cascade":
-                raise EPUBError("INVALID_QUERY", "Property requires a cascade query")
-            if request.media_context is not None and request.kind not in {
-                "style_cascade",
-                "font_usage",
-            }:
-                raise EPUBError(
-                    "INVALID_QUERY", "Media requires a cascade or font usage query"
-                )
-            if request.node_scope != "body" and request.kind != "nodes":
-                raise EPUBError("INVALID_QUERY", "Node scope requires node query")
-            if request.rule_parent and request.kind != "rules":
-                raise EPUBError("INVALID_QUERY", "Rule parent requires rules query")
-            if request.navigation_section != "toc" and request.kind != "navigation":
-                raise EPUBError(
-                    "INVALID_QUERY", "Navigation section requires navigation query"
-                )
-            if request.characters is not None and request.kind not in {
-                "fonts",
-                "font_usage",
-            }:
-                raise EPUBError(
-                    "INVALID_QUERY", "Characters are only supported by font queries"
-                )
-            if request.selector is not None and request.kind not in {
-                "styles",
-                "style_inventory",
-                "style_dependencies",
-                "selector",
-            }:
-                raise EPUBError(
-                    "INVALID_QUERY", "Selector is only supported by style queries"
-                )
             if request.kind == "content":
                 result = query_content(package, request)
             else:
-                if request.text is not None:
-                    raise EPUBError(
-                        "INVALID_QUERY", "Text is only supported by content queries"
-                    )
                 if request.kind == "spine":
-                    if request.resource is not None:
-                        raise EPUBError(
-                            "INVALID_QUERY",
-                            "Spine queries do not accept a resource filter",
-                        )
                     values = package.reading_order()
                     end = request.offset + request.limit
                     result = QueryResult(

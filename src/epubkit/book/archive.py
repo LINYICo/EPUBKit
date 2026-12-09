@@ -1,6 +1,7 @@
 import hashlib
 import os
 import stat
+from collections.abc import Iterable
 from copy import copy
 from io import BufferedReader, BytesIO
 from pathlib import Path
@@ -37,6 +38,12 @@ def open_regular(path: Path) -> BufferedReader:
 def path_digest(path: Path) -> str:
     with open_regular(path) as stream:
         return digest(stream)
+
+
+def verify_input_digests(inputs: Iterable[tuple[Path, str]], message: str) -> None:
+    for path, expected in dict.fromkeys(inputs):
+        if path_digest(path) != expected:
+            raise EPUBError("STALE_SOURCE", message)
 
 
 def check_name(name: str) -> None:

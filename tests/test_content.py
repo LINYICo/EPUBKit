@@ -341,3 +341,22 @@ def test_cross_node_text_range_rejects_stale(
             )
         )
     assert not output.exists() and path_digest(publication) == original
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        QueryRequest(source="missing.epub", kind="spine", resource="book.opf"),
+        QueryRequest(source="missing.epub", kind="nodes", text="text"),
+        QueryRequest(source="missing.epub", kind="metadata", byte_offset=1),
+        QueryRequest(source="missing.epub", kind="fonts", selector="p"),
+    ],
+    ids=["spine-resource", "node-text", "metadata-bytes", "font-selector"],
+)
+def test_query_rejects_invalid_parameters_before_io(
+    tmp_path: Path, query: QueryRequest
+) -> None:
+    query = query.model_copy(update={"source": str(tmp_path / "missing.epub")})
+    with pytest.raises(EPUBError) as error:
+        query_book(query)
+    assert error.value.code == "INVALID_QUERY"

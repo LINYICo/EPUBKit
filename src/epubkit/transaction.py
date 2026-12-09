@@ -13,6 +13,7 @@ from epubkit.book.archive import (
     digest,
     open_regular,
     path_digest,
+    verify_input_digests,
 )
 from epubkit.book.package import Package
 from epubkit.models import (
@@ -202,6 +203,14 @@ def validate_and_publish(
     return report
 
 
+def mark_published(result: EditResult, report: dict[str, object]) -> EditResult:
+    result.validation = report
+    result.validated = not bool(report.get("baseline_errors_preserved"))
+    result.published = True
+    result.output_sha256 = str(report["output_sha256"])
+    return result
+
+
 def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
     source = Path(request.source).absolute()
     overwrite_sha256 = request.source_sha256 if request.overwrite_source else None
@@ -217,13 +226,10 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
     inputs: list[tuple[Path, str]] = []
 
     def verify_source() -> None:
-        if path_digest(source) != request.source_sha256:
-            raise EPUBError("STALE_SOURCE", "Source changed during execution")
-        for path, expected in dict.fromkeys(inputs):
-            if path_digest(path) != expected:
-                raise EPUBError(
-                    "STALE_SOURCE", "Chapter input changed during execution"
-                )
+        verify_input_digests(
+            [(source, request.source_sha256)], "Source changed during execution"
+        )
+        verify_input_digests(inputs, "Chapter input changed during execution")
 
     with open_regular(source) as stream:
         if digest(stream) != request.source_sha256:
@@ -539,16 +545,11 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         request,
                         [(source, request.source_sha256), *inputs],
                     )
-                result.validation = validate_and_publish(
+                report = validate_and_publish(
                     candidate,
                     output,
                     verify_source,
                     overwrite_sha256=overwrite_sha256,
                     baseline_source=source if request.allow_existing_errors else None,
                 )
-                result.validated = not bool(
-                    result.validation.get("baseline_errors_preserved")
-                )
-                result.published = True
-                result.output_sha256 = str(result.validation["output_sha256"])
-                return result
+                return mark_published(result, report)

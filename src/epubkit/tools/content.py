@@ -86,7 +86,11 @@ def slot_digest(value: str) -> str:
 
 
 def read_document(package: Package, resource: str, parser: Any = None) -> Any:
-    tree = parse_xml(read_xml(package.archive, resource), xhtml=True, parser=parser)
+    return parse_document(read_xml(package.archive, resource), parser)
+
+
+def parse_document(data: bytes, parser: Any = None) -> Any:
+    tree = parse_xml(data, xhtml=True, parser=parser)
     if (
         tree.getroot().tag != XHTML + "html"
         or len(tree.getroot().findall(XHTML + "body")) != 1

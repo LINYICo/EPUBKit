@@ -9,8 +9,8 @@ from zipfile import ZipFile
 from epubkit.book.archive import (
     MAX_XML_BYTES,
     check_archive,
-    path_digest,
     read_input,
+    verify_input_digests,
     write_candidate,
 )
 from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml, xml_bytes
@@ -23,9 +23,9 @@ from epubkit.models import (
     EPUBError,
     Viewport,
 )
-from epubkit.tools.content import XHTML
+from epubkit.tools.content import XHTML, parse_document
 from epubkit.tools.images import MAX_IMAGE_BYTES, verify_image
-from epubkit.transaction import output_path, validate_and_publish
+from epubkit.transaction import mark_published, output_path, validate_and_publish
 
 EPUB_NS = "http://www.idpf.org/2007/ops"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
@@ -226,10 +226,7 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
         return xml_bytes(root)
     if chapter.format == "html":
         return import_html(data, chapter.title, language)
-    tree = parse_xml(data, xhtml=True)
-    root = tree.getroot()
-    if root.tag != XHTML + "html" or len(root.findall(XHTML + "body")) != 1:
-        raise EPUBError("INVALID_XHTML", "Expected XHTML html and one body")
+    tree = parse_document(data)
     if tree.docinfo.doctype and (tree.docinfo.public_id or tree.docinfo.system_url):
         raise EPUBError(
             "UNSUPPORTED_XML", "EPUB 3 creation does not import legacy external DTDs"
@@ -499,11 +496,7 @@ def create(request: CreateRequest, *, prepare: bool = False) -> EditResult:
                 )
 
         def verify_inputs() -> None:
-            for source, expected in dict.fromkeys(inputs):
-                if path_digest(source) != expected:
-                    raise EPUBError(
-                        "STALE_SOURCE", "Input source changed during creation"
-                    )
+            verify_input_digests(inputs, "Input source changed during creation")
 
         result = EditResult(
             path=str(output),
@@ -519,8 +512,6 @@ def create(request: CreateRequest, *, prepare: bool = False) -> EditResult:
 
             verify_inputs()
             return store_preview(candidate, result, request, inputs)
-        result.validation = validate_and_publish(candidate, output, verify_inputs)
-        result.validated = True
-        result.published = True
-        result.output_sha256 = str(result.validation["output_sha256"])
-        return result
+        return mark_published(
+            result, validate_and_publish(candidate, output, verify_inputs)
+        )
