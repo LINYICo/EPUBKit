@@ -303,3 +303,37 @@ def test_legacy_uri_identifier(tmp_path: Path) -> None:
         assert b'property="identifier-type"' in data
         assert b">URI</meta>" in data
         assert b'opf:scheme="URI"' not in data
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_legacy_publication_date(tmp_path: Path) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(
+        source,
+        opf=OPF.replace(
+            b"</metadata>",
+            b'<dc:date opf:event="publication">1818-01-01</dc:date></metadata>',
+        ),
+    )
+    original = path_digest(source)
+    result = execute(upgrade_request(source, output))
+    assert result.validated and path_digest(source) == original
+    with ZipFile(output) as archive:
+        data = archive.read("OPS/book.opf")
+        assert b"<dc:date>1818-01-01</dc:date>" in data
+        assert b"opf:event" not in data
+
+
+def test_unknown_legacy_date_event(tmp_path: Path) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(
+        source,
+        opf=OPF.replace(
+            b"</metadata>",
+            b'<dc:date opf:event="unknown">1818</dc:date></metadata>',
+        ),
+    )
+    original = path_digest(source)
+    with pytest.raises(EPUBError, match="Unsupported legacy metadata attribute"):
+        execute(upgrade_request(source, output))
+    assert not output.exists() and path_digest(source) == original

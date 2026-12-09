@@ -90,8 +90,21 @@ SAFE_SELECTOR_ATTRIBUTES = {
 }
 
 
-def independent_attribute_selector(tokens: list[Any]) -> bool:
+def independent_attribute_selector(
+    tokens: list[Any], namespaces: dict[str, str] | None = None
+) -> bool:
     parts = [token for token in tokens if token.type not in {"whitespace", "comment"}]
+    if (
+        len(parts) >= 3
+        and parts[0].type == "ident"
+        and parts[1].type == "literal"
+        and parts[1].value == "|"
+        and parts[2].type == "ident"
+    ):
+        namespace = (namespaces or {}).get(parts[0].value)
+        if namespace != "http://www.idpf.org/2007/ops" or parts[2].value != "type":
+            return False
+        parts = parts[2:]
     if (
         not parts
         or parts[0].type != "ident"
@@ -268,6 +281,7 @@ class ReferenceScan:
         depth: int = 0,
         *,
         local_selector: bool = False,
+        namespaces: dict[str, str] | None = None,
     ) -> bool:
         if depth > 64:
             self.issue(source, "CSS nesting exceeds scan limit")
@@ -363,36 +377,71 @@ class ReferenceScan:
                             depth + 1,
                             local_selector=local_selector
                             and token.lower_name in {"is", "not", "where", "has"},
+                            namespaces=namespaces,
                         )
                         or changed
                     )
             elif kind in {"[] block", "{} block", "() block"}:
                 if kind == "[] block" and not independent_attribute_selector(
-                    token.content
+                    token.content, namespaces
                 ):
                     self.issue(
-                        source, "CSS attribute selector may depend on resource URI"
+                        source,
+                        "CSS attribute selector may depend on resource URI: "
+                        + css.serialize(token.content)[:160],
                     )
-                changed = self.css_tokens(source, token.content, depth + 1) or changed
+                changed = (
+                    self.css_tokens(
+                        source, token.content, depth + 1, namespaces=namespaces
+                    )
+                    or changed
+                )
             elif import_pending:
                 self.issue(source, "Unsupported CSS import")
             import_pending = False
         return changed
 
     def stylesheet_rules(
-        self, source: str, rules: list[Any], *, local_selectors: bool = False
+        self,
+        source: str,
+        rules: list[Any],
+        *,
+        local_selectors: bool = False,
+        namespaces: dict[str, str] | None = None,
+        depth: int = 0,
     ) -> bool:
+        if depth > 64:
+            self.issue(source, "CSS nesting exceeds scan limit")
+            return False
+        namespaces = dict(namespaces or {})
         changed = False
         for rule in rules:
             if rule.type == "error":
                 self.issue(source, "CSS parse error")
             elif rule.type in {"at-rule", "qualified-rule"}:
                 if rule.type == "at-rule" and rule.lower_at_keyword == "namespace":
+                    parts = [
+                        token
+                        for token in rule.prelude
+                        if token.type not in {"whitespace", "comment"}
+                    ]
+                    if len(parts) == 2 and parts[0].type == "ident":
+                        uri = parts[1]
+                        if uri.type in {"url", "string"}:
+                            namespaces[parts[0].value] = uri.value
+                        elif uri.type == "function" and uri.lower_name == "url":
+                            args = [
+                                token
+                                for token in uri.arguments
+                                if token.type not in {"whitespace", "comment"}
+                            ]
+                            if len(args) == 1 and args[0].type == "string":
+                                namespaces[parts[0].value] = args[0].value
                     continue
                 if rule.type == "at-rule" and rule.lower_at_keyword == "import":
                     lead = css.parse_one_component_value("@import")
                     tokens = [lead, *rule.prelude]
-                    dirty = self.css_tokens(source, tokens)
+                    dirty = self.css_tokens(source, tokens, namespaces=namespaces)
                     if dirty:
                         rule.prelude = tokens[1:]
                     changed = dirty or changed
@@ -403,11 +452,36 @@ class ReferenceScan:
                             rule.prelude,
                             local_selector=local_selectors
                             and rule.type == "qualified-rule",
+                            namespaces=namespaces,
                         )
                         or changed
                     )
                 if rule.content is not None:
-                    changed = self.css_tokens(source, rule.content) or changed
+                    if rule.type == "at-rule" and rule.lower_at_keyword in {
+                        "media",
+                        "supports",
+                        "layer",
+                        "container",
+                    }:
+                        nested = css.parse_rule_list(rule.content)
+                        if self.stylesheet_rules(
+                            source,
+                            nested,
+                            local_selectors=local_selectors,
+                            namespaces=namespaces,
+                            depth=depth + 1,
+                        ):
+                            rule.content = css.parse_component_value_list(
+                                css.serialize(nested)
+                            )
+                            changed = True
+                    else:
+                        changed = (
+                            self.css_tokens(
+                                source, rule.content, namespaces=namespaces
+                            )
+                            or changed
+                        )
         return changed
 
     def stylesheet(self, source: str, data: bytes) -> None:

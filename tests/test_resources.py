@@ -459,3 +459,74 @@ def test_shared_css_anchor_rejected(book: Path, tmp_path: Path) -> None:
             )
         )
     assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "namespace",
+    ['"http://www.idpf.org/2007/ops"', 'url("http://www.idpf.org/2007/ops")'],
+)
+def test_epub_type_selector(
+    book: Path, tmp_path: Path, namespace: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    with ZipFile(book) as source:
+        entries = [(info, source.read(info)) for info in source.infolist()]
+    with ZipFile(book, "w") as target:
+        for info, data in entries:
+            if info.filename == "OPS/Styles/main.css":
+                data = (
+                    f"@namespace e {namespace};\n"
+                    '@media screen { [e|type~="chapter"] { color: black; } }\n'
+                ).encode() + data
+            target.writestr(info, data)
+    refs = query_book(QueryRequest(source=str(book), kind="references", resource=IMAGE))
+    assert not refs.issues
+    assert_move(book, tmp_path / "renamed.epub")
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_anchor_nested_local_selector(book: Path, tmp_path: Path) -> None:
+    source, output = tmp_path / "nested.epub", tmp_path / "updated.epub"
+    chapter = "OPS/Text/chapter.xhtml"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {
+                chapter: archive.read(chapter)
+                .replace(b"<h1>", b'<h1 id="old">')
+                .replace(
+                    b"</head>",
+                    b"<style>@media screen { #old { color: red; } }</style></head>",
+                ),
+            },
+        )
+    original = path_digest(source)
+    with ZipFile(source) as archive:
+        sha = member_digest(archive, chapter)
+    refs = query_book(
+        QueryRequest(source=str(source), kind="references", resource=chapter)
+    )
+    assert len([ref for ref in refs.references if ref.fragment == "old"]) == 1
+    result = execute(
+        EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=original,
+            operations=[
+                AnchorRename(
+                    operation="content.anchor_rename",
+                    resource=chapter,
+                    expected_sha256=sha,
+                    expected_id="old",
+                    value="new",
+                    expected_references=1,
+                )
+            ],
+        )
+    )
+    assert result.validated and path_digest(source) == original
+    with ZipFile(output) as archive:
+        assert b"@media screen { #new { color: red; } }" in archive.read(chapter)

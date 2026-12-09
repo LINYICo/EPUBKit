@@ -17,6 +17,7 @@
 - [x] 可验证的 mimetype 顺序、压缩和 extra field 修复。
 - [x] EPUB 2 基础迁移：NCX 多层 TOC、Page List、常见 Guide 到 Landmarks、封面声明、作者角色/排序与部分 ISBN 元数据、已识别的旧 XHTML DOCTYPE。
 - [x] EPUB 3.3 目标发布及官方 EPUBCheck；不输出 EPUB 2。
+- [x] 旧 XHTML 根语言属性补齐及 URI 类 Identifier 类型迁移（227 项回归通过）。
 - [ ] P0：更多旧 XHTML/OPF/NCX 不规范结构的精确诊断和显式修复。
 - [ ] P0：复杂旧书、非标准字体声明、扩展元数据及导航迁移。
 - [ ] P1：多 rootfile 出版物的检查与显式选择（当前拒绝）。
@@ -64,7 +65,8 @@
 - [x] 同文档节点移动/复制、常用属性及静态 Head CRUD。
 - [ ] P1：跨文档节点移动及引用迁移。
 - [x] XHTML ID/锚点精确改名及支持的本地 URI fragment 同步。
-- [ ] P0：复杂 IDREF、CSS ID 选择器与锚点迁移。
+- [x] 常见 HTML/ARIA IDREF、文档内顶层 CSS ID 选择器及支持的选择器函数的精确迁移。
+- [ ] P0：外部或复杂 CSS ID 选择器、其余 IDREF 与锚点迁移。
 - [ ] P1：复杂脚注、注释、SVG/MathML 内联节点的通用操作。
 
 ## 章节与导航管理
@@ -131,7 +133,8 @@
 - [x] 栅格图片路径迁移、静态 URI 更新、未引用栅格图片候选查询与明确删除。
 - [x] 全书静态引用扫描、覆盖限制报告、资源及引用数量前置条件。
 - [x] 静态 URI fragment/ID 改名与跨文档精确同步。
-- [ ] P0：CSS ID 选择器与 IDREF 安全迁移。
+- [x] 常见 HTML/ARIA IDREF、文档内顶层 CSS ID 选择器统一扫描与迁移。
+- [ ] P0：共享外部 CSS 与复杂选择器的安全迁移。
 - [ ] P0：更多 URI 属性、CSS 依赖及复杂资源引用覆盖。
 - [x] 支持的静态 CSS、字体、SVG、XHTML、NCX、栅格图片路径和相对 URI 重定位。
 - [ ] P1：PNG/JPEG/WebP 转换、尺寸变换、授权损失报告已实现，等待新回归；重复资源合并由 Agent 组合编辑与删除，专项验收待完成。
@@ -148,6 +151,7 @@
 - [x] 显式图片、CSS、封面及章节顺序；原始输入哈希验证。
 - [x] JSON 文本块导入及显式多级 NAV 创建。
 - [ ] P1：丰富结构 JSON。
+- [ ] 后续：SQLite 新书创建、编辑及持久化工作区，详见 [FEATURE.md](FEATURE.md)；当前只记录规划，暂不开发。
 - [x] 全固定版式 XHTML 创建及每页显式 viewport。
 - [ ] P2：混合版式、SVG spine 及阅读器外观验收。
 - [x] TXT、单文档 HTML/XHTML、JSON 内容导出及损失报告。
@@ -193,10 +197,12 @@
 
 - 多语言内容转换、音视频处理、无障碍阅读专项开发。
 - 商业 DRM 处理、EPUB 2 创建/输出、降级转换。
-- Calibre 依赖、自动清理决策、默认排版、独立 LLM 调度框架、持久化索引、插件框架。
+- Calibre 依赖、自动清理决策、默认排版、独立 LLM 调度框架、现有 EPUB 的持久化索引、插件框架。SQLite 新书工作区是另行排期的未来功能。
 - 保留原有数据；不因排除专项功能主动删除对应合法内容。
 
 ## 验收基线
+
+- c8127cc：macOS CI 48233853992 通过 227 项测试、Ruff、ty、构建、冒烟及 Memray；Linux 48233854059 通过。公开样本 48233854044 的五本原书哈希均不变；Moby Dick 严格编辑通过，Bible/Illustrated 保留基线错误，儿童文学跳过编辑，Frankenstein EPUB 2 仍因 `opf:event=publication` 阻塞。公开样本工作流成功不等于所有书籍严格验证通过。
 
 - 759e4be：macOS CI 48223063794、Linux Cloud verification 48223063836 均成功，各 220 项完整测试；覆盖静态锚点、路径迁移、CSS、节点、封面声明、IDPF 字体、JSON/固定版式/多层 NAV、Head 和导出。最新素材转换另行验收。
 

@@ -145,6 +145,15 @@ def migrate_metadata(package: Package) -> None:
                     refinement.set("scheme", "marc:relators")
                 refinement.text = value
             elif (
+                local == "event"
+                and node.tag == DC + "date"
+                and value == "publication"
+            ):
+                require(
+                    bool((node.text or "").strip()),
+                    "Empty legacy publication date",
+                )
+            elif (
                 local == "scheme"
                 and node.tag == DC + "identifier"
                 and isinstance(value, str)

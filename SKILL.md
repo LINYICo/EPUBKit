@@ -37,7 +37,7 @@ If inspection reports INVALID_MIMETYPE, use inspect --repairable to identify the
 
 For detailed metadata, query kind metadata, then use explicit node edits or identifier replacement with the returned hash/ID and exact old value. Do not remove identified nodes or guess refinement targets. For NAV sections, query navigation_section and pass section in label edits. Migrate legacy inputs before using the new EPUB 3 metadata operations.
 
-Use resource.rename for supported declared resources with exact current digest and incoming count; moving XML/CSS rebases outgoing local references. For an explicit anchor ID rename, use content.anchor_rename after inventorying incoming URI fragments. Resolve reported CSS/IDREF dependencies explicitly; do not bypass incomplete reference coverage.
+Use resource.rename for supported declared resources with exact current digest and incoming count; moving XML/CSS rebases outgoing local references. For an explicit anchor ID rename, use content.anchor_rename after inventorying incoming references, including supported HTML/ARIA IDREF tokens and document-local CSS ID selectors. Resolve reported CSS/IDREF dependencies explicitly; do not bypass incomplete reference coverage.
 
 For nested CSS, inspect rule_parent and use matching parent_path with the full stylesheet snapshot. Inline style uses content.attribute and exact previous value. Node transfers require source and parent digests; use explicit new markup for copies with IDs. Cover declaration uses cover.set after adding the chosen image; update cover-page links or structure explicitly as needed.
 
