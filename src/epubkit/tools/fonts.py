@@ -119,6 +119,13 @@ def inspect_font(
                 license_url=names.getDebugName(14) if names is not None else None,
                 fs_type=metrics.fsType if metrics is not None else None,
                 weight=metrics.usWeightClass if metrics is not None else None,
+                width_class=metrics.usWidthClass if metrics is not None else None,
+                italic=bool(metrics.fsSelection & 1) if metrics is not None else None,
+                oblique=(
+                    bool(metrics.fsSelection & 512)
+                    if metrics is not None and metrics.version >= 4
+                    else None
+                ),
                 glyphs=len(font.getGlyphOrder()),
                 mapped_characters=len(cmap),
                 variable="fvar" in font,

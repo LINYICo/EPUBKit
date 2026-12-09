@@ -675,6 +675,9 @@ class FontInfo(Contract):
     license_url: str | None = None
     fs_type: int | None = None
     weight: int | None = None
+    width_class: int | None = None
+    italic: bool | None = None
+    oblique: bool | None = None
     glyphs: int
     mapped_characters: int
     variable: bool

@@ -824,3 +824,21 @@ def test_font_width_alias_and_shorthand_reset(book: Path, tmp_path: Path) -> Non
     assert result.cascade is not None
     assert result.cascade.property == "font-width"
     assert result.cascade.resolved_value == "normal"
+
+
+def test_font_internal_style_metadata() -> None:
+    row = inspect_font(FONT, "font/ttf", synthetic_font(), None)
+    assert row.weight == 400
+    assert row.width_class == 5
+    assert row.italic is False
+
+
+@pytest.mark.parametrize(
+    ("style", "expected"), [("oblique 12deg", "match"), ("oblique 30deg", "mismatch")]
+)
+def test_font_oblique_descriptor(style: str, expected: str) -> None:
+    from epubkit.tools.font_matching import descriptor_match
+
+    match = descriptor_match({"font-style": "oblique 10deg 20deg"}, 400, style, 100)
+    assert match.style == expected
+    assert match.status == expected

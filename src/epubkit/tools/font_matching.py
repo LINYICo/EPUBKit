@@ -26,18 +26,29 @@ def numeric(token: Any, prop: str) -> float | None:
         if prop == "font-width":
             return WIDTHS.get(value)
         return {"normal": 400.0, "bold": 700.0}.get(value)
-    if prop == "font-weight" and token.type == "number":
-        if isfinite(token.value) and 1 <= token.value <= 1000:
-            return float(token.value)
-    if prop == "font-width" and token.type == "percentage":
-        if isfinite(token.value) and token.value >= 0:
-            return float(token.value)
+    if (
+        prop == "font-weight"
+        and token.type == "number"
+        and isfinite(token.value)
+        and 1 <= token.value <= 1000
+    ):
+        return float(token.value)
+    if (
+        prop == "font-width"
+        and token.type == "percentage"
+        and isfinite(token.value)
+        and token.value >= 0
+    ):
+        return float(token.value)
     return None
 
 
 def numeric_range(value: str, prop: str) -> tuple[float, float] | None:
     tokens = meaningful(css.parse_component_value_list(value))
     if len(tokens) not in {1, 2}:
+        return None
+    expected = "number" if prop == "font-weight" else "percentage"
+    if len(tokens) == 2 and any(token.type != expected for token in tokens):
         return None
     lower = numeric(tokens[0], prop)
     upper = numeric(tokens[-1], prop)

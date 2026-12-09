@@ -259,10 +259,7 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
         result.fonts.extend(font.fonts)
         result.issues.extend(font.issues[: 100 - len(result.issues)])
     inspected = {font.resource: font for font in result.fonts}
-    if (
-        len(characters) * sum(1 + len(face.font_resources) for face in page)
-        > 1_000_000
-    ):
+    if len(characters) * sum(1 + len(face.font_resources) for face in page) > 1_000_000:
         raise EPUBError("RESOURCE_LIMIT", "Font face coverage report exceeds limit")
     for face in page:
         if face.unicode_ranges is None:
