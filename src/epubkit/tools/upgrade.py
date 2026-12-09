@@ -152,6 +152,17 @@ def migrate_metadata(package: Package) -> None:
                     "Empty legacy publication date",
                 )
             elif (
+                local == "event"
+                and node.tag == DC + "date"
+                and value in {"creation", "conversion"}
+            ):
+                require(
+                    bool((node.text or "").strip()) and len(node) == 0,
+                    "Invalid legacy creation or conversion date",
+                )
+                node.tag = OPF + "meta"
+                node.set("property", "dcterms:created")
+            elif (
                 local == "scheme"
                 and node.tag == DC + "identifier"
                 and isinstance(value, str)

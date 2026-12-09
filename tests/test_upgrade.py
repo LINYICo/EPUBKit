@@ -337,3 +337,31 @@ def test_unknown_legacy_date_event(tmp_path: Path) -> None:
     with pytest.raises(EPUBError, match="Unsupported legacy metadata attribute"):
         execute(upgrade_request(source, output))
     assert not output.exists() and path_digest(source) == original
+
+
+@pytest.mark.parametrize("event", ["creation", "conversion"])
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_legacy_creation_date(tmp_path: Path, event: str) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(
+        source,
+        opf=OPF.replace(
+            b"</metadata>",
+            (
+                '<dc:date opf:event="publication">1818-01-01</dc:date>'
+                f'<dc:date id="created" opf:event="{event}">2020-01-01</dc:date>'
+                "</metadata>"
+            ).encode(),
+        ),
+    )
+    original = path_digest(source)
+    result = execute(upgrade_request(source, output))
+    assert result.validated and path_digest(source) == original
+    with ZipFile(output) as archive:
+        root = etree.fromstring(archive.read("OPS/book.opf"))
+        nodes = root.xpath("//*[@id='created']")
+        assert len(nodes) == 1
+        assert nodes[0].get("property") == "dcterms:created"
+        assert nodes[0].text == "2020-01-01"
+        assert b"<dc:date>1818-01-01</dc:date>" in archive.read("OPS/book.opf")
+        assert b"opf:event" not in archive.read("OPS/book.opf")
