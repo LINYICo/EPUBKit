@@ -165,6 +165,8 @@ class StyleReplace(Contract):
 
 class FontSubset(Contract):
     operation: Literal["font.subset"]
+    synchronize_unicode_range: bool = False
+    expected_references: Annotated[int, Field(ge=0, le=100_000)] | None = None
     resource: str
     expected_sha256: SHA256
     retain_text: Annotated[str, Field(max_length=100_000)] = ""

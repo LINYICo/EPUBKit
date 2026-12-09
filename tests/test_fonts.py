@@ -842,3 +842,100 @@ def test_font_oblique_descriptor(style: str, expected: str) -> None:
     match = descriptor_match({"font-style": "oblique 10deg 20deg"}, 400, style, 100)
     assert match.style == expected
     assert match.status == expected
+
+
+@pytest.mark.parametrize("embedded", [False, True])
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_subset_range_synchronization(
+    book: Path, tmp_path: Path, embedded: bool
+) -> None:
+    source = tmp_path / "subset-range.epub"
+    sheet = (
+        '@font-face { font-family: Test; src: url("fonts/test.ttf"); '
+        "unicode-range: U+0-FF, U+4E00-9FFF; } p { font-family: Test; }"
+    )
+    with ZipFile(book) as archive:
+        changes = {"OPS/style.css": sheet.encode()}
+        if embedded:
+            changes["OPS/style.css"] = b""
+            changes[CHAPTER] = archive.read(CHAPTER).replace(
+                b"</head>", ("<style>" + sheet + "</style></head>").encode()
+            )
+        write_candidate(archive, source, changes)
+    original = path_digest(source)
+    output = tmp_path / "subset-range-output.epub"
+    request = plan(source, output)
+    request.operations[0] = request.operations[0].model_copy(
+        update={"synchronize_unicode_range": True, "expected_references": 1}
+    )
+    result = execute(request)
+    assert result.validated and result.changes[0].reference_count == 1
+    assert path_digest(source) == original
+    usage = query_book(
+        QueryRequest(
+            source=str(output),
+            kind="font_usage",
+            resource=CHAPTER,
+            path=[2, 2],
+            characters="A猫é一丁\u0301",
+        )
+    )
+    face = usage.font_faces[0]
+    assert face.unicode_ranges is not None
+    assert face.excluded_characters == ["\u0301", "丁"]
+    assert face.coverage[0].covered_characters == 4
+    assert usage.font_usage is not None
+    assert usage.font_usage.combined_covered_characters == 4
+    with ZipFile(output) as archive, ZipFile(source) as initial:
+        assert len(archive.read(FONT)) < len(initial.read(FONT))
+        with TTFont(BytesIO(archive.read(FONT))) as font:
+            mapped = set().union(*(table.cmap for table in font["cmap"].tables))
+            declared = {
+                point
+                for start, end in face.unicode_ranges
+                for point in range(start, end + 1)
+            }
+            assert declared == {
+                point
+                for point in mapped
+                if point <= 255 or 0x4E00 <= point <= 0x9FFF
+            }
+
+
+@pytest.mark.parametrize(
+    ("sheet", "expected_count", "message"),
+    [
+        (CSS, 0, "count differs"),
+        (
+            '@font-face { font-family: Test; src: local("Test"), url(fonts/test.ttf); }',
+            1,
+            "one local font source",
+        ),
+        (
+            (
+                '@font-face { font-family: Test; src: url(fonts/test.ttf); '
+                "unicode-range: U+4E01; }"
+            ),
+            1,
+            "empty font face range",
+        ),
+    ],
+)
+def test_subset_range_synchronization_rejects(
+    book: Path, tmp_path: Path, sheet: str, expected_count: int, message: str
+) -> None:
+    source = tmp_path / "subset-range-rejected.epub"
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {"OPS/style.css": sheet.encode()})
+    original = path_digest(source)
+    output = tmp_path / "rejected.epub"
+    request = plan(source, output)
+    request.operations[0] = request.operations[0].model_copy(
+        update={
+            "synchronize_unicode_range": True,
+            "expected_references": expected_count,
+        }
+    )
+    with pytest.raises(EPUBError, match=message):
+        execute(request)
+    assert not output.exists() and path_digest(source) == original

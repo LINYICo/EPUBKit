@@ -423,6 +423,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 elif isinstance(operation, FontSubset):
                     from epubkit.tools.fonts import subset_font
 
+                    structural = structural or operation.synchronize_unicode_range
                     change = subset_font(package, operation, overlay)
                 elif (
                     isinstance(operation, (RuleEdit, DeclarationEdit))

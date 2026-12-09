@@ -406,6 +406,12 @@ def retain_characters(package: Package, extra: str) -> set[int]:
 def subset_font(
     package: Package, operation: FontSubset, overlay: dict[str, bytes]
 ) -> Change | None:
+    if operation.synchronize_unicode_range != (
+        operation.expected_references is not None
+    ):
+        raise EPUBError(
+            "INVALID_TARGET", "Range synchronization requires reference count"
+        )
     items = [
         item for item in package.resources() if item.resource == operation.resource
     ]
@@ -469,18 +475,25 @@ def subset_font(
                 raise EPUBError(
                     "INVALID_FONT", "Subset failed format or coverage verification"
                 )
+            mapped = set().union(*(table.cmap for table in verified["cmap"].tables))
         if len(output) >= len(data):
             return None
     except EPUBError:
         raise
     except Exception as exc:
         raise EPUBError("INVALID_FONT", "Font subsetting failed") from exc
+    references = None
+    if operation.synchronize_unicode_range:
+        from epubkit.tools.font_migration import synchronize_font_ranges
+
+        references = synchronize_font_ranges(package, operation, mapped, overlay)
     overlay[operation.resource] = output
     return Change(
         field="font.subset",
         before=before,
         after=hashlib.sha256(output).hexdigest(),
         resource=operation.resource,
+        reference_count=references,
         before_bytes=len(data),
         after_bytes=len(output),
     )
