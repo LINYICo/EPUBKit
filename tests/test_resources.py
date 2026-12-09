@@ -215,7 +215,16 @@ def test_stale_image_digest(book: Path, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "selector",
-    ['p[class~="chapter"]', 'p[lang|="en"]', ":not([dir])", '[title="Book" i]'],
+    [
+        'p[class~="chapter"]',
+        'p[lang|="en"]',
+        ":not([dir])",
+        '[title="Book" i]',
+        "a[href]",
+        "img[src]",
+        "p[id]",
+        r'[epub\:type~="landmarks"]',
+    ],
 )
 def test_independent_css_attribute_selector(
     book: Path, tmp_path: Path, selector: str, monkeypatch: pytest.MonkeyPatch

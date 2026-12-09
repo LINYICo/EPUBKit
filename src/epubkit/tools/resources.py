@@ -105,14 +105,19 @@ def independent_attribute_selector(
         if namespace != "http://www.idpf.org/2007/ops" or parts[2].value != "type":
             return False
         parts = parts[2:]
-    if (
-        not parts
-        or parts[0].type != "ident"
-        or parts[0].value.lower() not in SAFE_SELECTOR_ATTRIBUTES
-    ):
+    if not parts or parts[0].type != "ident":
         return False
+    attribute = parts[0].value.lower()
     if len(parts) == 1:
-        return True
+        return (
+            attribute in SAFE_SELECTOR_ATTRIBUTES
+            or attribute in URI_ATTRIBUTES
+            or attribute in XHTML_IDREF_ATTRIBUTES
+            or attribute in ARIA_IDREF_ATTRIBUTES
+            or attribute in {"id", "epub:type"}
+        )
+    if attribute not in SAFE_SELECTOR_ATTRIBUTES | {"epub:type"}:
+        return False
     if (
         len(parts) not in {3, 4}
         or parts[1].type != "literal"
