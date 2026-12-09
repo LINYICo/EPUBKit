@@ -367,6 +367,18 @@ class DeclarationEdit(Contract):
     css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
 
 
+class StyleCopyBetween(Contract):
+    operation: Literal["style.copy_between"]
+    resource: str
+    path: Annotated[
+        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+    ]
+    expected_sha256: SHA256
+    destination: str
+    head_sha256: SHA256
+    position: Annotated[int, Field(ge=0)]
+
+
 class InlineDeclarationEdit(Contract):
     operation: Literal[
         "style.inline_add", "style.inline_replace", "style.inline_remove"
@@ -436,6 +448,7 @@ Operation = (
     | RuleEdit
     | DeclarationEdit
     | InlineDeclarationEdit
+    | StyleCopyBetween
     | AssetEdit
 )
 

@@ -15,6 +15,7 @@ from epubkit.models import (
     RuleInfo,
     SelectorMatch,
     StyleDeclaration,
+    StyleCopyBetween,
     StyleInventoryEntry,
     StyleReplace,
 )
@@ -742,3 +743,105 @@ def query_style_inventory(package: Package, request: QueryRequest) -> QueryResul
             )
         rows.append(row)
     return QueryResult(style_inventory=rows, issues=issues)
+
+
+def copy_style_between(
+    package: Package, operation: StyleCopyBetween, overlay: dict[str, bytes]
+) -> Change:
+    from copy import deepcopy
+    from urllib.parse import urlsplit
+
+    from epubkit.book.paths import relative_href
+    from epubkit.tools.resources import ReferenceScan
+
+    source, destination = operation.resource, operation.destination
+    if source == destination or package.version != "3.0":
+        raise EPUBError("INVALID_TARGET", "Expected distinct EPUB 3 documents")
+    edits = ContentEdits(package)
+    first = edits.document(source)
+    second = edits.document(destination)
+    node = locate_element(first, operation.path)
+    head = second.getroot().find(XHTML + "head")
+    if (
+        head is None
+        or not scoped_node(node, "head")
+        or node.tag not in {XHTML + "style", XHTML + "link"}
+    ):
+        raise EPUBError("INVALID_TARGET", "Expected static head stylesheet node")
+    if (
+        node_sha256(node) != operation.expected_sha256
+        or node_sha256(head) != operation.head_sha256
+    ):
+        raise EPUBError("STALE_TARGET", "Stylesheet or destination head digest differs")
+    if operation.position > len(head):
+        raise EPUBError("INVALID_TARGET", "Stylesheet insertion position exceeds head")
+    for tree in (first, second):
+        if any(
+            element.tag == XHTML + "base"
+            or element.get("{http://www.w3.org/XML/1998/namespace}base") is not None
+            for element in tree.iter()
+            if isinstance(element.tag, str)
+        ):
+            raise EPUBError("UNSUPPORTED_TARGET", "Base URI changes require review")
+    allowed = {"type", "media"}
+    if node.tag == XHTML + "link":
+        allowed |= {"rel", "href"}
+        if node.get("rel", "").lower().split() != ["stylesheet"]:
+            raise EPUBError("INVALID_TARGET", "Expected stylesheet link")
+    if set(node.attrib) - allowed or node.get("type", "text/css").lower() != "text/css":
+        raise EPUBError("UNSUPPORTED_TARGET", "Unsupported stylesheet attributes")
+    clone = deepcopy(node)
+    clone.tail = None
+    declared = {
+        item.resource for item in package.resources() if item.resource is not None
+    }
+    stylesheets = stylesheet_paths(package)
+
+    def relocate(
+        resource: str,
+        attribute: str,
+        href: str,
+        target: str,
+        fragment: str | None,
+        origin: Any,
+    ) -> str:
+        if attribute == "css.id-selector":
+            return href
+        if not urlsplit(href).path or fragment is not None:
+            raise EPUBError(
+                "UNSUPPORTED_TARGET", "Stylesheet fragment dependency requires review"
+            )
+        if target not in declared or (
+            attribute in {"href", "css.import"} and target not in stylesheets
+        ):
+            raise EPUBError("INVALID_TARGET", "Undeclared stylesheet dependency")
+        return relative_href(destination, target)
+
+    scan = ReferenceScan(package, relocate=relocate, reject_external=True)
+    if node.tag == XHTML + "link":
+        clone.set("href", scan.uri(source, "href", node.get("href", "")))
+    else:
+        clone.text = scan.embedded_stylesheet(source, node.text or "")
+    if scan.issues:
+        raise EPUBError(
+            "INCOMPLETE_REFERENCES",
+            "Cannot safely copy stylesheet dependencies",
+            {"issues": scan.issues},
+        )
+    if any(
+        child.tag == clone.tag
+        and dict(child.attrib) == dict(clone.attrib)
+        and (child.text or "") == (clone.text or "")
+        for child in head
+    ):
+        raise EPUBError("OUTPUT_CONFLICT", "Destination already contains stylesheet")
+    head.insert(operation.position, clone)
+    edits.dirty.add(destination)
+    edits.flush(overlay)
+    return Change(
+        field=operation.operation,
+        before=operation.expected_sha256,
+        after=node_sha256(clone),
+        resource=destination,
+        path=element_path(clone),
+    )

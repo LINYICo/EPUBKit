@@ -15,6 +15,7 @@ from epubkit.models import (
     MediaContext,
     QueryRequest,
     RuleEdit,
+    StyleCopyBetween,
     StyleDeclaration,
     StyleReplace,
 )
@@ -1146,3 +1147,91 @@ def test_cascade_import_layer(
     assert result.cascade.winner.layer == expected_layer
     assert result.cascade.winner.declaration.resource == imported
     assert result.cascade.resolved_value == "red"
+
+
+def style_copy_fixture(book: Path, tmp_path: Path, fragment: bool = False) -> Path:
+    source = tmp_path / "copy-style.epub"
+    destination = "OPS/parts/second.xhtml"
+    with ZipFile(book) as archive:
+        opf = archive.read("OPS/book.opf").replace(
+            b"</manifest>",
+            b'<item id="second" href="parts/second.xhtml" media-type="application/xhtml+xml"/>'
+            b"</manifest>",
+        )
+        sheet = (
+            b"<style>p { background: url(#a); }</style>"
+            if fragment
+            else b'<style>@import "styles.css"; p { color: blue; }</style>'
+        )
+        first = archive.read(CHAPTER).replace(b"</head>", sheet + b"</head>")
+        second = archive.read(CHAPTER).replace(
+            b'<link rel="stylesheet" href="styles.css" type="text/css"/>', b""
+        )
+        write_candidate(
+            archive,
+            source,
+            {"OPS/book.opf": opf, CHAPTER: first},
+            additions={destination: second},
+        )
+    return source
+
+
+def style_copy_plan(
+    source: Path, output: Path, path: list[int], stale: bool = False
+) -> EditRequest:
+    destination = "OPS/parts/second.xhtml"
+
+    def digest(resource: str, path: list[int]) -> str:
+        return query_book(
+            QueryRequest(
+                source=str(source),
+                kind="nodes",
+                resource=resource,
+                path=path,
+                node_scope="head",
+            )
+        ).nodes[0].sha256
+
+    return EditRequest(
+        source=str(source),
+        output=str(output),
+        source_sha256=path_digest(source),
+        operations=[
+            StyleCopyBetween(
+                operation="style.copy_between",
+                resource=CHAPTER,
+                path=path,
+                expected_sha256=digest(CHAPTER, path),
+                destination=destination,
+                head_sha256="0" * 64 if stale else digest(destination, [1]),
+                position=1,
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize("embedded", [False, True])
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_copy_style_between(book: Path, tmp_path: Path, embedded: bool) -> None:
+    source = style_copy_fixture(book, tmp_path)
+    original = path_digest(source)
+    output = tmp_path / "copied.epub"
+    path = [1, 3] if embedded else [1, 2]
+    assert execute(style_copy_plan(source, output, path)).validated
+    with ZipFile(output) as archive, ZipFile(source) as initial:
+        assert archive.read(CHAPTER) == initial.read(CHAPTER)
+        assert archive.read(RESOURCE) == initial.read(RESOURCE)
+        data = archive.read("OPS/parts/second.xhtml")
+        assert b"../styles.css" in data
+        assert (b"@import" in data) == embedded
+    assert path_digest(source) == original
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_copy_style_rejects_unsafe(book: Path, tmp_path: Path, stale: bool) -> None:
+    source = style_copy_fixture(book, tmp_path, fragment=True)
+    original = path_digest(source)
+    output = tmp_path / "rejected-style.epub"
+    with pytest.raises(EPUBError, match="digest" if stale else "fragment dependency"):
+        execute(style_copy_plan(source, output, [1, 3], stale=stale))
+    assert not output.exists() and path_digest(source) == original

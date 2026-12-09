@@ -198,3 +198,7 @@ Unconditional local @import layer(name) and @import layer are analyzed as named 
 The public real-book benchmark samples up to 20 selectors from the first declared external stylesheet in sorted resource order, recording scope diagnostics, match-status counts, pagination and elapsed time. It does not infer unused-rule totals for the complete book from this sample.
 
 Each dependency row also reports its own selector/scope diagnostic messages; global reference or document coverage issues remain on the query result.
+
+### Explicit cross-document stylesheet attachment
+
+Use style.copy_between with resource, source head style/link path, expected_sha256, destination, head_sha256 and zero-based child insertion position. Copies only an explicitly selected static stylesheet link or childless head style element; reuses declared external assets/imports, rebases local URI paths and leaves the source unchanged. Both node digests must match. Duplicate attachments, base URI changes, fragments, unsupported attributes, unresolved/dynamic references and external URIs are rejected. The Agent chooses stylesheet scope and order and must evaluate effects on existing destination content; this operation does not prove computed style equivalence or automatically remove source styles.

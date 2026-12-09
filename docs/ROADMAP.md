@@ -155,6 +155,7 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - [ ] P1：无条件命名/匿名 import layer 已提交，待回归；条件层顺序仍待完善。
 - [x] 受限 font/background/all 简写及自定义变量解析；Linux 完整回归通过。
 - [ ] P1：选择器静态依赖与未匹配规则查询、Embedded CSS 独立规则/声明 CRUD 已提交，待回归。
+- [ ] P1：显式跨文档 Head 样式复制及 URI 重定位已提交，待回归；复杂样式依赖迁移仍待完善。
 - [ ] P1：其他 CSS 语法及复杂依赖；不开发浏览器排版引擎。
 - [x] 普通非 URI 属性选择器的静态引用覆盖改善；不确定属性仍拒绝。
 - [ ] P1：动态 CSS 及复杂 URL 表达式的安全诊断。

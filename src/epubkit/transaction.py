@@ -49,6 +49,7 @@ from epubkit.models import (
     ResourceRename,
     RuleEdit,
     SpineReorder,
+    StyleCopyBetween,
     StyleReplace,
     TextRangeReplace,
     TextReplace,
@@ -292,6 +293,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         ResourceRename,
                         AnchorRename,
                         NodeMoveBetween,
+                        StyleCopyBetween,
                         FontDeobfuscate,
                         FontConvert,
                         ImageTransform,
@@ -386,6 +388,11 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
 
                     structural = True
                     change = move_between(package, operation, overlay)
+                elif isinstance(operation, StyleCopyBetween):
+                    from epubkit.tools.styles import copy_style_between
+
+                    structural = True
+                    change = copy_style_between(package, operation, overlay)
                 elif isinstance(operation, ResourceRename):
                     from epubkit.tools.resources import rename_resource
 

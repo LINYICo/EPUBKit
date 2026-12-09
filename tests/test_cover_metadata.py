@@ -277,6 +277,7 @@ def test_cli_tools_contract() -> None:
         "style.inline_add",
         "style.inline_replace",
         "style.inline_remove",
+        "style.copy_between",
         "resource.add",
         "resource.replace",
         "resource.remove",
