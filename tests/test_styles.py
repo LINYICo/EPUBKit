@@ -875,8 +875,10 @@ def test_cascade_shorthand_resets(
         ),
         (b"p { --a: var(--b); --b: var(--a); color: var(--a, red); }", ["--a"]),
         (
-            b"body { --base: red; --ink: var(--base); }"
-            b"p { --base: blue; color: var(--ink); }",
+            (
+                b"body { --base: red; --ink: var(--base); }"
+                b"p { --base: blue; color: var(--ink); }"
+            ),
             ["--ink"],
         ),
         (b"body { --ink: red; color: var(--ink); } p { --ink: blue; }", ["--ink"]),
