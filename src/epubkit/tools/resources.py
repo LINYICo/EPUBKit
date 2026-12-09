@@ -144,6 +144,7 @@ class ReferenceScan:
         shared_ids: dict[str, set[str]] | None = None,
         relocate: Callable[[str, str, str, str, str | None, Any], str] | None = None,
         xml_trees: dict[str, Any] | None = None,
+        virtual_resources: set[str] | None = None,
     ):
         self.package = package
         self.rename = rename
@@ -152,6 +153,7 @@ class ReferenceScan:
         self.shared_ids = shared_ids or {}
         self.relocate = relocate
         self.xml_trees = xml_trees or {}
+        self.virtual_resources = virtual_resources or set()
         self.stylesheet_links: dict[str, list[str]] = {}
         self.document_ids: dict[str, set[str]] = {}
         self.anchor_found = False
@@ -225,8 +227,11 @@ class ReferenceScan:
                 status = (
                     "local"
                     if (
-                        target in self.package.archive.NameToInfo
-                        and not self.package.archive.getinfo(target).is_dir()
+                        target in self.virtual_resources
+                        or (
+                            target in self.package.archive.NameToInfo
+                            and not self.package.archive.getinfo(target).is_dir()
+                        )
                     )
                     else "missing"
                 )

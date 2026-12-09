@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
-from epubkit.book.archive import MAX_XML_BYTES, member_digest, read_input
+from epubkit.book.archive import MAX_XML_BYTES, check_name, member_digest, read_input
 from epubkit.book.package import OPF, Package, etree
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
@@ -407,6 +407,41 @@ def split_relocator(
     return relocate
 
 
+def rebase_chapter(
+    package: Package, tree: Any, source: str, destination: str
+) -> None:
+    if posixpath.dirname(source) == posixpath.dirname(destination):
+        return
+
+    def relocate(
+        origin_source: str,
+        attribute: str,
+        href: str,
+        target: str,
+        fragment: str | None,
+        origin: Any,
+    ) -> str:
+        if not urlsplit(href).path:
+            return href
+        return relative_href(destination, target) + (
+            "#" + fragment if fragment is not None else ""
+        )
+
+    scan = ReferenceScan(
+        package,
+        reject_external=True,
+        relocate=relocate,
+        virtual_resources={destination},
+    )
+    scan.xml(source, tree)
+    if scan.issues:
+        raise EPUBError(
+            "INCOMPLETE_REFERENCES",
+            "Cannot safely rebase chapter paths",
+            {"issues": scan.issues},
+        )
+
+
 def merge_relocator(
     package_path: str,
     resource: str,
@@ -422,7 +457,16 @@ def merge_relocator(
         fragment: str | None,
         origin: Any,
     ) -> str:
+        new_source = resource if source == following else source
         if target != following:
+            if (
+                source == following
+                and posixpath.dirname(source) != posixpath.dirname(new_source)
+                and urlsplit(href).path
+            ):
+                return relative_href(new_source, target) + (
+                    "#" + fragment if fragment is not None else ""
+                )
             return href
         if source == package_path and fragment is None:
             raise EPUBError(
@@ -439,7 +483,7 @@ def merge_relocator(
                     "Whole-document non-link reference cannot merge",
                 )
             fragment = quote(boundary, safe="-._~")
-        return relative_href(source, resource) + "#" + fragment
+        return relative_href(new_source, resource) + "#" + fragment
 
     return relocate
 
@@ -500,13 +544,17 @@ def split_chapter(
     if (
         not operation.destination.endswith(".xhtml")
         or not operation.title.strip()
-        or posixpath.dirname(operation.destination)
-        != posixpath.dirname(operation.resource)
+        or (
+            not operation.migrate_references
+            and posixpath.dirname(operation.destination)
+            != posixpath.dirname(operation.resource)
+        )
     ):
         raise EPUBError(
             "INVALID_TARGET",
-            "Split requires a new XHTML path in the same directory and a title",
+            "Split requires a new XHTML path and a title; default mode uses the same directory",
         )
+    check_name(operation.destination)
     if any(
         name.casefold() == operation.destination.casefold()
         for name in package.archive.NameToInfo
@@ -552,6 +600,8 @@ def split_chapter(
         body.remove(child)
     for child in list(second_body)[: operation.boundary]:
         second_body.remove(child)
+    if operation.migrate_references:
+        rebase_chapter(package, second, operation.resource, operation.destination)
     titles = second.getroot().findall(f"{XHTML}head/{XHTML}title")
     if len(titles) != 1 or len(titles[0]):
         raise EPUBError("UNSUPPORTED_TARGET", "Expected one plain document title")
@@ -628,18 +678,23 @@ def merge_chapters(
         spine,
         scan,
     )
-    if following_index != index + 1 or posixpath.dirname(
-        operation.resource
-    ) != posixpath.dirname(operation.following):
+    if following_index != index + 1 or (
+        not operation.migrate_references
+        and posixpath.dirname(operation.resource)
+        != posixpath.dirname(operation.following)
+    ):
         raise EPUBError(
-            "INVALID_TARGET", "Merge requires adjacent chapters in the same directory"
+            "INVALID_TARGET", "Merge requires adjacent chapters; default mode uses the same directory"
         )
     root, other = first.getroot(), second.getroot()
     body, next_body = root.find(XHTML + "body"), other.find(XHTML + "body")
     if (
         root.attrib != other.attrib
         or body.attrib != next_body.attrib
-        or head_signature(first) != head_signature(second)
+        or (
+            not operation.migrate_references
+            and head_signature(first) != head_signature(second)
+        )
         or any(
             not isinstance(child.tag, str) or (child.tail or "").strip()
             for child in [*body, *next_body]
@@ -679,6 +734,10 @@ def merge_chapters(
                 for key, value in scan.overlay.items()
                 if key != operation.following
             }
+        )
+    if operation.migrate_references and head_signature(first) != head_signature(second):
+        raise EPUBError(
+            "UNSUPPORTED_TARGET", "Chapter heads must match after URI relocation"
         )
     for child in list(next_body):
         body.append(child)

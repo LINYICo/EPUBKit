@@ -493,8 +493,9 @@ def test_merge_scans_source_once(
     assert len(scans) == 2
 
 
+@pytest.mark.parametrize("destination", [THIRD, "EPUB/parts/deep/third.xhtml"])
 @pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
-def test_linked_nested_split_merge(tmp_path: Path) -> None:
+def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
     book = publication(tmp_path)
     source = tmp_path / "linked.epub"
     with ZipFile(book) as archive:
@@ -523,18 +524,24 @@ def test_linked_nested_split_merge(tmp_path: Path) -> None:
     split = tmp_path / "linked-split.epub"
     request = split_plan(source, split)
     request.operations[0] = request.operations[0].model_copy(
-        update={"migrate_references": True}
+        update={"migrate_references": True, "destination": destination}
     )
     result = execute(request)
     assert result.validated and path_digest(source) == original
     with ZipFile(split) as archive:
-        assert b'href="third.xhtml#art"' in archive.read(FIRST)
-        assert b'href="first.xhtml#start"' in archive.read(THIRD)
-        assert b'href="third.xhtml#art"' in archive.read(SECOND)
+        outgoing = (
+            b"third.xhtml" if destination == THIRD else b"../parts/deep/third.xhtml"
+        )
+        incoming = b"first.xhtml" if destination == THIRD else b"../../text/first.xhtml"
+        image = b"../images/art.png" if destination == THIRD else b"../../images/art.png"
+        assert b'href="' + outgoing + b'#art"' in archive.read(FIRST)
+        assert b'href="' + incoming + b'#start"' in archive.read(destination)
+        assert b'href="' + outgoing + b'#art"' in archive.read(SECOND)
         assert b"third.xhtml#art" in archive.read(nav)
-        assert b'id="art"' in archive.read(THIRD)
-        assert b'aria-describedby="caption"' in archive.read(THIRD)
-        assert b'id="caption"' in archive.read(THIRD)
+        assert b'id="art"' in archive.read(destination)
+        assert b'aria-describedby="caption"' in archive.read(destination)
+        assert b'id="caption"' in archive.read(destination)
+        assert image in archive.read(destination)
     merged = tmp_path / "linked-merged.epub"
     result = execute(
         EditRequest(
@@ -546,8 +553,8 @@ def test_linked_nested_split_merge(tmp_path: Path) -> None:
                     operation="chapter.merge",
                     resource=FIRST,
                     expected_sha256=resource_digest(split, FIRST),
-                    following=THIRD,
-                    following_sha256=resource_digest(split, THIRD),
+                    following=destination,
+                    following_sha256=resource_digest(split, destination),
                     expected_order=["chapter-1", "chapter-new", "chapter-2"],
                     migrate_references=True,
                 )
@@ -556,8 +563,9 @@ def test_linked_nested_split_merge(tmp_path: Path) -> None:
     )
     assert result.validated
     with ZipFile(merged) as archive:
-        assert THIRD not in archive.namelist()
+        assert destination not in archive.namelist()
         assert b'id="art"' in archive.read(FIRST)
+        assert b"../images/art.png" in archive.read(FIRST)
         assert b"first.xhtml#art" in archive.read(SECOND)
         assert b"first.xhtml#art" in archive.read(nav)
         assert b">Split</a>" in archive.read(nav)

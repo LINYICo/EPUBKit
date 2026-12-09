@@ -7,6 +7,8 @@ on:
       - benchmarks/real_book.py
       - src/epubkit/tools/upgrade.py
       - src/epubkit/tools/resources.py
+      - src/epubkit/tools/chapters.py
+      - tests/test_chapters.py
       - .github/workflows/real-books.yml
   workflow_dispatch:
 
