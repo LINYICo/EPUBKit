@@ -17,11 +17,12 @@ epubkit = "epubkit.cli:app"
 dev = ["ruff", "ty", "pytest", "hypothesis", "memray"]
 
 [build-system]
-requires = ["uv_build"]
+requires = ["uv_build==0.13.13"]
 build-backend = "uv_build"
 
 [tool.uv]
 python-preference = "only-managed"
+required-version = ">=0.13.13"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
