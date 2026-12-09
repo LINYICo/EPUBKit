@@ -2,6 +2,12 @@
 
 ## Unreleased — 0.1.0 development
 
+### Fixed
+
+- Pin official EPUBCheck 5.3.0 for the EPUB 3.3 target; reject incompatible validator reports.
+- Add explicit interrupted draft recovery, concise operation-specific CLI validation, and correct stale tool documentation.
+- Permit reference-free nested scalar declaration replacement without an unrelated whole-book scan; allow color-only CSS variable expressions while retaining conservative URI analysis.
+
 ### Added
 
 - Draft cross-document node moves and guarded flat chapter split/merge reuse native EPUB migration and verify references before SQLite commit.

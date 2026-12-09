@@ -1292,3 +1292,49 @@ def test_copy_style_rejects_unsafe(book: Path, tmp_path: Path, stale: bool) -> N
     with pytest.raises(EPUBError, match="digest" if stale else "fragment dependency"):
         execute(style_copy_plan(source, output, [1, 3], stale=stale))
     assert not output.exists() and path_digest(source) == original
+
+
+@pytest.mark.parametrize("unsafe", [False, True])
+def test_nested_scalar_edit_with_unrelated_external_link(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsafe: bool
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    source = tmp_path / "linked.epub"
+    chapter = XHTML.replace(
+        "</body>", '<p><a href="https://example.org/">Link</a></p></body>'
+    )
+    with ZipFile(book) as archive:
+        write_candidate(archive, source, {CHAPTER: chapter.encode()})
+    with ZipFile(source) as archive:
+        sheet = Stylesheet(Package(archive), RESOURCE)
+        parent = next(
+            index for index, rule in enumerate(sheet.rules) if rule.type == "at-rule"
+        )
+        operation = DeclarationEdit(
+            operation="style.declaration_replace",
+            resource=RESOURCE,
+            expected_sha256=sheet.snapshot(),
+            parent_path=[parent],
+            rule=1,
+            index=1,
+            css="background-image: url(missing.png)" if unsafe else "color: blue",
+        )
+    output = tmp_path / "edited.epub"
+    request = EditRequest(
+        source=str(source),
+        output=str(output),
+        source_sha256=path_digest(source),
+        operations=[operation],
+    )
+    if unsafe:
+        with pytest.raises(EPUBError, match="reference coverage"):
+            execute(request)
+        assert not output.exists()
+    else:
+        assert execute(request).validated
+        with ZipFile(output) as archive:
+            assert archive.read(CHAPTER) == chapter.encode()
+            assert b"color: blue" in archive.read(RESOURCE)
+    assert path_digest(source) == request.source_sha256

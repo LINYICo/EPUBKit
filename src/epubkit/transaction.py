@@ -314,12 +314,14 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         operation,
                         (
                             RuleEdit,
-                            DeclarationEdit,
                             InlineDeclarationEdit,
                             AttributeEdit,
                             NodeTransfer,
                             NodeEdit,
                         ),
+                    )
+                    or (
+                        isinstance(operation, DeclarationEdit) and operation.path is not None
                     )
                     or (
                         isinstance(operation, FontSubset)
@@ -455,6 +457,11 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         styles = StyleEdits(package)
                     assert styles is not None
                     change = styles.replace(operation)
+                    if (
+                        isinstance(operation, DeclarationEdit)
+                        and not styles.reference_free
+                    ):
+                        structural = True
                 elif isinstance(operation, SpineReorder):
                     change = package.reorder(operation)
                 elif isinstance(

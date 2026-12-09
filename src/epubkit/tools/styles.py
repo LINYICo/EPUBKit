@@ -133,7 +133,50 @@ def nested_rules(
     return rules, parents
 
 
-def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> None:
+SCALAR_PROPERTIES = {
+    "color",
+    "background-color",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "line-height",
+    "letter-spacing",
+    "word-spacing",
+    "text-align",
+    "text-indent",
+    "margin",
+    "margin-top",
+    "margin-bottom",
+    "margin-left",
+    "margin-right",
+    "padding",
+    "padding-top",
+    "padding-bottom",
+    "padding-left",
+    "padding-right",
+}
+
+
+def scalar_declaration(item: Any) -> bool:
+    return item.type == "declaration" and item.lower_name in SCALAR_PROPERTIES and all(
+        token.type in {
+            "whitespace",
+            "comment",
+            "ident",
+            "number",
+            "dimension",
+            "percentage",
+            "hash",
+            "string",
+        }
+        or (token.type == "literal" and token.value == ",")
+        for token in item.value
+    )
+
+
+def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
+    reference_free = False
     rules, parents = nested_rules(top, operation.parent_path)
     if isinstance(operation, RuleEdit):
         index = operation.index
@@ -202,10 +245,17 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> None:
                     or declarations[operation.index].type != "declaration"
                 ):
                     raise EPUBError("INVALID_CSS", "Expected existing declaration")
+                previous = declarations[operation.index]
+                reference_free = (
+                    previous.lower_name == parsed[0].lower_name
+                    and scalar_declaration(previous)
+                    and scalar_declaration(parsed[0])
+                )
                 declarations[operation.index] = parsed[0]
         rule.content = css.parse_component_value_list(css.serialize(declarations))
     for parent, children in reversed(parents):
         parent.content = css.parse_component_value_list(css.serialize(children))
+    return reference_free
 
 
 class StylesheetData:
@@ -217,6 +267,7 @@ class StylesheetData:
         self.declarations: dict[int, list[Any]] = {}
         self.dirty: set[int] = set()
         self.structure_dirty = False
+        self.reference_free = False
 
     def declarations_for(self, index: int) -> list[Any]:
         if index not in self.declarations:
@@ -321,7 +372,7 @@ class StylesheetData:
         if before != operation.expected_sha256:
             raise EPUBError("STALE_TARGET", "Stylesheet snapshot differs")
         self.declarations.clear()
-        edit_rules(self.rules, operation)
+        self.reference_free = edit_rules(self.rules, operation)
         after = self.snapshot()
         if before == after:
             return None
@@ -357,6 +408,7 @@ class StyleEdits:
         self.package = package
         self.paths = stylesheet_paths(package)
         self.sheets: dict[str, Stylesheet] = {}
+        self.reference_free = False
 
     def replace(
         self, operation: StyleReplace | RuleEdit | DeclarationEdit
@@ -374,8 +426,11 @@ class StyleEdits:
             )
         sheet = self.sheets[operation.resource]
         if isinstance(operation, StyleReplace):
+            self.reference_free = False
             return sheet.replace(operation)
-        return sheet.edit(operation)
+        change = sheet.edit(operation)
+        self.reference_free = sheet.reference_free
+        return change
 
     def flush(self, overlay: dict[str, bytes]) -> None:
         for resource, sheet in self.sheets.items():

@@ -340,3 +340,14 @@ macOS Agent-First EPUB 工具集。唯一写入目标为 EPUB 3.3（OPF version 
 - d49c75b：macOS CI 48082934039 通过 196 项测试、Ruff、ty、Memray 及冒烟测试；Linux Cloud verification 48082934114 通过。
 - 996931d：独立 Dots 测试 191 项项目回归、73 项独立用例（38 PASS、30 SAFE_REJECT、1 格式失败、1 BLOCKED、3 SKIPPED），27 本实际测试原书哈希未变；旧书兼容结果不能直接代表新迁移策略。
 - ROADMAP 中只勾选有实现证据的功能，未验收或有明确限制的范围单列。Agent 的职责不意味着已存在独立业务模块。
+
+## Dots 独立验收缺陷修复（2026-12-10）
+
+1cd51bf 独立测试：408 项回归、28 本真实 EPUB 原书不变、395 项独立检查（308 PASS、66 SAFE_REJECT、2 BASELINE_EXCEPTION、3 FAIL、16 其他状态）。交付结论 FAIL。重点修复：
+
+- [ ] EPUB 3.3 唯一目标：官方 EPUBCheck 5.3.0 固定验证版本，Linux/macOS/真实书工作流与运行时一致；待新 CI 和中文书差分复测。
+- [ ] SQL-REC-01：显式 draft.recover、只读恢复诊断、活动锁分类和大事务中断回归，待 CI 和三次独立复现。
+- [ ] FMT-S04：外部 CSS 同属性无引用标量替换避免无关全书引用阻塞；其他结构编辑维持完整扫描。
+- [ ] FMT-V02：仅在 color/background-color 声明位置允许 var()；仍扫描实际 URL，不解析变量值，其他动态引用维持保守拒绝。
+- [ ] FMT-C03 和 DOC-DIVERGENCE：按 operation 分派请求，统一字体/内联及嵌套 CSS 契约、摘要与引用计数文档。
+- [ ] 同环境复测正文查询性能信号；28 本真实样本及独立 macOS 阅读器验收。未证实的性能差异不作为重构依据。

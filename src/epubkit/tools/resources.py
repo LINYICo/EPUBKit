@@ -328,6 +328,7 @@ class ReferenceScan:
         depth: int = 0,
         *,
         local_selector: bool = False,
+        color_value: bool = False,
         namespaces: dict[str, str] | None = None,
         origin: Any = None,
     ) -> bool:
@@ -431,7 +432,7 @@ class ReferenceScan:
                         "src",
                         "attr",
                         "var",
-                    }:
+                    } and not (color_value and token.lower_name == "var"):
                         self.issue(
                             source,
                             f"Unsupported dynamic or string CSS reference: {token.lower_name}",
@@ -443,6 +444,7 @@ class ReferenceScan:
                             depth + 1,
                             local_selector=local_selector
                             and token.lower_name in {"is", "not", "where", "has"},
+                            color_value=color_value,
                             namespaces=namespaces,
                             origin=origin,
                         )
@@ -470,6 +472,52 @@ class ReferenceScan:
             elif import_pending:
                 self.issue(source, "Unsupported CSS import")
             import_pending = False
+        return changed
+
+    def declaration_tokens(
+        self,
+        source: str,
+        tokens: list[Any],
+        *,
+        namespaces: dict[str, str] | None = None,
+        origin: Any = None,
+    ) -> bool:
+        declarations = css.parse_declaration_list(tokens)
+        if any(
+            item.type not in {"declaration", "whitespace", "comment"}
+            for item in declarations
+        ):
+            return self.css_tokens(
+                source, tokens, namespaces=namespaces, origin=origin
+            )
+        changed = False
+        start = 0
+        for end in range(len(tokens) + 1):
+            if end < len(tokens) and not (
+                tokens[end].type == "literal" and tokens[end].value == ";"
+            ):
+                continue
+            segment = tokens[start:end]
+            significant = [
+                token for token in segment if token.type not in {"whitespace", "comment"}
+            ]
+            color = (
+                len(significant) >= 2
+                and significant[0].type == "ident"
+                and significant[0].lower_value in {"color", "background-color"}
+                and significant[1].type == "literal"
+                and significant[1].value == ":"
+            )
+            if self.css_tokens(
+                source,
+                segment,
+                color_value=color,
+                namespaces=namespaces,
+                origin=origin,
+            ):
+                tokens[start:end] = segment
+                changed = True
+            start = end + 1
         return changed
 
     def stylesheet_rules(
@@ -548,7 +596,9 @@ class ReferenceScan:
                             changed = True
                     else:
                         changed = (
-                            self.css_tokens(source, rule.content, namespaces=namespaces)
+                            self.declaration_tokens(
+                                source, rule.content, namespaces=namespaces
+                            )
                             or changed
                         )
         return changed
@@ -577,7 +627,7 @@ class ReferenceScan:
 
     def inline_css(self, source: str, value: str, origin: Any = None) -> str:
         tokens = css.parse_component_value_list(value)
-        if self.css_tokens(source, tokens, origin=origin):
+        if self.declaration_tokens(source, tokens, origin=origin):
             return css.serialize(tokens)
         return value
 

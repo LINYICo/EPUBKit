@@ -511,3 +511,45 @@ def test_xhtml_export_reads_member_once(
     )
     assert calls == [resource]
     assert output.read_bytes() == XHTML.encode()
+
+
+@pytest.mark.parametrize("unsafe", [False, True])
+def test_color_variable_reference_scope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsafe: bool
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
+    request = plan(tmp_path)
+    css = tmp_path / "style.css"
+    css.write_text(
+        "p { --ink: #123456; "
+        + ("background-image" if unsafe else "color")
+        + ": var(--ink); }",
+        encoding="utf-8",
+    )
+    request.stylesheets = [
+        CreateStylesheet(
+            source=str(css), sha256=path_digest(css), filename="style.css"
+        )
+    ]
+    if unsafe:
+        with pytest.raises(EPUBError, match="unresolved references"):
+            create(request)
+        assert not Path(request.output).exists()
+    else:
+        assert create(request).validated
+
+
+def test_cli_reports_only_selected_contract(tmp_path: Path) -> None:
+    request = plan(tmp_path).model_dump()
+    request["layout"] = "pre-paginated"
+    request["chapters"][0]["viewport"] = {"width": 0, "height": 600}
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps(request), encoding="utf-8")
+    result = CliRunner().invoke(app, ["execute", str(path)])
+    assert result.exit_code == 1
+    error = json.loads(result.stdout)["error"]
+    assert "chapters.0.viewport.width" in error["message"]
+    assert "DraftEdit" not in error["message"]
+    assert len(result.stdout) < 2000
