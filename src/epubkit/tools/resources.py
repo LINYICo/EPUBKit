@@ -6,7 +6,7 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name, member_digest, read_xml
-from epubkit.book.package import FONT_MEDIA, Package, etree, parse_xml, xml_bytes, xml_parser
+from epubkit.book.package import FONT_MEDIA, Package, parse_xml, xml_bytes, xml_parser
 from epubkit.book.paths import resolve_resource
 from epubkit.models import (
     AnchorRename,

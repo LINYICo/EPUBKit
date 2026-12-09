@@ -229,14 +229,6 @@ def test_crud_with_epubcheck(tmp_path: Path) -> None:
     assert_crud(tmp_path)
 
 
-@pytest.mark.parametrize(
-    "markup",
-    [
-        f'<script xmlns="{NS}">1</script>',
-        f'<p xmlns="{NS}" id="a">Duplicate</p>',
-        f'<p xmlns="{NS}" onclick="alert(1)">Unsafe</p>',
-    ],
-)
 @pytest.mark.parametrize("operation_kind", ["node", "metadata"])
 def test_serialized_xml_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation_kind: str
@@ -267,6 +259,14 @@ def test_serialized_xml_limit(
     assert not output.exists() and path_digest(book) == original
 
 
+@pytest.mark.parametrize(
+    "markup",
+    [
+        f'<script xmlns="{NS}">1</script>',
+        f'<p xmlns="{NS}" id="a">Duplicate</p>',
+        f'<p xmlns="{NS}" onclick="alert(1)">Unsafe</p>',
+    ],
+)
 def test_bad_fragment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, markup: str
 ) -> None:

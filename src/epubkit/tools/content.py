@@ -6,7 +6,14 @@ from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
 
 from epubkit.book.archive import read_xml
-from epubkit.book.package import Package, detach_node, etree, parse_xml, xml_bytes, xml_parser
+from epubkit.book.package import (
+    Package,
+    detach_node,
+    etree,
+    parse_xml,
+    xml_bytes,
+    xml_parser,
+)
 from epubkit.book.paths import relative_href
 from epubkit.models import (
     AttributeEdit,
