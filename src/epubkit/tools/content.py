@@ -153,7 +153,9 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
             else tree.getroot().find(XHTML + request.node_scope)
         )
         if parent is None or not scoped_node(parent, request.node_scope):
-            raise EPUBError("INVALID_TARGET", "Expected a node in the selected editable scope")
+            raise EPUBError(
+                "INVALID_TARGET", "Expected a node in the selected editable scope"
+            )
         nodes = (
             iter((parent,))
             if request.path
@@ -193,7 +195,8 @@ def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
 def head_fragment(markup: str) -> Any:
     root = parse_xml(markup.encode("utf-8")).getroot()
     if (
-        root.getprevious() is not None or root.getnext() is not None
+        root.getprevious() is not None
+        or root.getnext() is not None
         or root.tag not in {XHTML + name for name in ("title", "meta", "link", "style")}
         or len(root)
     ):
@@ -336,7 +339,10 @@ class ContentEdits:
 
     def edit_attribute(self, operation: AttributeEdit) -> Change | None:
         node = locate_element(self.document(operation.resource), operation.path)
-        if not scoped_node(node, operation.scope) or node_sha256(node) != operation.expected_sha256:
+        if (
+            not scoped_node(node, operation.scope)
+            or node_sha256(node) != operation.expected_sha256
+        ):
             raise EPUBError("STALE_TARGET", "Node digest differs or node is ineligible")
         allowed = {
             "class",
@@ -459,9 +465,13 @@ class ContentEdits:
             node.insert(operation.position, fragment)
             after = node_markup(node)
         else:
-            if node.tag in {XHTML + "body", XHTML + "head"} or operation.position is not None:
+            if (
+                node.tag in {XHTML + "body", XHTML + "head"}
+                or operation.position is not None
+            ):
                 raise EPUBError(
-                    "INVALID_NODE", "Cannot replace or remove body/head or specify position"
+                    "INVALID_NODE",
+                    "Cannot replace or remove body/head or specify position",
                 )
             if operation.operation == "content.node_replace":
                 if operation.markup is None:

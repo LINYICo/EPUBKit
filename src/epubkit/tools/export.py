@@ -5,7 +5,13 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from zipfile import ZipFile
 
-from epubkit.book.archive import check_archive, digest, open_regular, path_digest, read_xml
+from epubkit.book.archive import (
+    check_archive,
+    digest,
+    open_regular,
+    path_digest,
+    read_xml,
+)
 from epubkit.book.package import Package, etree
 from epubkit.models import EPUBError, ExportRequest, ExportResult
 from epubkit.tools.content import XHTML, eligible, read_document
@@ -13,7 +19,23 @@ from epubkit.tools.resources import ReferenceScan
 from epubkit.transaction import output_path, sync_directory
 
 MAX_EXPORT_BYTES = 128 * 1024**2
-BLOCKS = {"p", "div", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6", "li", "pre", "blockquote", "tr", "hr"}
+BLOCKS = {
+    "p",
+    "div",
+    "section",
+    "article",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "li",
+    "pre",
+    "blockquote",
+    "tr",
+    "hr",
+}
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 EPUB_TYPE = "{http://www.idpf.org/2007/ops}type"
 
@@ -30,7 +52,7 @@ def plain_text(tree: Any) -> str:
             if node.text:
                 parts.append(node.text)
         if event == "end" and node is not body:
-            if eligible(node) and node.tag[len(XHTML):] in BLOCKS:
+            if eligible(node) and node.tag[len(XHTML) :] in BLOCKS:
                 parts.append("\n")
             if node.tail and eligible(node.getparent()):
                 parts.append(node.tail)
@@ -41,13 +63,19 @@ def select_resources(package: Package, request: ExportRequest) -> list[str]:
     declared = {doc.resource for doc in package.documents()}
     if request.resource is not None:
         if request.resource not in declared:
-            raise EPUBError("INVALID_TARGET", "Export requires a declared XHTML resource")
+            raise EPUBError(
+                "INVALID_TARGET", "Export requires a declared XHTML resource"
+            )
         return [request.resource]
     if request.format in {"html", "xhtml"}:
-        raise EPUBError("INVALID_TARGET", "Markup export requires one explicit XHTML resource")
+        raise EPUBError(
+            "INVALID_TARGET", "Markup export requires one explicit XHTML resource"
+        )
     resources = [entry.resource for entry in package.reading_order() if entry.linear]
     if not resources or any(resource not in declared for resource in resources):
-        raise EPUBError("UNSUPPORTED_TARGET", "Text export requires a linear XHTML spine")
+        raise EPUBError(
+            "UNSUPPORTED_TARGET", "Text export requires a linear XHTML spine"
+        )
     return [resource for resource in resources if resource is not None]
 
 
@@ -55,9 +83,15 @@ def ensure_static(package: Package, resource: str, tree: Any) -> None:
     scan = ReferenceScan(package, reject_external=True)
     scan.xml(resource, tree)
     if scan.issues:
-        raise EPUBError("INCOMPLETE_REFERENCES", "Unsafe or unresolved export markup", {"issues": scan.issues})
+        raise EPUBError(
+            "INCOMPLETE_REFERENCES",
+            "Unsafe or unresolved export markup",
+            {"issues": scan.issues},
+        )
     if tree.xpath("//processing-instruction()"):
-        raise EPUBError("UNSUPPORTED_TARGET", "Processing instructions cannot be exported")
+        raise EPUBError(
+            "UNSUPPORTED_TARGET", "Processing instructions cannot be exported"
+        )
 
 
 def as_html(tree: Any) -> bytes:
@@ -65,8 +99,11 @@ def as_html(tree: Any) -> bytes:
         if not isinstance(node.tag, str):
             continue
         if not node.tag.startswith(XHTML):
-            raise EPUBError("UNSUPPORTED_TARGET", "HTML export currently supports XHTML elements only")
-        node.tag = node.tag[len(XHTML):]
+            raise EPUBError(
+                "UNSUPPORTED_TARGET",
+                "HTML export currently supports XHTML elements only",
+            )
+        node.tag = node.tag[len(XHTML) :]
         language = node.attrib.pop(XML_LANG, None)
         if language is not None:
             if node.get("lang", language) != language:
@@ -80,19 +117,29 @@ def as_html(tree: Any) -> bytes:
         if any(key.startswith("{") for key in node.attrib):
             raise EPUBError("UNSUPPORTED_TARGET", "Unknown namespaced HTML attribute")
     etree.cleanup_namespaces(tree)
-    return etree.tostring(tree.getroot(), method="html", encoding="UTF-8", doctype="<!DOCTYPE html>")
+    return etree.tostring(
+        tree.getroot(), method="html", encoding="UTF-8", doctype="<!DOCTYPE html>"
+    )
 
 
 def export(request: ExportRequest) -> ExportResult:
     output = output_path(request.output, suffix="." + request.format)
     source = Path(request.source).absolute()
-    losses = ["Linked images, fonts, stylesheets and other assets are not copied or rebased."]
+    losses = [
+        "Linked images, fonts, stylesheets and other assets are not copied or rebased."
+    ]
     if request.format == "txt":
-        losses = ["Only editable body text and block breaks are exported; markup, layout, metadata, links and non-text content are omitted."]
+        losses = [
+            "Only editable body text and block breaks are exported; markup, layout, metadata, links and non-text content are omitted."
+        ]
     elif request.format == "json":
-        losses.append("Exports selected XHTML and text; not a lossless EPUB reconstruction format.")
+        losses.append(
+            "Exports selected XHTML and text; not a lossless EPUB reconstruction format."
+        )
     elif request.format == "html":
-        losses.append("XHTML is serialized as HTML; EPUB type becomes data-epub-type and XML language becomes lang.")
+        losses.append(
+            "XHTML is serialized as HTML; EPUB type becomes data-epub-type and XML language becomes lang."
+        )
     with TemporaryDirectory(dir=output.parent, prefix=".epubkit-export-") as temporary:
         candidate = Path(temporary) / "export"
         with open_regular(source) as stream:
@@ -102,11 +149,18 @@ def export(request: ExportRequest) -> ExportResult:
                 check_archive(archive)
                 package = Package(archive)
                 if package.version != "3.0" or package.protected:
-                    raise EPUBError("UNSUPPORTED_TARGET", "Export requires an unprotected EPUB 3 publication")
+                    raise EPUBError(
+                        "UNSUPPORTED_TARGET",
+                        "Export requires an unprotected EPUB 3 publication",
+                    )
                 resources = select_resources(package, request)
-                total = sum(archive.getinfo(resource).file_size for resource in resources)
+                total = sum(
+                    archive.getinfo(resource).file_size for resource in resources
+                )
                 if total > MAX_EXPORT_BYTES:
-                    raise EPUBError("RESOURCE_LIMIT", "Selected export content exceeds byte limit")
+                    raise EPUBError(
+                        "RESOURCE_LIMIT", "Selected export content exceeds byte limit"
+                    )
                 records = []
                 with candidate.open("wb") as target:
                     for index, resource in enumerate(resources):
@@ -122,17 +176,27 @@ def export(request: ExportRequest) -> ExportResult:
                             elif request.format == "html":
                                 target.write(as_html(tree))
                             else:
-                                records.append({
-                                    "resource": resource,
-                                    "text": plain_text(tree),
-                                    "xhtml": etree.tostring(tree, encoding="unicode"),
-                                })
+                                records.append(
+                                    {
+                                        "resource": resource,
+                                        "text": plain_text(tree),
+                                        "xhtml": etree.tostring(
+                                            tree, encoding="unicode"
+                                        ),
+                                    }
+                                )
                         if target.tell() > MAX_EXPORT_BYTES:
-                            raise EPUBError("RESOURCE_LIMIT", "Export exceeds byte limit")
+                            raise EPUBError(
+                                "RESOURCE_LIMIT", "Export exceeds byte limit"
+                            )
                     if request.format == "json":
-                        encoded = json.dumps({"chapters": records}, ensure_ascii=False).encode("utf-8")
+                        encoded = json.dumps(
+                            {"chapters": records}, ensure_ascii=False
+                        ).encode("utf-8")
                         if len(encoded) > MAX_EXPORT_BYTES:
-                            raise EPUBError("RESOURCE_LIMIT", "JSON export exceeds byte limit")
+                            raise EPUBError(
+                                "RESOURCE_LIMIT", "JSON export exceeds byte limit"
+                            )
                         target.write(encoded)
                     target.flush()
                     os.fsync(target.fileno())
@@ -144,8 +208,12 @@ def export(request: ExportRequest) -> ExportResult:
         except FileExistsError as exc:
             raise EPUBError("OUTPUT_CONFLICT", "Export output already exists") from exc
         result = ExportResult(
-            path=str(output), format=request.format, source_sha256=request.source_sha256,
-            output_sha256=checksum, resources=resources, losses=losses,
+            path=str(output),
+            format=request.format,
+            source_sha256=request.source_sha256,
+            output_sha256=checksum,
+            resources=resources,
+            losses=losses,
         )
         try:
             sync_directory(output.parent)

@@ -11,6 +11,7 @@ on:
       - src/epubkit/tools/resources.py
       - src/epubkit/tools/fonts.py
       - src/epubkit/tools/publication.py
+      - src/epubkit/tools/export.py
   workflow_dispatch:
 
 permissions:

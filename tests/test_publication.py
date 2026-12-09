@@ -429,7 +429,9 @@ def test_invalid_navigation_depth(tmp_path: Path) -> None:
 
 
 def test_content_exports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("epubkit.transaction.validate", lambda path: (True, {"messages": []}))
+    monkeypatch.setattr(
+        "epubkit.transaction.validate", lambda path: (True, {"messages": []})
+    )
     request = plan(tmp_path)
     create(request)
     book = Path(request.output)
@@ -437,11 +439,23 @@ def test_content_exports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     resource = "EPUB/text/chapter-0002.xhtml"
     for fmt in ("txt", "html", "xhtml", "json"):
         output = tmp_path / ("export." + fmt)
-        exported = export(ExportRequest.model_validate({
-            "operation": "publication.export", "source": str(book), "source_sha256": original,
-            "format": fmt, "output": str(output), "resource": resource if fmt in {"html", "xhtml"} else None,
-        }))
-        assert exported.published and exported.losses and path_digest(output) == exported.output_sha256
+        exported = export(
+            ExportRequest.model_validate(
+                {
+                    "operation": "publication.export",
+                    "source": str(book),
+                    "source_sha256": original,
+                    "format": fmt,
+                    "output": str(output),
+                    "resource": resource if fmt in {"html", "xhtml"} else None,
+                }
+            )
+        )
+        assert (
+            exported.published
+            and exported.losses
+            and path_digest(output) == exported.output_sha256
+        )
         data = output.read_bytes()
         if fmt == "txt":
             assert "猫 & dog" in data.decode()
@@ -452,8 +466,16 @@ def test_content_exports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         else:
             assert len(json.loads(data)["chapters"]) == 2
         with pytest.raises(EPUBError, match="new file"):
-            export(ExportRequest.model_validate({
-                "operation": "publication.export", "source": str(book), "source_sha256": original,
-                "format": fmt, "output": str(output), "resource": resource,
-            }))
+            export(
+                ExportRequest.model_validate(
+                    {
+                        "operation": "publication.export",
+                        "source": str(book),
+                        "source_sha256": original,
+                        "format": fmt,
+                        "output": str(output),
+                        "resource": resource,
+                    }
+                )
+            )
     assert path_digest(book) == original
