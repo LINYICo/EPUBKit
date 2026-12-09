@@ -212,11 +212,45 @@ def profile(book: Path) -> dict[str, object]:
                     }
                     for font in usage.fonts
                 ],
+                "face_coverage": [
+                    {
+                        "family": face.family,
+                        "eligible_characters": face.eligible_characters,
+                        "excluded_characters": face.excluded_characters,
+                        "coverage": [item.model_dump() for item in face.coverage],
+                    }
+                    for face in usage.font_faces
+                ],
                 "coverage_issues": len(usage.issues),
                 "issue_examples": usage.issues[:5],
             }
     except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
         metrics["font_usage"] = failure(exc)
+    try:
+        start = perf_counter()
+        font_refs = query_book(
+            QueryRequest(
+                source=str(book), repairable=True, kind="font_references", limit=20
+            )
+        )
+        metrics["font_references"] = {
+            "ok": True,
+            "seconds": perf_counter() - start,
+            "fonts": [
+                {
+                    "resource": row.resource,
+                    "status": row.status,
+                    "reference_count": row.reference_count,
+                    "removable_candidate": row.removable_candidate,
+                }
+                for row in font_refs.font_references
+            ],
+            "next_offset": font_refs.next_offset,
+            "coverage_issues": len(font_refs.issues),
+            "issue_examples": font_refs.issues[:5],
+        }
+    except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
+        metrics["font_references"] = failure(exc)
     if not inspection.protected and (
         inspection.version == "2.0" or inspection.container_issue is not None
     ):

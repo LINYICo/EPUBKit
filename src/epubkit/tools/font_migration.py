@@ -98,11 +98,10 @@ class FontSourceMigration:
                 if (
                     declaration.type == "declaration"
                     and declaration.lower_name == "src"
-                ):
-                    if self.source_list(resource, declaration.value):
-                        if declaration.important:
-                            raise EPUBError("UNSUPPORTED_CSS", "Important font source")
-                        dirty = True
+                ) and self.source_list(resource, declaration.value):
+                    if declaration.important:
+                        raise EPUBError("UNSUPPORTED_CSS", "Important font source")
+                    dirty = True
             if dirty:
                 rule.content = css.parse_component_value_list(
                     css.serialize(declarations)
@@ -189,7 +188,8 @@ def migrate_font_sources(
                 )
     if migration.count != seen:
         raise EPUBError(
-            "INCOMPLETE_REFERENCES", "Not every font reference is an editable font source"
+            "INCOMPLETE_REFERENCES",
+            "Not every font reference is an editable font source",
         )
     overlay.update(pending)
     return seen
