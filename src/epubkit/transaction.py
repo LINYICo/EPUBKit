@@ -16,6 +16,7 @@ from epubkit.book.archive import (
 )
 from epubkit.book.package import Package
 from epubkit.models import (
+    AnchorRename,
     AssetEdit,
     Change,
     ChapterAdd,
@@ -274,6 +275,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         AssetEdit,
                         ResourceRemove,
                         ResourceRename,
+                        AnchorRename,
                         FontEmbed,
                         FontReplace,
                         FontSubset,
@@ -336,6 +338,11 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
 
                     structural = True
                     change = remove_unused(package, operation, deletions)
+                elif isinstance(operation, AnchorRename):
+                    from epubkit.tools.resources import rename_anchor
+
+                    structural = True
+                    change = rename_anchor(package, operation, overlay)
                 elif isinstance(operation, ResourceRename):
                     from epubkit.tools.resources import rename_resource
 

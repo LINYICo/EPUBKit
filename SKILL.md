@@ -36,3 +36,5 @@ EPUB 3.3 is the only write target. Inspect legacy input; use an empty operations
 If inspection reports INVALID_MIMETYPE, use inspect --repairable to identify the narrow repairable packaging case, and repairable=true for queries. An authorized edit repairs safe mimetype order/compression/extra-field issues by default. Never guess missing or wrong MIME bytes; a repaired candidate must strictly validate.
 
 For detailed metadata, query kind metadata, then use explicit node edits or identifier replacement with the returned hash/ID and exact old value. Do not remove identified nodes or guess refinement targets. For NAV sections, query navigation_section and pass section in label edits. Migrate legacy inputs before using the new EPUB 3 metadata operations.
+
+Use resource.rename for supported declared resources with exact current digest and incoming count; moving XML/CSS rebases outgoing local references. For an explicit anchor ID rename, use content.anchor_rename after inventorying incoming URI fragments. Resolve reported CSS/IDREF dependencies explicitly; do not bypass incomplete reference coverage.

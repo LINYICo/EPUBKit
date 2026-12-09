@@ -2,12 +2,13 @@ import posixpath
 from collections.abc import Callable
 from importlib import import_module
 from typing import Any, Literal
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name, member_digest, read_xml
 from epubkit.book.package import FONT_MEDIA, Package, etree, parse_xml, xml_parser
 from epubkit.book.paths import resolve_resource
 from epubkit.models import (
+    AnchorRename,
     Change,
     EPUBError,
     QueryRequest,
@@ -108,9 +109,12 @@ class ReferenceScan:
         collect_text: Callable[[str], None] | None = None,
         reject_external: bool = False,
         count_targets: set[str] | None = None,
+        anchor: AnchorRename | None = None,
     ):
         self.package = package
         self.rename = rename
+        self.anchor = anchor
+        self.anchor_found = False
         self.request = request
         self.collect_text = collect_text
         self.reject_external = reject_external
@@ -199,17 +203,29 @@ class ReferenceScan:
                     )
                 )
             self.matched_count += 1
-        if (
-            self.rename is not None
-            and target == self.rename.resource
-            and status == "local"
-        ):
-            self.count += 1
-            relative = posixpath.relpath(
-                self.rename.destination, posixpath.dirname(source) or "."
-            )
-            suffix = href[len(urlsplit(href).path) :]
-            return quote(relative, safe="/-._~") + suffix
+        if self.anchor is not None and target == self.anchor.resource and status == "local":
+            if fragment is not None:
+                try:
+                    decoded = unquote(fragment, errors="strict")
+                except ValueError:
+                    self.issue(source, "Invalid fragment encoding")
+                    return href
+                if decoded == self.anchor.expected_id:
+                    self.count += 1
+                    return href.rsplit("#", 1)[0] + "#" + quote(self.anchor.value, safe="-._~")
+        if self.rename is not None and status == "local" and target is not None:
+            moving_target = target == self.rename.resource
+            moving_source = source == self.rename.resource
+            if moving_target:
+                self.count += 1
+            if moving_target or moving_source:
+                new_source = self.rename.destination if moving_source else source
+                new_target = self.rename.destination if moving_target else target
+                parsed = urlsplit(href)
+                if not parsed.path and new_source == new_target:
+                    return href
+                relative = posixpath.relpath(new_target, posixpath.dirname(new_source) or ".")
+                return quote(relative, safe="/-._~") + href[len(parsed.path):]
         return href
 
     def css_tokens(self, source: str, tokens: list[Any], depth: int = 0) -> bool:
@@ -220,6 +236,8 @@ class ReferenceScan:
         import_pending = False
         for index, token in enumerate(tokens):
             kind = token.type
+            if self.anchor is not None and kind == "hash" and token.value in {self.anchor.expected_id, self.anchor.value}:
+                self.issue(source, "CSS hash may depend on renamed anchor")
             if self.collect_text is not None:
                 value = getattr(token, "value", None)
                 if isinstance(value, str):
@@ -341,6 +359,20 @@ class ReferenceScan:
             self.issue(source, "HTML base element is not supported")
             return False
         changed = False
+        if self.anchor is not None and source == self.anchor.resource:
+            old = self.anchor.expected_id
+            new = self.anchor.value
+            matches = tree.xpath("//*[@id=$value or @xml:id=$value]", value=old)
+            collisions = tree.xpath("//*[@id=$value or @xml:id=$value]", value=new)
+            if len(matches) != 1 or matches[0].get("id") != old or matches[0].get("{http://www.w3.org/XML/1998/namespace}id") is not None:
+                raise EPUBError("STALE_TARGET", "Expected one plain XHTML ID")
+            if old != new and collisions:
+                raise EPUBError("DUPLICATE_ID", "Anchor destination already exists")
+            if not matches[0].tag.startswith(f"{{{XHTML}}}"):
+                raise EPUBError("UNSUPPORTED_TARGET", "Anchor must be an XHTML element")
+            matches[0].set("id", new)
+            self.anchor_found = True
+            changed = old != new
         for node in tree.iter():
             if self.collect_text is not None:
                 if node.tail:
@@ -397,6 +429,9 @@ class ReferenceScan:
                             if parsed.scheme or parsed.netloc:
                                 self.issue(source, "External stylesheet")
                     new = self.uri(source, attribute, value)
+                elif self.anchor is not None and source == self.anchor.resource and attribute not in {"id", "{http://www.w3.org/XML/1998/namespace}id", "style"} and self.anchor.expected_id in value.split():
+                    self.issue(source, f"Unmapped anchor-dependent attribute: {local}")
+                    continue
                 elif attribute == "style" or (
                     namespace == SVG and ("(" in value or "\\" in value)
                 ):
@@ -477,9 +512,9 @@ def rename_resource(
     source, destination = operation.resource, operation.destination
     check_name(destination)
     matches = [item for item in package.resources() if item.resource == source]
-    if len(matches) != 1 or matches[0].media_type not in IMAGE_MEDIA:
+    if len(matches) != 1 or matches[0].media_type not in PASSIVE_MEDIA | XML_MEDIA | {"text/css"}:
         raise EPUBError(
-            "UNSUPPORTED_TARGET", "Only uniquely declared raster images can be renamed"
+            "UNSUPPORTED_TARGET", "Only uniquely declared supported resources can be renamed"
         )
     if member_digest(package.archive, source) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
@@ -494,7 +529,7 @@ def rename_resource(
     ):
         raise EPUBError(
             "INVALID_TARGET",
-            "Destination must preserve the image extension and avoid reserved paths",
+            "Destination must preserve the resource extension and avoid reserved paths",
         )
     if destination != source and any(
         name.rstrip("/") == destination
@@ -505,7 +540,7 @@ def rename_resource(
         raise EPUBError(
             "OUTPUT_CONFLICT", "Destination conflicts with an archive member"
         )
-    scan = ReferenceScan(package, operation)
+    scan = ReferenceScan(package, operation, reject_external=True)
     scan.run()
     if scan.issues:
         raise EPUBError(
@@ -615,4 +650,32 @@ def remove_unused(
         after=None,
         resource=operation.resource,
         before_bytes=package.archive.getinfo(operation.resource).file_size,
+    )
+
+
+
+def rename_anchor(
+    package: Package, operation: AnchorRename, overlay: dict[str, bytes]
+) -> Change | None:
+    if package.version != "3.0" or operation.resource not in {
+        document.resource for document in package.documents()
+    }:
+        raise EPUBError("UNSUPPORTED_TARGET", "Anchor rename requires declared EPUB 3 XHTML")
+    if member_digest(package.archive, operation.resource) != operation.expected_sha256:
+        raise EPUBError("STALE_TARGET", "Anchor resource digest differs")
+    scan = ReferenceScan(package, anchor=operation, reject_external=True)
+    scan.run()
+    if scan.issues or not scan.anchor_found:
+        raise EPUBError(
+            "INCOMPLETE_REFERENCES", "Cannot safely rename anchor with unresolved reference coverage",
+            {"issues": scan.issues},
+        )
+    if scan.count != operation.expected_references:
+        raise EPUBError("STALE_TARGET", "Anchor reference count differs")
+    if operation.expected_id == operation.value:
+        return None
+    overlay.update(scan.overlay)
+    return Change(
+        field="content.anchor_rename", before=operation.expected_id, after=operation.value,
+        resource=operation.resource, reference_count=scan.count,
     )

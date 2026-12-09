@@ -116,6 +116,15 @@ class ResourceRename(Contract):
     expected_references: Annotated[int, Field(ge=1, le=100_000)]
 
 
+class AnchorRename(Contract):
+    operation: Literal["content.anchor_rename"]
+    resource: str
+    expected_sha256: SHA256
+    expected_id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    value: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    expected_references: Annotated[int, Field(ge=0, le=100_000)]
+
+
 class StyleReplace(Contract):
     operation: Literal["style.replace"]
     resource: str
@@ -272,6 +281,7 @@ Operation = (
     | SpineReorder
     | NavigationRename
     | ResourceRename
+    | AnchorRename
     | StyleReplace
     | FontSubset
     | FontReplace

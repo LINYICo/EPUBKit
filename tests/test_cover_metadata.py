@@ -246,6 +246,7 @@ def test_cli_tools_contract() -> None:
         "spine.reorder",
         "navigation.rename",
         "resource.rename",
+        "content.anchor_rename",
         "style.replace",
         "font.subset",
         "font.replace",

@@ -6,9 +6,9 @@ from zipfile import ZIP_STORED, ZipFile
 import pytest
 from PIL import Image
 
-from epubkit.book.archive import path_digest
+from epubkit.book.archive import member_digest, path_digest, write_candidate
 from epubkit.engine import query_book
-from epubkit.models import EditRequest, EPUBError, QueryRequest, ResourceRename
+from epubkit.models import AnchorRename, EditRequest, EPUBError, QueryRequest, ResourceRename
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -243,3 +243,61 @@ def test_uri_dependent_selector_blocks_rename(
     with pytest.raises(EPUBError, match="unresolved reference coverage"):
         execute(plan(book, output))
     assert not output.exists()
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_relocate_stylesheet(book: Path, tmp_path: Path) -> None:
+    source = "OPS/Styles/main.css"
+    destination = "OPS/deeper/css/main.css"
+    output = tmp_path / "css.epub"
+    with ZipFile(book) as archive:
+        sha = member_digest(archive, source)
+    result = execute(
+        EditRequest(
+            source=str(book), output=str(output), source_sha256=path_digest(book),
+            operations=[ResourceRename(
+                operation="resource.rename", resource=source, destination=destination,
+                expected_sha256=sha, expected_references=2,
+            )],
+        )
+    )
+    assert result.validated
+    with ZipFile(output) as archive:
+        assert source not in archive.namelist()
+        assert b"../../Images/old.png" in archive.read(destination)
+        assert b"../deeper/css/main.css" in archive.read("OPS/Text/chapter.xhtml")
+
+
+@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+def test_anchor_rename(book: Path, tmp_path: Path) -> None:
+    source, output = tmp_path / "anchor.epub", tmp_path / "new.epub"
+    chapter = "OPS/Text/chapter.xhtml"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive, source,
+            {
+                chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">').replace(
+                    b"</body>", b'<p><a href="#old">Link</a></p></body>'
+                ),
+                "OPS/nav.xhtml": archive.read("OPS/nav.xhtml").replace(
+                    b'Text/chapter.xhtml"', b'Text/chapter.xhtml#old"'
+                ),
+            },
+        )
+    original = path_digest(source)
+    with ZipFile(source) as archive:
+        sha = member_digest(archive, chapter)
+    result = execute(
+        EditRequest(
+            source=str(source), output=str(output), source_sha256=original,
+            operations=[AnchorRename(
+                operation="content.anchor_rename", resource=chapter, expected_sha256=sha,
+                expected_id="old", value="new", expected_references=2,
+            )],
+        )
+    )
+    assert result.validated and path_digest(source) == original
+    with ZipFile(output) as archive:
+        assert b'id="new"' in archive.read(chapter)
+        assert b'href="#new"' in archive.read(chapter)
+        assert b'chapter.xhtml#new"' in archive.read("OPS/nav.xhtml")
