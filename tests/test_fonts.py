@@ -789,7 +789,10 @@ def test_font_combined_coverage_and_pagination(book: Path, tmp_path: Path) -> No
     assert result.font_usage.coverage_scope == "all_faces"
     assert result.font_usage.combined_covered_characters == 5
     assert result.font_usage.combined_missing_characters == []
-    assert [row.covered_characters for row in result.font_usage.family_coverage] == [4, 1]
+    assert [row.covered_characters for row in result.font_usage.family_coverage] == [
+        4,
+        1,
+    ]
     result = query_book(request.model_copy(update={"limit": 1}))
     assert result.font_usage is not None
     assert result.font_usage.coverage_scope == "page"
