@@ -6,7 +6,13 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 from zipfile import ZipFile
 
-from epubkit.book.archive import MIMETYPE, ArchiveView, path_digest, write_candidate
+from epubkit.book.archive import (
+    MIMETYPE,
+    ArchiveView,
+    path_digest,
+    require_source_digest,
+    write_candidate,
+)
 from epubkit.book.package import Package
 from epubkit.draft.contracts import DraftPublish, DraftQuery
 from epubkit.draft.store import (
@@ -167,8 +173,7 @@ def snapshot_package(
         data = materials.pop(path)
         if len(data) > limit:
             raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
-        if checksum(data) != expected:
-            raise EPUBError("STALE_SOURCE", f"{label} source digest differs")
+        require_source_digest(expected, checksum(data), f"{label} source digest differs")
         return path, data
 
     resources, _ = publication_resources(plan, reader)

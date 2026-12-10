@@ -2,6 +2,7 @@ import json
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -41,6 +42,7 @@ from epubkit.models import (
     CreateChapter,
     CreateCover,
     CreateImage,
+    CreateRequest,
     CreateStylesheet,
     EPUBError,
     NodeMoveBetween,
@@ -52,6 +54,7 @@ from epubkit.models import (
     Viewport,
 )
 from epubkit.preview import action
+from epubkit.publication.build import publication_resources
 
 
 def new_draft(tmp_path: Path, fixed: bool = False) -> Path:
@@ -986,3 +989,39 @@ def test_stale_draft_input_digest(tmp_path: Path, kind: str) -> None:
         DraftQuery(operation="draft.query", source=str(path), kind="summary")
     )
     assert summary["revision"] == 1
+
+
+def test_snapshot_input_digest_diagnostics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = new_draft(tmp_path)
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=0,
+            operations=[chapter(tmp_path, "first")],
+        )
+    )
+    before = path_digest(source)
+    expected = "0" * 64
+
+    def stale_snapshot(
+        plan: CreateRequest, reader: Callable[[str, str, int, str], tuple[Path, bytes]]
+    ) -> tuple[dict[str, bytes], list[tuple[Path, str]]]:
+        original = plan.chapters[0].sha256
+        plan.chapters[0].sha256 = expected
+        with pytest.raises(EPUBError) as failure:
+            publication_resources(plan, reader)
+        assert failure.value.code == "STALE_SOURCE"
+        assert failure.value.details == {"expected": expected, "actual": original}
+        raise failure.value
+
+    monkeypatch.setattr(
+        "epubkit.draft.snapshot.publication_resources", stale_snapshot
+    )
+    with pytest.raises(EPUBError, match="Chapter source digest differs"):
+        query_draft(
+            DraftQuery(operation="draft.query", source=str(source), kind="references")
+        )
+    assert path_digest(source) == before
