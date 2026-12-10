@@ -18,7 +18,7 @@ from epubkit.models import (
     QueryResult,
 )
 from epubkit.models.base import operation_tags
-from epubkit.models.query import validate_query as validate_query
+from epubkit.models.query import validate_query
 
 if TYPE_CHECKING:
     from epubkit.book.package import Package
