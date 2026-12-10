@@ -213,7 +213,10 @@ def test_invalid_resource_uri(href: str, code: str) -> None:
 
 
 def test_relative_resource() -> None:
-    assert resolve_resource("OPS/package.opf", "Images/cover.png") == "OPS/Images/cover.png"
+    assert (
+        resolve_resource("OPS/package.opf", "Images/cover.png")
+        == "OPS/Images/cover.png"
+    )
 
 
 def test_cli_tools_contract() -> None:
