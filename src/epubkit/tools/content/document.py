@@ -887,9 +887,15 @@ class DocumentEdits:
             path=operation.path,
         )
 
-    def flush(self, overlay: dict[str, bytes]) -> None:
+    def flush(self, overlay: dict[str, bytes], *, release: bool = False) -> None:
+        if release:
+            for resource in self.trees.keys() - self.dirty:
+                del self.trees[resource]
         for resource in self.dirty:
-            overlay[resource] = xml_bytes(self.trees[resource])
+            tree = self.trees.pop(resource) if release else self.trees[resource]
+            overlay[resource] = xml_bytes(tree)
+        if release:
+            self.dirty.clear()
 
 
 class ContentEdits(DocumentEdits):

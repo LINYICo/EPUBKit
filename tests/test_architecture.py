@@ -360,3 +360,51 @@ def test_conditional_operation_contracts(
                 "missing_fields": [],
                 "forbidden_fields": [name],
             }
+
+
+@pytest.mark.parametrize("kind", get_args(query.QueryKind))
+def test_exact_query_schema(kind: str) -> None:
+    specs = tool_specs(True, operation=f"query.{kind}")
+    assert specs["query_kinds"] == [kind]
+    schema = query.query_schema(kind)
+    assert specs["query_schema"] == schema
+    assert schema["properties"]["kind"]["const"] == kind
+    assert ("kind" in schema["required"]) == (kind != "content")
+    for name, kinds, default, _ in query.QUERY_FIELDS:
+        if kind not in kinds:
+            assert schema["properties"][name]["const"] == default
+    assert len(schema["allOf"]) == 3
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"kind": "nodes", "text": "x"},
+        {"kind": "content", "path": [1]},
+        {"kind": "references", "count_only": True, "offset": 1},
+        {"kind": "nodes", "xpath": "//h:p", "path": [1]},
+        {"kind": "spine", "resource": "OPS/chapter.xhtml"},
+    ],
+)
+def test_query_semantic_constraints(payload: dict[str, object]) -> None:
+    request = query.QueryRequest.model_validate({"source": "book.epub", **payload})
+    with pytest.raises(base.EPUBError, match=".") as failure:
+        validate_query(request)
+    assert failure.value.code == "INVALID_QUERY"
+
+
+def test_preview_creation_rejects_staged_queries_in_schema() -> None:
+    schema = results.PreviewPrepare.model_json_schema()
+    assert schema["if"]["properties"]["plan"]["properties"]["operation"] == {
+        "const": "publication.create"
+    }
+    assert schema["then"]["properties"]["staged_queries"]["maxItems"] == 0
+
+
+def test_compact_retains_populated_default_list() -> None:
+    result = query.QueryResult()
+    result.resources.append(
+        query.ResourceInfo(id="asset", href="asset.css", media_type="text/css")
+    )
+    assert result.compact_dump()["resources"] == result.model_dump()["resources"]
+    assert result.compact_dump()["next_offset"] is None

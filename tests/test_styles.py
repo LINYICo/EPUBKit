@@ -1397,3 +1397,33 @@ def test_rule_write_requires_css(book: Path, tmp_path: Path, operation: str) -> 
     assert failure.value.details["operation_index"] == 0
     assert failure.value.details["missing_fields"] == ["css"]
     assert not output.exists() and path_digest(book) == source_sha256
+
+
+@pytest.mark.parametrize("unsafe", [False, True])
+def test_value_edit_reference_guard(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsafe: bool
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    source = tmp_path / "value.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive, source, {RESOURCE: b"p { background-image: none; color: black; }"}
+        )
+    output = tmp_path / "edited.epub"
+    row = next(
+        row for row in rows(source)
+        if row.property == ("background-image" if unsafe else "color")
+    )
+    request = plan(source, output, edit(row, "url(missing.png)" if unsafe else "red"))
+    if unsafe:
+        with pytest.raises(EPUBError, match="reference coverage") as failure:
+            execute(request)
+        assert failure.value.code == "INCOMPLETE_REFERENCES"
+        assert not output.exists()
+    else:
+        assert execute(request).published
+        with ZipFile(output) as archive:
+            assert b"color: red" in archive.read(RESOURCE)
+    assert path_digest(source) == request.source_sha256

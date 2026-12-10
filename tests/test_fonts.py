@@ -13,7 +13,7 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 from epubkit.book.archive import path_digest, write_candidate
-from epubkit.engine import query_book
+from epubkit.engine import query_batch, query_book
 from epubkit.models import (
     AssetEdit,
     EditRequest,
@@ -25,6 +25,7 @@ from epubkit.models import (
     FontSubset,
     QueryRequest,
 )
+from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.tools.fonts.core import convert_font, inspect_font
 from epubkit.transaction import execute
 from epubkit.validation import validate
@@ -1472,3 +1473,27 @@ def test_draft_font_and_metadata_publication(
         assert b"<dc:description>Description</dc:description>" in archive.read(
             "EPUB/book.opf"
         )
+
+
+@pytest.mark.parametrize("kind", ["fonts", "font_references"])
+@pytest.mark.parametrize("offset", [0, 100])
+def test_font_compact_query_parity(book: Path, kind: str, offset: int) -> None:
+    options = QueryOptions.model_validate(
+        {"kind": kind, "resource": FONT, "offset": offset}
+    )
+    request = QueryRequest(source=str(book), **options.model_dump())
+    result = query_book(request)
+    expected = result.model_dump()
+    compact = result.compact_dump()
+    assert kind in compact
+    assert compact[kind] == expected[kind]
+    assert bool(compact[kind]) == (offset == 0)
+    assert compact["next_offset"] is None
+    batch = BatchQuery(
+        operation="query.batch",
+        source=str(book),
+        source_sha256=path_digest(book),
+        queries=[options],
+    )
+    output = query_batch(batch, compact=True)
+    assert output["results"] == [compact]

@@ -1058,6 +1058,14 @@ def package_id_references(
     }
 
 
+def remove_manifest_asset(
+    package: Package, resource: str, node: Any, deletions: set[str]
+) -> None:
+    node.getparent().remove(node)
+    package.dirty = True
+    deletions.add(resource)
+
+
 def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
     if package.protected:
         return [], ["Signed or encrypted publication"]
@@ -1126,9 +1134,7 @@ def remove_unused(
     if member_digest(package.archive, operation.resource) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
     node = package.manifest_items()[matches[0].id]
-    node.getparent().remove(node)
-    package.dirty = True
-    deletions.add(operation.resource)
+    remove_manifest_asset(package, operation.resource, node, deletions)
     return Change(
         field="resource.remove_unused",
         before=operation.expected_sha256,

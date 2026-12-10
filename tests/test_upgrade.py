@@ -662,3 +662,37 @@ def test_legacy_navigation_encoded_fragment(
     with ZipFile(output) as archive:
         assert b"chapter.xhtml#%E7%AB%A0" in archive.read("OPS/epubkit-nav.xhtml")
     assert path_digest(source) == original
+
+
+@pytest.mark.epubcheck
+def test_known_https_xhtml_doctype_migration(tmp_path: Path) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    doctype = (
+        b'<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" '
+        b'"https://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">'
+    )
+    legacy(source, xhtml=doctype + XHTML)
+    before = path_digest(source)
+    result = execute(upgrade_request(source, output))
+    assert result.published and result.validated
+    assert path_digest(source) == before
+    with ZipFile(output) as archive:
+        assert b"<!DOCTYPE html>" in archive.read("OPS/chapter.xhtml")
+        assert b"https://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd" not in archive.read(
+            "OPS/chapter.xhtml"
+        )
+
+
+def test_legacy_xml_diagnostic_identifies_resource(tmp_path: Path) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(source, xhtml=b"<html><broken></html>")
+    before = path_digest(source)
+    with pytest.raises(EPUBError) as failure:
+        execute(upgrade_request(source, output))
+    assert failure.value.code == "INVALID_XML"
+    details = failure.value.details
+    assert details is not None
+    assert details["stage"] == "xhtml"
+    assert details["resource"] == "OPS/chapter.xhtml"
+    assert isinstance(details["line"], int)
+    assert not output.exists() and path_digest(source) == before

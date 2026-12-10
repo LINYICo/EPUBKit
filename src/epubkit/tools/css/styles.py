@@ -429,8 +429,9 @@ class StyleEdits:
         self.reference_free = change is None or sheet.reference_free
         return change
 
-    def flush(self, overlay: dict[str, bytes]) -> None:
-        for resource, sheet in self.sheets.items():
+    def flush(self, overlay: dict[str, bytes], *, release: bool = False) -> None:
+        for resource in list(self.sheets):
+            sheet = self.sheets.pop(resource) if release else self.sheets[resource]
             if sheet.dirty or sheet.structure_dirty:
                 overlay[resource] = sheet.serialize()
 

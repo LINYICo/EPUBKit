@@ -14,9 +14,16 @@ XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 DCTERMS = "http://purl.org/dc/terms/"
 
 
-def require(condition: bool, message: str) -> None:
+def require(
+    condition: bool, message: str, *, stage: str | None = None, resource: str | None = None
+) -> None:
     if not condition:
-        raise EPUBError("UPGRADE_REQUIRED_REPAIR", message)
+        details = {
+            key: value
+            for key, value in (("stage", stage), ("resource", resource))
+            if value is not None
+        }
+        raise EPUBError("UPGRADE_REQUIRED_REPAIR", message, details or None)
 
 
 def identifier(package: Package, prefix: str) -> str:
@@ -46,6 +53,8 @@ def local_link(package: Package, source: str, destination: str, href: str) -> st
         has_member(package.archive, target)
         and not package.archive.getinfo(target).is_dir(),
         "Legacy navigation target is missing",
+        stage="navigation",
+        resource=source,
     )
     return relative_href(destination, target) + (
         "#" + parsed.fragment if parsed.fragment else ""
@@ -395,15 +404,28 @@ def upgrade(
         and toc in items
         and items[toc].get("media-type") == "application/x-dtbncx+xml",
         "Legacy publication requires a declared NCX",
+        stage="package",
+        resource=package.path,
     )
     source = package.manifest_resource(items[toc])
-    tree = read_resource_xml(package.archive, source, ncx=True)
+    try:
+        tree = read_resource_xml(package.archive, source, ncx=True)
+    except EPUBError as exc:
+        exc.details = {"stage": "navigation", **(exc.details or {})}
+        raise
     require(
         tree.getroot().tag == NCX + "ncx" and not tree.xpath("//@xml:base"),
         "Unsupported legacy NCX structure",
+        stage="navigation",
+        resource=source,
     )
     maps = tree.getroot().findall(NCX + "navMap")
-    require(len(maps) == 1, "Legacy NCX requires one navMap")
+    require(
+        len(maps) == 1,
+        "Legacy NCX requires one navMap",
+        stage="navigation",
+        resource=source,
+    )
     require(
         not any("nav" in item.get("properties", "").split() for item in items.values()),
         "Ambiguous existing navigation document",
@@ -450,7 +472,12 @@ def upgrade(
         "navPoint",
     )
     pages = tree.getroot().findall(NCX + "pageList")
-    require(len(pages) <= 1, "Ambiguous legacy page list")
+    require(
+        len(pages) <= 1,
+        "Ambiguous legacy page list",
+        stage="navigation",
+        resource=source,
+    )
     if pages:
         nav = etree.SubElement(body, XHTML + "nav", attrib={EPUB_TYPE: "page-list"})
         append_points(

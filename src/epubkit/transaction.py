@@ -141,10 +141,10 @@ def execute(
             def flush() -> None:
                 nonlocal content, styles
                 if content is not None:
-                    content.flush(overlay)
+                    content.flush(overlay, release=True)
                     content = None
                 if styles is not None:
-                    styles.flush(overlay)
+                    styles.flush(overlay, release=True)
                     styles = None
                 view.apply(overlay, renames, additions, deletions)
                 overlay.clear()

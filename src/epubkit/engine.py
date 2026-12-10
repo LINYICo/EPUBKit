@@ -405,6 +405,7 @@ def tool_specs(
         }
     result: dict[str, object] = {
         "query_operations": ["query.batch"],
+        "query_kinds": list(get_args(QueryKind)),
         "categories": sorted(
             {
                 tag.partition(".")[0]

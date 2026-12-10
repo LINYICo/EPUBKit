@@ -19,6 +19,7 @@ from epubkit.tools.resources.references import (
     ReferenceScan,
     ordinary_manifest_item,
     package_id_references,
+    remove_manifest_asset,
 )
 
 ASSET_EXTENSIONS = {
@@ -149,9 +150,7 @@ def edit_asset(
                     "Asset has references or incomplete coverage",
                     {"issues": scan.issues},
                 )
-            node.getparent().remove(node)
-            package.dirty = True
-            deletions.add(resource)
+            remove_manifest_asset(package, resource, node, deletions)
             return Change(
                 field=operation.operation, before=before, after=None, resource=resource
             )

@@ -15,6 +15,7 @@ MIMETYPE = b"application/epub+zip"
 MAX_ENTRIES = 100_000
 MAX_TOTAL_BYTES = 4 * 1024**3
 MAX_XML_BYTES = 32 * 1024**2
+MAX_STAGED_BYTES = 128 * 1024**2
 
 
 def digest(stream: BufferedReader) -> str:
@@ -351,7 +352,7 @@ class ArchiveView:
             self._entries[name] = info
             self.origins[name] = None
             self.data[name] = data
-        if sum(map(len, self.data.values())) > 128 * 1024**2:
+        if sum(map(len, self.data.values())) > MAX_STAGED_BYTES:
             raise EPUBError(
                 "RESOURCE_LIMIT", "Staged resource bytes exceed transaction limit"
             )
