@@ -50,6 +50,7 @@ from epubkit.models import (
     SpineReorder,
     StyleCopyBetween,
     StyleReplace,
+    TextLocation,
     TextRangeReplace,
     TextReplace,
 )
@@ -150,8 +151,11 @@ def execute(
                 deletions.clear()
 
             structural = False
+            text_digests: dict[int, tuple[TextLocation, str]] = {}
             for index, operation in enumerate(request.operations):
                 try:
+                    if not isinstance(operation, TextReplace):
+                        text_digests.clear()
                     structural_resource = isinstance(
                         operation,
                         (
@@ -379,7 +383,7 @@ def execute(
                         elif isinstance(operation, TextRangeReplace):
                             change = edits.replace_range(operation)
                         else:
-                            change = edits.replace(operation)
+                            change = edits.replace(operation, text_digests, index)
                     else:
                         change = package.replace(operation)
                     if change is not None:

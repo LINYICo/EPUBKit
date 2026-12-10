@@ -68,7 +68,7 @@ Text search is case-sensitive, non-overlapping and confined to eligible body tex
 | `expected_references` | Count from the complete matching reference query |
 | `expected_revision` | Current committed draft revision |
 
-Element paths are one-based element-child positions with root implicit. Node insertion positions and CSS token-list indices are zero-based and include comments; CSS indices also include whitespace. Text offsets are Python Unicode code points. Re-query or bind the actual staged precondition after preceding edits.
+Element paths are one-based element-child positions with root implicit. Node insertion positions and CSS token-list indices are zero-based and include comments; CSS indices also include whitespace. Text offsets are Python Unicode code points. Re-query or bind the actual staged precondition after preceding edits. For consecutive `content.replace_text` operations (including draft edits), `slot_sha256` may be an object such as `{"operation_index": 0}` referencing the zero-based index of an earlier successful text edit in the same uninterrupted text-edit sequence. The referenced operation must have the exact same resource, element path and slot. The engine binds its resulting digest and still checks the explicit current offset and expected text. Other operation types invalidate these bindings. Literal digests retain their original behavior.
 
 ## Existing-book edits
 

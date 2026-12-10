@@ -512,3 +512,65 @@ def test_operation_failure_reports_staged_actual(
     assert actual["expected"] == "A"
     assert not output.exists()
     assert path_digest(publication) == source_digest
+
+
+@pytest.mark.parametrize("binding", [0, 1])
+def test_staged_text_digest_binding(
+    publication: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, binding: int
+) -> None:
+    matches = find(publication, resource=RESOURCE).matches
+    output = tmp_path / "output.epub"
+    before = path_digest(publication)
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    dependent = TextReplace.model_validate(
+        {
+            **operation(matches[1], "dog").model_dump(),
+            "slot_sha256": {"operation_index": binding},
+            "offset": 4,
+        }
+    )
+    request = EditRequest(
+        source=str(publication),
+        output=str(output),
+        source_sha256=before,
+        operations=[operation(matches[0], "bird"), dependent],
+    )
+    if binding == 0:
+        result = execute(request)
+        assert result.validated
+        assert len(find(output, text="birddog", resource=RESOURCE).matches) == 1
+    else:
+        with pytest.raises(EPUBError, match="earlier text edit") as failure:
+            execute(request)
+        assert failure.value.details is not None
+        assert failure.value.details["operation_index"] == 1
+        assert not output.exists()
+    assert path_digest(publication) == before
+
+
+def test_staged_text_digest_rejects_other_slot(
+    publication: Path, tmp_path: Path
+) -> None:
+    matches = find(publication, resource=RESOURCE).matches
+    output = tmp_path / "output.epub"
+    before = path_digest(publication)
+    request = EditRequest(
+        source=str(publication),
+        output=str(output),
+        source_sha256=before,
+        operations=[
+            operation(matches[0], "bird"),
+            TextReplace.model_validate(
+                {
+                    **operation(matches[2], "dog").model_dump(),
+                    "slot_sha256": {"operation_index": 0},
+                }
+            ),
+        ],
+    )
+    with pytest.raises(EPUBError, match="same slot"):
+        execute(request)
+    assert not output.exists()
+    assert path_digest(publication) == before

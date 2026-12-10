@@ -548,13 +548,30 @@ class DocumentEdits:
             self.trees[resource] = parse_document(self.read(resource), self.parser)
         return self.trees[resource]
 
-    def replace(self, operation: TextReplace) -> Change | None:
+    def replace(
+        self,
+        operation: TextReplace,
+        staged: dict[int, tuple[TextLocation, str]] | None = None,
+        index: int = 0,
+    ) -> Change | None:
+        expected_digest = operation.slot_sha256
+        if not isinstance(expected_digest, str):
+            prior = (
+                staged.get(expected_digest.operation_index)
+                if staged is not None
+                else None
+            )
+            if prior is None or prior[0] != operation.target:
+                raise EPUBError(
+                    "INVALID_BINDING", "Expected an earlier text edit of the same slot"
+                )
+            expected_digest = prior[1]
         resource = operation.target.resource
         node = locate(self.document(resource), operation.target)
         value = getattr(node, operation.target.slot) or ""
         end = operation.offset + len(operation.expected)
         if (
-            slot_digest(value) != operation.slot_sha256
+            slot_digest(value) != expected_digest
             or value[operation.offset : end] != operation.expected
         ):
             raise EPUBError(
@@ -567,13 +584,12 @@ class DocumentEdits:
                     }
                 },
             )
+        updated = value[: operation.offset] + operation.value + value[end:]
+        if staged is not None:
+            staged[index] = (operation.target, slot_digest(updated))
         if operation.value == operation.expected:
             return None
-        setattr(
-            node,
-            operation.target.slot,
-            value[: operation.offset] + operation.value + value[end:],
-        )
+        setattr(node, operation.target.slot, updated)
         self.dirty.add(resource)
         return Change(
             field="content.text",

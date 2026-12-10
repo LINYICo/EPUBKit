@@ -76,10 +76,14 @@ class TextLocation(Contract):
     slot: Literal["text", "tail"]
 
 
+class StagedTextDigest(Contract):
+    operation_index: Annotated[int, Field(ge=0, lt=1000)]
+
+
 class TextReplace(Contract):
     operation: Literal["content.replace_text"]
     target: TextLocation
-    slot_sha256: SHA256
+    slot_sha256: SHA256 | StagedTextDigest
     offset: Annotated[int, Field(ge=0)]
     expected: Annotated[str, Field(min_length=1, max_length=100_000)]
     value: Annotated[str, Field(max_length=100_000)]

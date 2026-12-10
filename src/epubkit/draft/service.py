@@ -42,6 +42,8 @@ from epubkit.models import (
     CreateCover,
     EPUBError,
     NodeMoveBetween,
+    TextLocation,
+    TextReplace,
 )
 from epubkit.models.base import operation_error, operation_tags
 
@@ -51,8 +53,11 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
         book = book_for(connection)
         require_revision(book, request.expected_revision)
         tags = []
+        text_digests: dict[int, tuple[TextLocation, str]] = {}
         for index, operation in enumerate(request.operations):
             try:
+                if not isinstance(operation, TextReplace):
+                    text_digests.clear()
                 if isinstance(operation, DraftChapterPut):
                     put_chapter(connection, book, operation)
                 elif isinstance(operation, DraftAssetPut):
@@ -139,7 +144,7 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                 ):
                     edit_structure(connection, operation)
                 else:
-                    edit_native(connection, operation)
+                    edit_native(connection, operation, text_digests, index)
                 tags.append(operation.operation)
                 check_limits(connection)
             except EPUBError as exc:

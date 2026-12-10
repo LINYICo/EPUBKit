@@ -17,6 +17,7 @@ from epubkit.models import (
     QueryRequest,
     RuleEdit,
     StyleReplace,
+    TextLocation,
     TextRangeReplace,
     TextReplace,
 )
@@ -122,7 +123,12 @@ NativeEdit = (
 )
 
 
-def edit_native(connection: sqlite3.Connection, operation: NativeEdit) -> None:
+def edit_native(
+    connection: sqlite3.Connection,
+    operation: NativeEdit,
+    staged: dict[int, tuple[TextLocation, str]] | None = None,
+    index: int = 0,
+) -> None:
     resource = (
         operation.target.resource
         if isinstance(operation, TextReplace)
@@ -149,7 +155,7 @@ def edit_native(connection: sqlite3.Connection, operation: NativeEdit) -> None:
         raise EPUBError("INVALID_TARGET", "Expected a draft XHTML document")
     edits = DocumentEdits({resource}, lambda _: row["data"])
     if isinstance(operation, TextReplace):
-        edits.replace(operation)
+        edits.replace(operation, staged, index)
     elif isinstance(operation, TextRangeReplace):
         edits.replace_range(operation)
     elif isinstance(operation, NodeEdit):
