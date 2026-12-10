@@ -2,8 +2,8 @@ import posixpath
 from typing import Any
 from urllib.parse import urlsplit
 
-from epubkit.book.archive import MAX_XML_BYTES, has_member, read_xml
-from epubkit.book.package import DC, OPF, Package, etree, parse_xml, xml_parser
+from epubkit.book.archive import MAX_XML_BYTES, has_member
+from epubkit.book.package import DC, OPF, Package, etree, read_resource_xml, xml_parser
 from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
 from epubkit.tools.content.document import XHTML, read_document
@@ -40,6 +40,7 @@ def local_link(package: Package, source: str, destination: str, href: str) -> st
         raise EPUBError(
             "UPGRADE_REQUIRED_REPAIR",
             f"Unsupported legacy navigation URI in {source}: {href!r}",
+            {"stage": "navigation", "resource": source, "href": href[:4096]},
         ) from exc
     require(
         has_member(package.archive, target)
@@ -295,7 +296,11 @@ def normalize_xhtml(package: Package, overlay: dict[str, bytes]) -> list[Change]
         resource = document.resource
         total += package.archive.getinfo(resource).file_size
         require(total <= 128 * 1024**2, "Legacy XHTML exceeds migration scan limit")
-        tree = read_document(package, resource, parser)
+        try:
+            tree = read_document(package, resource, parser)
+        except EPUBError as exc:
+            exc.details = {"stage": "xhtml", **(exc.details or {})}
+            raise
         info = tree.docinfo
         root = tree.getroot()
         old_doctype = info.doctype
@@ -392,7 +397,7 @@ def upgrade(
         "Legacy publication requires a declared NCX",
     )
     source = package.manifest_resource(items[toc])
-    tree = parse_xml(read_xml(package.archive, source), ncx=True)
+    tree = read_resource_xml(package.archive, source, ncx=True)
     require(
         tree.getroot().tag == NCX + "ncx" and not tree.xpath("//@xml:base"),
         "Unsupported legacy NCX structure",
@@ -408,13 +413,18 @@ def upgrade(
         "Custom NCX navigation lists require explicit migration",
     )
     changes = normalize_xhtml(package, overlay)
-    migrate_metadata(package)
+    try:
+        migrate_metadata(package)
+    except EPUBError as exc:
+        exc.details = {
+            "stage": "metadata", "resource": package.path, **(exc.details or {})
+        }
+        raise
     directory = posixpath.dirname(source)
     index = 1
     destination = posixpath.join(directory, "epubkit-nav.xhtml")
-    while any(
-        name.casefold() == destination.casefold() for name in package.archive.namelist()
-    ):
+    existing_paths = {name.casefold() for name in package.archive.namelist()}
+    while destination.casefold() in existing_paths:
         index += 1
         destination = posixpath.join(directory, f"epubkit-nav-{index}.xhtml")
     language = next(

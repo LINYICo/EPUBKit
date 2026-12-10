@@ -161,6 +161,21 @@ def scalar_declaration(item: Any) -> bool:
     )
 
 
+def single_declaration(source: str, *, inline: bool = False) -> Any:
+    parsed = parse_declarations(source, skip_whitespace=True, skip_comments=True)
+    if (
+        len(parsed) != 1
+        or parsed[0].type != "declaration"
+        or (inline and not value_text(parsed[0]))
+        or not valid_tokens(parsed[0].value)
+    ):
+        raise EPUBError(
+            "INVALID_CSS",
+            "Expected one inline declaration" if inline else "Expected one declaration",
+        )
+    return parsed[0]
+
+
 def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
     reference_free = False
     rules, parents = nested_rules(top, operation.parent_path)
@@ -214,17 +229,9 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
         else:
             if operation.css is None or operation.index > len(declarations):
                 raise EPUBError("INVALID_CSS", "Invalid declaration edit")
-            parsed = parse_declarations(
-                operation.css, skip_whitespace=True, skip_comments=True
-            )
-            if (
-                len(parsed) != 1
-                or parsed[0].type != "declaration"
-                or not valid_tokens(parsed[0].value)
-            ):
-                raise EPUBError("INVALID_CSS", "Expected one declaration")
+            declaration = single_declaration(operation.css)
             if operation.operation == "style.declaration_add":
-                declarations.insert(operation.index, parsed[0])
+                declarations.insert(operation.index, declaration)
             else:
                 if (
                     operation.index >= len(declarations)
@@ -233,11 +240,11 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
                     raise EPUBError("INVALID_CSS", "Expected existing declaration")
                 previous = declarations[operation.index]
                 reference_free = (
-                    previous.lower_name == parsed[0].lower_name
+                    previous.lower_name == declaration.lower_name
                     and scalar_declaration(previous)
-                    and scalar_declaration(parsed[0])
+                    and scalar_declaration(declaration)
                 )
-                declarations[operation.index] = parsed[0]
+                declarations[operation.index] = declaration
         rule.content = css.parse_component_value_list(css.serialize(declarations))
     for parent, children in reversed(parents):
         parent.content = css.parse_component_value_list(css.serialize(children))
@@ -628,22 +635,13 @@ def edit_inline(
     else:
         if operation.css is None or index > len(declarations):
             raise EPUBError("INVALID_CSS", "Invalid inline declaration edit")
-        parsed = parse_declarations(
-            operation.css, skip_comments=True, skip_whitespace=True
-        )
-        if (
-            len(parsed) != 1
-            or parsed[0].type != "declaration"
-            or not value_text(parsed[0])
-            or not valid_tokens(parsed[0].value)
-        ):
-            raise EPUBError("INVALID_CSS", "Expected one inline declaration")
+        declaration = single_declaration(operation.css, inline=True)
         if operation.operation == "style.inline_add":
-            declarations.insert(index, parsed[0])
+            declarations.insert(index, declaration)
         else:
             if index >= len(declarations) or declarations[index].type != "declaration":
                 raise EPUBError("INVALID_CSS", "Expected existing inline declaration")
-            declarations[index] = parsed[0]
+            declarations[index] = declaration
     after = css.serialize(declarations) if declarations else None
     if after == before:
         return None

@@ -98,9 +98,21 @@ def check_archive(archive: ZipFile, *, repairable: bool = False) -> str | None:
     try:
         check_mimetype(archive, infos)
     except EPUBError as exc:
-        if not repairable or exc.code != "INVALID_MIMETYPE":
+        if exc.code != "INVALID_MIMETYPE":
             raise
-        check_repairable_mimetype(archive, infos)
+        exc.details = {"resource": "mimetype", "stage": "container", "reason": str(exc)}
+        if not repairable:
+            raise
+        try:
+            check_repairable_mimetype(archive, infos)
+        except EPUBError as repair_error:
+            repair_error.details = {
+                "resource": "mimetype",
+                "stage": "container",
+                "reason": str(repair_error),
+                "strict_issue": str(exc),
+            }
+            raise
         return str(exc)
     return None
 
@@ -125,7 +137,7 @@ def check_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
         if len(header) != 30 or header[:4] != b"PK\x03\x04":
             raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype header")
         flags, compression = unpack("<HH", header[6:10])
-        if flags & 9 or compression != ZIP_STORED:
+        if flags != first.flag_bits or flags & 9 or compression != ZIP_STORED:
             raise EPUBError(
                 "INVALID_MIMETYPE", "Invalid local mimetype flags or compression"
             )

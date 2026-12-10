@@ -83,7 +83,11 @@ def slot_digest(value: str) -> str:
 
 
 def read_document(package: Package, resource: str, parser: Any = None) -> Any:
-    return parse_document(read_xml(package.archive, resource), parser)
+    try:
+        return parse_document(read_xml(package.archive, resource), parser)
+    except EPUBError as exc:
+        exc.details = {"resource": resource, **(exc.details or {})}
+        raise
 
 
 def parse_document(data: bytes, parser: Any = None) -> Any:

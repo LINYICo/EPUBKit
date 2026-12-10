@@ -66,7 +66,10 @@ def parse_xml(
     try:
         tree = etree.parse(BytesIO(data), parser)
     except etree.XMLSyntaxError as exc:
-        raise EPUBError("INVALID_XML", str(exc)) from exc
+        line, column = exc.position
+        raise EPUBError(
+            "INVALID_XML", str(exc), {"line": line, "column": column}
+        ) from exc
     if tree.docinfo.doctype:
         info = tree.docinfo
         allowed = {
@@ -84,12 +87,15 @@ def parse_xml(
                 "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd",
             ),
         }
+        system_url = info.system_url
+        if system_url is not None and system_url.startswith("https://www.w3.org/"):
+            system_url = "http://" + system_url.removeprefix("https://")
         if (
             not (
                 (
                     xhtml
                     and info.root_name == "html"
-                    and (info.public_id, info.system_url) in allowed
+                    and (info.public_id, system_url) in allowed
                 )
                 or (
                     ncx
@@ -104,8 +110,26 @@ def parse_xml(
             or (info.internalDTD is not None and info.internalDTD.entities())
             or next(tree.iter(etree.Entity), None) is not None
         ):
-            raise EPUBError("UNSUPPORTED_XML", "Unsupported DTD or unresolved entity")
+            raise EPUBError(
+                "UNSUPPORTED_XML",
+                "Unsupported DTD or unresolved entity",
+                {
+                    "root_name": info.root_name,
+                    "public_id": (info.public_id or "")[:512],
+                    "system_id": (info.system_url or "")[:512],
+                },
+            )
     return tree
+
+
+def read_resource_xml(
+    archive: ZipFile | ArchiveView, resource: str, *, ncx: bool = False
+) -> Any:
+    try:
+        return parse_xml(read_xml(archive, resource), ncx=ncx)
+    except EPUBError as exc:
+        exc.details = {"resource": resource, **(exc.details or {})}
+        raise
 
 
 def xml_bytes(root: Any) -> bytes:
@@ -129,7 +153,7 @@ def detach_node(node: Any) -> None:
 
 class Package:
     def __init__(self, archive: ZipFile | ArchiveView):
-        container = parse_xml(read_xml(archive, "META-INF/container.xml"))
+        container = read_resource_xml(archive, "META-INF/container.xml")
         roots = container.findall(f"{OCF}rootfiles/{OCF}rootfile")
         if len(roots) != 1:
             raise EPUBError("UNSUPPORTED_ROOTFILES", "Exactly one rootfile is required")
@@ -138,7 +162,7 @@ class Package:
             raise EPUBError("INVALID_PACKAGE", "Missing rootfile path")
         check_name(path)
         self.path = path
-        self.tree = parse_xml(read_xml(archive, path))
+        self.tree = read_resource_xml(archive, path)
         root = self.tree.getroot()
         if root.tag != OPF + "package":
             raise EPUBError("INVALID_PACKAGE", "Invalid OPF package element")
