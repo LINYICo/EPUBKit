@@ -55,9 +55,7 @@ def query_package(package: Package, request: QueryRequest) -> QueryResult:
         resources = package.resources()
         if request.resource is not None:
             resources = [
-                item
-                for item in resources
-                if item.resource == request.resource
+                item for item in resources if item.resource == request.resource
             ]
         end = request.offset + request.limit
         page = resources[request.offset : end]
@@ -177,9 +175,7 @@ def tool_specs(schema: bool) -> dict[str, object]:
 
     result: dict[str, object] = {
         "operations": [
-            tag
-            for model in get_args(Operation)
-            for tag in operation_tags(model)
+            tag for model in get_args(Operation) for tag in operation_tags(model)
         ],
         "implemented_fields": list(get_args(MetadataField)),
         "publication_operations": [
