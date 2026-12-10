@@ -4,7 +4,7 @@ Status: preregistered candidate experiment; no trials executed. Public operation
 
 ## Conditions
 
-Pin the same clean runtime commit, model, reasoning configuration, EPUBCheck version, guidance, fixtures and task prompts. The control arm can discover and invoke all current query operations. In the candidate arm, restrict discovery and invocation of one specialized query at a time through the isolated runner, not by deleting code or changing publication guards. Denied calls are recorded and the Agent can compose permitted native facts. Keep other tools and safety checks identical. Do not hide access through batch queries, staged queries or direct library calls in the candidate arm; the runner must enforce the same restriction across entry points, including prohibiting source checkout and direct ZIP/SQLite bypasses. If it cannot, mark the experiment blocked.
+Pin the same clean runtime commit, model, reasoning configuration, EPUBCheck version, guidance, fixtures and task prompts. The control arm can discover and invoke all current query operations. In the candidate arm, restrict discovery and invocation of one specialized query at a time through the isolated runner, not by deleting code or changing publication guards. Denied calls are recorded and the Agent can compose permitted native facts. Keep other tools and safety checks identical. Do not permit bypasses through batch queries, staged queries or direct library calls in the candidate arm; the runner must enforce the same restriction across entry points, including prohibiting source checkout and direct ZIP/SQLite bypasses. If it cannot, mark the experiment blocked.
 
 | Candidate | Allowed factual alternative | Task |
 | --- | --- | --- |

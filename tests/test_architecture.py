@@ -408,3 +408,21 @@ def test_compact_retains_populated_default_list() -> None:
     )
     assert result.compact_dump()["resources"] == result.model_dump()["resources"]
     assert result.compact_dump()["next_offset"] is None
+
+
+def test_transaction_flush_releases_parsed_documents() -> None:
+    data = (
+        b'<html xmlns="http://www.w3.org/1999/xhtml">'
+        b"<head><title>Test</title></head><body><p>Text</p></body></html>"
+    )
+    resource, unchanged = "chapter.xhtml", "unchanged.xhtml"
+    edits = document.DocumentEdits({resource, unchanged}, lambda _: data)
+    tree = edits.document(resource)
+    edits.document(unchanged)
+    tree.getroot().find(".//{http://www.w3.org/1999/xhtml}p").text = "Changed"
+    edits.dirty.add(resource)
+    overlay: dict[str, bytes] = {}
+    edits.flush(overlay, release=True)
+    assert set(overlay) == {resource}
+    assert b"Changed" in overlay[resource]
+    assert not edits.trees and not edits.dirty

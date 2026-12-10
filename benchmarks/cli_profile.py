@@ -49,7 +49,9 @@ def prepare(
 
     root.mkdir(parents=True, exist_ok=False)
     text = root / "chapter.txt"
-    text.write_text("Synthetic chapter 猫 repeated text.\n" * paragraphs, encoding="utf-8")
+    text.write_text(
+        "Synthetic chapter 猫 repeated text.\n" * paragraphs, encoding="utf-8"
+    )
     book = root / "book.epub"
     draft = root / "book.epubkit"
     chapters = [
