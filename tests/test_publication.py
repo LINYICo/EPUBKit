@@ -1,7 +1,6 @@
 import json
 from io import BytesIO
 from pathlib import Path
-from shutil import which
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
@@ -103,7 +102,7 @@ def test_create(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert_creation(plan(tmp_path))
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_create_with_epubcheck(tmp_path: Path) -> None:
     assert_creation(plan(tmp_path))
 
@@ -249,7 +248,7 @@ def test_illustrated_creation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert_illustrated(illustrated_plan(tmp_path))
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_illustrated_with_epubcheck(tmp_path: Path) -> None:
     assert_illustrated(illustrated_plan(tmp_path))
 
@@ -345,7 +344,7 @@ def test_stylesheet_import(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert_styled(styled_plan(tmp_path))
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_stylesheet_import_with_epubcheck(tmp_path: Path) -> None:
     assert_styled(styled_plan(tmp_path))
 
@@ -407,7 +406,7 @@ def test_fixed_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     exercise_fixed_json(tmp_path)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_fixed_json_with_epubcheck(tmp_path: Path) -> None:
     exercise_fixed_json(tmp_path)
 

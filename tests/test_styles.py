@@ -1,5 +1,4 @@
 from pathlib import Path
-from shutil import which
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
@@ -190,7 +189,7 @@ def test_batch_styles(
     assert_edit(book, tmp_path / "output.epub")
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_styles_with_epubcheck(book: Path, tmp_path: Path) -> None:
     accepted, report = validate(book)
     assert accepted, report
@@ -312,7 +311,7 @@ def test_style_inventory(book: Path, tmp_path: Path) -> None:
     assert second.style_inventory[0] == result.style_inventory[1]
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_inline_crud(book: Path, tmp_path: Path) -> None:
     source = inventory_book(book, tmp_path)
     original = path_digest(source)
@@ -990,7 +989,7 @@ def test_cascade_variable_layer_precedence(book: Path, tmp_path: Path) -> None:
     assert result.cascade.winner.variable_dependencies == ["--ink"]
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_embedded_rule_crud(book: Path, tmp_path: Path) -> None:
     source = inventory_book(book, tmp_path)
     original = path_digest(source)
@@ -1268,7 +1267,7 @@ def style_copy_plan(
 
 
 @pytest.mark.parametrize("embedded", [False, True])
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_copy_style_between(book: Path, tmp_path: Path, embedded: bool) -> None:
     source = style_copy_fixture(book, tmp_path)
     original = path_digest(source)

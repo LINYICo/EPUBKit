@@ -30,6 +30,8 @@
 
 ### Changed
 
+- Remove duplicate Linux test runs, label EPUBCheck integration tests, require the validator in CI, improve property and rejection assertions, and remove obsolete fixture branches. Temporarily make real-book benchmarking manual-only.
+
 - Reuse in-memory draft snapshots for structural edits and reference queries, retaining disk fallback at the staged-memory limit. Add a paired draft structure benchmark and no-materialization regression checks.
 
 - Derive operation tags from Pydantic contracts for CLI dispatch and discovery; share query validation below the application engine, flatten query dispatch, and reuse transaction document-editor initialization. Add regression tests for dependency boundaries and operation discovery.

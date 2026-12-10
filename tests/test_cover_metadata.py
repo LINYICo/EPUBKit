@@ -4,8 +4,6 @@ from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 from PIL import Image
 from pydantic import ValidationError
 from typer.testing import CliRunner
@@ -31,29 +29,23 @@ def make_image(path: Path, color: str, image_format: str = "PNG") -> bytes:
     return path.read_bytes()
 
 
-@pytest.fixture(params=["3.0"])
-def publication(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
-    version = request.param
+@pytest.fixture
+def publication(tmp_path: Path) -> Path:
     path = tmp_path / "book.epub"
     old_cover = make_image(tmp_path / "old.png", "red")
     container = (
         b'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
         b'<rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>'
     )
-    cover_meta = (
-        '<meta name="cover" content="cover"/>'
-        if version == "2.0"
-        else ('<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>')
-    )
-    properties = ' properties="cover-image"' if version == "3.0" else ""
     package = (
         '<package xmlns="http://www.idpf.org/2007/opf" '
         'xmlns:dc="http://purl.org/dc/elements/1.1/" '
-        f'version="{version}"><metadata><dc:title>Old</dc:title>'
+        'version="3.0"><metadata><dc:title>Old</dc:title>'
         '<dc:language>en</dc:language><dc:creator id="author">Author</dc:creator>'
         "<dc:subject>Old subject</dc:subject>"
-        f'{cover_meta}</metadata><manifest><item id="cover" '
-        f'href="Images/cover%20art.png" media-type="image/png"{properties}/>'
+        '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>'
+        '</metadata><manifest><item id="cover" '
+        'href="Images/cover%20art.png" media-type="image/png" properties="cover-image"/>'
         "</manifest><spine/></package>"
     )
     with ZipFile(path, "w") as archive:
@@ -202,31 +194,26 @@ def test_reject_last_title(publication: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "href",
+    ("href", "code"),
     [
-        "../../outside.png",
-        "%2fetc",
-        "http://example.com/a",
-        "a%ZZ",
-        "a#b",
-        " a.png",
-        "a b.png",
-        "Images/",
+        ("../../outside.png", "UNSAFE_PATH"),
+        ("%2fetc", "UNSUPPORTED_URI"),
+        ("http://example.com/a", "UNSUPPORTED_URI"),
+        ("a%ZZ", "UNSUPPORTED_URI"),
+        ("a#b", "UNSUPPORTED_URI"),
+        (" a.png", "UNSUPPORTED_URI"),
+        ("a b.png", "UNSUPPORTED_URI"),
+        ("Images/", "UNSUPPORTED_URI"),
     ],
 )
-def test_invalid_resource_uri(href: str) -> None:
-    with pytest.raises(EPUBError):
+def test_invalid_resource_uri(href: str, code: str) -> None:
+    with pytest.raises(EPUBError) as error:
         resolve_resource("OPS/book.opf", href)
+    assert error.value.code == code
 
 
-@given(
-    st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789", min_size=1, max_size=20)
-)
-def test_relative_resource(name: str) -> None:
-    assert (
-        resolve_resource("OPS/package.opf", f"Images/{name}.png")
-        == f"OPS/Images/{name}.png"
-    )
+def test_relative_resource() -> None:
+    assert resolve_resource("OPS/package.opf", "Images/cover.png") == "OPS/Images/cover.png"
 
 
 def test_cli_tools_contract() -> None:

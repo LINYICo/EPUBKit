@@ -2,7 +2,6 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
-from shutil import which
 from zipfile import ZipFile
 
 import pytest
@@ -179,7 +178,7 @@ def test_draft_roundtrip(
     assert_publication(tmp_path, fixed)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_draft_roundtrip_with_epubcheck(tmp_path: Path) -> None:
     assert_publication(tmp_path)
 

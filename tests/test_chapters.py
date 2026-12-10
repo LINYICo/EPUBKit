@@ -1,5 +1,4 @@
 from pathlib import Path
-from shutil import which
 from zipfile import ZipFile
 
 import pytest
@@ -177,7 +176,7 @@ def test_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert_roundtrip(tmp_path)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_roundtrip_with_epubcheck(tmp_path: Path) -> None:
     assert_roundtrip(tmp_path)
 
@@ -341,7 +340,7 @@ def test_split_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert_split_merge(tmp_path)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_split_merge_with_epubcheck(tmp_path: Path) -> None:
     assert_split_merge(tmp_path)
 
@@ -494,7 +493,7 @@ def test_unused_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert_unused_removal(tmp_path)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_unused_removal_with_epubcheck(tmp_path: Path) -> None:
     assert_unused_removal(tmp_path)
 
@@ -561,7 +560,7 @@ def test_merge_scans_source_once(
 
 
 @pytest.mark.parametrize("destination", [THIRD, "EPUB/parts/deep/third.xhtml"])
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
     book = publication(tmp_path)
     source = tmp_path / "linked.epub"
@@ -762,7 +761,7 @@ def node_move_request(source: Path, output: Path, destination: str) -> EditReque
 
 
 @pytest.mark.parametrize("cross_directory", [False, True])
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_node_move_between(tmp_path: Path, cross_directory: bool) -> None:
     source = node_move_fixture(tmp_path)
     destination = SECOND

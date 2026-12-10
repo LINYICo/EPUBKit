@@ -3,7 +3,6 @@ import os
 import stat
 from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
-from shutil import which
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
@@ -185,7 +184,7 @@ def create_plan(tmp_path: Path) -> CreateRequest:
     )
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_create_preview_with_epubcheck(tmp_path: Path) -> None:
     plan = create_plan(tmp_path)
     result = create(plan, prepare=True)

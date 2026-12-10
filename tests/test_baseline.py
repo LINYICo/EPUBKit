@@ -1,5 +1,4 @@
 from pathlib import Path
-from shutil import which
 from zipfile import ZipFile
 
 import pytest
@@ -21,7 +20,7 @@ def report(
     path: str = "EPUB/chapter.xhtml",
     message: str = "Existing problem",
     severity: str = "ERROR",
-    version: str = "5.4.0",
+    version: str = "5.3.0",
     count: int = 1,
 ) -> dict[str, object]:
     return {
@@ -62,7 +61,7 @@ def test_same_error(books: tuple[Path, Path]) -> None:
         report(message="New problem"),
         report(severity="FATAL"),
         report(severity="UNKNOWN"),
-        report(version="different"),
+        report(version="5.4.0"),
         report(count=2),
         report(path="/unknown/path"),
     ],
@@ -70,8 +69,9 @@ def test_same_error(books: tuple[Path, Path]) -> None:
 def test_unsafe_baseline(
     books: tuple[Path, Path], candidate_report: dict[str, object]
 ) -> None:
-    with pytest.raises(EPUBError):
+    with pytest.raises(EPUBError) as error:
         compare_existing_errors(*books, report(), candidate_report)
+    assert error.value.code == "VALIDATION_FAILED"
 
 
 def test_changed_error_resource(books: tuple[Path, Path]) -> None:
@@ -82,7 +82,7 @@ def test_changed_error_resource(books: tuple[Path, Path]) -> None:
         compare_existing_errors(source, candidate, report(), report())
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_real_epubcheck_baseline(tmp_path: Path) -> None:
     text = tmp_path / "chapter.txt"
     text.write_text("Chapter text", encoding="utf-8")

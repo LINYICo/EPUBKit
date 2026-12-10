@@ -1,7 +1,6 @@
 from hashlib import sha1, sha256
 from io import BytesIO
 from pathlib import Path
-from shutil import which
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
@@ -181,7 +180,7 @@ def test_subset(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert_subset(book, tmp_path / "output.epub")
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_subset_with_epubcheck(book: Path, tmp_path: Path) -> None:
     accepted, report = validate(book)
     assert accepted, report
@@ -381,7 +380,7 @@ def test_embed(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert_embed(book, tmp_path)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_embed_with_epubcheck(book: Path, tmp_path: Path) -> None:
     accepted, report = validate(book)
     assert accepted, report
@@ -433,7 +432,7 @@ def obfuscated_book(
     return original, encoded, xml
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_idpf_obfuscation(book: Path, tmp_path: Path) -> None:
     source, output = tmp_path / "obfuscated.epub", tmp_path / "decoded.epub"
     original, encoded, xml = obfuscated_book(book, source)
@@ -497,7 +496,7 @@ def test_unknown_encryption_rejected(book: Path, tmp_path: Path) -> None:
     assert not output.exists()
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_convert_embedded_font(book: Path, tmp_path: Path) -> None:
     row = query_book(QueryRequest(source=str(book), kind="fonts", resource=FONT)).fonts[
         0
@@ -691,7 +690,7 @@ def test_font_references_partial(book: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("embedded", [False, True])
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_convert_and_migrate_font_sources(
     book: Path, tmp_path: Path, embedded: bool
 ) -> None:
@@ -914,7 +913,7 @@ def test_font_internal_style_metadata() -> None:
 
 
 @pytest.mark.parametrize("embedded", [False, True])
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_subset_range_synchronization(
     book: Path, tmp_path: Path, embedded: bool
 ) -> None:
@@ -1008,7 +1007,7 @@ def test_subset_range_synchronization_rejects(
     assert not output.exists() and path_digest(source) == original
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_mixed_text_font_optimization_pipeline(book: Path, tmp_path: Path) -> None:
     original = path_digest(book)
     subset_output = tmp_path / "subset-pipeline.epub"
@@ -1132,7 +1131,7 @@ def synthetic_cff(fs_type: int = 0) -> bytes:
 
 
 @pytest.mark.parametrize("flavor", [None, "woff2"])
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_cff_subset(book: Path, tmp_path: Path, flavor: str | None) -> None:
     suffix = flavor or "otf"
     resource = "OPS/fonts/cff." + suffix
@@ -1281,7 +1280,7 @@ def variable_book(book: Path, tmp_path: Path) -> Path:
     return source
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_variable_subset(book: Path, tmp_path: Path) -> None:
     source = variable_book(book, tmp_path)
     original = path_digest(source)

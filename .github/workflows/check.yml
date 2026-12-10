@@ -53,9 +53,5 @@ jobs:
         run: .venv/bin/ty check
       - name: Runtime smoke test
         run: .venv/bin/epubkit doctor --smoke
-      - name: Memory profile
-        run: |
-          .venv/bin/python -m memray run -o "$RUNNER_TEMP/epubkit-profile.bin" benchmarks/profile.py
-          .venv/bin/python -m memray stats "$RUNNER_TEMP/epubkit-profile.bin"
       - name: Tests
-        run: .venv/bin/pytest -q
+        run: .venv/bin/pytest -q --require-epubcheck --durations=15

@@ -1,6 +1,5 @@
 from base64 import b64decode
 from pathlib import Path
-from shutil import which
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
 import pytest
@@ -224,7 +223,7 @@ def test_crud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert_crud(tmp_path)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_crud_with_epubcheck(tmp_path: Path) -> None:
     assert_crud(tmp_path)
 
@@ -260,15 +259,15 @@ def test_serialized_xml_limit(
 
 
 @pytest.mark.parametrize(
-    "markup",
+    ("markup", "code"),
     [
-        f'<script xmlns="{NS}">1</script>',
-        f'<p xmlns="{NS}" id="a">Duplicate</p>',
-        f'<p xmlns="{NS}" onclick="alert(1)">Unsafe</p>',
+        (f'<script xmlns="{NS}">1</script>', "INVALID_NODE"),
+        (f'<p xmlns="{NS}" id="a">Duplicate</p>', "DUPLICATE_ID"),
+        (f'<p xmlns="{NS}" onclick="alert(1)">Unsafe</p>', "INVALID_NODE"),
     ],
 )
 def test_bad_fragment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, markup: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, markup: str, code: str
 ) -> None:
     monkeypatch.setattr(
         "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
@@ -276,7 +275,8 @@ def test_bad_fragment(
     book = publication(tmp_path)
     body = node(book, [2])
     output = tmp_path / "invalid.epub"
-    with pytest.raises(EPUBError):
+    original = path_digest(book)
+    with pytest.raises(EPUBError) as error:
         apply(
             book,
             output,
@@ -289,7 +289,8 @@ def test_bad_fragment(
                 markup=markup,
             ),
         )
-    assert not output.exists()
+    assert error.value.code == code
+    assert not output.exists() and path_digest(book) == original
 
 
 def test_stale_node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -582,7 +583,7 @@ def test_staged_relocation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert_staged_relocation(tmp_path)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_staged_relocation_with_epubcheck(tmp_path: Path) -> None:
     assert_staged_relocation(tmp_path)
 

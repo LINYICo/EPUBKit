@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [static, migration, regression, performance]
+        task: [static, regression, performance]
     env:
       UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.python
       UV_PYTHON_BIN_DIR: ${{ github.workspace }}/.python-bin
@@ -62,15 +62,11 @@ jobs:
           printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$RUNNER_TEMP/epubcheck-5.3.0/epubcheck.jar" > "$RUNNER_TEMP/epubcheck-bin/epubcheck"
           chmod +x "$RUNNER_TEMP/epubcheck-bin/epubcheck"
           echo "$RUNNER_TEMP/epubcheck-bin" >> "$GITHUB_PATH"
-      - name: Focused migration integration
-        if: matrix.task == 'migration'
-        run: .venv/bin/pytest -q tests/test_upgrade.py tests/test_navigation.py tests/test_resources.py tests/test_epubcheck.py tests/test_fonts.py tests/test_publication.py tests/test_chapters.py tests/test_styles.py
       - name: Independent Linux regression
         if: matrix.task == 'regression'
         run: |
           epubcheck --version
-          .venv/bin/pytest -q tests/test_upgrade.py tests/test_acceptance_properties.py tests/test_crud.py tests/test_epubcheck.py
-          .venv/bin/pytest -q
+          .venv/bin/pytest -q --require-epubcheck --durations=15
       - name: Same-runner baseline comparison
         if: matrix.task == 'performance'
         run: |

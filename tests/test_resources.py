@@ -1,7 +1,6 @@
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from shutil import which
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
@@ -151,7 +150,7 @@ def test_move(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert_move(book, tmp_path / "output.epub")
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_move_with_epubcheck(book: Path, tmp_path: Path) -> None:
     accepted, report = validate(book)
     assert accepted, report
@@ -264,7 +263,7 @@ def test_uri_dependent_selector_blocks_rename(
     assert not output.exists()
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_relocate_stylesheet(book: Path, tmp_path: Path) -> None:
     source = "OPS/Styles/main.css"
     destination = "OPS/deeper/css/main.css"
@@ -294,7 +293,7 @@ def test_relocate_stylesheet(book: Path, tmp_path: Path) -> None:
         assert b"../deeper/css/main.css" in archive.read("OPS/Text/chapter.xhtml")
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_anchor_rename(book: Path, tmp_path: Path) -> None:
     source, output = tmp_path / "anchor.epub", tmp_path / "new.epub"
     chapter = "OPS/Text/chapter.xhtml"
@@ -338,7 +337,7 @@ def test_anchor_rename(book: Path, tmp_path: Path) -> None:
         assert b'chapter.xhtml#new"' in archive.read("OPS/nav.xhtml")
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_transform_image(book: Path, tmp_path: Path) -> None:
     with ZipFile(book) as archive:
         original = archive.read(IMAGE)
@@ -372,7 +371,7 @@ def test_transform_image(book: Path, tmp_path: Path) -> None:
         execute(request)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_anchor_idrefs_and_local_selectors(book: Path, tmp_path: Path) -> None:
     source, output = tmp_path / "idrefs.epub", tmp_path / "updated.epub"
     chapter = "OPS/Text/chapter.xhtml"
@@ -503,7 +502,7 @@ def test_epub_type_selector(
     assert_move(book, tmp_path / "renamed.epub")
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_anchor_nested_local_selector(book: Path, tmp_path: Path) -> None:
     source, output = tmp_path / "nested.epub", tmp_path / "updated.epub"
     chapter = "OPS/Text/chapter.xhtml"
@@ -549,7 +548,7 @@ def test_anchor_nested_local_selector(book: Path, tmp_path: Path) -> None:
         assert b"@media screen { #new { color: red; } }" in archive.read(chapter)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_exclusive_external_css_anchor(book: Path, tmp_path: Path) -> None:
     source, output = tmp_path / "exclusive.epub", tmp_path / "updated.epub"
     chapter = "OPS/Text/chapter.xhtml"
@@ -597,7 +596,7 @@ def test_exclusive_external_css_anchor(book: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("imported", [False, True])
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_shared_css_without_conflicting_ids(
     book: Path, tmp_path: Path, imported: bool
 ) -> None:

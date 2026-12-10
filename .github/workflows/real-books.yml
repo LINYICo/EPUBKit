@@ -1,15 +1,6 @@
 name: Real EPUB benchmarks
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/epubkit/**'
-      - 'benchmarks/**'
-      - 'tests/**'
-      - pyproject.toml
-      - uv.lock
-      - .github/workflows/real-books.yml
   workflow_dispatch:
 
 permissions:

@@ -1,5 +1,4 @@
 from pathlib import Path
-from shutil import which
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
@@ -102,7 +101,7 @@ def test_upgrade(
     assert_upgrade(tmp_path, bad_mime)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_upgrade_with_real_epubcheck(tmp_path: Path) -> None:
     assert_upgrade(tmp_path, True)
 
@@ -242,7 +241,7 @@ def test_metadata_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     exercise_metadata(tmp_path)
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_metadata_edits_with_epubcheck(tmp_path: Path) -> None:
     exercise_metadata(tmp_path)
 
@@ -281,7 +280,7 @@ def test_metadata_stale_and_missing_refinement(
         (b' xml:lang="en"', "publication.xhtml_xml_lang"),
     ],
 )
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_legacy_language_normalization(tmp_path: Path, old: bytes, field: str) -> None:
     source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(source, xhtml=XHTML.replace(old, b""))
@@ -294,7 +293,7 @@ def test_legacy_language_normalization(tmp_path: Path, old: bytes, field: str) -
         assert b'xml:lang="en"' in data and b' lang="en"' in data
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_legacy_uri_identifier(tmp_path: Path) -> None:
     source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(
@@ -316,7 +315,7 @@ def test_legacy_uri_identifier(tmp_path: Path) -> None:
         assert b'opf:scheme="URI"' not in data
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_legacy_publication_date(tmp_path: Path) -> None:
     source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(
@@ -351,7 +350,7 @@ def test_unknown_legacy_date_event(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("event", ["creation", "conversion"])
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_legacy_creation_date(tmp_path: Path, event: str) -> None:
     source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(
@@ -379,7 +378,7 @@ def test_legacy_creation_date(tmp_path: Path, event: str) -> None:
 
 
 @pytest.mark.parametrize("auxiliary", [False, True])
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_dual_navigation_chapter_split_merge(tmp_path: Path, auxiliary: bool) -> None:
     source, modern = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(source)
@@ -489,7 +488,7 @@ def test_dual_navigation_chapter_split_merge(tmp_path: Path, auxiliary: bool) ->
     assert path_digest(source) == original
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_legacy_table_summary_and_typed_subject(tmp_path: Path) -> None:
     source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(
@@ -524,7 +523,7 @@ def test_legacy_table_summary_and_typed_subject(tmp_path: Path) -> None:
         assert b" summary=" not in chapter
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_text_range_with_real_epubcheck(tmp_path: Path) -> None:
     source, modern = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(
@@ -571,7 +570,7 @@ def test_text_range_with_real_epubcheck(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("valid", [True, False])
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_cross_block_text_range(tmp_path: Path, valid: bool) -> None:
     source, modern = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(

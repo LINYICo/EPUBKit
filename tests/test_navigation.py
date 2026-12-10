@@ -36,37 +36,18 @@ NAV = (
     '<nav epub:type="page-list"><ol><li><a href="a.xhtml#start">1</a></li></ol></nav>'
     "</body></html>"
 )
-NCX = (
-    '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>'
-    '<navPoint id="one" playOrder="1"><navLabel><text>First</text></navLabel>'
-    '<content src="a.xhtml#start"/>'
-    '<navPoint id="nested" playOrder="2"><navLabel><text>Nested</text></navLabel>'
-    '<content src="a.xhtml#sub"/></navPoint></navPoint>'
-    '<navPoint id="two" playOrder="3"><navLabel><text>Second</text></navLabel>'
-    '<content src="b.xhtml"/></navPoint></navMap></ncx>'
-)
 
 
-@pytest.fixture(params=["3.0"])
-def book(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
-    version = request.param
-    nav_item = (
-        '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
-        if version == "3.0"
-        else '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
-    )
-    modified = (
-        '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>'
-        if version == "3.0"
-        else ""
-    )
-    toc = ' toc="ncx"' if version == "2.0" else ""
+@pytest.fixture
+def book(tmp_path: Path) -> Path:
     package = (
-        f'<package xmlns="{OPF}" xmlns:dc="http://purl.org/dc/elements/1.1/" version="{version}">'
-        f"<metadata><dc:title>Book</dc:title><dc:language>en</dc:language>{modified}</metadata>"
-        f'<manifest>{nav_item}<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>'
+        f'<package xmlns="{OPF}" xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0">'
+        "<metadata><dc:title>Book</dc:title><dc:language>en</dc:language>"
+        '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>'
+        '<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+        '<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>'
         '<item id="b" href="b.xhtml" media-type="application/xhtml+xml"/></manifest>'
-        f'<spine{toc}><itemref idref="a" id="ref-a"/><!--keep-->'
+        '<spine><itemref idref="a" id="ref-a"/><!--keep-->'
         '<itemref idref="b" linear="no"/></spine></package>'
     )
     path = tmp_path / "book.epub"
@@ -76,10 +57,7 @@ def book(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
         archive.writestr("OPS/book.opf", package)
         archive.writestr("OPS/a.xhtml", CHAPTER)
         archive.writestr("OPS/b.xhtml", CHAPTER)
-        if version == "3.0":
-            archive.writestr("OPS/nav.xhtml", NAV)
-        else:
-            archive.writestr("OPS/toc.ncx", NCX)
+        archive.writestr("OPS/nav.xhtml", NAV)
     return path
 
 
@@ -225,8 +203,7 @@ def test_shared_nav_and_content_tree(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entries = query_book(QueryRequest(source=str(book), kind="navigation")).navigation
-    if entries[0].format != "nav":
-        return
+    assert entries[0].format == "nav"
     output = tmp_path / "output.epub"
     match = query_book(
         QueryRequest(source=str(book), resource=entries[0].resource, text="Landmark")

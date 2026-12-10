@@ -15,7 +15,7 @@ from epubkit.book.package import Package, etree, parse_xml, xml_parser
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import EPUBError, StyleReplace
 from epubkit.tools.content.document import element_path, locate_element
-from epubkit.tools.css.styles import Stylesheet
+from epubkit.tools.css.styles import Stylesheet, StylesheetData
 
 segment = st.text("abcXYZ019-_.~ %é中猫", min_size=1, max_size=12).filter(
     lambda s: s not in {".", ".."}
@@ -166,7 +166,9 @@ def test_property_css_positional_update(
         ]
         assert [x.selector for x in new_rows] == [x.selector for x in old_rows]
         stable = sheet.serialize()
-        assert sheet.serialize() == stable
+        reparsed = StylesheetData(resource, stable)
+        assert list(reparsed.rows()) == new_rows
+        assert reparsed.serialize() == stable
 
 
 def test_reused_parser_preserves_security_settings() -> None:

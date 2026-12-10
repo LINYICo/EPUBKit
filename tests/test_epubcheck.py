@@ -1,5 +1,4 @@
 from pathlib import Path
-from shutil import which
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
@@ -30,7 +29,7 @@ def execute_checked(request: EditRequest) -> EditResult:
         pytest.fail(f"{exc}: {exc.details}")
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
     source = tmp_path / "source.epub"
     output = tmp_path / "output.epub"
@@ -132,7 +131,7 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
         assert archive.read("cover.png") == replacement_cover.read_bytes()
 
 
-@pytest.mark.skipif(which("epubcheck") is None, reason="EPUBCheck unavailable")
+@pytest.mark.epubcheck
 def test_epub2_cover_with_real_validator(tmp_path: Path) -> None:
     source = tmp_path / "source.epub"
     output = tmp_path / "output.epub"
