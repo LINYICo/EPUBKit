@@ -768,7 +768,8 @@ def test_reference_count_only(book: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "href", ["https://example.org/page#fragment", "mailto:editor@example.org", "tel:123"]
+    "href",
+    ["https://example.org/page#fragment", "mailto:editor@example.org", "tel:123"],
 )
 def test_resource_rename_preserves_static_hyperlink(
     book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, href: str
@@ -816,9 +817,7 @@ def test_reference_batch_reuses_scan(
         QueryOptions(kind="references", resource=IMAGE, count_only=True),
     ]
     expected = [
-        query_book(
-            QueryRequest(source=str(book), **options.model_dump())
-        ).model_dump()
+        query_book(QueryRequest(source=str(book), **options.model_dump())).model_dump()
         for options in queries
     ]
     calls = []

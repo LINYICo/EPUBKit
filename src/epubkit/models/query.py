@@ -336,7 +336,9 @@ class QueryResult(Contract):
     coverage_complete: bool | None = None
 
     def compact_dump(self) -> dict[str, object]:
-        return self.model_dump(include=self.model_fields_set | {"issues", "next_offset"})
+        return self.model_dump(
+            include=self.model_fields_set | {"issues", "next_offset"}
+        )
 
 
 def validate_query(request: QueryRequest) -> None:

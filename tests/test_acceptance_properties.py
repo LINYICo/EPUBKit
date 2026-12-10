@@ -19,8 +19,13 @@ from epubkit.book.archive import (
 )
 from epubkit.book.package import Package, etree, parse_xml, xml_parser
 from epubkit.book.paths import relative_href, resolve_resource
-from epubkit.models import EPUBError, StyleReplace
-from epubkit.tools.content.document import element_path, locate_element
+from epubkit.models import EPUBError, StyleReplace, TextLocation, TextReplace
+from epubkit.tools.content.document import (
+    DocumentEdits,
+    element_path,
+    locate_element,
+    slot_digest,
+)
 from epubkit.tools.css.styles import Stylesheet, StylesheetData
 
 segment = st.text("abcXYZ019-_.~ %é中猫", min_size=1, max_size=12).filter(
@@ -192,3 +197,45 @@ def test_reused_parser_preserves_security_settings() -> None:
             parser=parser,
         )
     assert parse_xml(b"<root>Again</root>", parser=parser).getroot().text == "Again"
+
+
+@bounded
+@given(st.lists(st.text("abc猫é", min_size=1, max_size=12), min_size=1, max_size=10))
+def test_property_staged_text_digest_matches_literal(values: list[str]) -> None:
+    resource = "chapter.xhtml"
+    raw = (
+        b'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Book</title>'
+        b"</head><body><p>seed</p></body></html>"
+    )
+    location = TextLocation(resource=resource, path=[2, 1], slot="text")
+    literal = DocumentEdits({resource}, lambda _: raw)
+    staged = DocumentEdits({resource}, lambda _: raw)
+    digests: dict[int, tuple[TextLocation, str]] = {}
+    current = "seed"
+    for index, value in enumerate(values):
+        operation = TextReplace(
+            operation="content.replace_text",
+            target=location,
+            slot_sha256=slot_digest(current),
+            offset=0,
+            expected=current,
+            value=value,
+        )
+        binding = (
+            operation
+            if index == 0
+            else TextReplace.model_validate(
+                {
+                    **operation.model_dump(),
+                    "slot_sha256": {"operation_index": index - 1},
+                }
+            )
+        )
+        assert literal.replace(operation) == staged.replace(binding, digests, index)
+        current = value
+    expected: dict[str, bytes] = {}
+    actual: dict[str, bytes] = {}
+    literal.flush(expected)
+    staged.flush(actual)
+    assert actual == expected
+    assert digests[len(values) - 1] == (location, slot_digest(values[-1]))

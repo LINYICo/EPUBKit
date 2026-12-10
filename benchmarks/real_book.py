@@ -58,9 +58,7 @@ def agent_queries(book: Path, digest: str) -> dict[str, object]:
     start = perf_counter()
     separate = [
         query_book(
-            QueryRequest(
-                source=str(book), repairable=True, **options.model_dump()
-            )
+            QueryRequest(source=str(book), repairable=True, **options.model_dump())
         ).model_dump()
         for options in queries
     ]

@@ -570,8 +570,9 @@ class DocumentEdits:
         node = locate(self.document(resource), operation.target)
         value = getattr(node, operation.target.slot) or ""
         end = operation.offset + len(operation.expected)
+        actual_digest = slot_digest(value)
         if (
-            slot_digest(value) != expected_digest
+            actual_digest != expected_digest
             or value[operation.offset : end] != operation.expected
         ):
             raise EPUBError(
@@ -579,16 +580,18 @@ class DocumentEdits:
                 "Text slot digest or expected text differs",
                 {
                     "actual": {
-                        "slot_sha256": slot_digest(value),
+                        "slot_sha256": actual_digest,
                         "expected": value[operation.offset : end],
                     }
                 },
             )
+        if operation.value == operation.expected:
+            if staged is not None:
+                staged[index] = (operation.target, actual_digest)
+            return None
         updated = value[: operation.offset] + operation.value + value[end:]
         if staged is not None:
             staged[index] = (operation.target, slot_digest(updated))
-        if operation.value == operation.expected:
-            return None
         setattr(node, operation.target.slot, updated)
         self.dirty.add(resource)
         return Change(

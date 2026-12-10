@@ -53,10 +53,17 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
         book = book_for(connection)
         require_revision(book, request.expected_revision)
         tags = []
-        text_digests: dict[int, tuple[TextLocation, str]] = {}
+        text_digests: dict[int, tuple[TextLocation, str]] | None = (
+            {}
+            if any(
+                isinstance(item, TextReplace) and not isinstance(item.slot_sha256, str)
+                for item in request.operations
+            )
+            else None
+        )
         for index, operation in enumerate(request.operations):
             try:
-                if not isinstance(operation, TextReplace):
+                if text_digests is not None and not isinstance(operation, TextReplace):
                     text_digests.clear()
                 if isinstance(operation, DraftChapterPut):
                     put_chapter(connection, book, operation)

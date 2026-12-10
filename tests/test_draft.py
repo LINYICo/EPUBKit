@@ -307,6 +307,16 @@ def test_native_draft_edits(tmp_path: Path) -> None:
             expected=match.expected,
             value="Edited",
         ),
+        TextReplace.model_validate(
+            {
+                "operation": "content.replace_text",
+                "target": match.target.model_dump(),
+                "slot_sha256": {"operation_index": 0},
+                "offset": match.offset,
+                "expected": "Edited",
+                "value": "Edited Again",
+            }
+        ),
         RuleEdit(
             operation="style.rule_replace",
             resource="EPUB/styles/style.css",
@@ -323,7 +333,7 @@ def test_native_draft_edits(tmp_path: Path) -> None:
             operations=operations,
         )
     )
-    assert "Edited" in str(
+    assert "Edited Again" in str(
         query_draft(
             DraftQuery(
                 operation="draft.query",

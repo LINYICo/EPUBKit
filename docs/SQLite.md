@@ -14,7 +14,7 @@ Standard-library `sqlite3`; schema version 1, application ID `0x45504B54`, STRIC
 | resources | Path, media type, native bytes, SHA-256 |
 | revisions | Revision and operation summary |
 
-XHTML is the only content representation; CSS and assets retain native bytes. Each successful edit batch advances one revision and persists atomically. Revision summaries record operations; full historical content is retained in explicit backup checkpoints, not automatically in the workspace.
+XHTML is the only content representation; CSS and assets retain native bytes. Each successful edit batch advances one revision and persists atomically. Revision summaries record operations; full historical content is retained in explicit backup checkpoints, not automatically in the workspace. Consecutive text edits may bind a previous same-slot digest by operation index within a draft edit; other operations invalidate the binding.
 
 | Limit | Value |
 | --- | ---: |

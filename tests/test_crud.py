@@ -6,6 +6,7 @@ import pytest
 from PIL import Image
 
 from epubkit.book.archive import check_archive, path_digest
+from epubkit.book.package import Package, xml_bytes
 from epubkit.engine import query_book
 from epubkit.models import (
     AssetEdit,
@@ -25,6 +26,7 @@ from epubkit.models import (
     QueryRequest,
     ResourceRename,
     RuleEdit,
+    TextReplace,
 )
 from epubkit.publication.build import create
 from epubkit.transaction import execute
@@ -854,3 +856,85 @@ def test_head_and_navigation_link(
     with ZipFile(book) as archive:
         assert b"<style" not in archive.read(CHAPTER)
         assert b"chapter-0001.xhtml#a" in archive.read(nav.resource)
+
+
+def test_combined_edit_matches_sequential(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    book = publication(tmp_path)
+    original = path_digest(book)
+    match = query_book(
+        QueryRequest(source=str(book), resource=CHAPTER, text="One")
+    ).matches[0]
+    text = TextReplace(
+        operation="content.replace_text",
+        target=match.target,
+        slot_sha256=match.slot_sha256,
+        offset=match.offset,
+        expected=match.expected,
+        value="Changed",
+    )
+    edited = apply(book, tmp_path / "text.epub", text)
+    target = node(edited, [2, 1, 1])
+    markup = NodeEdit(
+        operation="content.node_replace",
+        resource=CHAPTER,
+        path=target.path,
+        expected_sha256=target.sha256,
+        markup=f'<p xmlns="{NS}" id="a"><em>Changed</em></p>',
+    )
+    edited = apply(edited, tmp_path / "node.epub", markup)
+    style = RuleEdit(
+        operation="style.rule_replace",
+        resource=CSS,
+        expected_sha256=snapshot(edited),
+        index=0,
+        css="p { color: blue; }",
+    )
+    edited = apply(edited, tmp_path / "style.epub", style)
+    resource = query_book(
+        QueryRequest(
+            source=str(edited), kind="resources", resource=CSS, include_digest=True
+        )
+    ).resources[0]
+    references = query_book(
+        QueryRequest(
+            source=str(edited), kind="references", resource=CSS, count_only=True
+        )
+    )
+    assert resource.sha256 is not None
+    assert references.coverage_complete and references.total is not None
+    rename = ResourceRename(
+        operation="resource.rename",
+        resource=CSS,
+        expected_sha256=resource.sha256,
+        destination="EPUB/styles/renamed.css",
+        expected_references=references.total,
+    )
+    sequential = apply(edited, tmp_path / "sequential.epub", rename)
+    combined = tmp_path / "combined.epub"
+    result = execute(
+        EditRequest(
+            source=str(book),
+            output=str(combined),
+            source_sha256=original,
+            operations=[text, markup, style, rename],
+        )
+    )
+    assert result.validated and path_digest(book) == original
+    with ZipFile(sequential) as left, ZipFile(combined) as right:
+        left_package, right_package = Package(left), Package(right)
+        assert left_package.path == right_package.path
+        assert set(left.namelist()) == set(right.namelist())
+        for name in left.namelist():
+            if name != left_package.path:
+                assert left.read(name) == right.read(name)
+        for package in (left_package, right_package):
+            for item in package.tree.xpath(
+                "//*[local-name()='meta' and @property='dcterms:modified']"
+            ):
+                item.text = "2026-01-01T00:00:00Z"
+        assert xml_bytes(left_package.tree) == xml_bytes(right_package.tree)

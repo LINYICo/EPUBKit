@@ -55,7 +55,7 @@ flowchart TD
     K -->|Accepted or authorized baseline exception| L[Atomic publication]
 ```
 
-Existing-book edits use an archive overlay with explicit additions, renames and deletions. Resource-level operations see earlier staged changes; dirty XML/CSS is flushed before dependent operations. Final publication writes the candidate once; unchanged EPUB 3 edits return without publication. Document export is a separate non-EPUB output path. EPUB 2 migration runs after source-located edits.
+Existing-book edits use an archive overlay with explicit additions, renames and deletions. Resource-level operations see earlier staged changes; dirty XML/CSS is flushed before dependent operations. Consecutive text edits can bind the digest of an earlier edit of the same slot. Read-only query batches reuse bounded document caches and group reference pages by target; caches do not cross transactions. Final publication writes the candidate once; unchanged EPUB 3 edits return without publication. Document export is a separate non-EPUB output path. EPUB 2 migration runs after source-located edits.
 
 Draft edits persist XHTML, CSS and asset bytes in a revision-bound SQLite transaction. Reference queries and structural edits reuse publication resources in a bounded in-memory archive. Large structural snapshots retain a temporary ZIP fallback. Publication uses the same builder and validation boundary. See [SQLite](SQLite.md).
 
