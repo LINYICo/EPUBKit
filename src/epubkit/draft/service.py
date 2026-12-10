@@ -1,5 +1,7 @@
 import json
 
+from typing import get_args
+
 from pydantic import TypeAdapter
 
 from epubkit.draft.contracts import (
@@ -12,6 +14,7 @@ from epubkit.draft.contracts import (
     DraftCreate,
     DraftEdit,
     DraftMetadataSet,
+    DraftOperation,
     DraftPublish,
     DraftQuery,
     DraftRecover,
@@ -45,7 +48,7 @@ from epubkit.models import (
     TextLocation,
     TextReplace,
 )
-from epubkit.models.base import operation_error, operation_tags
+from epubkit.models.base import operation_error, operation_schema, operation_tags
 
 
 def edit_draft(request: DraftEdit) -> dict[str, object]:
@@ -309,12 +312,32 @@ def draft_specs(schema: bool, operation: str | None = None) -> dict[str, object]
                 selected: dict[str, object] = {"draft_operations": [operation]}
                 if schema:
                     selected["operation_schemas"] = {
-                        model.__name__: model.model_json_schema()
+                        model.__name__: operation_schema(model, operation)
+                    }
+                return selected
+        for model in get_args(get_args(DraftOperation)[0]):
+            if operation in operation_tags(model):
+                selected = {"draft_edit_operations": [operation]}
+                if schema:
+                    selected["operation_schemas"] = {
+                        model.__name__: operation_schema(model, operation)
+                    }
+                    selected["draft_edit_request_fields"] = {
+                        name: field
+                        for name, field in DraftEdit.model_json_schema()[
+                            "properties"
+                        ].items()
+                        if name != "operations"
                     }
                 return selected
         raise EPUBError("INVALID_QUERY", "Unknown draft operation")
     result: dict[str, object] = {
-        "draft_operations": [tag for model in models for tag in operation_tags(model)]
+        "draft_operations": [tag for model in models for tag in operation_tags(model)],
+        "draft_edit_operations": [
+            tag
+            for model in get_args(get_args(DraftOperation)[0])
+            for tag in operation_tags(model)
+        ],
     }
     if schema:
         result["draft_request_schema"] = TypeAdapter(DraftRequest).json_schema()

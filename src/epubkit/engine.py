@@ -25,7 +25,7 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
 )
-from epubkit.models.base import operation_tags
+from epubkit.models.base import operation_schema, operation_tags
 from epubkit.models.query import BatchQuery, QueryOptions, validate_query
 
 if TYPE_CHECKING:
@@ -328,7 +328,8 @@ def tool_specs(
             }
             if schema:
                 selected["operation_schemas"] = {
-                    model.__name__: model.model_json_schema() for model in models
+                    model.__name__: operation_schema(model, operation)
+                    for model in models
                 }
                 selected["edit_request_fields"] = {
                     name: field
@@ -383,7 +384,8 @@ def tool_specs(
             **(
                 {
                     "operation_schemas": {
-                        model.__name__: model.model_json_schema() for model in group
+                        model.__name__: operation_schema(model, operation)
+                        for model in group
                     }
                 }
                 if schema

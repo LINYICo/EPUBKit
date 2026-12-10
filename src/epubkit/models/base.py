@@ -39,6 +39,17 @@ def operation_tags(model: type[Contract]) -> tuple[str, ...]:
     return get_args(model.model_fields["operation"].annotation)
 
 
+def operation_schema(
+    model: type[Contract], operation: str | None = None
+) -> dict[str, object]:
+    schema = model.model_json_schema()
+    if operation is not None:
+        field = schema["properties"]["operation"]
+        field.pop("enum", None)
+        field["const"] = operation
+    return schema
+
+
 def operation_error(
     exc: EPUBError, index: int, operation: Contract, *, draft: bool = False
 ) -> None:

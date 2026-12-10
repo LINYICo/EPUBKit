@@ -252,3 +252,34 @@ def test_agent_reference_links_exist() -> None:
                 continue
             target = link.split("#", 1)[0]
             assert (path.parent / target).is_file(), f"{path.name}: missing {link}"
+
+
+@pytest.mark.parametrize(
+    ("tag", "model"),
+    [
+        ("content.node_remove", "NodeEdit"),
+        ("style.rule_replace", "RuleEdit"),
+        ("transaction.abort", "PreviewAction"),
+        ("draft.restore", "DraftBackup"),
+        ("draft.chapter_put", "DraftChapterPut"),
+    ],
+)
+def test_exact_schema_exposes_only_requested_tag(tag: str, model: str) -> None:
+    specs = tool_specs(True, operation=tag)
+    schemas = specs["operation_schemas"]
+    assert isinstance(schemas, dict)
+    field = schemas[model]["properties"]["operation"]
+    assert field["const"] == tag
+    assert "enum" not in field
+    if tag == "draft.chapter_put":
+        assert specs["draft_edit_operations"] == [tag]
+        assert "draft_edit_request_fields" in specs
+
+
+def test_draft_discovery_lists_nested_operations() -> None:
+    specs = tool_specs(False)
+    assert specs["draft_edit_operations"] == [
+        tag
+        for model in get_args(get_args(contracts.DraftOperation)[0])
+        for tag in base.operation_tags(model)
+    ]

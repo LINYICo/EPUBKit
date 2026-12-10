@@ -1,6 +1,6 @@
 # Tool reference
 
-Run `epubkit tools` to discover categories and operations. Use `epubkit tools --schema --operation OPERATION` for an exact contract, `--category CATEGORY` for a family, or `--schema` alone for all contracts. The schemas are the authority for operation names, fields, types, defaults and constraints. Read the relevant guide for semantics.
+Run `epubkit tools` to discover categories and operations. Use `epubkit tools --schema --operation OPERATION` for an exact contract, `--category CATEGORY` for a family, or `--schema` alone for all contracts. The schemas are the authority for operation names, fields, types, defaults and constraints. `draft_edit_operations` lists the nested draft edit subset. For draft-specific nested tags, exact discovery returns `draft_edit_request_fields`; for shared native tags, use their native operation schema inside the `draft.edit` envelope. Read the relevant guide for semantics.
 
 ## Guides
 

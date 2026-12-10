@@ -6,6 +6,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Added
 
+- Exact single-tag schema discovery for shared operation contracts and draft-specific nested edits.
+
 - Provider-neutral Agent guidance ablation harness, preregistered task probes and transcript-based reporting protocol.
 
 - Schema field semantics, read-only stale-target recovery hints and executable draft persistence boundaries.
