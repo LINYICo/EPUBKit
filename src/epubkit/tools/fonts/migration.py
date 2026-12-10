@@ -9,7 +9,8 @@ from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import EPUBError, FontConvert, FontSubset
 from epubkit.tools.content.document import XHTML, read_document, scoped_node
 from epubkit.tools.css.selectors import css_uri, meaningful, selector_branches
-from epubkit.tools.css.styles import GROUP_RULES, css, stylesheet_bytes, stylesheet_paths
+from epubkit.tools.css.styles import GROUP_RULES, stylesheet_paths
+from epubkit.tools.css.syntax import css, stylesheet_bytes
 from epubkit.tools.fonts.ranges import unicode_ranges
 from epubkit.tools.resources.references import ReferenceScan
 

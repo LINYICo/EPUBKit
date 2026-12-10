@@ -1,6 +1,8 @@
 import json
 import subprocess
 import sys
+from importlib import import_module
+from importlib.util import find_spec
 from pathlib import Path
 from statistics import median, quantiles
 from tempfile import TemporaryDirectory
@@ -15,11 +17,15 @@ from epubkit.models import (
     MetadataReplace,
     QueryRequest,
 )
-from epubkit.publication.build import build_publication
 from epubkit.transaction import execute
 
 
 def main() -> None:
+    builder = import_module(
+        "epubkit.publication.build"
+        if find_spec("epubkit.publication") is not None
+        else "epubkit.tools.publication"
+    )
     with TemporaryDirectory() as temporary:
         root = Path(temporary)
         chapter = root / "chapter.txt"
@@ -28,7 +34,7 @@ def main() -> None:
         )
         digest = path_digest(chapter)
         book = root / "sample.epub"
-        build_publication(
+        builder.build_publication(
             CreateRequest(
                 operation="publication.create",
                 output=str(book),

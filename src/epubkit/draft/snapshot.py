@@ -160,7 +160,11 @@ def edit_structure(
     operation: ChapterSplit | ChapterMerge | NodeMoveBetween,
 ) -> None:
     from epubkit.book.package import Package
-    from epubkit.tools.content.chapters import merge_chapters, move_between, split_chapter
+    from epubkit.tools.content.chapters import (
+        merge_chapters,
+        move_between,
+        split_chapter,
+    )
     from epubkit.tools.resources.references import check_references
 
     book = book_for(connection)

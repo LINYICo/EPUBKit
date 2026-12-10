@@ -31,6 +31,7 @@ from epubkit.tools.content.document import (
 )
 from epubkit.tools.css.syntax import css, selectors, stylesheet_bytes, valid_tokens
 
+
 def stylesheet_paths(package: Package) -> set[str]:
     return {
         item.resource

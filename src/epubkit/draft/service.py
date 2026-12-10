@@ -151,7 +151,7 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
         if request.kind == "references":
             return query_draft_references(connection, request, book)
         if request.kind == "fonts":
-            from epubkit.tools.fonts import inspect_font
+            from epubkit.tools.fonts.core import inspect_font
 
             rows = connection.execute(
                 "SELECT path, media_type FROM resources WHERE path LIKE 'EPUB/fonts/%' "
