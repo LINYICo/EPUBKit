@@ -416,9 +416,7 @@ class Package:
 
     def metadata_target(self, field: str, expected: str) -> Any:
         candidates = self.metadata.findall(DC + field)
-        nodes = [
-            node for node in candidates if "".join(node.itertext()) == expected
-        ]
+        nodes = [node for node in candidates if "".join(node.itertext()) == expected]
         if len(nodes) != 1 or len(nodes[0]):
             raise EPUBError(
                 "AMBIGUOUS_TARGET",

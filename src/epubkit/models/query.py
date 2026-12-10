@@ -40,12 +40,9 @@ class QueryOptions(Contract):
     navigation_section: Literal["toc", "landmarks", "page-list", "all"] = "toc"
     selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     xpath: Annotated[str, Field(min_length=1, max_length=512)] | None = None
-    path: (
-        Annotated[
-            list[Annotated[int, Field(ge=1)]], Field(max_length=128)
-        ]
-        | None
-    ) = None
+    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)] | None = (
+        None
+    )
     characters: Annotated[str, Field(max_length=10_000)] | None = None
     text: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
     offset: Annotated[int, Field(ge=0)] = 0
