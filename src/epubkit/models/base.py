@@ -52,12 +52,11 @@ def field_constraints(policy: FieldPolicy) -> JsonSchemaValue:
 
 
 class ConditionalOperation(Contract):
-    operation: str
     field_policies: ClassVar[dict[str, FieldPolicy]] = {}
     field_error: ClassVar[str] = "INVALID_TARGET"
 
     def check_fields(self) -> None:
-        required, null_only = self.field_policies[self.operation]
+        required, null_only = self.field_policies[getattr(self, "operation")]
         missing = [name for name in required if getattr(self, name) is None]
         forbidden = [name for name in null_only if getattr(self, name) is not None]
         if missing or forbidden:
@@ -91,7 +90,7 @@ def operation_tags(model: type[Contract]) -> tuple[str, ...]:
 
 def operation_schema(
     model: type[Contract], operation: str | None = None
-) -> dict[str, object]:
+) -> JsonSchemaValue:
     schema = model.model_json_schema()
     if operation is not None:
         field = schema["properties"]["operation"]
@@ -100,7 +99,9 @@ def operation_schema(
         if issubclass(model, ConditionalOperation):
             required, null_only = model.field_policies[operation]
             schema.pop("allOf", None)
-            schema["required"] = list(dict.fromkeys(schema["required"] + list(required)))
+            schema["required"] = list(
+                dict.fromkeys(schema["required"] + list(required))
+            )
             for name in required:
                 prop = schema["properties"][name]
                 variants = prop.pop("anyOf")

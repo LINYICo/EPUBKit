@@ -1,4 +1,5 @@
 import argparse
+import collections
 import json
 import random
 import subprocess
@@ -21,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FULL_REF = "0df02ac2e363a2225beebb81275144639cedc464c1cb1a18a27e9767a6eb4e82"
 DOMAIN_REF = "HEAD"
 REPLICATES = 3
+GitOID = Annotated[str, Field(pattern=r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")]
 NS = "{http://www.w3.org/1999/xhtml}"
 OPF = "{http://www.idpf.org/2007/opf}"
 PACKAGE = "EPUB/book.opf"
@@ -63,8 +65,8 @@ class Trial(Contract):
 
 class Plan(Contract):
     model: Annotated[str, Field(min_length=1)]
-    runtime_ref: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
-    guidance_refs: dict[str, str | None]
+    runtime_ref: GitOID
+    guidance_refs: dict[str, GitOID | None]
     replicates: Literal[3]
     rule: str
     validator_version: str
@@ -167,6 +169,16 @@ def git(*args: str) -> bytes:
     ).stdout
 
 
+def runtime_commit() -> str:
+    if git("status", "--porcelain", "--untracked-files=normal").strip():
+        raise RuntimeError("Use a clean committed runtime")
+    object_format = git("rev-parse", "--show-object-format").decode().strip()
+    commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+    if len(commit) != {"sha1": 40, "sha256": 64}.get(object_format):
+        raise ValueError("Git commit does not match its repository object format")
+    return commit
+
+
 def regular_file(path: Path) -> bool:
     return not path.is_symlink() and path.is_file()
 
@@ -209,9 +221,7 @@ def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
         raise ValueError("Use a private experiment directory outside the checkout")
     if not model.strip():
         raise ValueError("Record the actual model and configuration")
-    if git("status", "--porcelain", "--untracked-files=no").strip():
-        raise RuntimeError("Use a clean committed runtime")
-    runtime = git("rev-parse", "HEAD").decode().strip()
+    runtime = runtime_commit()
     refs = {
         "A": git("rev-parse", full_ref + "^{commit}").decode().strip(),
         "B": git("rev-parse", domain_ref + "^{commit}").decode().strip(),
@@ -257,8 +267,7 @@ def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
                 "guidance_sha256": hashes,
             }
         )
-    save_json(
-        root / "private-plan.json",
+    plan = Plan.model_validate(
         {
             "model": model,
             "runtime_ref": runtime,
@@ -272,8 +281,9 @@ def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
                 "median total tokens strictly lower than A for each task."
             ),
             "runs": runs,
-        },
+        }
     )
+    save_json(root / "private-plan.json", plan.model_dump())
     print(f"Prepared {len(runs)} independent workspaces; keep the plan private.")
 
 
@@ -473,7 +483,7 @@ def verify_evidence(
 
 def score(root: Path) -> dict[str, object]:
     plan = Plan.model_validate_json((root / "private-plan.json").read_bytes())
-    if git("rev-parse", "HEAD").decode().strip() != plan.runtime_ref:
+    if runtime_commit() != plan.runtime_ref:
         raise ValueError("Score with the registered runtime commit")
     accepted, report = validate(root / "original.epub")
     if not accepted or validator_version(report) != plan.validator_version:
@@ -538,6 +548,18 @@ def score(root: Path) -> dict[str, object]:
                 "evidence": evidence,
             }
         )
+    hashes = collections.Counter(
+        row["observation"]["transcript_sha256"]
+        for row in rows
+        if row["evidence"]["transcript_verified"]
+    )
+    for row in rows:
+        unique = (
+            row["evidence"]["transcript_verified"]
+            and hashes[row["observation"]["transcript_sha256"]] == 1
+        )
+        row["evidence"]["transcript_unique"] = unique
+        row["clean"] = row["clean"] and unique
     cells: dict[str, Cell] = {}
     for condition in ("A", "B", "C"):
         for task in PROMPTS:
@@ -561,6 +583,8 @@ def score(root: Path) -> dict[str, object]:
                 "median_retries": numeric_median(group, "retries"),
                 "median_elapsed_seconds": numeric_median(group, "elapsed_seconds"),
             }
+    if runtime_commit() != plan.runtime_ref:
+        raise ValueError("Runtime commit changed during scoring")
     return {**assess(cells, rows), "plan": plan.model_dump(exclude={"runs"})}
 
 

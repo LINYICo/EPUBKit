@@ -6,6 +6,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Fixed
 
+- Accept full Git SHA-1 and SHA-256 commit IDs in ablation plans, validate generated plans, reject dirty scoring checkouts and duplicate verified transcript evidence (AGT-01).
+
 - Preserve explicit empty and paginated draft native query results (CON-I02); unify source digest mismatch diagnostics (CON-I01) and clarify draft order semantics (CON-I03).
 - Detect an unambiguous stable EPUBCheck version amid JVM startup diagnostics (ENV-01).
 

@@ -1,8 +1,14 @@
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import Field
 
-from epubkit.models.base import SHA256, ConditionalOperation, Contract, MetadataField
+from epubkit.models.base import (
+    SHA256,
+    ConditionalOperation,
+    Contract,
+    FieldPolicy,
+    MetadataField,
+)
 
 
 class MetadataReplace(Contract):
@@ -27,7 +33,7 @@ class MetadataRemove(Contract):
 
 class MetadataNodeEdit(ConditionalOperation):
     field_error = "INVALID_METADATA"
-    field_policies = {
+    field_policies: ClassVar[dict[str, FieldPolicy]] = {
         "metadata.node_add": (("markup", "position"), ()),
         "metadata.node_replace": (("markup",), ("position",)),
         "metadata.node_remove": ((), ("markup", "position")),
@@ -284,7 +290,7 @@ class ResourceRemove(Contract):
 
 class NodeEdit(ConditionalOperation):
     field_error = "INVALID_NODE"
-    field_policies = {
+    field_policies: ClassVar[dict[str, FieldPolicy]] = {
         "content.node_add": (("markup", "position"), ()),
         "content.node_replace": (("markup",), ("position",)),
         "content.node_remove": ((), ("markup", "position")),
@@ -349,7 +355,7 @@ RulePath = Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=32)]
 
 class RuleEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies = {
+    field_policies: ClassVar[dict[str, FieldPolicy]] = {
         "style.rule_add": (("css",), ()),
         "style.rule_replace": (("css",), ()),
         "style.rule_remove": ((), ("css",)),
@@ -370,7 +376,7 @@ class RuleEdit(ConditionalOperation):
 
 class DeclarationEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies = {
+    field_policies: ClassVar[dict[str, FieldPolicy]] = {
         "style.declaration_add": (("css",), ()),
         "style.declaration_replace": (("css",), ()),
         "style.declaration_remove": ((), ("css",)),
@@ -406,7 +412,7 @@ class StyleCopyBetween(Contract):
 
 class InlineDeclarationEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies = {
+    field_policies: ClassVar[dict[str, FieldPolicy]] = {
         "style.inline_add": (("css",), ()),
         "style.inline_replace": (("css",), ()),
         "style.inline_remove": ((), ("css",)),
@@ -424,10 +430,19 @@ class InlineDeclarationEdit(ConditionalOperation):
 
 
 class AssetEdit(ConditionalOperation):
-    field_policies = {
-        "resource.add": (("id", "media_type", "source", "sha256"), ("expected_sha256",)),
-        "resource.replace": (("expected_sha256", "source", "sha256"), ("id", "media_type")),
-        "resource.remove": (("expected_sha256",), ("id", "media_type", "source", "sha256")),
+    field_policies: ClassVar[dict[str, FieldPolicy]] = {
+        "resource.add": (
+            ("id", "media_type", "source", "sha256"),
+            ("expected_sha256",),
+        ),
+        "resource.replace": (
+            ("expected_sha256", "source", "sha256"),
+            ("id", "media_type"),
+        ),
+        "resource.remove": (
+            ("expected_sha256",),
+            ("id", "media_type", "source", "sha256"),
+        ),
     }
     operation: Literal["resource.add", "resource.replace", "resource.remove"]
     resource: str
@@ -471,7 +486,7 @@ class PackageAttribute(Contract):
 
 class SpineItemEdit(ConditionalOperation):
     field_error = "INVALID_SPINE"
-    field_policies = {
+    field_policies: ClassVar[dict[str, FieldPolicy]] = {
         "spine.item_add": (("position",), ()),
         "spine.item_remove": ((), ("position", "linear", "properties")),
     }
@@ -484,11 +499,17 @@ class SpineItemEdit(ConditionalOperation):
 
 
 class NavigationTreeEdit(ConditionalOperation):
-    field_policies = {
+    field_policies: ClassVar[dict[str, FieldPolicy]] = {
         "navigation.node_add": (("label", "href", "position"), ("path",)),
-        "navigation.node_remove": (("path",), ("label", "href", "position", "parent_path")),
+        "navigation.node_remove": (
+            ("path",),
+            ("label", "href", "position", "parent_path"),
+        ),
         "navigation.node_move": (("path", "position"), ("label", "href")),
-        "navigation.target_replace": (("path", "href"), ("label", "position", "parent_path")),
+        "navigation.target_replace": (
+            ("path", "href"),
+            ("label", "position", "parent_path"),
+        ),
     }
     operation: Literal[
         "navigation.node_add",

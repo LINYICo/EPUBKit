@@ -304,30 +304,61 @@ def test_conditional_operation_contracts(
     assert set(model.field_policies) == set(base.operation_tags(model))
     family = model.model_json_schema()
     assert len(family["allOf"]) == len(model.field_policies)
+    assert (
+        edit.EditRequest.model_json_schema()["$defs"][model.__name__]["allOf"]
+        == family["allOf"]
+    )
+    samples: dict[str, object] = {
+        "resource": "styles/main.css",
+        "path": [1],
+        "parent_path": [1],
+        "expected_sha256": "0" * 64,
+        "index": 0,
+        "rule": 0,
+        "idref": "item",
+        "position": 0,
+        "markup": "<p>Text</p>",
+        "css": "p { color: red; }",
+        "id": "asset",
+        "source": "input.css",
+        "media_type": "text/css",
+        "sha256": "1" * 64,
+        "linear": "yes",
+        "properties": "page-spread-left",
+        "label": "Chapter",
+        "href": "chapter.xhtml",
+    }
     for tag, (required, null_only) in model.field_policies.items():
         schema = base.operation_schema(model, tag)
         assert set(required) <= set(schema["required"])
         properties = schema["properties"]
+        request = {
+            name: samples[name]
+            for name in schema["required"]
+            if name != "operation"
+        }
+        request["operation"] = tag
+        model.model_validate(request).check_fields()
+        model.model_validate({**request, **dict.fromkeys(null_only)}).check_fields()
         for name in required:
             assert "anyOf" not in properties[name]
             assert properties[name].get("type") != "null"
             assert "default" not in properties[name]
-            instance = model.model_construct(
-                operation=tag, **dict.fromkeys(required, "provided")
-            )
-            setattr(instance, name, None)
-            with pytest.raises(base.EPUBError) as failure:
-                instance.check_fields()
-            assert failure.value.details is not None
-            assert name in failure.value.details["missing_fields"]
+            missing = {key: value for key, value in request.items() if key != name}
+            for invalid in (missing, {**request, name: None}):
+                instance = model.model_validate(invalid)
+                with pytest.raises(base.EPUBError) as failure:
+                    instance.check_fields()
+                assert failure.value.details == {
+                    "missing_fields": [name],
+                    "forbidden_fields": [],
+                }
         for name in null_only:
             assert properties[name]["type"] == "null"
-            instance = model.model_construct(
-                operation=tag, **dict.fromkeys(required, "provided")
-            )
-            instance.check_fields()
-            setattr(instance, name, "forbidden")
+            instance = model.model_validate({**request, name: samples[name]})
             with pytest.raises(base.EPUBError) as failure:
                 instance.check_fields()
-            assert failure.value.details is not None
-            assert name in failure.value.details["forbidden_fields"]
+            assert failure.value.details == {
+                "missing_fields": [],
+                "forbidden_fields": [name],
+            }

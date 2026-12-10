@@ -1,4 +1,5 @@
 import runpy
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -210,3 +211,82 @@ def test_ablation_xml_probe_preserves_comments(tmp_path: Path) -> None:
     result = tmp_path / "result.epub"
     harness["write_book"](result, expected)
     assert not harness["artifact_matches"](result, "text-style")
+
+
+@pytest.mark.epubcheck
+@pytest.mark.parametrize("object_format", ["sha1", "sha256"])
+def test_prepare_score_git_object_formats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, object_format: str
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(
+        ["git", "init", f"--object-format={object_format}", str(repo)],
+        check=True,
+        capture_output=True,
+    )
+    (repo / "SKILL.md").write_text("Guidance", encoding="utf-8")
+    (repo / "docs").mkdir()
+    (repo / "docs/SQLite.md").write_text("Draft guidance", encoding="utf-8")
+    for args in (
+        ["add", "."],
+        [
+            "-c",
+            "user.name=EPUBKit Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "Fixture",
+        ],
+    ):
+        subprocess.run(
+            ["git", "-C", str(repo), *args], check=True, capture_output=True
+        )
+    harness = runpy.run_path(str(HARNESS))
+    prepare = harness["prepare"]
+    monkeypatch.setitem(prepare.__globals__, "ROOT", repo)
+    session = tmp_path / "session"
+    prepare(session, "framework-only", "HEAD", "HEAD")
+    plan = harness["Plan"].model_validate_json(
+        (session / "private-plan.json").read_bytes()
+    )
+    assert len(plan.runtime_ref) == {"sha1": 40, "sha256": 64}[object_format]
+    result = harness["score"](session)
+    assert len(result["runs"]) == 18
+    assert not result["complete"]
+    assert not result["eligible_for_review"]
+    assert result["all_sources_preserved"]
+    observations = {}
+    for trial in plan.runs[:2]:
+        transcript = session / "transcripts" / (trial.id + ".log")
+        transcript.write_bytes(b"duplicate framework-only test evidence")
+        observations[trial.id] = {
+            "model": "framework-only",
+            "input_tokens": 10,
+            "output_tokens": 1,
+            "transcript_sha256": path_digest(transcript),
+            "transcript_reviewed": True,
+            "isolated": True,
+            "guidance_adherence": True,
+            "opened": ["AGENTS.md"]
+            + (["SKILL.md"] if trial.condition != "C" else []),
+        }
+    harness["save_json"](session / "observations.json", observations)
+    result = harness["score"](session)
+    duplicates = [row for row in result["runs"] if row["id"] in observations]
+    assert len(duplicates) == 2
+    assert all(row["evidence"]["transcript_verified"] for row in duplicates)
+    assert all(not row["evidence"]["transcript_unique"] for row in duplicates)
+    assert all(not row["clean"] for row in duplicates)
+    (repo / "SKILL.md").write_text("Changed", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="clean committed runtime"):
+        harness["score"](session)
+    subprocess.run(
+        ["git", "-C", str(repo), "restore", "SKILL.md"],
+        check=True,
+        capture_output=True,
+    )
+    (repo / "unexpected.py").write_text("x = 1", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="clean committed runtime"):
+        harness["score"](session)

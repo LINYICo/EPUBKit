@@ -1366,3 +1366,36 @@ def test_rule_block_parser_preserves_positions_and_rejects_declarations() -> Non
     ]
     assert css.serialize(rules[2].prelude).strip() == "p:hover"
     assert [item.type for item in parse_rules("color:red;")] == ["error"]
+
+
+@pytest.mark.parametrize("operation", ["style.rule_add", "style.rule_replace"])
+def test_rule_write_requires_css(
+    book: Path, tmp_path: Path, operation: str
+) -> None:
+    source_sha256 = path_digest(book)
+    snapshot = query_book(
+        QueryRequest(source=str(book), kind="rules", resource=RESOURCE)
+    ).stylesheet_sha256
+    output = tmp_path / "rejected.epub"
+    request = EditRequest.model_validate(
+        {
+            "source": str(book),
+            "output": str(output),
+            "source_sha256": source_sha256,
+            "operations": [
+                {
+                    "operation": operation,
+                    "resource": RESOURCE,
+                    "expected_sha256": snapshot,
+                    "index": 0,
+                }
+            ],
+        }
+    )
+    with pytest.raises(EPUBError) as failure:
+        execute(request)
+    assert failure.value.code == "INVALID_CSS"
+    assert failure.value.details is not None
+    assert failure.value.details["operation_index"] == 0
+    assert failure.value.details["missing_fields"] == ["css"]
+    assert not output.exists() and path_digest(book) == source_sha256
