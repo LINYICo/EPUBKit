@@ -4,8 +4,9 @@ from zipfile import ZIP_STORED, ZipFile
 import pytest
 
 from epubkit.book.archive import path_digest
-from epubkit.engine import inspect_book, query_book
+from epubkit.engine import inspect_book, query_batch, query_book
 from epubkit.models import EditRequest, EPUBError, MetadataReplace, QueryRequest
+from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.transaction import execute
 
 CONTAINER = b'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>'
@@ -107,9 +108,25 @@ def test_stale_source(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     plan = edit_request(book, output)
     book.write_bytes(book.read_bytes() + b"changed")
-    with pytest.raises(EPUBError, match="SHA-256"):
+    actual = path_digest(book)
+    with pytest.raises(EPUBError, match="SHA-256") as edit_error:
         execute(plan)
-    assert not output.exists()
+    with pytest.raises(EPUBError) as batch_error:
+        query_batch(
+            BatchQuery(
+                operation="query.batch",
+                source=str(book),
+                source_sha256=plan.source_sha256,
+                queries=[QueryOptions()],
+            )
+        )
+    for failure in (edit_error, batch_error):
+        assert failure.value.code == "STALE_SOURCE"
+        assert failure.value.details == {
+            "expected": plan.source_sha256,
+            "actual": actual,
+        }
+    assert not output.exists() and path_digest(book) == actual
 
 
 def test_ambiguous_target(book: Path, tmp_path: Path) -> None:

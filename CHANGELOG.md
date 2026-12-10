@@ -4,6 +4,11 @@
 
 All entries describe development toward 0.1.0; no release date is implied.
 
+### Fixed
+
+- Preserve explicit empty and paginated draft native query results (CON-I02); unify source digest mismatch diagnostics (CON-I01) and clarify draft order semantics (CON-I03).
+- Detect an unambiguous stable EPUBCheck version amid JVM startup diagnostics (ENV-01).
+
 ### Added
 
 - Tag-specific field policies for shared edit models, reflected in exact and family schemas and checked by EPUB and draft transactions (CON-I05).

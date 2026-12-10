@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import subprocess
 import sys
@@ -6,8 +7,10 @@ from zipfile import ZipFile
 
 import pytest
 from PIL import Image
+from typer.testing import CliRunner
 
 from epubkit.book.archive import ArchiveView, path_digest
+from epubkit.cli import app
 from epubkit.draft import (
     DraftAssetPut,
     DraftAssetRemove,
@@ -296,6 +299,50 @@ def test_native_draft_edits(tmp_path: Path) -> None:
             text="Text",
         )
     )
+    empty = DraftQuery(
+        operation="draft.query",
+        source=str(path),
+        kind="native",
+        native=QueryRequest(
+            source=str(path),
+            resource="EPUB/text/first.xhtml",
+            text="no such text",
+        ),
+    )
+    expected_empty = {
+        "revision": 1,
+        "matches": [],
+        "issues": [],
+        "next_offset": None,
+    }
+    assert query_draft(empty) == expected_empty
+    request_file = tmp_path / "query.json"
+    request_file.write_text(empty.model_dump_json(), encoding="utf-8")
+    for flags in ([], ["--compact"]):
+        response = CliRunner().invoke(app, ["query", str(request_file), *flags])
+        assert response.exit_code == 0
+        assert json.loads(response.stdout) == expected_empty
+    nodes = QueryRequest(
+        source=str(path), resource="EPUB/text/first.xhtml", kind="nodes", limit=1
+    )
+    page = native(nodes)
+    assert page["next_offset"] == 1 and page["issues"] == []
+    end = native(nodes.model_copy(update={"offset": 100}))
+    assert end["nodes"] == [] and end["next_offset"] is None
+    styles = native(
+        QueryRequest(
+            source=str(path),
+            kind="styles",
+            resource="EPUB/styles/style.css",
+            selector="h6",
+        )
+    )
+    assert styles == {
+        "revision": 1,
+        "styles": [],
+        "issues": [],
+        "next_offset": None,
+    }
     rules = native(
         QueryRequest(source=str(path), kind="rules", resource="EPUB/styles/style.css")
     )

@@ -1,6 +1,9 @@
+import shutil
+
 import pytest
 
 from epubkit.runtime import command_version, doctor
+from epubkit.validation import detected_epubcheck_version, supported_epubcheck
 
 
 def test_missing_command() -> None:
@@ -30,3 +33,36 @@ def test_doctor_smoke_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     assert report["smoke"] == {"passed": False}
     assert report["epubcheck_required_version"] == "latest"
     assert report["epubcheck_min_version"] == "5.4.0"
+
+
+@pytest.mark.parametrize(
+    ("output", "accepted"),
+    [
+        ("EPUBCheck v5.4.0", True),
+        (
+            "Picked up JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=2\nEPUBCheck v5.4.0",
+            True,
+        ),
+        ("EPUBCheck v5.4.0\nPicked up JAVA_TOOL_OPTIONS: -Xmx1g", True),
+        ("EPUBCheck v5.3.0", False),
+        ("EPUBCheck v5.4.0-beta", False),
+        ("EPUBCheck v5.4.0\nEPUBCheck v5.5.0", False),
+        ("EPUBCheck v5.4.0\nEPUBCheck v5.5.0-beta", False),
+        ("Picked up JAVA_TOOL_OPTIONS: -Xmx1g", False),
+    ],
+)
+def test_epubcheck_probe_versions(output: str, accepted: bool) -> None:
+    assert (detected_epubcheck_version(output) is not None) == accepted
+    if "\n" in output:
+        assert not supported_epubcheck(output)
+
+
+@pytest.mark.epubcheck
+def test_epubcheck_probe_with_jvm_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JAVA_TOOL_OPTIONS", "-XX:ActiveProcessorCount=2")
+    command = shutil.which("epubcheck")
+    probe = command_version(command, ["--version"])
+    assert probe["available"]
+    assert detected_epubcheck_version(str(probe["version"])) is not None
+    report = doctor()
+    assert report["epubcheck_supported"]

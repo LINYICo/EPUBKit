@@ -37,7 +37,7 @@ uv sync --python 3.15.3 --no-dev --upgrade
 
 The temporary `.github/python-downloads.json` override contains only official Astral 20261208 CPython 3.15.3 downloads for macOS and glibc Linux on ARM64/x86-64, checked against release asset SHA-256 values. uv 0.13.13 predates this interpreter; remove the fallback after stable uv ships the updated catalog. Do not use a prerelease uv or an unverified Python archive.
 
-Doctor reports runtime paths, installed versions, imports, isolation and readiness. Smoke additionally builds and validates a temporary EPUB and tests Unicode search. It does not install dependencies or query latest releases. Failure returns `ENV_NOT_READY`.
+Doctor reports runtime paths, installed versions, imports, isolation and readiness. Smoke additionally builds and validates a temporary EPUB and tests Unicode search. It does not install dependencies or query latest releases. Failure returns `ENV_NOT_READY`. The EPUBCheck probe preserves command output and detects one unambiguous supported stable version line; JVM startup diagnostics do not change the version policy.
 
 For an authorized refresh, use `brew update`, `brew upgrade uv openjdk epubcheck`, `uv python install 3.15.3` (with the verified metadata fallback above) and `uv sync --python 3.15.3 --upgrade` with the same environment variables. Verify actual managed Python availability and validator version. Do not silently lower the supported minimum. The project ignores local environments and uv.lock.
 
