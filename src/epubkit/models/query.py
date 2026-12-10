@@ -4,7 +4,7 @@ from pydantic import Field, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
 
-from epubkit.models.base import SHA256, Contract, EPUBError
+from epubkit.models.base import SHA256, Contract, EPUBError, field_constraints
 from epubkit.models.edit import (
     AttributeEdit,
     DeclarationEdit,
@@ -47,6 +47,39 @@ QueryKind = Literal[
     "metadata",
     "package",
 ]
+
+CASCADE_INHERITED_PROPERTIES = {
+    "color",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "font-width",
+    "line-height",
+    "text-align",
+    "text-indent",
+    "letter-spacing",
+    "word-spacing",
+}
+CASCADE_PROPERTIES = CASCADE_INHERITED_PROPERTIES | {"background-color", "display"}
+CASCADE_PROPERTY_PATTERN = (
+    "^(?:"
+    + "|".join(
+        "".join(f"[{char}{char.upper()}]" if char.isalpha() else char for char in name)
+        for name in sorted(CASCADE_PROPERTIES | {"font-stretch"})
+    )
+    + ")$"
+)
+
+QUERY_REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
+    "bytes": ("resource",),
+    "nodes": ("resource",),
+    "rules": ("resource",),
+    "selector": ("selector",),
+    "style_cascade": ("resource", "path", "style_property"),
+    "style_dependencies": ("resource",),
+    "font_usage": ("resource", "path"),
+}
 
 QUERY_FIELDS = (
     (
@@ -139,41 +172,55 @@ class QueryOptions(Contract):
         cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
         schema = handler.resolve_ref_schema(handler(core_schema))
-        schema["allOf"] = [
-            {
-                "if": {
-                    "properties": {"kind": {"enum": list(kinds)}},
-                    **({"required": ["kind"]} if "content" not in kinds else {}),
+        schema["allOf"] = (
+            [
+                {
+                    "if": {
+                        "properties": {"kind": {"enum": list(kinds)}},
+                        **({"required": ["kind"]} if "content" not in kinds else {}),
+                    },
+                    "else": {"properties": {name: {"const": default}}},
+                }
+                for name, kinds, default, _ in QUERY_FIELDS
+            ]
+            + [
+                {
+                    "if": {
+                        "properties": {"kind": {"const": kind}},
+                        "required": ["kind"],
+                    },
+                    "then": field_constraints((required, ())),
+                }
+                for kind, required in QUERY_REQUIRED_FIELDS.items()
+            ]
+            + [
+                {
+                    "if": {
+                        "properties": {"count_only": {"const": True}},
+                        "required": ["count_only"],
+                    },
+                    "then": {"properties": {"offset": {"const": 0}}},
                 },
-                "else": {"properties": {name: {"const": default}}},
-            }
-            for name, kinds, default, _ in QUERY_FIELDS
-        ] + [
-            {
-                "if": {
-                    "properties": {"count_only": {"const": True}},
-                    "required": ["count_only"],
+                {
+                    "if": {
+                        "properties": {"path": {"const": []}},
+                        "required": ["path"],
+                    },
+                    "then": {
+                        "properties": {"kind": {"const": "package"}},
+                        "required": ["kind"],
+                    },
                 },
-                "then": {"properties": {"offset": {"const": 0}}},
-            },
-            {
-                "if": {
-                    "properties": {"path": {"const": []}},
-                    "required": ["path"],
+                {
+                    "if": {
+                        "properties": {"xpath": {"type": "string"}},
+                        "required": ["xpath"],
+                    },
+                    "then": {"properties": {"path": {"type": "null"}}},
                 },
-                "then": {
-                    "properties": {"kind": {"const": "package"}},
-                    "required": ["kind"],
-                },
-            },
-            {
-                "if": {
-                    "properties": {"xpath": {"type": "string"}},
-                    "required": ["xpath"],
-                },
-                "then": {"properties": {"path": {"type": "null"}}},
-            },
-        ]
+            ]
+        )
+        schema["properties"]["style_property"]["pattern"] = CASCADE_PROPERTY_PATTERN
         return schema
 
 
@@ -561,5 +608,13 @@ def query_schema(kind: str) -> JsonSchemaValue:
     for name, kinds, default, _ in QUERY_FIELDS:
         if kind not in kinds:
             schema["properties"][name] = {"const": default, "default": default}
-    schema["allOf"] = schema["allOf"][len(QUERY_FIELDS) :]
+    for name in QUERY_REQUIRED_FIELDS.get(kind, ()):
+        schema["required"].append(name)
+        prop = schema["properties"][name]
+        variants = prop.pop("anyOf")
+        prop.pop("default", None)
+        prop.update(
+            next(variant for variant in variants if variant != {"type": "null"})
+        )
+    schema["allOf"] = schema["allOf"][len(QUERY_FIELDS) + len(QUERY_REQUIRED_FIELDS) :]
     return schema

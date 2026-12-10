@@ -26,7 +26,7 @@ from epubkit.models import (
 )
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import XHTML, parse_document
-from epubkit.tools.css.syntax import validate_stylesheet as validate_stylesheet
+from epubkit.tools.css.syntax import validate_stylesheet
 from epubkit.tools.resources.images import MAX_IMAGE_BYTES, verify_image
 
 EPUB_NS = "http://www.idpf.org/2007/ops"

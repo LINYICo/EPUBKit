@@ -71,7 +71,7 @@ def measure(mode: str, chapters: int, paragraphs: int, edits: int) -> dict[str, 
                     operation="draft.edit",
                     source=str(working),
                     expected_revision=1,
-                    operations=operations,
+                    operations=[*operations],
                 )
             )
             if result["revision"] != 2:
@@ -84,7 +84,7 @@ def measure(mode: str, chapters: int, paragraphs: int, edits: int) -> dict[str, 
                     source=str(source),
                     source_sha256=originals[str(source)],
                     output=str(output),
-                    operations=operations,
+                    operations=[*operations],
                 )
             )
             if not publication.published or not publication.validated:

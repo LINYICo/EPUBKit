@@ -303,6 +303,8 @@ def paired_summary(
 
 
 def compare(baseline: Path, current: Path, root: Path) -> None:
+    if sys.platform != "linux":
+        raise RuntimeError("Paired CLI profiling requires Linux CPU affinity")
     sources = {"baseline": baseline.resolve(), "current": current.resolve()}
     root = root.resolve()
     original = prepare(root)

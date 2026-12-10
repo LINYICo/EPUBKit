@@ -52,7 +52,6 @@ from epubkit.models.base import (
     operation_schema,
     operation_tags,
 )
-
 from epubkit.tools.content.editing import text_bindings
 
 

@@ -118,9 +118,8 @@ def edit_asset(
         node = package.manifest_items()[item.id]
         cover = package.cover()
         if (
-            (cover is not None and cover.resource == resource)
-            or not ordinary_manifest_item(node)
-        ):
+            cover is not None and cover.resource == resource
+        ) or not ordinary_manifest_item(node):
             raise EPUBError(
                 "UNSUPPORTED_TARGET", "Asset has special manifest or cover semantics"
             )

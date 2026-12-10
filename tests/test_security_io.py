@@ -231,9 +231,8 @@ def test_legacy_mimetype_diagnostic_preserves_rejection(tmp_path: Path) -> None:
     source = tmp_path / "bad.epub"
     with ZipFile(source, "w") as archive:
         archive.writestr("mimetype", b"incorrect", compress_type=ZIP_STORED)
-    with ZipFile(source) as archive:
-        with pytest.raises(EPUBError) as failure:
-            check_archive(archive, repairable=True)
+    with ZipFile(source) as archive, pytest.raises(EPUBError) as failure:
+        check_archive(archive, repairable=True)
     assert failure.value.code == "INVALID_MIMETYPE"
     details = failure.value.details
     assert details is not None

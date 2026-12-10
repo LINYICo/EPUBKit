@@ -19,10 +19,10 @@ def require(
     message: str,
     *,
     stage: str | None = None,
-    resource: str | None = None
+    resource: str | None = None,
 ) -> None:
     if not condition:
-        details = {
+        details: dict[str, object] = {
             key: value
             for key, value in (("stage", stage), ("resource", resource))
             if value is not None
@@ -443,7 +443,9 @@ def upgrade(
         migrate_metadata(package)
     except EPUBError as exc:
         exc.details = {
-            "stage": "metadata", "resource": package.path, **(exc.details or {})
+            "stage": "metadata",
+            "resource": package.path,
+            **(exc.details or {}),
         }
         raise
     directory = posixpath.dirname(source)

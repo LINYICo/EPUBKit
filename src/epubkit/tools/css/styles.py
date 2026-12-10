@@ -143,21 +143,38 @@ def scalar_declaration(item: Any) -> bool:
     return (
         item.type == "declaration"
         and item.lower_name in SCALAR_PROPERTIES
-        and all(
-            token.type
-            in {
-                "whitespace",
-                "comment",
-                "ident",
-                "number",
-                "dimension",
-                "percentage",
-                "hash",
-                "string",
-            }
-            or (token.type == "literal" and token.value == ",")
-            for token in item.value
+        and scalar_value(
+            item.value, color=item.lower_name in {"color", "background-color"}
         )
+    )
+
+
+def scalar_value(tokens: list[Any], *, color: bool, depth: int = 0) -> bool:
+    if depth > 32:
+        return False
+    return all(
+        token.type
+        in {
+            "whitespace",
+            "comment",
+            "ident",
+            "number",
+            "dimension",
+            "percentage",
+            "hash",
+            "string",
+        }
+        or (
+            token.type == "literal"
+            and (token.value == "," or (color and token.value == "/"))
+        )
+        or (
+            color
+            and token.type == "function"
+            and token.lower_name in {"rgb", "rgba", "hsl", "hsla", "var"}
+            and scalar_value(token.arguments, color=True, depth=depth + 1)
+        )
+        for token in tokens
     )
 
 
