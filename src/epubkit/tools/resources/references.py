@@ -162,6 +162,8 @@ class ReferenceScan:
         virtual_resources: set[str] | None = None,
         collect_document_ids: bool = False,
         relocating_ids: set[str] | None = None,
+        allow_static_hyperlinks: bool = True,
+        page_requests: list[QueryRequest] | None = None,
     ):
         self.package = package
         self.rename = rename
@@ -182,10 +184,17 @@ class ReferenceScan:
         self.request = request
         self.collect_text = collect_text
         self.reject_external = reject_external
+        self.allow_static_hyperlinks = allow_static_hyperlinks
         self.counts = dict.fromkeys(count_targets or (), 0)
         self.scanned_count = 0
         self.matched_count = 0
-        self.references: list[ReferenceInfo] = []
+        self.page_requests = (
+            page_requests if page_requests is not None else [request] if request else []
+        )
+        self.reference_pages: list[list[ReferenceInfo]] = [
+            [] for _ in self.page_requests
+        ]
+        self.references = self.reference_pages[0] if self.reference_pages else []
         self.issues: list[str] = []
         self.overlay: dict[str, bytes] = {}
         self.count = 0
@@ -217,7 +226,21 @@ class ReferenceScan:
             fragment = parsed.fragment or None
             if parsed.scheme or parsed.netloc:
                 status = "external"
-                if self.reject_external:
+                static_hyperlink = (
+                    self.allow_static_hyperlinks
+                    and origin is not None
+                    and origin.tag == f"{{{XHTML}}}a"
+                    and attribute == "href"
+                    and (
+                        (parsed.scheme in {"http", "https"} and bool(parsed.netloc))
+                        or (
+                            parsed.scheme in {"mailto", "tel"}
+                            and bool(parsed.path)
+                            and not parsed.netloc
+                        )
+                    )
+                )
+                if self.reject_external and not static_hyperlink:
                     self.issue(source, "External or embedded URI is unsupported")
                 if attribute == "css.import":
                     self.issue(source, "External CSS import")
@@ -275,20 +298,23 @@ class ReferenceScan:
         if request is not None and (
             request.resource is None or target == request.resource
         ):
-            if (
-                not request.count_only
-                and request.offset <= self.matched_count < request.offset + request.limit
+            for page, rows in zip(
+                self.page_requests, self.reference_pages, strict=True
             ):
-                self.references.append(
-                    ReferenceInfo(
-                        source=source,
-                        attribute=attribute,
-                        href=href,
-                        target=target,
-                        fragment=fragment,
-                        status=status,
+                if (
+                    not page.count_only
+                    and page.offset <= self.matched_count < page.offset + page.limit
+                ):
+                    rows.append(
+                        ReferenceInfo(
+                            source=source,
+                            attribute=attribute,
+                            href=href,
+                            target=target,
+                            fragment=fragment,
+                            status=status,
+                        )
                     )
-                )
             self.matched_count += 1
         if (
             self.anchor is not None
@@ -921,20 +947,40 @@ def stylesheet_scope(
     return mapped, shared_ids
 
 
-def query_references(package: Package, request: QueryRequest) -> QueryResult:
-    selectors, _ = stylesheet_scope(package, request.resource)
-    scan = ReferenceScan(package, request=request, external_selectors=selectors)
-    scan.run()
-    end = request.offset + request.limit
-    return QueryResult(
-        references=scan.references,
-        issues=scan.issues,
-        next_offset=(
-            end if not request.count_only and end < scan.matched_count else None
-        ),
-        total=scan.matched_count,
-        coverage_complete=not scan.issues,
+def query_reference_pages(
+    package: Package, requests: list[QueryRequest]
+) -> list[QueryResult]:
+    if not requests or any(
+        request.resource != requests[0].resource for request in requests
+    ):
+        raise EPUBError("INVALID_QUERY", "Reference pages require one target")
+    selectors, _ = stylesheet_scope(package, requests[0].resource)
+    scan = ReferenceScan(
+        package,
+        request=requests[0],
+        external_selectors=selectors,
+        page_requests=requests,
     )
+    scan.run()
+    return [
+        QueryResult(
+            references=rows,
+            issues=scan.issues,
+            next_offset=(
+                request.offset + request.limit
+                if not request.count_only
+                and request.offset + request.limit < scan.matched_count
+                else None
+            ),
+            total=scan.matched_count,
+            coverage_complete=not scan.issues,
+        )
+        for request, rows in zip(requests, scan.reference_pages, strict=True)
+    ]
+
+
+def query_references(package: Package, request: QueryRequest) -> QueryResult:
+    return query_reference_pages(package, [request])[0]
 
 
 def rename_resource(

@@ -211,6 +211,7 @@ def query_many(
         return large_document(resource)
 
     results = []
+    reference_results: dict[int, QueryResult] = {}
     size = 0
     for index, options in enumerate(queries):
         try:
@@ -218,7 +219,34 @@ def query_many(
                 source=source, repairable=repairable, **options.model_dump()
             )
             validate_query(query)
-            result = query_package(package, query, reader)
+            if query.kind == "references":
+                if index not in reference_results:
+                    from epubkit.tools.resources.references import (
+                        query_reference_pages,
+                    )
+
+                    group = [
+                        (
+                            later_index,
+                            QueryRequest(
+                                source=source,
+                                repairable=repairable,
+                                **later.model_dump(),
+                            ),
+                        )
+                        for later_index, later in enumerate(queries[index:], index)
+                        if later.kind == "references"
+                        and later.resource == query.resource
+                    ]
+                    pages = query_reference_pages(
+                        package, [request for _, request in group]
+                    )
+                    reference_results.update(
+                        (key, page) for (key, _), page in zip(group, pages, strict=True)
+                    )
+                result = reference_results.pop(index)
+            else:
+                result = query_package(package, query, reader)
             if query.include_digest:
                 result.source_sha256 = sha256
             size += len(result.model_dump_json().encode("utf-8"))

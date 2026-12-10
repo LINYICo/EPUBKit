@@ -6,6 +6,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Added
 
+- Staged same-slot digest bindings for consecutive text edits, exact operation schema discovery, compact query output, count-only reference queries and Agent query payload benchmarks.
+
 - Focused operation-family schemas, bounded same-book batch queries, and indexed edit failure context for Agent workflows.
 - Guarded package attributes and spine entries, NAV tree edits, nested chapter add/remove, metadata links, nested text ranges, cross-document copy and explicit SVG/cross-format cover replacement.
 - Native asset bundles, revision history queries and atomic checkpoint undo.
@@ -19,6 +21,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Changed
 
+- Reuse bounded parsed XHTML caches and same-target reference pages in read-only batches; preserve static external hyperlinks in existing-book structural checks without permitting external resource loads.
+
 - Follow official stable EPUBCheck releases; manage macOS through Homebrew and verify the latest official release asset digest on Linux. Preserve same-version diagnostic baseline comparisons.
 
 - Refresh the compatible toolchain to Python 3.15.3 and reviewed stable dependency floors; use current Java in CI and a verified temporary uv download catalog fallback.
@@ -31,6 +35,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 - Run each OS's complete suite once, require EPUBCheck in CI, improve failure and round-trip assertions, report slow tests, retain automatic real EPUB benchmarks.
 
 ### Fixed
+
+- Preserve bounded validation error locations alongside structured CLI issues for existing callers.
 
 - Check the raw mimetype header before decompression to retain precise rejection of mismatched local compression on Python 3.15.3.
 

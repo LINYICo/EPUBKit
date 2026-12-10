@@ -8,7 +8,7 @@ from PIL import Image
 
 from epubkit.book.archive import member_digest, path_digest, write_candidate
 from epubkit.book.package import Package
-from epubkit.engine import query_book
+from epubkit.engine import query_batch, query_book
 from epubkit.models import (
     AnchorRename,
     EditRequest,
@@ -17,6 +17,7 @@ from epubkit.models import (
     QueryRequest,
     ResourceRename,
 )
+from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.tools.resources.references import ReferenceScan, check_references
 from epubkit.transaction import execute
 from epubkit.validation import validate
@@ -764,3 +765,72 @@ def test_reference_count_only(book: Path) -> None:
     request.offset = 1
     with pytest.raises(EPUBError, match="Count-only"):
         query_book(request)
+
+
+@pytest.mark.parametrize(
+    "href", ["https://example.org/page#fragment", "mailto:editor@example.org", "tel:123"]
+)
+def test_resource_rename_preserves_static_hyperlink(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, href: str
+) -> None:
+    with ZipFile(book) as source:
+        entries = [(info, source.read(info)) for info in source.infolist()]
+    link = f'<a href="{href}">External</a>'.encode()
+    with ZipFile(book, "w") as target:
+        for info, data in entries:
+            if info.filename == "OPS/Text/chapter.xhtml":
+                data = data.replace(b"</body>", link + b"</body>")
+            target.writestr(info, data)
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    output = tmp_path / "output.epub"
+    assert_move(book, output)
+    with ZipFile(output) as archive:
+        assert link in archive.read("OPS/Text/chapter.xhtml")
+
+
+def test_remote_image_still_blocks_relocation(book: Path, tmp_path: Path) -> None:
+    with ZipFile(book) as source:
+        entries = [(info, source.read(info)) for info in source.infolist()]
+    with ZipFile(book, "w") as target:
+        for info, data in entries:
+            if info.filename == "OPS/Text/chapter.xhtml":
+                data = data.replace(
+                    b"</body>", b'<img src="https://example.org/a.png"/></body>'
+                )
+            target.writestr(info, data)
+    output = tmp_path / "output.epub"
+    before = path_digest(book)
+    with pytest.raises(EPUBError, match="unresolved reference coverage"):
+        execute(plan(book, output))
+    assert not output.exists() and path_digest(book) == before
+
+
+def test_reference_batch_reuses_scan(
+    book: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queries = [
+        QueryOptions(kind="references", resource=IMAGE, limit=2),
+        QueryOptions(kind="references", resource=IMAGE, offset=2, limit=2),
+        QueryOptions(kind="references", resource=IMAGE, count_only=True),
+    ]
+    expected = [
+        query_book(
+            QueryRequest(source=str(book), **options.model_dump())
+        ).model_dump()
+        for options in queries
+    ]
+    calls = []
+    original = ReferenceScan.run
+
+    def run(scan: ReferenceScan) -> None:
+        calls.append(scan)
+        original(scan)
+
+    monkeypatch.setattr(ReferenceScan, "run", run)
+    result = query_batch(
+        BatchQuery(operation="query.batch", source=str(book), queries=queries)
+    )
+    assert result["results"] == expected
+    assert len(calls) == 1

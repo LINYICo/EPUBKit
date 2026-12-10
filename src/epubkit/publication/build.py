@@ -534,7 +534,9 @@ def create(
         inputs = build_publication(request, candidate)
         with ZipFile(candidate) as archive:
             check_archive(archive)
-            scan = ReferenceScan(Package(archive), reject_external=True)
+            scan = ReferenceScan(
+                Package(archive), reject_external=True, allow_static_hyperlinks=False
+            )
             scan.run()
             if scan.issues:
                 raise EPUBError(

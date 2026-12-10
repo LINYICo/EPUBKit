@@ -9,7 +9,7 @@ from zipfile import BadZipFile, ZipFile
 
 from epubkit.book.archive import check_archive, path_digest
 from epubkit.book.package import Package
-from epubkit.engine import inspect_book, query_book
+from epubkit.engine import inspect_book, query_batch, query_book, tool_specs
 from epubkit.models import (
     EditRequest,
     EPUBError,
@@ -17,6 +17,7 @@ from epubkit.models import (
     MetadataReplace,
     QueryRequest,
 )
+from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -42,6 +43,59 @@ def failure(exc: Exception) -> dict[str, object]:
     return result
 
 
+def json_bytes(value: object) -> int:
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
+
+
+def agent_queries(book: Path, digest: str) -> dict[str, object]:
+    queries = [
+        QueryOptions(kind="spine", include_digest=True),
+        QueryOptions(kind="resources"),
+        QueryOptions(kind="references", limit=20),
+        QueryOptions(kind="references", offset=20, limit=20),
+        QueryOptions(kind="references", count_only=True),
+    ]
+    start = perf_counter()
+    separate = [
+        query_book(
+            QueryRequest(
+                source=str(book), repairable=True, **options.model_dump()
+            )
+        ).model_dump()
+        for options in queries
+    ]
+    separate_seconds = perf_counter() - start
+    request = BatchQuery(
+        operation="query.batch",
+        source=str(book),
+        source_sha256=digest,
+        repairable=True,
+        queries=queries,
+    )
+    start = perf_counter()
+    compact = query_batch(request, compact=True)
+    batch_seconds = perf_counter() - start
+    rows = compact["results"]
+    if not isinstance(rows, list) or len(rows) != len(separate):
+        raise RuntimeError("Unexpected compact batch results")
+    for full, row in zip(separate, rows, strict=True):
+        if any(full[key] != value for key, value in row.items()):
+            raise RuntimeError("Compact batch results differ from separate queries")
+    return {
+        "ok": True,
+        "separate_calls": len(queries),
+        "batch_calls": 1,
+        "separate_json_bytes": sum(json_bytes(row) for row in separate),
+        "compact_batch_json_bytes": json_bytes(compact),
+        "category_schema_bytes": json_bytes(tool_specs(True, "content")),
+        "operation_schema_bytes": json_bytes(
+            tool_specs(True, operation="content.replace_text")
+        ),
+        "separate_seconds": separate_seconds,
+        "batch_seconds": batch_seconds,
+    }
+
+
 def profile(book: Path) -> dict[str, object]:
     digest = path_digest(book)
     report: dict[str, object] = {
@@ -62,6 +116,10 @@ def profile(book: Path) -> dict[str, object]:
     report["titles"] = inspection.metadata.get("title", [])
     metrics: dict[str, object] = {}
     report["metrics"] = metrics
+    try:
+        metrics["agent_queries"] = agent_queries(book, digest)
+    except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
+        metrics["agent_queries"] = failure(exc)
     for kind in ("inspect", "content", "navigation", "references", "style_inventory"):
         times = []
         issues: list[str] = []

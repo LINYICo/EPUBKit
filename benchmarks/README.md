@@ -8,7 +8,7 @@ Benchmarks measure execution time, allocation and compatibility. Results are com
 | --- | --- |
 | `profile.py` | 50 chapters × 1,001 paragraphs, seven query/startup repetitions, one validated metadata edit |
 | `draft_structure.py` | 50-chapter SQLite draft, five split/merge pairs |
-| `real_book.py` | One existing EPUB: inspection, bounded query scenarios, validation and conditional editing |
+| `real_book.py` | One existing EPUB: inspection, bounded query scenarios, Agent query costs, validation and conditional editing |
 
 Run from the project root in a verified development environment when authorized:
 
@@ -61,7 +61,7 @@ The [workflow](https://github.com/LINYICo/EPUBKit/actions/workflows/real-books.y
 | Moby Dick | [EPUB 3 Samples](https://github.com/IDPF/epub3-samples/releases/tag/20230704) |
 | Children's Literature | [EPUB 3 Samples](https://github.com/IDPF/epub3-samples/releases/tag/20230704) |
 
-Reports include source hash, archive size, OPF version, query medians/p95, coverage issues, validation, conditional edit outcomes and peak RSS. A completed profile does not imply every operation succeeded. Distinguish strict validation, authorized existing-error exceptions, safe rejections and skipped edits. Preserve sample licenses; never upload private books without authorization.
+Reports include source hash, archive size, OPF version, query medians/p95, coverage issues, validation, conditional edit outcomes and peak RSS. The Agent query workload compares five separate logical queries with one compact batch, checks projected result equivalence, and reports normalized UTF-8 JSON bytes, exact versus category schema bytes and in-process elapsed times. These are payload and logical-call measurements, not model token counts, subprocess timings or end-to-end Agent task success. A completed profile does not imply every operation succeeded. Distinguish strict validation, authorized existing-error exceptions, safe rejections and skipped edits. Preserve sample licenses; never upload private books without authorization.
 
 At `03252eb`, [public sample CI](https://github.com/LINYICo/EPUBKit/actions/runs/48307213168) preserved all five original hashes: Frankenstein and Moby Dick strictly validated edits, Bible and Illustrated retained baseline errors, and Children's Literature skipped editing. These are historical outcomes. All five jobs passed at `77a38c1` ([CI](https://github.com/LINYICo/EPUBKit/actions/runs/48458609194)) and `51b7622` ([CI](https://github.com/LINYICo/EPUBKit/actions/runs/48461905528)); do not infer all strict edits passed.
 
