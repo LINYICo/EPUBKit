@@ -154,7 +154,8 @@ def execute(
             text_digests: dict[int, tuple[TextLocation, str]] | None = (
                 {}
                 if any(
-                    isinstance(item, TextReplace) and not isinstance(item.slot_sha256, str)
+                    isinstance(item, TextReplace)
+                    and not isinstance(item.slot_sha256, str)
                     for item in request.operations
                 )
                 else None
