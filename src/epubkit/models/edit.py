@@ -1,6 +1,6 @@
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from epubkit.models.base import (
     SHA256,
@@ -171,6 +171,13 @@ class StyleReplace(Contract):
 
 
 class FontSubset(Contract):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "if": {"properties": {"synchronize_unicode_range": {"const": True}}, "required": ["synchronize_unicode_range"]},
+            "then": {"required": ["expected_references"], "properties": {"expected_references": {"type": "integer"}}},
+            "else": {"properties": {"expected_references": {"type": "null"}}},
+        }
+    )
     operation: Literal["font.subset"]
     synchronize_unicode_range: bool = False
     expected_references: Annotated[int, Field(ge=0, le=100_000)] | None = None
@@ -181,6 +188,13 @@ class FontSubset(Contract):
 
 
 class ImageTransform(Contract):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "if": {"properties": {"width": {"type": "integer"}}, "required": ["width"]},
+            "then": {"required": ["height"], "properties": {"height": {"type": "integer"}}},
+            "else": {"properties": {"height": {"type": "null"}}},
+        }
+    )
     operation: Literal["image.transform"]
     resource: str
     expected_sha256: SHA256
@@ -195,6 +209,13 @@ class ImageTransform(Contract):
 
 
 class FontConvert(Contract):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "if": {"properties": {"migrate_references": {"const": True}}, "required": ["migrate_references"]},
+            "then": {"required": ["expected_references"], "properties": {"expected_references": {"type": "integer"}}},
+            "else": {"properties": {"expected_references": {"type": "null"}}},
+        }
+    )
     operation: Literal["font.convert"]
     migrate_references: bool = False
     expected_references: Annotated[int, Field(ge=0, le=100_000)] | None = None
@@ -572,11 +593,10 @@ Operation = (
 )
 
 
-class EditRequest(Contract):
+class EditRequestFields(Contract):
     source: str
     output: str
     source_sha256: SHA256 = Field(description="SHA-256 of the entire original EPUB.")
-    operations: Annotated[list[Operation], Field(max_length=1000)]
     overwrite_source: bool = Field(
         default=False,
         description="Requires explicit authorization to replace the source.",
@@ -586,3 +606,7 @@ class EditRequest(Contract):
         description="Requires approval to preserve eligible unchanged baseline errors.",
     )
     repair_mimetype: bool = True
+
+
+class EditRequest(EditRequestFields):
+    operations: Annotated[list[Operation], Field(max_length=1000)]

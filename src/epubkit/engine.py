@@ -27,7 +27,8 @@ from epubkit.models import (
     QueryResult,
 )
 from epubkit.models.base import operation_schema, operation_tags
-from epubkit.models.query import BatchQuery, QueryOptions, validate_query
+from epubkit.models.edit import EditRequestFields
+from epubkit.models.query import BatchQuery, QueryKind, QueryOptions, query_schema, validate_query
 
 if TYPE_CHECKING:
     from epubkit.book.package import Package
@@ -337,20 +338,24 @@ def tool_specs(
                     model.__name__: operation_schema(model, operation)
                     for model in models
                 }
-                selected["edit_request_fields"] = {
-                    name: field
-                    for name, field in EditRequest.model_json_schema()[
-                        "properties"
-                    ].items()
-                    if name != "operations"
-                }
+                selected["edit_request_fields"] = EditRequestFields.model_json_schema()[
+                    "properties"
+                ]
             return selected
         if category == "query":
             if operation not in (None, "query.batch"):
-                raise EPUBError("INVALID_QUERY", "Unknown query operation")
+                kind = operation.removeprefix("query.")
+                if kind not in get_args(QueryKind):
+                    raise EPUBError("INVALID_QUERY", "Unknown query operation")
+                return {
+                    "category": category,
+                    "query_kinds": [kind],
+                    **({"query_schema": query_schema(kind)} if schema else {}),
+                }
             return {
                 "category": category,
                 "operations": ["query.batch"],
+                "query_kinds": list(get_args(QueryKind)),
                 **(
                     {
                         **(

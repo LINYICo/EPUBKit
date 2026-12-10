@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from epubkit.book.archive import MAX_XML_BYTES, path_digest
+from epubkit.book.archive import MAX_XML_BYTES, path_digest, require_source_digest
 from epubkit.draft.contracts import (
     DraftBackup,
     DraftCreate,
@@ -433,8 +433,12 @@ def undo_draft(request: DraftUndo) -> dict[str, object]:
                 or old["layout"] != book["layout"]
             ):
                 raise EPUBError("INVALID_CHECKPOINT", "Checkpoint identity differs")
-            if path_digest(checkpoint) != request.checkpoint_sha256:
-                raise EPUBError("STALE_TARGET", "Checkpoint digest differs")
+            require_source_digest(
+                request.checkpoint_sha256,
+                path_digest(checkpoint),
+                "Checkpoint digest differs",
+                stale_code="STALE_TARGET",
+            )
             connection.execute("DELETE FROM chapters")
             connection.execute("DELETE FROM resources")
             connection.executemany(
@@ -463,8 +467,12 @@ def undo_draft(request: DraftUndo) -> dict[str, object]:
                 (revision, json.dumps(["draft.undo", f"checkpoint:{old['revision']}"])),
             )
             check_integrity(connection, book_for(connection))
-            if path_digest(checkpoint) != request.checkpoint_sha256:
-                raise EPUBError("STALE_TARGET", "Checkpoint changed during undo")
+            require_source_digest(
+                request.checkpoint_sha256,
+                path_digest(checkpoint),
+                "Checkpoint changed during undo",
+                stale_code="STALE_TARGET",
+            )
     return {
         "path": request.source,
         "revision": revision,
