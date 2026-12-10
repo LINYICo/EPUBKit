@@ -1369,9 +1369,7 @@ def test_rule_block_parser_preserves_positions_and_rejects_declarations() -> Non
 
 
 @pytest.mark.parametrize("operation", ["style.rule_add", "style.rule_replace"])
-def test_rule_write_requires_css(
-    book: Path, tmp_path: Path, operation: str
-) -> None:
+def test_rule_write_requires_css(book: Path, tmp_path: Path, operation: str) -> None:
     source_sha256 = path_digest(book)
     snapshot = query_book(
         QueryRequest(source=str(book), kind="rules", resource=RESOURCE)

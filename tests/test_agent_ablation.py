@@ -240,9 +240,7 @@ def test_prepare_score_git_object_formats(
             "Fixture",
         ],
     ):
-        subprocess.run(
-            ["git", "-C", str(repo), *args], check=True, capture_output=True
-        )
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
     harness = runpy.run_path(str(HARNESS))
     prepare = harness["prepare"]
     monkeypatch.setitem(prepare.__globals__, "ROOT", repo)
@@ -269,8 +267,7 @@ def test_prepare_score_git_object_formats(
             "transcript_reviewed": True,
             "isolated": True,
             "guidance_adherence": True,
-            "opened": ["AGENTS.md"]
-            + (["SKILL.md"] if trial.condition != "C" else []),
+            "opened": ["AGENTS.md"] + (["SKILL.md"] if trial.condition != "C" else []),
         }
     harness["save_json"](session / "observations.json", observations)
     result = harness["score"](session)

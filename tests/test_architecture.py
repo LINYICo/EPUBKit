@@ -333,9 +333,7 @@ def test_conditional_operation_contracts(
         assert set(required) <= set(schema["required"])
         properties = schema["properties"]
         request = {
-            name: samples[name]
-            for name in schema["required"]
-            if name != "operation"
+            name: samples[name] for name in schema["required"] if name != "operation"
         }
         request["operation"] = tag
         model.model_validate(request).check_fields()

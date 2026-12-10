@@ -56,7 +56,7 @@ class ConditionalOperation(Contract):
     field_error: ClassVar[str] = "INVALID_TARGET"
 
     def check_fields(self) -> None:
-        required, null_only = self.field_policies[getattr(self, "operation")]
+        required, null_only = self.field_policies[self.__dict__["operation"]]
         missing = [name for name in required if getattr(self, name) is None]
         forbidden = [name for name in null_only if getattr(self, name) is not None]
         if missing or forbidden:
