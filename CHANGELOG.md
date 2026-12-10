@@ -6,6 +6,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Added
 
+- Verify registered ablation guidance hashes, raw transcript evidence, model identity and validator version; preserve XML comments and CSS token boundaries during grading.
+
 - Exact single-tag schema discovery for shared operation contracts and draft-specific nested edits.
 
 - Provider-neutral Agent guidance ablation harness, preregistered task probes and transcript-based reporting protocol.

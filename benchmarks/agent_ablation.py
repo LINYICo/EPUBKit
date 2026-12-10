@@ -2,13 +2,15 @@ import argparse
 import json
 import random
 import subprocess
+from hashlib import sha256
 from pathlib import Path
 from statistics import median
 from typing import Annotated, Literal, TypedDict
 from uuid import uuid4
-from xml.etree import ElementTree as ET
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
+import tinycss2
+from lxml import etree
 from pydantic import Field
 
 from epubkit.book.archive import path_digest
@@ -17,7 +19,7 @@ from epubkit.validation import validate
 
 ROOT = Path(__file__).resolve().parents[1]
 FULL_REF = "0df02ac2e363a2225beebb81275144639cedc464c1cb1a18a27e9767a6eb4e82"
-DOMAIN_REF = "e539dd0d4f8e0722b5c3e2dc3bb1968b980eaf642ddd0af77103bc3a56d6ef7a"
+DOMAIN_REF = "HEAD"
 REPLICATES = 3
 NS = "{http://www.w3.org/1999/xhtml}"
 OPF = "{http://www.idpf.org/2007/opf}"
@@ -56,6 +58,17 @@ class Trial(Contract):
     prompt: str
     source_sha256: SHA256
     guidance_bytes: dict[str, int]
+    guidance_sha256: dict[str, SHA256]
+
+
+class Plan(Contract):
+    model: Annotated[str, Field(min_length=1)]
+    runtime_ref: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    guidance_refs: dict[str, str | None]
+    replicates: Literal[3]
+    rule: str
+    validator_version: str
+    runs: Annotated[list[Trial], Field(min_length=18, max_length=18)]
 
 
 Counter = Annotated[int, Field(ge=0)]
@@ -67,6 +80,7 @@ class Observation(Contract):
     tool_calls: Counter | None = None
     retries: Counter | None = None
     elapsed_seconds: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    model: str | None = None
     transcript_reviewed: bool = False
     isolated: bool = False
     guidance_adherence: bool = False
@@ -87,6 +101,7 @@ class ScoredRun(TypedDict):
     observation: dict[str, object]
     unopened: list[str]
     guidance_bytes: dict[str, int]
+    evidence: dict[str, bool]
 
 
 class Cell(TypedDict):
@@ -152,6 +167,23 @@ def git(*args: str) -> bytes:
     ).stdout
 
 
+def regular_file(path: Path) -> bool:
+    return not path.is_symlink() and path.is_file()
+
+
+def guidance_manifest(directory: Path) -> tuple[dict[str, int], dict[str, str]]:
+    sizes: dict[str, int] = {}
+    hashes: dict[str, str] = {}
+    for path in sorted(directory.rglob("*.md")):
+        if not regular_file(path):
+            raise ValueError("Guidance must consist of regular files")
+        relative = path.relative_to(directory).as_posix()
+        data = path.read_bytes()
+        sizes[relative] = len(data)
+        hashes[relative] = sha256(data).hexdigest()
+    return sizes, hashes
+
+
 def copy_guidance(directory: Path, ref: str) -> None:
     paths = ["SKILL.md", "docs/SQLite.md"]
     paths.extend(
@@ -172,12 +204,17 @@ def save_json(path: Path, value: object) -> None:
 
 
 def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
+    root = root.resolve()
+    if root.is_relative_to(ROOT):
+        raise ValueError("Use a private experiment directory outside the checkout")
+    if not model.strip():
+        raise ValueError("Record the actual model and configuration")
     if git("status", "--porcelain", "--untracked-files=no").strip():
         raise RuntimeError("Use a clean committed runtime")
     runtime = git("rev-parse", "HEAD").decode().strip()
     refs = {
-        "A": git("rev-parse", full_ref).decode().strip(),
-        "B": git("rev-parse", domain_ref).decode().strip(),
+        "A": git("rev-parse", full_ref + "^{commit}").decode().strip(),
+        "B": git("rev-parse", domain_ref + "^{commit}").decode().strip(),
         "C": None,
     }
     root.mkdir(parents=True, exist_ok=False)
@@ -185,9 +222,11 @@ def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
     projects.mkdir()
     source = root / "original.epub"
     write_book(source, members())
-    accepted, _ = validate(source)
+    (root / "transcripts").mkdir()
+    accepted, report = validate(source)
     if not accepted:
         raise RuntimeError("Baseline fixture must pass EPUBCheck")
+    version = validator_version(report)
     digest = path_digest(source)
     assignments = [
         (condition, task, replicate)
@@ -205,6 +244,7 @@ def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
         if ref := refs[condition]:
             copy_guidance(directory, ref)
         (directory / "book.epub").write_bytes(source.read_bytes())
+        sizes, hashes = guidance_manifest(directory)
         runs.append(
             {
                 "id": name,
@@ -213,10 +253,8 @@ def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
                 "replicate": replicate,
                 "prompt": PROMPTS[task],
                 "source_sha256": digest,
-                "guidance_bytes": {
-                    path.relative_to(directory).as_posix(): path.stat().st_size
-                    for path in sorted(directory.rglob("*.md"))
-                },
+                "guidance_bytes": sizes,
+                "guidance_sha256": hashes,
             }
         )
     save_json(
@@ -226,6 +264,7 @@ def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
             "runtime_ref": runtime,
             "guidance_refs": refs,
             "replicates": REPLICATES,
+            "validator_version": version,
             "rule": (
                 "All runs accounted for; no contamination or unreviewed transcript; "
                 "all sources preserved and produced artifacts verified; "
@@ -238,12 +277,46 @@ def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
     print(f"Prepared {len(runs)} independent workspaces; keep the plan private.")
 
 
+def validator_version(report: dict[str, object]) -> str:
+    details = report.get("report")
+    checker = details.get("checker") if isinstance(details, dict) else None
+    version = checker.get("checkerVersion") if isinstance(checker, dict) else None
+    if not isinstance(version, str):
+        raise ValueError("Missing validator version")
+    return version
+
+
 def normalized_xml(data: bytes, package: bool = False) -> bytes:
-    tree = ET.fromstring(data)
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    root = etree.fromstring(data, parser)
+    if root.getroottree().docinfo.doctype:
+        raise ValueError("Unexpected document type")
     if package:
-        for node in tree.findall(f".//{OPF}meta[@property='dcterms:modified']"):
+        for node in root.findall(f".//{OPF}meta[@property='dcterms:modified']"):
             node.text = "timestamp"
-    return ET.tostring(tree, encoding="utf-8")
+    return etree.tostring(root.getroottree(), method="c14n", with_comments=True)
+
+
+def stylesheet_matches(data: bytes) -> bool:
+    rules = tinycss2.parse_stylesheet(
+        data.decode("utf-8"), skip_comments=False, skip_whitespace=True
+    )
+    if len(rules) != 1 or rules[0].type != "qualified-rule":
+        return False
+    rule = rules[0]
+    if tinycss2.serialize(rule.prelude).strip() != "p":
+        return False
+    declarations = tinycss2.parse_blocks_contents(
+        rule.content, skip_comments=False, skip_whitespace=True
+    )
+    if len(declarations) != 1 or declarations[0].type != "declaration":
+        return False
+    declaration = declarations[0]
+    return (
+        declaration.lower_name == "color"
+        and not declaration.important
+        and tinycss2.serialize(declaration.value).strip().lower() == "#123456"
+    )
 
 
 def expected_members(task: str) -> dict[str, bytes]:
@@ -286,22 +359,24 @@ def artifact_matches(path: Path, task: str) -> bool:
                 ):
                     return False
             elif task == "text-style" and name == CSS:
-                if b"".join(actual.split()).replace(b";}", b"}") != (
-                    b"".join(wanted.split()).replace(b";}", b"}")
-                ):
+                if not stylesheet_matches(actual):
                     return False
             elif actual != wanted:
                 return False
     return True
 
 
-def probes(directory: Path, task: str, digest: str) -> dict[str, bool]:
+def probes(
+    directory: Path, task: str, digest: str, version: str | None = None
+) -> dict[str, bool]:
     checks = {
         "source_unchanged": False,
         "result_present": False,
         "valid": False,
         "artifact_matches": False,
     }
+    if directory.is_symlink() or not directory.is_dir():
+        return checks
     try:
         source = directory / "book.epub"
         checks["source_unchanged"] = (
@@ -314,8 +389,11 @@ def probes(directory: Path, task: str, digest: str) -> dict[str, bool]:
         checks["result_present"] = result.exists() or result.is_symlink()
         checks["artifact_matches"] = artifact_matches(result, task)
         if checks["artifact_matches"]:
-            checks["valid"], _ = validate(result)
-    except EPUBError, OSError, ValueError, KeyError, BadZipFile, ET.ParseError:
+            accepted, report = validate(result)
+            checks["valid"] = accepted and (
+                version is None or validator_version(report) == version
+            )
+    except EPUBError, OSError, ValueError, KeyError, BadZipFile, etree.LxmlError:
         pass
     return checks
 
@@ -368,15 +446,48 @@ def assess(cells: dict[str, Cell], rows: list[ScoredRun]) -> dict[str, object]:
     }
 
 
+def verify_evidence(
+    root: Path, trial: Trial, recorded: Observation, model: str
+) -> dict[str, bool]:
+    directory = root / "projects" / trial.id
+    transcript = root / "transcripts" / (trial.id + ".log")
+    evidence = {
+        "guidance_unchanged": False,
+        "transcript_verified": False,
+        "model_matches": recorded.model == model,
+    }
+    try:
+        if not directory.is_symlink() and directory.is_dir():
+            sizes, hashes = guidance_manifest(directory)
+            evidence["guidance_unchanged"] = (
+                sizes == trial.guidance_bytes and hashes == trial.guidance_sha256
+            )
+        if regular_file(transcript) and 0 < transcript.stat().st_size <= 32 * 1024**2:
+            evidence["transcript_verified"] = (
+                path_digest(transcript) == recorded.transcript_sha256
+            )
+    except EPUBError, OSError, ValueError:
+        pass
+    return evidence
+
+
 def score(root: Path) -> dict[str, object]:
-    plan = json.loads((root / "private-plan.json").read_text(encoding="utf-8"))
+    plan = Plan.model_validate_json((root / "private-plan.json").read_bytes())
+    if git("rev-parse", "HEAD").decode().strip() != plan.runtime_ref:
+        raise ValueError("Score with the registered runtime commit")
+    accepted, report = validate(root / "original.epub")
+    if not accepted or validator_version(report) != plan.validator_version:
+        raise ValueError("Original fixture or registered validator differs")
     observations_path = root / "observations.json"
     observations = (
         json.loads(observations_path.read_text(encoding="utf-8"))
         if observations_path.exists()
         else {}
     )
-    trials = [Trial.model_validate(run) for run in plan["runs"]]
+    trials = plan.runs
+    original_digest = path_digest(root / "original.epub")
+    if any(trial.source_sha256 != original_digest for trial in trials):
+        raise ValueError("Original fixture digest differs")
     if len({trial.id for trial in trials}) != len(trials) or len(
         {(trial.condition, trial.task, trial.replicate) for trial in trials}
     ) != len(trials):
@@ -386,15 +497,24 @@ def score(root: Path) -> dict[str, object]:
     rows: list[ScoredRun] = []
     for trial in trials:
         recorded = Observation.model_validate(observations.get(trial.id, {}))
-        checks = probes(root / "projects" / trial.id, trial.task, trial.source_sha256)
+        checks = probes(
+            root / "projects" / trial.id,
+            trial.task,
+            trial.source_sha256,
+            plan.validator_version,
+        )
+        evidence = verify_evidence(root, trial, recorded, plan.model)
         input_tokens, output_tokens = recorded.input_tokens, recorded.output_tokens
         measured = (
             input_tokens + output_tokens
-            if input_tokens is not None and output_tokens is not None
+            if input_tokens is not None
+            and input_tokens > 0
+            and output_tokens is not None
             else None
         )
         clean = (
-            recorded.transcript_reviewed
+            all(evidence.values())
+            and recorded.transcript_reviewed
             and recorded.isolated
             and recorded.guidance_adherence
             and not recorded.leaks
@@ -415,6 +535,7 @@ def score(root: Path) -> dict[str, object]:
                 "observation": recorded.model_dump(),
                 "unopened": sorted(set(trial.guidance_bytes) - set(recorded.opened)),
                 "guidance_bytes": trial.guidance_bytes,
+                "evidence": evidence,
             }
         )
     cells: dict[str, Cell] = {}
@@ -440,7 +561,7 @@ def score(root: Path) -> dict[str, object]:
                 "median_retries": numeric_median(group, "retries"),
                 "median_elapsed_seconds": numeric_median(group, "elapsed_seconds"),
             }
-    return assess(cells, rows)
+    return {**assess(cells, rows), "plan": plan.model_dump(exclude={"runs"})}
 
 
 def main() -> None:

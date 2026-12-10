@@ -20,3 +20,5 @@ Scope: repository instructions and the main tool reference at `0df02ac`. Method:
 | Total scoped instructions and references | 40860 | 32609 |
 
 These bytes measure authored documents, not actual prompt tokens. Environment, README, architecture, SQLite design and benchmark documentation retain their distinct purposes. No agent outcome or blinded ablation result is claimed. See [trial protocol](../benchmarks/agent-ablation.md) before removing any remaining uncertain guidance.
+
+The size comparison above records the original audit snapshot. Subsequent review adds exact nested Draft discovery and stronger experimental evidence checks; it is not a new measurement of the whole documentation tree.

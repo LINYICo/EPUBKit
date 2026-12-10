@@ -149,3 +149,64 @@ def test_ablation_assessment_rejects_incomplete_or_unsafe_trials() -> None:
     rows[0]["checks"]["valid"] = True
     cells["B:text-style"]["clean"] = 2
     assert not assess(cells, rows)["eligible_for_review"]
+
+
+def test_ablation_css_probe_preserves_token_boundaries() -> None:
+    harness = runpy.run_path(str(HARNESS))
+    matches = harness["stylesheet_matches"]
+    assert matches(b"p { color: #123456; }")
+    assert matches(b"p{COLOR:#123456}")
+    assert not matches(b"p { co lor: #123456; }")
+    assert not matches(b"p { color: #12 3456; }")
+    assert not matches(b"p { color: #123456 !important; }")
+    assert not matches(b"p { color: #123456; display: none }")
+
+
+def test_ablation_evidence_requires_actual_logs_and_unchanged_guidance(
+    tmp_path: Path,
+) -> None:
+    harness = runpy.run_path(str(HARNESS))
+    name = "book-" + "a" * 32
+    directory = tmp_path / "projects" / name
+    directory.mkdir(parents=True)
+    skill = directory / "SKILL.md"
+    skill.write_text("instructions", encoding="utf-8")
+    sizes, hashes = harness["guidance_manifest"](directory)
+    trial = harness["Trial"](
+        id=name,
+        condition="A",
+        task="text-style",
+        replicate=0,
+        prompt="edit",
+        source_sha256="0" * 64,
+        guidance_bytes=sizes,
+        guidance_sha256=hashes,
+    )
+    transcript = tmp_path / "transcripts" / (name + ".log")
+    transcript.parent.mkdir()
+    transcript.write_bytes(b"raw transcript")
+    observation = harness["Observation"](
+        model="registered model",
+        transcript_sha256=path_digest(transcript),
+    )
+    verify = harness["verify_evidence"]
+    assert all(verify(tmp_path, trial, observation, "registered model").values())
+    assert not verify(tmp_path, trial, observation, "other model")["model_matches"]
+    skill.write_text("other policy", encoding="utf-8")
+    assert not verify(tmp_path, trial, observation, "registered model")[
+        "guidance_unchanged"
+    ]
+    transcript.unlink()
+    assert not verify(tmp_path, trial, observation, "registered model")[
+        "transcript_verified"
+    ]
+
+
+def test_ablation_xml_probe_preserves_comments(tmp_path: Path) -> None:
+    harness = runpy.run_path(str(HARNESS))
+    expected = harness["expected_members"]("text-style")
+    chapter = harness["CHAPTER"]
+    expected[chapter] = expected[chapter].replace(b"<body>", b"<body><!-- added -->")
+    result = tmp_path / "result.epub"
+    harness["write_book"](result, expected)
+    assert not harness["artifact_matches"](result, "text-style")
