@@ -73,5 +73,5 @@ jobs:
           shasum -a 256 "$RUNNER_TEMP/$SAMPLE_ID.epub"
       - name: Profile real publication
         run: |
-          .venv/bin/python -m memray run -o "$RUNNER_TEMP/$SAMPLE_ID.bin" benchmarks/real_book.py "$RUNNER_TEMP/$SAMPLE_ID.epub"
+          .venv/bin/python -m memray run -o "$RUNNER_TEMP/$SAMPLE_ID.bin" benchmarks/real_book.py "$RUNNER_TEMP/$SAMPLE_ID.epub" --sample-id "$SAMPLE_ID"
           .venv/bin/python -m memray stats "$RUNNER_TEMP/$SAMPLE_ID.bin"

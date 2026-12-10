@@ -61,12 +61,20 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
         require_revision(book, request.expected_revision)
         tags = []
         text_digests = text_bindings(request.operations)
+        text_edits = None
         for index, operation in enumerate(request.operations):
             try:
                 if isinstance(operation, ConditionalOperation):
                     operation.check_fields()
-                if text_digests is not None and not isinstance(operation, TextReplace):
-                    text_digests.clear()
+                if not isinstance(operation, TextReplace):
+                    text_edits = None
+                    if text_digests is not None:
+                        text_digests.clear()
+                elif (
+                    text_edits is not None
+                    and text_edits.resource != operation.target.resource
+                ):
+                    text_edits = None
                 if isinstance(operation, DraftChapterPut):
                     put_chapter(connection, book, operation)
                 elif isinstance(operation, DraftAssetPut):
@@ -153,7 +161,9 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                 ):
                     edit_structure(connection, operation)
                 else:
-                    edit_native(connection, operation, text_digests, index)
+                    text_edits = edit_native(
+                        connection, operation, text_digests, index, previous=text_edits
+                    )
                 tags.append(operation.operation)
                 check_limits(connection)
             except EPUBError as exc:

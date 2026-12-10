@@ -441,6 +441,26 @@ def test_preview_creation_rejects_staged_queries_in_schema() -> None:
     assert schema["then"]["properties"]["staged_queries"]["maxItems"] == 0
 
 
+def test_draft_query_schema_describes_required_nested_inputs() -> None:
+    schema = contracts.DraftQuery.model_json_schema()
+    native, text = schema["allOf"]
+    assert native["then"]["required"] == ["native"]
+    assert native["else"]["properties"]["native"] == {"type": "null"}
+    nested = native["then"]["properties"]["native"]
+    assert nested["required"] == ["resource"]
+    assert set(nested["properties"]["kind"]["enum"]) == {
+        "content",
+        "nodes",
+        "rules",
+        "styles",
+    }
+    assert nested["properties"]["resource"] == {"type": "string"}
+    assert nested["if"] == {"properties": {"kind": {"const": "content"}}}
+    assert nested["then"]["required"] == ["text"]
+    assert nested["then"]["properties"]["text"] == {"type": "string"}
+    assert text["then"]["required"] == ["resource"]
+
+
 def test_compact_retains_populated_default_list() -> None:
     result = query.QueryResult()
     result.resources.append(

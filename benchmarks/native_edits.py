@@ -1,5 +1,6 @@
 import argparse
 import json
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -53,7 +54,14 @@ def edit_plan(source: Path, mode: str, chapters: int, edits: int) -> list[TextRe
     return operations
 
 
-def measure(mode: str, chapters: int, paragraphs: int, edits: int) -> dict[str, object]:
+def measure(
+    mode: str,
+    chapters: int,
+    paragraphs: int,
+    edits: int,
+    *,
+    allocations: AbstractContextManager[object] | None = None,
+) -> dict[str, object]:
     with TemporaryDirectory() as temporary:
         root = Path(temporary) / "fixtures"
         originals = prepare(root, chapter_count=chapters, paragraphs=paragraphs)
@@ -64,32 +72,33 @@ def measure(mode: str, chapters: int, paragraphs: int, edits: int) -> dict[str, 
         else:
             working = source
         operations = edit_plan(working, mode, chapters, edits)
-        start, cpu = perf_counter_ns(), process_time_ns()
-        if mode == "draft":
-            result = edit_draft(
-                DraftEdit(
-                    operation="draft.edit",
-                    source=str(working),
-                    expected_revision=1,
-                    operations=[*operations],
+        with allocations if allocations is not None else nullcontext():
+            start, cpu = perf_counter_ns(), process_time_ns()
+            if mode == "draft":
+                result = edit_draft(
+                    DraftEdit(
+                        operation="draft.edit",
+                        source=str(working),
+                        expected_revision=1,
+                        operations=[*operations],
+                    )
                 )
-            )
-            if result["revision"] != 2:
-                raise RuntimeError("Unexpected revision")
-            output = working
-        else:
-            output = root / "edited.epub"
-            publication = execute(
-                EditRequest(
-                    source=str(source),
-                    source_sha256=originals[str(source)],
-                    output=str(output),
-                    operations=[*operations],
+                if result["revision"] != 2:
+                    raise RuntimeError("Unexpected revision")
+                output = working
+            else:
+                output = root / "edited.epub"
+                publication = execute(
+                    EditRequest(
+                        source=str(source),
+                        source_sha256=originals[str(source)],
+                        output=str(output),
+                        operations=[*operations],
+                    )
                 )
-            )
-            if not publication.published or not publication.validated:
-                raise RuntimeError("Expected strictly validated publication")
-        elapsed, cpu_ns = perf_counter_ns() - start, process_time_ns() - cpu
+                if not publication.published or not publication.validated:
+                    raise RuntimeError("Expected strictly validated publication")
+            elapsed, cpu_ns = perf_counter_ns() - start, process_time_ns() - cpu
         for index in range(chapters):
             request = QueryRequest(
                 source=str(output),
@@ -134,6 +143,7 @@ def main() -> None:
     parser.add_argument("--chapters", type=int, default=50)
     parser.add_argument("--paragraphs", type=int, default=1000)
     parser.add_argument("--edits", type=int, default=10)
+    parser.add_argument("--edit-allocations", type=Path)
     args = parser.parse_args()
     if not (
         1 <= args.chapters <= 100
@@ -142,7 +152,22 @@ def main() -> None:
         and args.chapters * args.edits <= 1000
     ):
         parser.error("Choose bounded workload sizes")
-    print(json.dumps(measure(args.mode, args.chapters, args.paragraphs, args.edits)))
+    allocations = None
+    if args.edit_allocations is not None:
+        from memray import Tracker
+
+        allocations = Tracker(args.edit_allocations)
+    print(
+        json.dumps(
+            measure(
+                args.mode,
+                args.chapters,
+                args.paragraphs,
+                args.edits,
+                allocations=allocations,
+            )
+        )
+    )
 
 
 if __name__ == "__main__":

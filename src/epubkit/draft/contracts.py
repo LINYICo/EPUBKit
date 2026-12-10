@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from epubkit.models import (
     SHA256,
@@ -121,7 +121,51 @@ class DraftEdit(Contract):
     operations: Annotated[list[DraftOperation], Field(min_length=1, max_length=1000)]
 
 
+DRAFT_NATIVE_QUERY_KINDS = ("content", "nodes", "rules", "styles")
+
+
 class DraftQuery(Contract):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "allOf": [
+                {
+                    "if": {
+                        "required": ["kind"],
+                        "properties": {"kind": {"const": "native"}},
+                    },
+                    "then": {
+                        "required": ["native"],
+                        "properties": {
+                            "native": {
+                                "type": "object",
+                                "required": ["resource"],
+                                "properties": {
+                                    "kind": {"enum": list(DRAFT_NATIVE_QUERY_KINDS)},
+                                    "resource": {"type": "string"},
+                                },
+                                "if": {"properties": {"kind": {"const": "content"}}},
+                                "then": {
+                                    "required": ["text"],
+                                    "properties": {"text": {"type": "string"}},
+                                },
+                            }
+                        },
+                    },
+                    "else": {"properties": {"native": {"type": "null"}}},
+                },
+                {
+                    "if": {
+                        "required": ["kind"],
+                        "properties": {"kind": {"const": "text"}},
+                    },
+                    "then": {
+                        "required": ["resource"],
+                        "properties": {"resource": {"type": "string"}},
+                    },
+                },
+            ],
+        }
+    )
     operation: Literal["draft.query"]
     source: str
     kind: Literal[

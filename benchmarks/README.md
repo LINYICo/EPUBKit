@@ -32,6 +32,8 @@ Choose fresh profile paths. Memray includes imports and fixture setup, excludes 
 
 After approval, compare the review branch against `3b1ceb5` with identical dependencies and fixtures. Use `python -m benchmarks.native_edits draft --chapters 1 --edits 100 --paragraphs 10000` for repeated edits of one resource and `python -m benchmarks.native_edits epub --chapters 50 --edits 10 --paragraphs 10000` for many resources; run both modes on both workload shapes. Each run verifies edited text and original fixture hashes. EPUB timing includes strict EPUBCheck; Draft timing measures one committed revision. Compare like modes only. Repeat in alternating order on the same runner; collect actual wall and CPU times, and separately profile with `python -m memray run -m benchmarks.native_edits`. Memray includes setup and verification, and excludes JVM allocations. No result or memory improvement is asserted before execution. Use the existing CLI and structural benchmarks to isolate schema, query and snapshot costs.
 
+Pass `--edit-allocations /path/to/fresh.bin` to `benchmarks.native_edits` for a separate capture restricted to the edit and publication call. Fixture construction, query planning, result queries and source checks are outside that capture. Use the same capture scope for both versions.
+
 See [feature ablation](feature-ablation.md) for the separate Agent experiments.
 
 ## CLI regression profiling
@@ -84,6 +86,8 @@ The [workflow](https://github.com/LINYICo/EPUBKit/actions/workflows/real-books.y
 | Moby Dick (media overlays) | [EPUB 3 Samples](https://github.com/IDPF/epub3-samples/releases/tag/20230704) |
 
 Reports include source hash, archive size, OPF version, query medians/p95, coverage issues, validation, conditional edit outcomes and peak RSS. The Agent query workload compares five separate logical queries with one compact batch, checks projected result equivalence, and reports normalized UTF-8 JSON bytes, exact versus category schema bytes and in-process elapsed times. These are payload and logical-call measurements, not model token counts, subprocess timings or end-to-end Agent task success. A completed profile does not imply every operation succeeded. Distinguish strict validation, authorized existing-error exceptions, safe rejections and skipped edits. Preserve sample licenses; never upload private books without authorization.
+
+The real-book workflow passes the matrix ID with `--sample-id`. The Bible stylesheet relocation checks target references, stylesheet bytes and unrelated members, and can use the same eligible existing-error exception as the metadata edit. The Japanese vertical and MathML samples check that incomplete static coverage rejects stylesheet relocation and leaves the output absent. An unexpected edit outcome fails the job. Metadata reports label multiple titles, missing titles and protected input separately.
 
 At `03252eb`, [public sample CI](https://github.com/LINYICo/EPUBKit/actions/runs/48307213168) preserved all five original hashes: Frankenstein and Moby Dick strictly validated edits, Bible and Illustrated retained baseline errors, and Children's Literature skipped editing. These are historical outcomes. All five jobs passed at `77a38c1` ([CI](https://github.com/LINYICo/EPUBKit/actions/runs/48458609194)) and `51b7622` ([CI](https://github.com/LINYICo/EPUBKit/actions/runs/48461905528)); do not infer all strict edits passed.
 
