@@ -951,11 +951,15 @@ def test_asset_input_digest_rollback(
     source = tmp_path / "replacement.css"
     source.write_text("p { color: red; }", encoding="utf-8")
     actual = path_digest(source)
-    target_digest = query_book(
-        QueryRequest(
-            source=str(book), kind="resources", resource=CSS, include_digest=True
+    target_digest = (
+        query_book(
+            QueryRequest(
+                source=str(book), kind="resources", resource=CSS, include_digest=True
+            )
         )
-    ).resources[0].sha256
+        .resources[0]
+        .sha256
+    )
     output = tmp_path / "output.epub"
     request = EditRequest(
         source=str(book),

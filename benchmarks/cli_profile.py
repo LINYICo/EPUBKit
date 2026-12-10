@@ -138,11 +138,14 @@ def payload_digest(case: str, data: bytes) -> str:
 def worker(case: str, root: Path) -> dict[str, Any]:
     stages: dict[str, dict[str, int]] = {}
     models = timed(stages, "models_import", lambda: import_module("epubkit.models"))
+    execute: Callable[[Any], object] | None
     if case == "draft":
         draft = timed(stages, "dispatch_import", lambda: import_module("epubkit.draft"))
         contract, execute = draft.DraftQuery, draft.query_draft
     else:
-        engine = timed(stages, "dispatch_import", lambda: import_module("epubkit.engine"))
+        engine = timed(
+            stages, "dispatch_import", lambda: import_module("epubkit.engine")
+        )
         if case == "query":
             contract, execute = models.QueryRequest, engine.query_book
         elif case == "batch":
@@ -150,8 +153,10 @@ def worker(case: str, root: Path) -> dict[str, Any]:
 
             contract = BatchQuery
 
-            def execute(request: Any) -> object:
+            def batch_execute(request: BatchQuery) -> object:
                 return engine.query_batch(request, compact=True)
+
+            execute = batch_execute
         else:
             contract, execute = None, None
     if case in {"exact", "full"}:
@@ -288,8 +293,10 @@ def compare(baseline: Path, current: Path, root: Path) -> None:
         warmups = {label: sample(case, root, path) for label, path in sources.items()}
         pairs = []
         for index in range(REPETITIONS):
-            order = ("baseline", "current") if index % 2 == 0 else ("current", "baseline")
-            pair = {
+            order = (
+                ("baseline", "current") if index % 2 == 0 else ("current", "baseline")
+            )
+            pair: dict[str, Any] = {
                 "pair": index + 1,
                 "order": order,
                 "load_average": os.getloadavg(),
@@ -300,7 +307,8 @@ def compare(baseline: Path, current: Path, root: Path) -> None:
                     raise RuntimeError(f"Unstable output: {case} {label}")
             pairs.append(pair)
         if case.removeprefix("api_") not in {"exact", "full"} and (
-            warmups["baseline"]["payload_sha256"] != warmups["current"]["payload_sha256"]
+            warmups["baseline"]["payload_sha256"]
+            != warmups["current"]["payload_sha256"]
         ):
             raise RuntimeError(f"Query or help output differs: {case}")
         all_pairs[case] = pairs
@@ -331,8 +339,15 @@ def compare(baseline: Path, current: Path, root: Path) -> None:
         "dependencies": {
             name: version(name)
             for name in (
-                "pydantic", "typer", "lxml", "tinycss2", "cssselect2",
-                "fonttools", "brotli", "pillow", "memray",
+                "pydantic",
+                "typer",
+                "lxml",
+                "tinycss2",
+                "cssselect2",
+                "fonttools",
+                "brotli",
+                "pillow",
+                "memray",
             )
         },
         "original_affinity": affinity,
@@ -343,7 +358,10 @@ def compare(baseline: Path, current: Path, root: Path) -> None:
         "pairs": all_pairs,
     }
     (root / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print("CLI_PROFILE_ENV " + json.dumps({k: v for k, v in report.items() if k not in {"summary", "pairs"}}))
+    print(
+        "CLI_PROFILE_ENV "
+        + json.dumps({k: v for k, v in report.items() if k not in {"summary", "pairs"}})
+    )
     for case, pairs in all_pairs.items():
         print(f"CLI_PROFILE_RAW {case} {json.dumps(pairs)}")
 
