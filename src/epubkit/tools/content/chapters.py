@@ -400,13 +400,16 @@ def remove_chapter(
             )
     else:
         links = list(item.iter(XHTML + "a"))
-        if any(
-            not link.get("href")
-            or not urlsplit(link.get("href")).path
-            or resolve_resource(nav_resource, urlsplit(link.get("href")).path)
-            != operation.resource
-            for link in links
-        ) or scan.matched_count != len(links) + 1:
+        if (
+            any(
+                not link.get("href")
+                or not urlsplit(link.get("href")).path
+                or resolve_resource(nav_resource, urlsplit(link.get("href")).path)
+                != operation.resource
+                for link in links
+            )
+            or scan.matched_count != len(links) + 1
+        ):
             raise EPUBError(
                 "REFERENCED_CHAPTER", "Chapter has other links or nested chapters"
             )
@@ -419,9 +422,7 @@ def remove_chapter(
             raise EPUBError("UNSUPPORTED_NAVIGATION", "Cannot discard list metadata")
         label = parent.getparent().find(XHTML + "span")
         if label is not None:
-            raise EPUBError(
-                "UNSUPPORTED_NAVIGATION", "Cannot leave an empty TOC group"
-            )
+            raise EPUBError("UNSUPPORTED_NAVIGATION", "Cannot leave an empty TOC group")
         detach_node(parent)
     package.dirty = True
     overlay[nav_resource] = xml_bytes(tree)
@@ -990,7 +991,9 @@ def move_between(
         or len(dest_ids) != len(second.xpath("//@id | //@xml:id"))
         or moved & dest_ids
     ):
-        raise EPUBError("DUPLICATE_ID", "Transfer contains duplicate or conflicting IDs")
+        raise EPUBError(
+            "DUPLICATE_ID", "Transfer contains duplicate or conflicting IDs"
+        )
 
     def relocate(
         resource: str,

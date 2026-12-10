@@ -845,9 +845,10 @@ def test_checkpoint_undo_preserves_history(tmp_path: Path) -> None:
     assert path_digest(checkpoint) == checksum
     summary = query_draft(DraftQuery(operation="draft.query", source=str(source)))
     assert summary["chapter_count"] == 1
-    assert summary["metadata"] == DraftMetadata(
-        title="Book", language="en", creators=["Author"]
-    ).model_dump()
+    assert (
+        summary["metadata"]
+        == DraftMetadata(title="Book", language="en", creators=["Author"]).model_dump()
+    )
     history = query_draft(
         DraftQuery(operation="draft.query", source=str(source), kind="history")
     )

@@ -93,7 +93,9 @@ def replace_cover(
         from epubkit.tools.resources.assets import ASSET_EXTENSIONS
 
         if Path(destination).suffix.lower() not in ASSET_EXTENSIONS[media_type]:
-            raise EPUBError("MEDIA_TYPE_MISMATCH", "Cover extension differs from format")
+            raise EPUBError(
+                "MEDIA_TYPE_MISMATCH", "Cover extension differs from format"
+            )
         package.require_available_resource_path(destination)
     else:
         destination, media_type = cover.resource, cover.media_type

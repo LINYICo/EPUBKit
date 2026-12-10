@@ -161,9 +161,10 @@ def edit_package(
                 raise EPUBError("INVALID_SPINE", "Expected one existing itemref")
             node = matches[0]
             before = guard(node, operation.expected_sha256)
-            if node.get("id") is not None or node.get(
-                "{http://www.w3.org/XML/1998/namespace}id"
-            ) is not None:
+            if (
+                node.get("id") is not None
+                or node.get("{http://www.w3.org/XML/1998/namespace}id") is not None
+            ):
                 raise EPUBError(
                     "REFERENCED_RESOURCE", "Cannot remove identified itemref"
                 )

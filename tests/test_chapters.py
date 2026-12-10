@@ -17,23 +17,25 @@ from epubkit.models import (
     CreateRequest,
     EditRequest,
     EPUBError,
-    NodeMoveBetween,
-    NavigationTreeEdit,
-    PackageAttribute,
     ExportRequest,
-    SpineItemEdit,
-    TextLocation,
-    TextRangeReplace,
+    NavigationTreeEdit,
+    NodeMoveBetween,
+    PackageAttribute,
     QueryRequest,
     ResourceRemove,
     ResourceRename,
+    SpineItemEdit,
+    TextLocation,
+    TextRangeReplace,
 )
 from epubkit.publication.build import create
 from epubkit.publication.export import export
 from epubkit.tools.content.document import DocumentEdits, node_sha256
-from epubkit.tools.resources.references import independent_attribute_selector
 from epubkit.tools.css.syntax import css
-from epubkit.tools.resources.references import ReferenceScan
+from epubkit.tools.resources.references import (
+    ReferenceScan,
+    independent_attribute_selector,
+)
 from epubkit.transaction import execute
 
 FIRST = "EPUB/text/first.xhtml"
@@ -946,7 +948,7 @@ def test_copy_between_preserves_incoming_references(tmp_path: Path) -> None:
 def test_nested_range_preserves_block_structure() -> None:
     data = (
         b'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head>'
-        b'<body><section><p>Alpha</p><div><p>Beta</p></div></section></body></html>'
+        b"<body><section><p>Alpha</p><div><p>Beta</p></div></section></body></html>"
     )
     edits = DocumentEdits({FIRST}, lambda resource: data)
     tree = edits.document(FIRST)

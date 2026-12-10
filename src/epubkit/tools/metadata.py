@@ -2,8 +2,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from epubkit.book.archive import has_member
-from epubkit.book.paths import resolve_resource
 from epubkit.book.package import DC, OPF, Package, detach_node, parse_xml
+from epubkit.book.paths import resolve_resource
 from epubkit.models import (
     Change,
     EPUBError,
@@ -70,13 +70,12 @@ def fragment(package: Package, markup: str) -> Any:
         raise EPUBError(
             "INVALID_METADATA", "Expected one supported plain metadata element"
         )
-    if root.tag == OPF + "meta":
-        if (
-            not root.get("property")
-            or root.get("name") is not None
-            or root.get("content") is not None
-        ):
-            raise EPUBError("INVALID_METADATA", "Expected EPUB 3 property metadata")
+    if root.tag == OPF + "meta" and (
+        not root.get("property")
+        or root.get("name") is not None
+        or root.get("content") is not None
+    ):
+        raise EPUBError("INVALID_METADATA", "Expected EPUB 3 property metadata")
     refines = root.get("refines")
     if refines is not None and (
         not refines.startswith("#")

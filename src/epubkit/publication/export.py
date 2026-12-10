@@ -129,9 +129,7 @@ def write_document_export(
     resources = select_resources(package, request)
     total = sum(archive.getinfo(resource).file_size for resource in resources)
     if total > MAX_EXPORT_BYTES:
-        raise EPUBError(
-            "RESOURCE_LIMIT", "Selected export content exceeds byte limit"
-        )
+        raise EPUBError("RESOURCE_LIMIT", "Selected export content exceeds byte limit")
     with candidate.open("wb") as target:
         if request.format == "json":
             target.write(b'{"chapters":[')
@@ -156,23 +154,17 @@ def write_document_export(
                             {
                                 "resource": resource,
                                 "text": plain_text(tree),
-                                "xhtml": etree.tostring(
-                                    tree, encoding="unicode"
-                                ),
+                                "xhtml": etree.tostring(tree, encoding="unicode"),
                             },
                             ensure_ascii=False,
                         ).encode("utf-8")
                     )
             if target.tell() > MAX_EXPORT_BYTES:
-                raise EPUBError(
-                    "RESOURCE_LIMIT", "Export exceeds byte limit"
-                )
+                raise EPUBError("RESOURCE_LIMIT", "Export exceeds byte limit")
         if request.format == "json":
             target.write(b"]}")
             if target.tell() > MAX_EXPORT_BYTES:
-                raise EPUBError(
-                    "RESOURCE_LIMIT", "JSON export exceeds byte limit"
-                )
+                raise EPUBError("RESOURCE_LIMIT", "JSON export exceeds byte limit")
         target.flush()
         os.fsync(target.fileno())
     return resources

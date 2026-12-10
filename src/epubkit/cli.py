@@ -166,7 +166,14 @@ def execute(request: Path) -> None:
         submitted = contract.model_validate(payload)
         if isinstance(
             submitted,
-            (DraftCreate, DraftEdit, DraftPublish, DraftBackup, DraftRecover, DraftUndo),
+            (
+                DraftCreate,
+                DraftEdit,
+                DraftPublish,
+                DraftBackup,
+                DraftRecover,
+                DraftUndo,
+            ),
         ):
             return execute_draft(submitted)
         if isinstance(submitted, ExportRequest):

@@ -176,7 +176,10 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
                 (request.limit + 1, request.offset),
             ).fetchall()
             result["history"] = [
-                {"revision": row["revision"], "operations": json.loads(row["operations"])}
+                {
+                    "revision": row["revision"],
+                    "operations": json.loads(row["operations"]),
+                }
                 for row in rows[: request.limit]
             ]
             result["next_offset"] = (

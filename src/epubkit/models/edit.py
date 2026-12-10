@@ -447,9 +447,9 @@ class NavigationTreeEdit(Contract):
     resource: str
     section: Literal["toc", "landmarks", "page-list"] = "toc"
     expected_sha256: SHA256
-    path: (
-        Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)] | None
-    ) = None
+    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)] | None = (
+        None
+    )
     parent_path: (
         Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)] | None
     ) = None

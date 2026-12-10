@@ -66,7 +66,8 @@ def operation_error(exc: EPUBError, index: int, operation: Contract) -> None:
     expected = {
         name: value
         for name, value in data.items()
-        if name.startswith("expected") or name in {"slot_sha256", "parent_sha256", "navigation_sha256"}
+        if name.startswith("expected")
+        or name in {"slot_sha256", "parent_sha256", "navigation_sha256"}
     }
     exc.details = {
         "operation_index": index,
