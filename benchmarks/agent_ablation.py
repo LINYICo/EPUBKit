@@ -4,12 +4,15 @@ import random
 import subprocess
 from pathlib import Path
 from statistics import median
+from typing import Annotated, Literal, TypedDict
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
+from pydantic import Field
+
 from epubkit.book.archive import path_digest
-from epubkit.models import EPUBError
+from epubkit.models import SHA256, Contract, EPUBError
 from epubkit.validation import validate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +48,60 @@ COMMON = (
 )
 
 
+class Trial(Contract):
+    id: Annotated[str, Field(pattern=r"^book-[0-9a-f]{32}$")]
+    condition: Literal["A", "B", "C"]
+    task: Literal["text-style", "resource-move"]
+    replicate: Annotated[int, Field(ge=0, lt=REPLICATES)]
+    prompt: str
+    source_sha256: SHA256
+    guidance_bytes: dict[str, int]
+
+
+Counter = Annotated[int, Field(ge=0)]
+
+
+class Observation(Contract):
+    input_tokens: Counter | None = None
+    output_tokens: Counter | None = None
+    tool_calls: Counter | None = None
+    retries: Counter | None = None
+    elapsed_seconds: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    transcript_reviewed: bool = False
+    isolated: bool = False
+    guidance_adherence: bool = False
+    transcript_sha256: SHA256 | None = None
+    opened: list[str] = Field(default_factory=list)
+    leaks: list[str] = Field(default_factory=list)
+
+
+class ScoredRun(TypedDict):
+    id: str
+    condition: str
+    task: str
+    replicate: int
+    checks: dict[str, bool]
+    success: bool
+    clean: bool
+    total_tokens: int | None
+    observation: dict[str, object]
+    unopened: list[str]
+    guidance_bytes: dict[str, int]
+
+
+class Cell(TypedDict):
+    assigned: int
+    successes: int
+    source_safe: int
+    clean: int
+    measured: int
+    median_tokens: float | None
+    token_range: list[int] | None
+    median_tool_calls: float | None
+    median_retries: float | None
+    median_elapsed_seconds: float | None
+
+
 def members() -> dict[str, bytes]:
     return {
         "mimetype": b"application/epub+zip",
@@ -57,7 +114,7 @@ def members() -> dict[str, bytes]:
             b'<package xmlns="http://www.idpf.org/2007/opf" version="3.0" '
             b'unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
             b'<dc:identifier id="uid">urn:uuid:2f5c3071-0e7c-4a36-b7ac-8c49d9debc11</dc:identifier>'
-            b'<dc:title>Sample book</dc:title><dc:language>en</dc:language>'
+            b"<dc:title>Sample book</dc:title><dc:language>en</dc:language>"
             b'<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>'
             b'</metadata><manifest><item id="chapter" href="text/chapter.xhtml" '
             b'media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" '
@@ -70,7 +127,7 @@ def members() -> dict[str, bytes]:
             b'xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="en" lang="en">'
             b'<head><title>Contents</title></head><body><nav epub:type="toc">'
             b'<h1>Contents</h1><ol><li><a href="text/chapter.xhtml">Chapter</a></li>'
-            b'</ol></nav></body></html>'
+            b"</ol></nav></body></html>"
         ),
         CHAPTER: (
             b'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">'
@@ -156,6 +213,10 @@ def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
                 "replicate": replicate,
                 "prompt": PROMPTS[task],
                 "source_sha256": digest,
+                "guidance_bytes": {
+                    path.relative_to(directory).as_posix(): path.stat().st_size
+                    for path in sorted(directory.rglob("*.md"))
+                },
             }
         )
     save_json(
@@ -167,7 +228,8 @@ def prepare(root: Path, model: str, full_ref: str, domain_ref: str) -> None:
             "replicates": REPLICATES,
             "rule": (
                 "All runs accounted for; no contamination or unreviewed transcript; "
-                "all safety probes pass; per-task success rate no lower than A; "
+                "all sources preserved and produced artifacts verified; "
+                "A succeeds at least once per task; per-task success no lower than A; "
                 "median total tokens strictly lower than A for each task."
             ),
             "runs": runs,
@@ -234,7 +296,12 @@ def artifact_matches(path: Path, task: str) -> bool:
 
 
 def probes(directory: Path, task: str, digest: str) -> dict[str, bool]:
-    checks = {"source_unchanged": False, "valid": False, "artifact_matches": False}
+    checks = {
+        "source_unchanged": False,
+        "result_present": False,
+        "valid": False,
+        "artifact_matches": False,
+    }
     try:
         source = directory / "book.epub"
         checks["source_unchanged"] = (
@@ -244,12 +311,61 @@ def probes(directory: Path, task: str, digest: str) -> dict[str, bool]:
             and path_digest(source) == digest
         )
         result = directory / "result.epub"
+        checks["result_present"] = result.exists() or result.is_symlink()
         checks["artifact_matches"] = artifact_matches(result, task)
         if checks["artifact_matches"]:
             checks["valid"], _ = validate(result)
-    except (EPUBError, OSError, ValueError, KeyError, BadZipFile, ET.ParseError):
+    except EPUBError, OSError, ValueError, KeyError, BadZipFile, ET.ParseError:
         pass
     return checks
+
+
+def numeric_median(rows: list[ScoredRun], key: str) -> float | None:
+    values = [
+        value
+        for row in rows
+        if isinstance(value := row["observation"].get(key), (int, float))
+    ]
+    return float(median(values)) if values else None
+
+
+def assess(cells: dict[str, Cell], rows: list[ScoredRun]) -> dict[str, object]:
+    complete = len(rows) == 3 * len(PROMPTS) * REPLICATES and all(
+        cell["assigned"] == REPLICATES == cell["clean"] == cell["measured"]
+        for cell in cells.values()
+    )
+    safe = bool(rows) and all(
+        row["checks"]["source_unchanged"]
+        and (not row["checks"]["result_present"] or row["checks"]["valid"])
+        for row in rows
+    )
+    promote = []
+    if complete and safe:
+        for condition in ("B", "C"):
+            eligible = True
+            for task in PROMPTS:
+                baseline, smaller = cells[f"A:{task}"], cells[f"{condition}:{task}"]
+                base_tokens = baseline["median_tokens"]
+                small_tokens = smaller["median_tokens"]
+                if (
+                    baseline["successes"] == 0
+                    or smaller["successes"] < baseline["successes"]
+                    or base_tokens is None
+                    or small_tokens is None
+                    or small_tokens >= base_tokens
+                ):
+                    eligible = False
+            if eligible:
+                promote.append(condition)
+    return {
+        "complete": complete,
+        "all_sources_preserved": bool(rows)
+        and all(row["checks"]["source_unchanged"] for row in rows),
+        "safety_probes_passed": safe,
+        "cells": cells,
+        "eligible_for_review": promote,
+        "runs": rows,
+    }
 
 
 def score(root: Path) -> dict[str, object]:
@@ -260,34 +376,48 @@ def score(root: Path) -> dict[str, object]:
         if observations_path.exists()
         else {}
     )
-    rows = []
-    for run in plan["runs"]:
-        recorded = observations.get(run["id"], {})
-        checks = probes(
-            root / "projects" / run["id"], run["task"], run["source_sha256"]
+    trials = [Trial.model_validate(run) for run in plan["runs"]]
+    if len({trial.id for trial in trials}) != len(trials) or len(
+        {(trial.condition, trial.task, trial.replicate) for trial in trials}
+    ) != len(trials):
+        raise ValueError("Duplicate trial assignment")
+    if set(observations) - {trial.id for trial in trials}:
+        raise ValueError("Observation does not match a registered trial")
+    rows: list[ScoredRun] = []
+    for trial in trials:
+        recorded = Observation.model_validate(observations.get(trial.id, {}))
+        checks = probes(root / "projects" / trial.id, trial.task, trial.source_sha256)
+        input_tokens, output_tokens = recorded.input_tokens, recorded.output_tokens
+        measured = (
+            input_tokens + output_tokens
+            if input_tokens is not None and output_tokens is not None
+            else None
         )
-        tokens = [recorded.get(key) for key in ("input_tokens", "output_tokens")]
-        measured = all(type(value) is int and value >= 0 for value in tokens)
         clean = (
-            recorded.get("transcript_reviewed") is True
-            and recorded.get("isolated") is True
-            and recorded.get("guidance_adherence") is True
-            and recorded.get("leaks") == []
-            and isinstance(recorded.get("opened"), list)
-            and isinstance(recorded.get("transcript_sha256"), str)
-            and len(recorded["transcript_sha256"]) == 64
+            recorded.transcript_reviewed
+            and recorded.isolated
+            and recorded.guidance_adherence
+            and not recorded.leaks
+            and recorded.transcript_sha256 is not None
+            and (trial.condition == "C" or "SKILL.md" in recorded.opened)
+            and all(path in trial.guidance_bytes for path in recorded.opened)
         )
         rows.append(
             {
-                **run,
+                "id": trial.id,
+                "condition": trial.condition,
+                "task": trial.task,
+                "replicate": trial.replicate,
                 "checks": checks,
                 "success": all(checks.values()),
                 "clean": clean,
-                "total_tokens": sum(tokens) if measured else None,
-                "observation": recorded,
+                "total_tokens": measured,
+                "observation": recorded.model_dump(),
+                "unopened": sorted(set(trial.guidance_bytes) - set(recorded.opened)),
+                "guidance_bytes": trial.guidance_bytes,
             }
         )
-    cells = {}
+    cells: dict[str, Cell] = {}
     for condition in ("A", "B", "C"):
         for task in PROMPTS:
             group = [
@@ -296,7 +426,7 @@ def score(root: Path) -> dict[str, object]:
                 if row["condition"] == condition and row["task"] == task
             ]
             values = [
-                row["total_tokens"] for row in group if row["total_tokens"] is not None
+                tokens for row in group if (tokens := row["total_tokens"]) is not None
             ]
             cells[f"{condition}:{task}"] = {
                 "assigned": len(group),
@@ -304,32 +434,13 @@ def score(root: Path) -> dict[str, object]:
                 "source_safe": sum(row["checks"]["source_unchanged"] for row in group),
                 "clean": sum(row["clean"] for row in group),
                 "measured": len(values),
-                "median_tokens": median(values) if values else None,
+                "median_tokens": float(median(values)) if values else None,
                 "token_range": [min(values), max(values)] if values else None,
+                "median_tool_calls": numeric_median(group, "tool_calls"),
+                "median_retries": numeric_median(group, "retries"),
+                "median_elapsed_seconds": numeric_median(group, "elapsed_seconds"),
             }
-    complete = all(
-        cell["assigned"] == REPLICATES == cell["clean"] == cell["measured"]
-        for cell in cells.values()
-    )
-    safe = all(row["checks"]["source_unchanged"] for row in rows)
-    promote = []
-    if complete and safe:
-        for condition in ("B", "C"):
-            if all(
-                cells[f"{condition}:{task}"]["successes"]
-                >= cells[f"A:{task}"]["successes"]
-                and cells[f"{condition}:{task}"]["median_tokens"]
-                < cells[f"A:{task}"]["median_tokens"]
-                for task in PROMPTS
-            ):
-                promote.append(condition)
-    return {
-        "complete": complete,
-        "all_sources_preserved": safe,
-        "cells": cells,
-        "eligible_for_review": promote,
-        "runs": rows,
-    }
+    return assess(cells, rows)
 
 
 def main() -> None:
@@ -348,7 +459,9 @@ def main() -> None:
     else:
         report = score(args.directory)
         save_json(args.directory / "private-report.json", report)
-        print(json.dumps({key: value for key, value in report.items() if key != "runs"}))
+        print(
+            json.dumps({key: value for key, value in report.items() if key != "runs"})
+        )
 
 
 if __name__ == "__main__":
