@@ -30,6 +30,8 @@
 
 ### Changed
 
+- Reuse in-memory draft snapshots for structural edits and reference queries, retaining disk fallback at the staged-memory limit. Add a paired draft structure benchmark and no-materialization regression checks.
+
 - Derive operation tags from Pydantic contracts for CLI dispatch and discovery; share query validation below the application engine, flatten query dispatch, and reuse transaction document-editor initialization. Add regression tests for dependency boundaries and operation discovery.
 
 - Group native content, CSS, font and resource operations into cohesive packages and move creation/export into the publication package. Share CSS syntax and font Unicode-range parsing independently of higher-level editors; coordinate cross-document node moves with chapter structure operations.

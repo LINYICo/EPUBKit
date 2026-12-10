@@ -1,10 +1,13 @@
 import sqlite3
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from zipfile import ZipFile
 
-from epubkit.book.archive import MIMETYPE, ArchiveView, path_digest
+from epubkit.book.archive import MIMETYPE, ArchiveView, path_digest, write_candidate
+from epubkit.book.package import Package
 from epubkit.draft.contracts import DraftPublish, DraftQuery
 from epubkit.draft.store import (
     book_for,
@@ -32,12 +35,7 @@ from epubkit.models import (
     QueryRequest,
     Viewport,
 )
-from epubkit.publication.build import (
-    IMAGE_TYPES,
-    build_publication,
-    create,
-    publication_resources,
-)
+from epubkit.publication.build import IMAGE_TYPES, create, publication_resources
 
 
 def snapshot_plan(
@@ -155,11 +153,48 @@ def snapshot_plan(
     )
 
 
+@contextmanager
+def snapshot_package(
+    connection: sqlite3.Connection, book: sqlite3.Row, *, disk_fallback: bool = False
+) -> Generator[Package]:
+    materials: dict[Path, bytes] = {}
+    plan = snapshot_plan(connection, book, Path("snapshot"), "", materials=materials)
+
+    def reader(
+        source: str, expected: str, limit: int, label: str
+    ) -> tuple[Path, bytes]:
+        path = Path(source)
+        data = materials.pop(path)
+        if len(data) > limit:
+            raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
+        if checksum(data) != expected:
+            raise EPUBError("STALE_SOURCE", f"{label} source digest differs")
+        return path, data
+
+    resources, _ = publication_resources(plan, reader)
+    archive = ArchiveView(None)
+    try:
+        archive.apply({}, {}, {"mimetype": MIMETYPE, **resources}, set())
+    except EPUBError as exc:
+        if not disk_fallback or exc.code != "RESOURCE_LIMIT":
+            raise
+    else:
+        del resources
+        yield Package(archive)
+        return
+    del archive
+    with TemporaryDirectory(prefix="epubkit-draft-snapshot-") as temp:
+        candidate = Path(temp) / "snapshot.epub"
+        write_candidate(None, candidate, {}, additions=resources)
+        del resources
+        with ZipFile(candidate) as zipped:
+            yield Package(zipped)
+
+
 def edit_structure(
     connection: sqlite3.Connection,
     operation: ChapterSplit | ChapterMerge | NodeMoveBetween,
 ) -> None:
-    from epubkit.book.package import Package
     from epubkit.tools.content.chapters import (
         merge_chapters,
         move_between,
@@ -211,25 +246,20 @@ def edit_structure(
     overlay: dict[str, bytes] = {}
     additions: dict[str, bytes] = {}
     deletions: set[str] = set()
-    with TemporaryDirectory(prefix="epubkit-draft-structure-") as temp:
-        directory = Path(temp)
-        candidate = directory / "snapshot.epub"
-        plan = snapshot_plan(connection, book, directory, str(candidate))
-        build_publication(plan, candidate)
-        with ZipFile(candidate) as archive:
-            package = Package(archive)
-            if isinstance(operation, NodeMoveBetween):
-                move_between(package, operation, overlay)
+    with snapshot_package(connection, book, disk_fallback=True) as package:
+        if isinstance(operation, NodeMoveBetween):
+            move_between(package, operation, overlay)
+        else:
+            order = [entry.idref for entry in package.reading_order()]
+            if isinstance(operation, ChapterSplit):
+                translated = operation.model_copy(
+                    update={"expected_order": order, "id": "split-" + uuid4().hex}
+                )
+                split_chapter(package, translated, overlay, additions)
             else:
-                order = [entry.idref for entry in package.reading_order()]
-                if isinstance(operation, ChapterSplit):
-                    translated = operation.model_copy(
-                        update={"expected_order": order, "id": "split-" + uuid4().hex}
-                    )
-                    split_chapter(package, translated, overlay, additions)
-                else:
-                    translated = operation.model_copy(update={"expected_order": order})
-                    merge_chapters(package, translated, overlay, deletions)
+                translated = operation.model_copy(update={"expected_order": order})
+                merge_chapters(package, translated, overlay, deletions)
+    del package
     for resource, data in overlay.items():
         if resource == "EPUB/nav.xhtml" and not isinstance(operation, NodeMoveBetween):
             continue
@@ -255,19 +285,13 @@ def edit_structure(
             "DELETE FROM chapters WHERE resource=?", (operation.following,)
         )
         connection.execute("DELETE FROM resources WHERE path=?", (operation.following,))
-    with TemporaryDirectory(prefix="epubkit-draft-check-") as temp:
-        directory = Path(temp)
-        candidate = directory / "snapshot.epub"
-        plan = snapshot_plan(connection, book, directory, str(candidate))
-        build_publication(plan, candidate)
-        with ZipFile(candidate) as archive:
-            check_references(Package(archive))
+    with snapshot_package(connection, book, disk_fallback=True) as package:
+        check_references(package)
 
 
 def query_draft_references(
     connection: sqlite3.Connection, request: DraftQuery, book: sqlite3.Row
 ) -> dict[str, object]:
-    from epubkit.book.package import Package
     from epubkit.tools.resources.references import query_references
 
     if connection.execute("SELECT count(*) FROM chapters").fetchone()[0] == 0:
@@ -276,33 +300,17 @@ def query_draft_references(
             "references": [],
             "issues": ["No chapters"],
         }
-    materials: dict[Path, bytes] = {}
-    plan = snapshot_plan(connection, book, Path("snapshot"), "", materials=materials)
-
-    def reader(
-        source: str, expected: str, limit: int, label: str
-    ) -> tuple[Path, bytes]:
-        path = Path(source)
-        data = materials.pop(path)
-        if len(data) > limit:
-            raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
-        if checksum(data) != expected:
-            raise EPUBError("STALE_SOURCE", f"{label} source digest differs")
-        return path, data
-
-    resources, _ = publication_resources(plan, reader)
-    archive = ArchiveView(None)
-    archive.apply({}, {}, {"mimetype": MIMETYPE, **resources}, set())
-    result = query_references(
-        Package(archive),
-        QueryRequest(
-            source=request.source,
-            kind="references",
-            resource=request.resource,
-            offset=request.offset,
-            limit=request.limit,
-        ),
-    )
+    with snapshot_package(connection, book) as package:
+        result = query_references(
+            package,
+            QueryRequest(
+                source=request.source,
+                kind="references",
+                resource=request.resource,
+                offset=request.offset,
+                limit=request.limit,
+            ),
+        )
     return {"revision": book["revision"], **result.model_dump(exclude_defaults=True)}
 
 

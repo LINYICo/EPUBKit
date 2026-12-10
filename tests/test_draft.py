@@ -8,7 +8,7 @@ from zipfile import ZipFile
 import pytest
 from PIL import Image
 
-from epubkit.book.archive import path_digest
+from epubkit.book.archive import ArchiveView, path_digest
 from epubkit.draft import (
     DraftAssetPut,
     DraftAssetRemove,
@@ -355,6 +355,10 @@ def test_native_draft_edits(tmp_path: Path) -> None:
     assert path_digest(path) == before
 
 
+def no_materialization(*args: object, **kwargs: object) -> None:
+    pytest.fail("Draft snapshot attempted to materialize a temporary file")
+
+
 def test_draft_removal_and_reference_diagnostics(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -402,9 +406,6 @@ def test_draft_removal_and_reference_diagnostics(
         kind="references",
         resource=resource,
     )
-
-    def no_materialization(*args: object, **kwargs: object) -> None:
-        pytest.fail("Reference query attempted to materialize a temporary file")
 
     with monkeypatch.context() as guard:
         guard.setattr("epubkit.draft.snapshot.TemporaryDirectory", no_materialization)
@@ -583,7 +584,10 @@ def test_unknown_draft_schema_rejected(tmp_path: Path) -> None:
         query_draft(DraftQuery(operation="draft.query", source=str(source)))
 
 
-def test_draft_split_merge(tmp_path: Path) -> None:
+@pytest.mark.parametrize("disk_fallback", [False, True])
+def test_draft_split_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, disk_fallback: bool
+) -> None:
     source = new_draft(tmp_path)
     first = chapter(tmp_path, "first")
     edit_draft(
@@ -594,6 +598,18 @@ def test_draft_split_merge(tmp_path: Path) -> None:
             operations=[first],
         )
     )
+
+    if disk_fallback:
+
+        def exhausted(*args: object, **kwargs: object) -> None:
+            raise EPUBError("RESOURCE_LIMIT", "Staged resource bytes exceed limit")
+
+        monkeypatch.setattr(ArchiveView, "apply", exhausted)
+    else:
+        monkeypatch.setattr(
+            "epubkit.draft.snapshot.TemporaryDirectory", no_materialization
+        )
+    monkeypatch.setattr(Path, "write_bytes", no_materialization)
     resource = "EPUB/text/first.xhtml"
     second = "EPUB/text/second.xhtml"
 
@@ -650,7 +666,9 @@ def test_draft_split_merge(tmp_path: Path) -> None:
     assert summary["chapter_count"] == 1 and summary["revision"] == 3
 
 
-def test_draft_move_between_chapters(tmp_path: Path) -> None:
+def test_draft_move_between_chapters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = new_draft(tmp_path)
     first = chapter(tmp_path, "first")
     second = chapter(tmp_path, "second")
@@ -662,6 +680,9 @@ def test_draft_move_between_chapters(tmp_path: Path) -> None:
             operations=[first, second],
         )
     )
+
+    monkeypatch.setattr("epubkit.draft.snapshot.TemporaryDirectory", no_materialization)
+    monkeypatch.setattr(Path, "write_bytes", no_materialization)
 
     def nodes(resource: str, xpath: str) -> QueryResult:
         result = query_draft(

@@ -56,3 +56,5 @@ Dots 996 章草稿引用查询检测到每次重复写入约 4.4 MB。只读 ref
 ## 代码组织调整
 
 SQLite 草稿代码按契约、持久化、原生资源操作、快照及应用调度拆分至 `src/epubkit/draft/`。保留原有导入接口、schema 1、事务与恢复逻辑；本次为结构重构，不涉及数据库迁移。重构后的回归验收以对应提交的 CI 为准。
+
+Structural draft editing now reuses bounded in-memory publication snapshots for reference inspection and chapter split, merge and movement. The SQLite transaction still validates the resulting reference graph before committing. Large structural snapshots retain a temporary ZIP fallback; actual publication and preview still use the verified atomic output path.

@@ -46,3 +46,9 @@ CSS serialization and token validation are shared through `tools/css/syntax.py`,
 - Test dependency boundaries for low-level CSS, document editing, reference scanning, font ranges and atomic publication, plus operation discovery compatibility.
 
 Stage 3 static, migration, performance, macOS and real EPUB checks passed on the correction commit; Linux regression was still running when stage 4 was prepared. Stage 4 must pass independent CI before performance changes.
+
+## Stage 5 measured optimization
+
+Draft structural edits now share the existing in-memory snapshot construction used by reference queries. Ordinary split, merge and cross-chapter movement avoid two temporary EPUB builds and intermediate input files, while retaining both snapshots, digest checks, resource validation and the final reference scan in the same SQLite transaction. Oversized structural snapshots fall back to a temporary ZIP at the existing staged-memory limit. Actual publication and preview retain their validated atomic filesystem output. No SQLite schema or runtime dependency changes.
+
+Regression tests prohibit intermediate materialization for normal draft structural operations. The same-runner draft benchmark compares the stage 4 implementation against stage 5; no runtime or peak-memory improvement is claimed before results. The existing latest-compatible dependency policy is retained rather than committing a lockfile without authorization; CI logs record resolved versions, and paired benchmarks use the same environment.

@@ -85,3 +85,17 @@ jobs:
             PYTHONPATH="$source_path" .venv/bin/python -m memray run -o "$RUNNER_TEMP/$version.bin" benchmarks/profile.py
             .venv/bin/python -m memray stats "$RUNNER_TEMP/$version.bin"
           done
+      - name: Draft structural snapshot comparison
+        if: matrix.task == 'performance'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/draft-baseline" f29bc1b4414ac1f26f69d3a7ac20a8670e99e0e2380d3bb4ac38e8135cb8a498
+          for version in baseline current; do
+            if [ "$version" = baseline ]; then
+              source_path="$RUNNER_TEMP/draft-baseline/src"
+            else
+              source_path="$GITHUB_WORKSPACE/src"
+            fi
+            echo "DRAFT PROFILE $version"
+            PYTHONPATH="$source_path" .venv/bin/python -m memray run -o "$RUNNER_TEMP/draft-$version.bin" benchmarks/draft_structure.py
+            .venv/bin/python -m memray stats "$RUNNER_TEMP/draft-$version.bin"
+          done
