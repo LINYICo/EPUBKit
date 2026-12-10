@@ -40,7 +40,7 @@ def operation_tags(model: type[Contract]) -> tuple[str, ...]:
 
 
 def operation_error(exc: EPUBError, index: int, operation: Contract) -> None:
-    data = operation.model_dump(exclude_none=True)
+    data = operation.model_dump()
     target = {
         name: value
         for name, value in data.items()
@@ -59,12 +59,14 @@ def operation_error(exc: EPUBError, index: int, operation: Contract) -> None:
             "parent_path",
             "section",
             "offset",
+            "idref",
+            "name",
         }
     }
     expected = {
         name: value
         for name, value in data.items()
-        if name.startswith("expected") or name in {"slot_sha256", "parent_sha256"}
+        if name.startswith("expected") or name in {"slot_sha256", "parent_sha256", "navigation_sha256"}
     }
     exc.details = {
         "operation_index": index,

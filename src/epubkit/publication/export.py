@@ -1,9 +1,10 @@
 import json
 import os
 from pathlib import Path
+from shutil import copyfileobj
 from tempfile import TemporaryDirectory
 from typing import Any
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from epubkit.book.archive import (
     check_archive,
@@ -122,13 +123,105 @@ def as_html(tree: Any) -> bytes:
     )
 
 
+def write_document_export(
+    archive: ZipFile, package: Package, request: ExportRequest, candidate: Path
+) -> list[str]:
+    resources = select_resources(package, request)
+    total = sum(archive.getinfo(resource).file_size for resource in resources)
+    if total > MAX_EXPORT_BYTES:
+        raise EPUBError(
+            "RESOURCE_LIMIT", "Selected export content exceeds byte limit"
+        )
+    with candidate.open("wb") as target:
+        if request.format == "json":
+            target.write(b'{"chapters":[')
+        for index, resource in enumerate(resources):
+            data = read_xml(archive, resource)
+            tree = parse_document(data)
+            if request.format == "txt":
+                if index:
+                    target.write(b"\n\n")
+                target.write(plain_text(tree).encode("utf-8"))
+            else:
+                ensure_static(package, resource, tree)
+                if request.format == "xhtml":
+                    target.write(data)
+                elif request.format == "html":
+                    target.write(as_html(tree))
+                else:
+                    if index:
+                        target.write(b",")
+                    target.write(
+                        json.dumps(
+                            {
+                                "resource": resource,
+                                "text": plain_text(tree),
+                                "xhtml": etree.tostring(
+                                    tree, encoding="unicode"
+                                ),
+                            },
+                            ensure_ascii=False,
+                        ).encode("utf-8")
+                    )
+            if target.tell() > MAX_EXPORT_BYTES:
+                raise EPUBError(
+                    "RESOURCE_LIMIT", "Export exceeds byte limit"
+                )
+        if request.format == "json":
+            target.write(b"]}")
+            if target.tell() > MAX_EXPORT_BYTES:
+                raise EPUBError(
+                    "RESOURCE_LIMIT", "JSON export exceeds byte limit"
+                )
+        target.flush()
+        os.fsync(target.fileno())
+    return resources
+
+
+def write_bundle(archive: ZipFile, package: Package, candidate: Path) -> list[str]:
+    entries = [info for info in archive.infolist() if not info.is_dir()]
+    if sum(info.file_size for info in entries) > MAX_EXPORT_BYTES:
+        raise EPUBError("RESOURCE_LIMIT", "Export bundle exceeds byte limit")
+    resources = [info.filename for info in entries]
+    if len({name.casefold() for name in resources}) != len(resources):
+        raise EPUBError("UNSAFE_PATH", "Bundle has case-insensitive path collisions")
+    with ZipFile(candidate, "w", compression=ZIP_DEFLATED) as output:
+        for info in entries:
+            with (
+                archive.open(info) as source,
+                output.open("publication/" + info.filename, "w") as target,
+            ):
+                copyfileobj(source, target, length=1024 * 1024)
+        index = json.dumps(
+            {
+                "package": package.path,
+                "spine": [entry.model_dump() for entry in package.reading_order()],
+                "resources": resources,
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        if len(index) > MAX_EXPORT_BYTES:
+            raise EPUBError("RESOURCE_LIMIT", "Export bundle index exceeds limit")
+        output.writestr("manifest.json", index)
+    with candidate.open("rb") as stream:
+        os.fsync(stream.fileno())
+    return resources
+
+
 def export(request: ExportRequest) -> ExportResult:
-    output = output_path(request.output, suffix="." + request.format)
+    suffix = ".zip" if request.format == "bundle" else "." + request.format
+    output = output_path(request.output, suffix=suffix)
     source = Path(request.source).absolute()
     losses = [
         "Linked images, fonts, stylesheets and other assets are not copied or rebased."
     ]
-    if request.format == "txt":
+    if request.format == "bundle":
+        if request.resource is not None:
+            raise EPUBError("INVALID_TARGET", "Bundle export includes the whole book")
+        losses = [
+            "ZIP member metadata and explicit directory entries are not retained."
+        ]
+    elif request.format == "txt":
         losses = [
             "Only editable body text and block breaks are exported; markup, layout, metadata, links and non-text content are omitted."
         ]
@@ -153,57 +246,12 @@ def export(request: ExportRequest) -> ExportResult:
                         "UNSUPPORTED_TARGET",
                         "Export requires an unprotected EPUB 3 publication",
                     )
-                resources = select_resources(package, request)
-                total = sum(
-                    archive.getinfo(resource).file_size for resource in resources
-                )
-                if total > MAX_EXPORT_BYTES:
-                    raise EPUBError(
-                        "RESOURCE_LIMIT", "Selected export content exceeds byte limit"
+                if request.format == "bundle":
+                    resources = write_bundle(archive, package, candidate)
+                else:
+                    resources = write_document_export(
+                        archive, package, request, candidate
                     )
-                with candidate.open("wb") as target:
-                    if request.format == "json":
-                        target.write(b'{"chapters":[')
-                    for index, resource in enumerate(resources):
-                        data = read_xml(archive, resource)
-                        tree = parse_document(data)
-                        if request.format == "txt":
-                            if index:
-                                target.write(b"\n\n")
-                            target.write(plain_text(tree).encode("utf-8"))
-                        else:
-                            ensure_static(package, resource, tree)
-                            if request.format == "xhtml":
-                                target.write(data)
-                            elif request.format == "html":
-                                target.write(as_html(tree))
-                            else:
-                                if index:
-                                    target.write(b",")
-                                target.write(
-                                    json.dumps(
-                                        {
-                                            "resource": resource,
-                                            "text": plain_text(tree),
-                                            "xhtml": etree.tostring(
-                                                tree, encoding="unicode"
-                                            ),
-                                        },
-                                        ensure_ascii=False,
-                                    ).encode("utf-8")
-                                )
-                        if target.tell() > MAX_EXPORT_BYTES:
-                            raise EPUBError(
-                                "RESOURCE_LIMIT", "Export exceeds byte limit"
-                            )
-                    if request.format == "json":
-                        target.write(b"]}")
-                        if target.tell() > MAX_EXPORT_BYTES:
-                            raise EPUBError(
-                                "RESOURCE_LIMIT", "JSON export exceeds byte limit"
-                            )
-                    target.flush()
-                    os.fsync(target.fileno())
         if path_digest(source) != request.source_sha256:
             raise EPUBError("STALE_SOURCE", "Source changed during export")
         checksum = path_digest(candidate)

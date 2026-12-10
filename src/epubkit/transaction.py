@@ -38,12 +38,15 @@ from epubkit.models import (
     MetadataNodeEdit,
     MetadataRemove,
     NavigationRename,
+    NavigationTreeEdit,
     NodeEdit,
     NodeMoveBetween,
     NodeTransfer,
+    PackageAttribute,
     ResourceRemove,
     ResourceRename,
     RuleEdit,
+    SpineItemEdit,
     SpineReorder,
     StyleCopyBetween,
     StyleReplace,
@@ -172,11 +175,16 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                                 AttributeEdit,
                                 NodeTransfer,
                                 NodeEdit,
+                                NavigationTreeEdit,
                             ),
                         )
                         or (
                             isinstance(operation, DeclarationEdit)
                             and operation.path is not None
+                        )
+                        or (
+                            isinstance(operation, CoverReplace)
+                            and operation.destination is not None
                         )
                         or (
                             isinstance(operation, FontSubset)
@@ -218,7 +226,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     elif isinstance(operation, CoverReplace):
                         from epubkit.tools.resources.images import replace_cover
 
-                        change = replace_cover(package, overlay, operation)
+                        change = replace_cover(package, overlay, operation, additions)
                         inputs.append(
                             (Path(operation.image).absolute(), operation.image_sha256)
                         )
@@ -320,6 +328,10 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                             and not styles.reference_free
                         ):
                             structural = True
+                    elif isinstance(operation, (PackageAttribute, SpineItemEdit)):
+                        from epubkit.tools.package_edit import edit_package
+
+                        change = edit_package(package, operation)
                     elif isinstance(operation, SpineReorder):
                         change = package.reorder(operation)
                     elif isinstance(
@@ -328,6 +340,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                             TextReplace,
                             TextRangeReplace,
                             NavigationRename,
+                            NavigationTreeEdit,
                             NodeEdit,
                             NodeTransfer,
                             AttributeEdit,
@@ -335,7 +348,11 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         ),
                     ):
                         edits = document_edits()
-                        if isinstance(operation, NavigationRename):
+                        if isinstance(operation, NavigationTreeEdit):
+                            from epubkit.tools.navigation import edit_tree
+
+                            change = edit_tree(edits, operation)
+                        elif isinstance(operation, NavigationRename):
                             from epubkit.tools.navigation import rename
 
                             change = rename(edits, operation)

@@ -34,6 +34,7 @@ from epubkit.tools.navigation import (
     navigation_resources,
     ncx_nodes,
     read_navigation,
+    section_list,
 )
 from epubkit.tools.resources.references import (
     ARIA_IDREF_ATTRIBUTES,
@@ -286,6 +287,25 @@ def split_ncx(tree: Any, resource: str, primary: Any, operation: ChapterSplit) -
     parent.insert(parent.index(primary) + 1, point)
 
 
+def guarded_chapter_navigation(
+    package: Package, order: list[str], expected: str | None
+) -> tuple[Any, Any, str, Any]:
+    if expected is not None and len(navigation_resources(package)) != 1:
+        raise EPUBError("UNSUPPORTED_NAVIGATION", "Complex editing requires NAV only")
+    spine, entries, resource, tree = flat_navigation(
+        package, order, complex_navigation=expected is not None
+    )
+    if expected is not None:
+        actual = node_sha256(section_list(tree, "toc"))
+        if expected != actual:
+            raise EPUBError(
+                "STALE_TARGET",
+                "TOC digest differs",
+                {"actual": {"navigation_sha256": actual}},
+            )
+    return spine, entries, resource, tree
+
+
 def add_chapter(
     package: Package,
     operation: ChapterAdd,
@@ -293,8 +313,8 @@ def add_chapter(
     additions: dict[str, bytes],
     inputs: list[tuple[Path, str]],
 ) -> Change:
-    spine, ordered, nav_resource, tree = flat_navigation(
-        package, operation.expected_order
+    spine, ordered, nav_resource, tree = guarded_chapter_navigation(
+        package, operation.expected_order, operation.navigation_sha256
     )
     check_references(package)
     if operation.position > len(spine) or not operation.resource.endswith(".xhtml"):
@@ -323,7 +343,12 @@ def add_chapter(
         item, XHTML + "a", href=relative_href(nav_resource, operation.resource)
     )
     anchor.text = operation.title
-    ordered.insert(operation.position, item)
+    if operation.navigation_sha256 is None:
+        ordered.insert(operation.position, item)
+    elif operation.position < len(ordered):
+        ordered[operation.position].addprevious(item)
+    else:
+        ordered[-1].addnext(item)
     overlay[nav_resource] = xml_bytes(tree)
     additions[operation.resource] = imported
     inputs.append((source, operation.sha256))
@@ -341,8 +366,8 @@ def remove_chapter(
     overlay: dict[str, bytes],
     deletions: set[str],
 ) -> Change:
-    spine, ordered, nav_resource, tree = flat_navigation(
-        package, operation.expected_order
+    spine, ordered, nav_resource, tree = guarded_chapter_navigation(
+        package, operation.expected_order, operation.navigation_sha256
     )
     if len(spine) <= 1:
         raise EPUBError("REQUIRED_CHAPTER", "Cannot remove the last chapter")
@@ -353,24 +378,49 @@ def remove_chapter(
         operation.expected_order,
         spine,
     )
-    if ordered[index][0].text != operation.expected_label:
+    item = ordered[index]
+    anchor = item[0]
+    if "".join(anchor.itertext()) != operation.expected_label:
         raise EPUBError("STALE_TARGET", "Chapter label differs from expectation")
     scan = check_references(package, operation.resource)
-    expected = {
-        (package.path, "href", node.get("href")),
-        (nav_resource, "href", ordered[index][0].get("href")),
-    }
-    if (
-        scan.matched_count != 2
-        or {(ref.source, ref.attribute, ref.href) for ref in scan.references}
-        != expected
-    ):
-        raise EPUBError(
-            "REFERENCED_CHAPTER", "Chapter has additional incoming references"
-        )
+    if operation.navigation_sha256 is None:
+        expected = {
+            (package.path, "href", node.get("href")),
+            (nav_resource, "href", anchor.get("href")),
+        }
+        if (
+            scan.matched_count != 2
+            or {(ref.source, ref.attribute, ref.href) for ref in scan.references}
+            != expected
+        ):
+            raise EPUBError(
+                "REFERENCED_CHAPTER", "Chapter has additional incoming references"
+            )
+    else:
+        links = list(item.iter(XHTML + "a"))
+        if any(
+            not link.get("href")
+            or not urlsplit(link.get("href")).path
+            or resolve_resource(nav_resource, urlsplit(link.get("href")).path)
+            != operation.resource
+            for link in links
+        ) or scan.matched_count != len(links) + 1:
+            raise EPUBError(
+                "REFERENCED_CHAPTER", "Chapter has other links or nested chapters"
+            )
     node.getparent().remove(node)
     spine.remove(spine[index])
-    ordered.remove(ordered[index])
+    parent = item.getparent()
+    detach_node(item)
+    if parent is not section_list(tree, "toc") and not parent.findall(XHTML + "li"):
+        if len(parent) or parent.attrib or (parent.text or "").strip():
+            raise EPUBError("UNSUPPORTED_NAVIGATION", "Cannot discard list metadata")
+        label = parent.getparent().find(XHTML + "span")
+        if label is not None:
+            raise EPUBError(
+                "UNSUPPORTED_NAVIGATION", "Cannot leave an empty TOC group"
+            )
+        detach_node(parent)
     package.dirty = True
     overlay[nav_resource] = xml_bytes(tree)
     deletions.add(operation.resource)
@@ -905,11 +955,12 @@ def move_between(
     package: Package, operation: NodeMoveBetween, overlay: dict[str, bytes]
 ) -> Change:
     source, destination = operation.resource, operation.destination
+    copying = operation.operation == "content.node_copy_between"
     if package.version != "3.0" or source == destination:
-        raise EPUBError("INVALID_TARGET", "Move requires distinct EPUB 3 documents")
+        raise EPUBError("INVALID_TARGET", "Transfer requires distinct EPUB 3 documents")
     navigation = navigation_resources(package)
     if source in navigation or destination in navigation:
-        raise EPUBError("INVALID_TARGET", "Cannot move nodes to or from navigation")
+        raise EPUBError("INVALID_TARGET", "Cannot transfer nodes to or from navigation")
     edits = ContentEdits(package)
     first, second = edits.document(source), edits.document(destination)
     node = locate_element(first, operation.path)
@@ -927,7 +978,7 @@ def move_between(
     moved_nodes = set(node.iter())
     if any(not eligible(child) for child in moved_nodes):
         raise EPUBError(
-            "UNSUPPORTED_TARGET", "Moved subtree contains unsupported markup"
+            "UNSUPPORTED_TARGET", "Transferred subtree contains unsupported markup"
         )
     moved = anchor_ids(node)
     known = anchor_ids(first.getroot())
@@ -937,7 +988,7 @@ def move_between(
         or len(dest_ids) != len(second.xpath("//@id | //@xml:id"))
         or moved & dest_ids
     ):
-        raise EPUBError("DUPLICATE_ID", "Move contains duplicate or conflicting IDs")
+        raise EPUBError("DUPLICATE_ID", "Transfer contains duplicate or conflicting IDs")
 
     def relocate(
         resource: str,
@@ -948,6 +999,8 @@ def move_between(
         origin: Any,
     ) -> str:
         moving = resource == source and origin in moved_nodes
+        if copying and not moving:
+            return href
         new_source = destination if moving else resource
         new_target = target
         if target == source and fragment is not None:
@@ -1004,8 +1057,21 @@ def move_between(
     if scan.issues:
         raise EPUBError(
             "INCOMPLETE_REFERENCES",
-            "Cannot safely move node with unresolved references",
+            "Cannot safely transfer node with unresolved references",
             {"issues": scan.issues},
+        )
+    if copying:
+        node = deepcopy(node)
+        node.tail = None
+        parent.insert(operation.position, node)
+        edits.dirty.add(destination)
+        edits.flush(overlay)
+        return Change(
+            field=operation.operation,
+            before=operation.expected_sha256,
+            after=node_sha256(node),
+            resource=destination,
+            path=element_path(node),
         )
     detach_node(node)
     parent.insert(operation.position, node)

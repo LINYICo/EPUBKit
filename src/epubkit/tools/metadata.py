@@ -1,5 +1,8 @@
 from typing import Any
+from urllib.parse import urlsplit
 
+from epubkit.book.archive import has_member
+from epubkit.book.paths import resolve_resource
 from epubkit.book.package import DC, OPF, Package, detach_node, parse_xml
 from epubkit.models import (
     Change,
@@ -41,7 +44,7 @@ def query_metadata(package: Package, request: QueryRequest) -> QueryResult:
 def is_editable(node: Any) -> bool:
     return (
         isinstance(node.tag, str)
-        and (node.tag.startswith(DC) or node.tag == OPF + "meta")
+        and (node.tag.startswith(DC) or node.tag in {OPF + "meta", OPF + "link"})
         and node.tag != DC + "identifier"
         and node.get("property") != MODIFIED
         and len(node) == 0
@@ -74,17 +77,32 @@ def fragment(package: Package, markup: str) -> Any:
             or root.get("content") is not None
         ):
             raise EPUBError("INVALID_METADATA", "Expected EPUB 3 property metadata")
-        refines = root.get("refines")
-        if refines is not None and (
-            not refines.startswith("#")
-            or refines[1:] not in package.tree.xpath("//@id | //@xml:id")
-            or refines[1:] == root.get("id")
-        ):
-            raise EPUBError(
-                "INVALID_METADATA",
-                "Refines must target an existing distinct package ID",
-            )
-    if not (root.text or "").strip():
+    refines = root.get("refines")
+    if refines is not None and (
+        not refines.startswith("#")
+        or refines[1:] not in package.tree.xpath("//@id | //@xml:id")
+        or refines[1:] == root.get("id")
+    ):
+        raise EPUBError(
+            "INVALID_METADATA",
+            "Refines must target an existing distinct package ID",
+        )
+    if root.tag == OPF + "link":
+        href = root.get("href", "")
+        if not href or not root.get("rel", "").strip() or (root.text or "").strip():
+            raise EPUBError("INVALID_METADATA", "Expected an empty metadata link")
+        if any(ord(char) <= 32 or ord(char) == 127 for char in href):
+            raise EPUBError("INVALID_METADATA", "Unsafe metadata link URI")
+        try:
+            parsed = urlsplit(href)
+        except ValueError as exc:
+            raise EPUBError("INVALID_METADATA", "Invalid metadata link URI") from exc
+        if parsed.scheme or parsed.netloc:
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                raise EPUBError("INVALID_METADATA", "Unsupported metadata link URI")
+        elif not has_member(package.archive, resolve_resource(package.path, href)):
+            raise EPUBError("INVALID_METADATA", "Metadata link target is missing")
+    elif not (root.text or "").strip():
         raise EPUBError("INVALID_METADATA", "Metadata value must be nonempty")
     return root
 

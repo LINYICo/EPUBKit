@@ -196,9 +196,68 @@ def locate(tree: Any, target: TextLocation) -> Any:
     return node
 
 
+RANGE_PARENTS = {
+    XHTML + name
+    for name in (
+        "body",
+        "section",
+        "article",
+        "div",
+        "blockquote",
+        "aside",
+        "main",
+        "ol",
+        "ul",
+        "dl",
+        "li",
+        "dt",
+        "dd",
+    )
+}
+
+
+def nested_range_blocks(
+    container: Any, start: Any, end: Any, operation: TextRangeReplace
+) -> list[Any]:
+    def leaves(node: Any) -> Iterator[Any]:
+        if node.tag in RANGE_CONTAINERS and all(
+            child.tag in RANGE_INLINE for child in node.iterdescendants()
+        ):
+            yield node
+        elif (
+            node.tag in RANGE_PARENTS
+            and not (node.text or "").strip()
+            and all(not (child.tail or "").strip() for child in node)
+        ):
+            for child in node:
+                yield from leaves(child)
+        else:
+            raise EPUBError("UNSUPPORTED_TARGET", "Unsupported nested text structure")
+
+    blocks = list(leaves(container))
+    if len(blocks) > 100_000:
+        raise EPUBError("RESOURCE_LIMIT", "Nested text range exceeds block limit")
+
+    def index(node: Any, slot: str) -> int:
+        owner = node if slot == "text" else node.getparent()
+        ancestors = {owner, *owner.iterancestors()}
+        return next((i for i, block in enumerate(blocks) if block in ancestors), -1)
+
+    first, last = index(start, operation.start.slot), index(end, operation.end.slot)
+    if first < 0 or last <= first:
+        raise EPUBError(
+            "INVALID_TARGET", "Expected distinct ordered nested text blocks"
+        )
+    return blocks[first : last + 1]
+
+
 def range_blocks(
     container: Any, start: Any, end: Any, operation: TextRangeReplace
 ) -> list[Any]:
+    if operation.nested_blocks:
+        if not operation.across_blocks or container.tag not in RANGE_PARENTS:
+            raise EPUBError("INVALID_TARGET", "Nested range requires a block parent")
+        return nested_range_blocks(container, start, end, operation)
     if not operation.across_blocks:
         if container.tag not in RANGE_CONTAINERS:
             raise EPUBError("INVALID_TARGET", "Expected an editable text container")
@@ -631,11 +690,33 @@ class DocumentEdits:
             "alt",
             "role",
             "style",
+            "{http://www.idpf.org/2007/ops}type",
+            "aria-label",
+            "aria-hidden",
+            "aria-labelledby",
+            "aria-describedby",
+            "aria-details",
+            "aria-controls",
+            "aria-owns",
+            "aria-flowto",
+            "aria-activedescendant",
+            "aria-errormessage",
+            "aria-level",
+            "aria-expanded",
+            "aria-current",
+            "aria-description",
+            "aria-roledescription",
         }
         if node.tag in {XHTML + "a", XHTML + "link"}:
             allowed.add("href")
         if node.tag == XHTML + "img":
-            allowed.add("src")
+            allowed.update({"src", "width", "height"})
+        if node.tag in {XHTML + "td", XHTML + "th"}:
+            allowed.update({"headers", "rowspan", "colspan"})
+        if node.tag == XHTML + "th":
+            allowed.add("scope")
+        if node.tag == XHTML + "label":
+            allowed.add("for")
         if operation.name not in allowed:
             raise EPUBError(
                 "UNSUPPORTED_TARGET",

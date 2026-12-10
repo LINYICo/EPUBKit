@@ -122,6 +122,11 @@ def query_package(
 
         return query_bytes(package, request)
 
+    if request.kind == "package":
+        from epubkit.tools.package_edit import query_package_nodes
+
+        return query_package_nodes(package, request)
+
     if request.kind == "metadata":
         from epubkit.tools.metadata import query_metadata
 

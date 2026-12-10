@@ -30,6 +30,7 @@ class QueryOptions(Contract):
         "rules",
         "bytes",
         "metadata",
+        "package",
     ] = "content"
     resource: str | None = None
     rule_parent: RulePath = Field(default_factory=list)
@@ -98,6 +99,7 @@ class NavigationEntry(Contract):
     label: str
     href: str | None
     editable: bool
+    section_sha256: SHA256 | None = None
 
 
 class ReferenceInfo(Contract):
@@ -348,6 +350,7 @@ def validate_query(request: QueryRequest) -> None:
     if request.path is not None and request.kind not in {
         "nodes",
         "metadata",
+        "package",
         "style_cascade",
         "rules",
         "style_dependencies",

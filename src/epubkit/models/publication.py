@@ -123,13 +123,13 @@ class ExportRequest(Contract):
     source: str
     source_sha256: SHA256
     output: str
-    format: Literal["txt", "html", "xhtml", "json"]
+    format: Literal["txt", "html", "xhtml", "json", "bundle"]
     resource: str | None = None
 
 
 class ExportResult(Contract):
     path: str
-    format: Literal["txt", "html", "xhtml", "json"]
+    format: Literal["txt", "html", "xhtml", "json", "bundle"]
     source_sha256: SHA256
     output_sha256: SHA256
     resources: list[str]

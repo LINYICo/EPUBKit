@@ -1,17 +1,25 @@
 from collections.abc import Iterator
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from epubkit.book.archive import read_xml
-from epubkit.book.package import Package, parse_xml
+from epubkit.book.package import Package, detach_node, etree, parse_xml
+from epubkit.book.paths import decode_fragment, resolve_resource
 from epubkit.models import (
     Change,
     EPUBError,
     NavigationEntry,
     NavigationRename,
+    NavigationTreeEdit,
     QueryRequest,
     QueryResult,
 )
-from epubkit.tools.content.document import XHTML, ContentEdits, element_path
+from epubkit.tools.content.document import (
+    XHTML,
+    ContentEdits,
+    element_path,
+    node_sha256,
+)
 
 NCX = "{http://www.daisy.org/z3986/2005/ncx/}"
 EPUB_TYPE = "{http://www.idpf.org/2007/ops}type"
@@ -59,9 +67,7 @@ def read_navigation(edits: ContentEdits, resource: str, format: NavFormat) -> An
     return edits.trees[resource]
 
 
-def nav_nodes(
-    tree: Any, section: NavSection = "toc"
-) -> Iterator[tuple[Any, str | None, int]]:
+def section_list(tree: Any, section: NavSection) -> Any:
     body = tree.getroot().find(XHTML + "body")
     tocs = [
         node
@@ -69,12 +75,21 @@ def nav_nodes(
         if section in node.get(EPUB_TYPE, "").split()
     ]
     if not tocs and section != "toc":
-        return
+        return None
     if len(tocs) != 1:
         raise EPUBError("INVALID_NAVIGATION", f"Expected one {section} nav")
     lists = tocs[0].findall(XHTML + "ol")
     if len(lists) != 1:
         raise EPUBError("INVALID_NAVIGATION", "Expected one top-level toc list")
+    return lists[0]
+
+
+def nav_nodes(
+    tree: Any, section: NavSection = "toc"
+) -> Iterator[tuple[Any, str | None, int]]:
+    ordered = section_list(tree, section)
+    if ordered is None:
+        return
 
     def walk(ordered: Any, depth: int) -> Iterator[tuple[Any, str | None, int]]:
         for item in ordered.findall(XHTML + "li"):
@@ -92,7 +107,7 @@ def nav_nodes(
             if nested:
                 yield from walk(nested[0], depth + 1)
 
-    yield from walk(lists[0], 0)
+    yield from walk(ordered, 0)
 
 
 def ncx_nodes(tree: Any) -> Iterator[tuple[Any, str | None, int]]:
@@ -122,6 +137,8 @@ def entries(
     for part in NAV_SECTIONS if section == "all" else (section,):
         if format == "ncx" and part != "toc":
             continue
+        root = section_list(tree, part) if format == "nav" else None
+        checksum = node_sha256(root) if root is not None else None
         nodes = nav_nodes(tree, part) if format == "nav" else ncx_nodes(tree)
         for node, href, depth in nodes:
             yield (
@@ -134,6 +151,7 @@ def entries(
                     label="".join(node.itertext()),
                     href=href,
                     editable=len(node) == 0,
+                    section_sha256=checksum,
                 ),
                 node,
             )
@@ -199,4 +217,139 @@ def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
         )
     raise EPUBError(
         "INVALID_TARGET", "Navigation path is not a label in the selected section"
+    )
+
+
+def edit_tree(edits: ContentEdits, operation: NavigationTreeEdit) -> Change:
+    package = edits.package
+    if package.version != "3.0" or navigation_resources(package) != {
+        operation.resource: "nav"
+    }:
+        raise EPUBError("UNSUPPORTED_TARGET", "Tree editing requires NAV without NCX")
+    tree = edits.document(operation.resource)
+    root = section_list(tree, operation.section)
+    if root is None:
+        raise EPUBError("INVALID_TARGET", "Navigation section does not exist")
+    before = node_sha256(root)
+    if before != operation.expected_sha256:
+        raise EPUBError(
+            "STALE_TARGET",
+            "Navigation section digest differs",
+            {"actual": {"expected_sha256": before}},
+        )
+    labels = {
+        tuple(element_path(node)): node
+        for node, _, _ in nav_nodes(tree, operation.section)
+    }
+
+    def target(path: list[int] | None) -> Any:
+        label = labels.get(tuple(path or []))
+        if label is None:
+            raise EPUBError("INVALID_TARGET", "Expected a navigation label path")
+        return label
+
+    def destination() -> Any:
+        if operation.parent_path is None:
+            return root
+        if operation.section != "toc":
+            raise EPUBError("INVALID_NAVIGATION", "Nested editing requires a TOC")
+        parent = target(operation.parent_path).getparent()
+        nested = parent.find(XHTML + "ol")
+        if nested is None:
+            nested = etree.SubElement(parent, XHTML + "ol")
+        return nested
+
+    def href_value() -> str:
+        href = operation.href
+        if not href:
+            raise EPUBError("INVALID_TARGET", "Expected an explicit local href")
+        try:
+            parsed = urlsplit(href)
+            if parsed.scheme or parsed.netloc or parsed.query or not parsed.path:
+                raise ValueError("Expected a local document path")
+            resource = resolve_resource(operation.resource, parsed.path)
+            if resource not in {entry.resource for entry in package.reading_order()}:
+                raise ValueError("Target is not in the spine")
+            if parsed.fragment:
+                anchor = decode_fragment(parsed.fragment)
+                target_tree = edits.document(resource)
+                anchors = target_tree.xpath(
+                    "//*[@id=$anchor or @xml:id=$anchor]", anchor=anchor
+                )
+                if len(anchors) != 1:
+                    raise ValueError("Target anchor is missing or ambiguous")
+        except ValueError as exc:
+            raise EPUBError("INVALID_TARGET", str(exc)) from exc
+        return href
+
+    def insert(ordered: Any, item: Any) -> None:
+        siblings = ordered.findall(XHTML + "li")
+        position = operation.position
+        if position is None or position > len(siblings):
+            raise EPUBError("INVALID_TARGET", "Navigation position is out of range")
+        if position == len(siblings):
+            ordered.append(item)
+        else:
+            siblings[position].addprevious(item)
+
+    def prune(ordered: Any) -> None:
+        if ordered is not root and not ordered.findall(XHTML + "li"):
+            if len(ordered) or ordered.attrib or (ordered.text or "").strip():
+                raise EPUBError(
+                    "UNSUPPORTED_TARGET", "Cannot discard nonempty list metadata"
+                )
+            detach_node(ordered)
+
+    if operation.operation == "navigation.node_add":
+        if operation.path is not None or not (operation.label or "").strip():
+            raise EPUBError("INVALID_TARGET", "Addition requires a new label")
+        item = etree.Element(XHTML + "li")
+        label = etree.SubElement(item, XHTML + "a", href=href_value())
+        label.text = operation.label
+        insert(destination(), item)
+    else:
+        label = target(operation.path)
+        item = label.getparent()
+        if operation.label is not None:
+            raise EPUBError("INVALID_TARGET", "Use navigation.rename for labels")
+        if operation.operation == "navigation.target_replace":
+            if (
+                label.tag != XHTML + "a"
+                or operation.position is not None
+                or operation.parent_path is not None
+            ):
+                raise EPUBError("INVALID_TARGET", "Expected an existing anchor")
+            label.set("href", href_value())
+        elif operation.operation == "navigation.node_remove":
+            if any(
+                value is not None
+                for value in (operation.href, operation.position, operation.parent_path)
+            ):
+                raise EPUBError("INVALID_TARGET", "Removal only requires a label path")
+            old = item.getparent()
+            detach_node(item)
+            prune(old)
+        else:
+            if operation.href is not None:
+                raise EPUBError("INVALID_TARGET", "Move cannot replace a target")
+            ordered = destination()
+            if ordered is item or item in ordered.iterancestors():
+                raise EPUBError("INVALID_TARGET", "Cannot move into a descendant")
+            old = item.getparent()
+            detach_node(item)
+            insert(ordered, item)
+            prune(old)
+    rows = list(nav_nodes(tree, operation.section))
+    if not rows or any(
+        node.tag == XHTML + "span" and node.getparent().find(XHTML + "ol") is None
+        for node, _, _ in rows
+    ):
+        raise EPUBError("INVALID_NAVIGATION", "Navigation must retain valid entries")
+    edits.dirty.add(operation.resource)
+    return Change(
+        field=operation.operation,
+        before=before,
+        after=node_sha256(root),
+        resource=operation.resource,
+        path=operation.path,
     )

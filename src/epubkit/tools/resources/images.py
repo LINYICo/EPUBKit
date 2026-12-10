@@ -1,11 +1,12 @@
 import hashlib
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 from PIL import Image, ImageChops, UnidentifiedImageError
 
 from epubkit.book.archive import member_digest, read_input, read_xml
-from epubkit.book.package import Package
+from epubkit.book.package import Package, parse_xml
 from epubkit.models import Change, CoverReplace, CoverSet, EPUBError, ImageTransform
 
 MAX_IMAGE_BYTES = 32 * 1024**2
@@ -50,6 +51,7 @@ def replace_cover(
     package: Package,
     overlay: dict[str, bytes],
     operation: CoverReplace,
+    additions: dict[str, bytes] | None = None,
 ) -> Change | None:
     cover = package.cover()
     if cover is None or cover.resource != operation.resource:
@@ -74,11 +76,79 @@ def replace_cover(
         stale_code="STALE_IMAGE",
     )
     after = operation.image_sha256
-    verify_image(data, cover.media_type)
+    destination = operation.destination
+    media_type = operation.media_type
+    identifier = operation.id
+    if any(value is not None for value in (destination, media_type, identifier)):
+        if (
+            package.version != "3.0"
+            or destination is None
+            or media_type is None
+            or identifier is None
+            or additions is None
+        ):
+            raise EPUBError(
+                "INVALID_COVER", "New cover requires EPUB 3, path, ID and media type"
+            )
+        from epubkit.tools.resources.assets import ASSET_EXTENSIONS
+
+        if Path(destination).suffix.lower() not in ASSET_EXTENSIONS[media_type]:
+            raise EPUBError("MEDIA_TYPE_MISMATCH", "Cover extension differs from format")
+        package.require_available_resource_path(destination)
+    else:
+        destination, media_type = cover.resource, cover.media_type
+    if media_type == "image/svg+xml":
+        from epubkit.tools.resources.references import ReferenceScan
+
+        tree = parse_xml(data)
+        if tree.getroot().tag != "{http://www.w3.org/2000/svg}svg":
+            raise EPUBError("INVALID_IMAGE", "Expected SVG cover root")
+        scan = ReferenceScan(
+            package, reject_external=True, virtual_resources={destination}
+        )
+        scan.xml(destination, tree)
+        if scan.issues:
+            raise EPUBError(
+                "INCOMPLETE_REFERENCES", "Unsafe SVG cover", {"issues": scan.issues}
+            )
+    else:
+        verify_image(data, media_type)
+    if identifier is not None and additions is not None:
+        package.add_manifest_resource(destination, identifier, media_type)
+        additions[destination] = data
+        declare_cover(package, package.manifest_items()[identifier])
+        return Change(
+            field="cover.replace",
+            before=cover.resource,
+            after=destination,
+            resource=destination,
+            after_bytes=len(data),
+        )
     if after == before:
         return None
     overlay[cover.resource] = data
     return Change(field="cover", before=before, after=after, resource=cover.resource)
+
+
+def declare_cover(package: Package, item: Any) -> None:
+    if any(node.get("name") == "cover" for node in package.metadata):
+        raise EPUBError(
+            "UNSUPPORTED_TARGET",
+            "Legacy cover metadata requires explicit reconciliation",
+        )
+    for existing in package.manifest_items().values():
+        properties = existing.get("properties", "").split()
+        if "cover-image" in properties:
+            properties.remove("cover-image")
+            if properties:
+                existing.set("properties", " ".join(properties))
+            else:
+                del existing.attrib["properties"]
+    if item is not None:
+        item.set(
+            "properties", " ".join([*item.get("properties", "").split(), "cover-image"])
+        )
+    package.dirty = True
 
 
 def set_cover(package: Package, operation: CoverSet) -> Change | None:
@@ -112,24 +182,7 @@ def set_cover(package: Package, operation: CoverSet) -> Change | None:
         raise EPUBError("INVALID_COVER", "Removal does not accept a new image digest")
     if before == operation.resource:
         return None
-    if any(node.get("name") == "cover" for node in package.metadata):
-        raise EPUBError(
-            "UNSUPPORTED_TARGET",
-            "Legacy cover metadata requires explicit reconciliation",
-        )
-    for existing in package.manifest_items().values():
-        properties = existing.get("properties", "").split()
-        if "cover-image" in properties:
-            properties.remove("cover-image")
-            if properties:
-                existing.set("properties", " ".join(properties))
-            else:
-                del existing.attrib["properties"]
-    if item is not None:
-        item.set(
-            "properties", " ".join([*item.get("properties", "").split(), "cover-image"])
-        )
-    package.dirty = True
+    declare_cover(package, item)
     return Change(
         field=operation.operation,
         before=before,

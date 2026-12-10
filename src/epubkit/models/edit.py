@@ -50,6 +50,15 @@ class CoverReplace(Contract):
     expected_sha256: SHA256
     image: str
     image_sha256: SHA256
+    destination: str | None = None
+    id: (
+        Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+        | None
+    ) = None
+    media_type: (
+        Literal["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"]
+        | None
+    ) = None
 
 
 class CoverSet(Contract):
@@ -79,6 +88,7 @@ class TextReplace(Contract):
 class TextRangeReplace(Contract):
     operation: Literal["content.replace_range"]
     across_blocks: bool = False
+    nested_blocks: bool = False
     resource: str
     container_path: Annotated[
         list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
@@ -220,6 +230,7 @@ class ChapterAdd(Contract):
     format: Literal["txt", "html", "xhtml", "json"]
     expected_order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
     position: Annotated[int, Field(ge=0)]
+    navigation_sha256: SHA256 | None = None
 
 
 class ChapterRemove(Contract):
@@ -228,6 +239,7 @@ class ChapterRemove(Contract):
     expected_sha256: SHA256
     expected_order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
     expected_label: str
+    navigation_sha256: SHA256 | None = None
 
 
 class ChapterSplit(Contract):
@@ -287,7 +299,7 @@ class NodeTransfer(Contract):
 
 
 class NodeMoveBetween(Contract):
-    operation: Literal["content.node_move_between"]
+    operation: Literal["content.node_move_between", "content.node_copy_between"]
     resource: str
     path: Annotated[
         list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
@@ -398,6 +410,54 @@ class AssetEdit(Contract):
     sha256: SHA256 | None = None
 
 
+class PackageAttribute(Contract):
+    operation: Literal["package.attribute"]
+    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=3)]
+    expected_sha256: SHA256
+    name: Literal[
+        "prefix",
+        "dir",
+        "{http://www.w3.org/XML/1998/namespace}lang",
+        "properties",
+        "fallback",
+        "media-overlay",
+        "linear",
+        "page-progression-direction",
+    ]
+    expected: str | None
+    value: Annotated[str, Field(max_length=100_000)] | None
+
+
+class SpineItemEdit(Contract):
+    operation: Literal["spine.item_add", "spine.item_remove"]
+    expected_sha256: SHA256
+    idref: Annotated[str, Field(min_length=1, max_length=128)]
+    position: Annotated[int, Field(ge=0)] | None = None
+    linear: Literal["yes", "no"] | None = None
+    properties: Annotated[str, Field(max_length=1000)] | None = None
+
+
+class NavigationTreeEdit(Contract):
+    operation: Literal[
+        "navigation.node_add",
+        "navigation.node_remove",
+        "navigation.node_move",
+        "navigation.target_replace",
+    ]
+    resource: str
+    section: Literal["toc", "landmarks", "page-list"] = "toc"
+    expected_sha256: SHA256
+    path: (
+        Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)] | None
+    ) = None
+    parent_path: (
+        Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)] | None
+    ) = None
+    position: Annotated[int, Field(ge=0)] | None = None
+    label: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
+    href: Annotated[str, Field(min_length=1, max_length=4096)] | None = None
+
+
 Operation = (
     MetadataReplace
     | MetadataAdd
@@ -433,6 +493,9 @@ Operation = (
     | InlineDeclarationEdit
     | StyleCopyBetween
     | AssetEdit
+    | PackageAttribute
+    | SpineItemEdit
+    | NavigationTreeEdit
 )
 
 
