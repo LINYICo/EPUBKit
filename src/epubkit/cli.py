@@ -42,6 +42,12 @@ def run(operation: Callable[[], object]) -> None:
             issues = exc.errors(
                 include_url=False, include_context=False, include_input=False
             )
+            locations = [
+                ".".join(str(part) for part in issue["loc"])[:160]
+                for issue in issues[:3]
+            ]
+            if locations:
+                error["message"] += ": " + "; ".join(locations)
             details: dict[str, object] = {
                 "issues": issues[:20],
                 "issue_count": exc.error_count(),
