@@ -71,3 +71,5 @@ Draft edits persist XHTML, CSS and asset bytes in a revision-bound SQLite transa
 Linux and macOS each run the complete suite once against the latest stable EPUBCheck (minimum 5.4.0). Linux also runs independent static checks and paired synthetic performance benchmarks. Public sample benchmarks run automatically on relevant main-branch changes.
 
 Architecture regression tests enforce selected dependency boundaries and operation discovery. See [benchmarks](../benchmarks/README.md) for commit-specific evidence.
+
+The native editing layers must not depend on SQLite or draft persistence. Architecture tests enforce this boundary, with CLI and engine discovery as explicit integration entry points. Draft services may reuse native EPUB operations. Operation contracts, query limits and runtime guards are authoritative; [domain references](../references/tools.md) explain semantics that types cannot express.

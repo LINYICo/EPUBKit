@@ -6,6 +6,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Added
 
+- Schema field semantics, read-only stale-target recovery hints and executable draft persistence boundaries.
+
 - Staged same-slot digest bindings for consecutive text edits, exact operation schema discovery, compact query output, count-only reference queries and Agent query payload benchmarks.
 
 - Focused operation-family schemas, bounded same-book batch queries, and indexed edit failure context for Agent workflows.
@@ -20,6 +22,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 - Property, architecture, security and EPUBCheck regression tests; synthetic and public EPUB benchmarks.
 
 ### Changed
+
+- Route Agent reference loading by task, with operation fields sourced from the live schema and authorization policies retained in the core workflow.
 
 - Reuse bounded parsed XHTML caches and same-target reference pages in read-only batches; preserve static external hyperlinks in existing-book structural checks without permitting external resource loads.
 

@@ -33,7 +33,7 @@ Follow the [environment guide](references/environment.md) to configure project-l
 .venv/bin/epubkit validate output.epub
 ```
 
-Use the current JSON schemas to construct requests. See the [agent workflow](SKILL.md) and [tool reference](references/tools.md) for query parameters, operation preconditions and supported subsets.
+Use the current JSON schemas to construct requests. See the [agent workflow](SKILL.md) and [tool reference](references/tools.md) for on-demand domain semantics and safety boundaries.
 
 Existing books use native ZIP/XML/CSS transactions. New books can use a persistent `.epubkit` draft; see the [workspace guide](docs/SQLite.md).
 
