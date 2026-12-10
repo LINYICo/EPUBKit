@@ -72,6 +72,8 @@ At `03252eb`, [public sample CI](https://github.com/LINYICo/EPUBKit/actions/runs
 | `77a38c1` | 774 (441 unique cases) | 992.57 s |
 | `93ea021` | 441 | 288.56 s |
 
-The full suite alone took 446.76 s before and 288.56 s after. Removing repeated cases eliminates 333 executions; the timing comparison is across separate CI runs. See [optimized CI](https://github.com/LINYICo/EPUBKit/actions/runs/48460990851). Independent delivery acceptance remains on the [roadmap](../docs/ROADMAP.md).
+The full suite alone took 446.76 s before and 288.56 s after. Removing repeated cases eliminates 333 executions; the timing comparison is across separate CI runs. See [optimized CI](https://github.com/LINYICo/EPUBKit/actions/runs/48460990851). Independent delivery acceptance requires real-book task and reader verification.
 
 Earlier measurements remain in Git history.
+
+At `b17f273`, [Linux](https://github.com/LINYICo/EPUBKit/actions/runs/48472965169), [macOS](https://github.com/LINYICo/EPUBKit/actions/runs/48472964377) and [public EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48472964312) passed with Python 3.15.3 and EPUBCheck 5.4.0. The previous independent acceptance of 28 books remains historical (308 PASS, 66 SAFE_REJECT, 2 BASELINE_EXCEPTION, 3 FAIL, 16 other of 395 checks at `1cd51bf`); revalidation is required before a delivery claim.

@@ -20,4 +20,4 @@
 - Use project-local uv and latest stable compatible dependencies. Do not install, upgrade or add dependencies without authorization or demonstrated need.
 - Verify official standards, stable versions and maintained upstream APIs before introducing capabilities or changing technology; record authoritative links and verification dates in [tool reference](references/tools.md).
 - Verify Ruff lint/format, ty, pytest and Hypothesis; use Memray for profiling. Follow the developer's current instruction to use GitHub CI rather than local development tests. Keep automated real EPUB benchmarks.
-- Keep [roadmap](docs/ROADMAP.md), [SQLite design](docs/SQLite.md), repository documentation and GitHub in sync. Craft is developer-managed; edit it only on explicit request. Preserve separate developer-managed planning documents.
+- Keep [SQLite design](docs/SQLite.md), repository documentation and GitHub in sync. Craft is developer-managed; edit it only on explicit request. Preserve separate developer-managed planning documents.

@@ -40,4 +40,4 @@ See [tool reference](references/tools.md) for exact digest types, request fields
 
 ## Development
 
-Follow [AGENTS.md](AGENTS.md) and the [roadmap](docs/ROADMAP.md). Do not expand scope or alter the environment without authorization.
+Follow [AGENTS.md](AGENTS.md). Do not expand scope or alter the environment without authorization.

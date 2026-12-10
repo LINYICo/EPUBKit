@@ -35,4 +35,4 @@ All entries describe development toward 0.1.0; no release date is implied.
 - Bind SQLite revisions and approved candidate bytes; handle rollback journals, stale previews and successful publication with cleanup or durability warnings.
 - Permit narrowly scoped reference-free scalar CSS replacements and color-only variable expressions without simulating CSS values.
 
-See [roadmap](docs/ROADMAP.md) for outstanding acceptance and [benchmark results](benchmarks/README.md) for measured evidence. Earlier development details remain in Git history.
+See [benchmark results](benchmarks/README.md) for measured evidence and acceptance history. Earlier development details remain in Git history.

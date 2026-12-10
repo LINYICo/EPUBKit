@@ -55,7 +55,7 @@ Backup and restore use the SQLite Backup API, verify schema, resource digests an
 
 After `DRAFT_RECOVERY_REQUIRED`, preserve the database and journal. With authorization, execute `draft.recover` using the last known committed revision. SQLite performs rollback under its own locks; recovery checks integrity without creating an editorial revision. `DRAFT_BUSY` means another process holds a lock. Never delete the journal or bypass locking. A revision mismatch stops business changes, though physical rollback may already have occurred.
 
-CI covers rollback, revision conflicts, backup/restore, interrupted recovery and EPUBCheck publication. Independent large-transaction recovery retesting remains on the [roadmap](ROADMAP.md).
+CI covers rollback, revision conflicts, backup/restore, interrupted recovery and EPUBCheck publication. Independent large-transaction recovery retesting remains a delivery acceptance requirement.
 
 ## References
 

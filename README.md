@@ -51,11 +51,10 @@ EPUBCheck may accept newer-standard features; successful validation alone does n
 | [Environment](references/environment.md) | Setup and verification |
 | [Architecture](docs/ARCHITECTURE.md) | Code structure and data flow |
 | [SQLite workspace](docs/SQLite.md) | Draft persistence and recovery |
-| [Roadmap](docs/ROADMAP.md) | Remaining work and acceptance criteria |
 | [Benchmarks](benchmarks/README.md) | Measurements and evidence |
 | [AGENTS.md](AGENTS.md) | Development rules |
 | [Changelog](CHANGELOG.md) | Development history |
 
 ## License
 
-[MIT](LICENSE). Dependencies and sample publications retain their own licenses.
+[MIT](LICENSE)
