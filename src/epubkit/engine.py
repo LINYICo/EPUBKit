@@ -10,6 +10,7 @@ from epubkit.book.archive import (
     digest,
     open_regular,
     path_digest,
+    require_source_digest,
 )
 from epubkit.models import (
     CreateRequest,
@@ -46,8 +47,10 @@ def inspect_book(
             issue = check_archive(archive, repairable=repairable)
             result = Package(archive).inspect(sha256, cover_digest)
             result.container_issue = issue
-        if sha256 is not None and path_digest(source) != sha256:
-            raise EPUBError("STALE_SOURCE", "Source changed during inspection")
+        if sha256 is not None:
+            require_source_digest(
+                sha256, path_digest(source), "Source changed during inspection"
+            )
         return result
 
 
@@ -181,8 +184,10 @@ def query_book(request: QueryRequest) -> QueryResult:
             check_archive(archive, repairable=request.repairable)
             package = Package(archive)
             result = query_package(package, request)
-        if sha256 is not None and path_digest(source) != sha256:
-            raise EPUBError("STALE_SOURCE", "Source changed during query")
+        if sha256 is not None:
+            require_source_digest(
+                sha256, path_digest(source), "Source changed during query"
+            )
     result.source_sha256 = sha256
     return result
 
@@ -267,11 +272,11 @@ def query_batch(request: BatchQuery, *, compact: bool = False) -> dict[str, obje
     source = Path(request.source)
     with open_regular(source) as stream:
         sha256 = digest(stream)
-        if request.source_sha256 is not None and sha256 != request.source_sha256:
-            raise EPUBError(
-                "STALE_SOURCE",
+        if request.source_sha256 is not None:
+            require_source_digest(
+                request.source_sha256,
+                sha256,
                 "Source digest differs from batch precondition",
-                {"expected": request.source_sha256, "actual": sha256},
             )
         with ZipFile(stream) as archive:
             check_archive(archive, repairable=request.repairable)
@@ -283,8 +288,9 @@ def query_batch(request: BatchQuery, *, compact: bool = False) -> dict[str, obje
                 repairable=request.repairable,
                 sha256=sha256,
             )
-        if path_digest(source) != sha256:
-            raise EPUBError("STALE_SOURCE", "Source changed during batch query")
+        require_source_digest(
+            sha256, path_digest(source), "Source changed during batch query"
+        )
     return {
         "source_sha256": sha256,
         "results": [

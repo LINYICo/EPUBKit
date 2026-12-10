@@ -169,6 +169,8 @@ def require_revision(book: sqlite3.Row, expected: int) -> None:
             "STALE_DRAFT",
             "Draft revision differs",
             {
+                "expected": expected,
+                "actual": book["revision"],
                 "current_revision": book["revision"],
                 "recovery": {
                     "action": "review_and_requery",

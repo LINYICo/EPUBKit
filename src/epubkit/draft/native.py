@@ -15,6 +15,7 @@ from epubkit.models import (
     NodeEdit,
     NodeTransfer,
     QueryRequest,
+    QueryResult,
     RuleEdit,
     StyleReplace,
     TextLocation,
@@ -214,12 +215,12 @@ def query_native(
                 if request.selector is None or item.selector == request.selector
             ]
             end = request.offset + request.limit
-            return {
-                "styles": [item.model_dump() for item in rows[request.offset : end]],
-                "next_offset": end if end < len(rows) else None,
-            }
+            result = QueryResult(
+                styles=rows[request.offset : end],
+                next_offset=end if end < len(rows) else None,
+            )
         else:
             raise EPUBError("INVALID_QUERY", "Unsupported CSS draft query")
     else:
         raise EPUBError("INVALID_TARGET", "Expected a textual draft resource")
-    return result.model_dump(exclude_defaults=True)
+    return result.compact_dump()

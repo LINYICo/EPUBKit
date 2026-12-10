@@ -12,6 +12,7 @@ from epubkit.book.archive import (
     open_regular,
     path_digest,
     read_xml,
+    require_source_digest,
 )
 from epubkit.book.package import Package, etree
 from epubkit.models import EPUBError, ExportRequest, ExportResult
@@ -228,8 +229,9 @@ def export(request: ExportRequest) -> ExportResult:
     with TemporaryDirectory(dir=output.parent, prefix=".epubkit-export-") as temporary:
         candidate = Path(temporary) / "export"
         with open_regular(source) as stream:
-            if digest(stream) != request.source_sha256:
-                raise EPUBError("STALE_SOURCE", "Source digest differs")
+            require_source_digest(
+                request.source_sha256, digest(stream), "Source digest differs"
+            )
             with ZipFile(stream) as archive:
                 check_archive(archive)
                 package = Package(archive)
@@ -244,8 +246,9 @@ def export(request: ExportRequest) -> ExportResult:
                     resources = write_document_export(
                         archive, package, request, candidate
                     )
-        if path_digest(source) != request.source_sha256:
-            raise EPUBError("STALE_SOURCE", "Source changed during export")
+        require_source_digest(
+            request.source_sha256, path_digest(source), "Source changed during export"
+        )
         checksum = path_digest(candidate)
         try:
             os.link(candidate, output, follow_symlinks=False)

@@ -8,6 +8,7 @@ from epubkit.book.archive import (
     check_archive,
     digest,
     open_regular,
+    require_source_digest,
     verify_input_digests,
 )
 from epubkit.book.package import Package
@@ -91,8 +92,9 @@ def execute(
         verify_input_digests(inputs, "Chapter input changed during execution")
 
     with open_regular(source) as stream:
-        if digest(stream) != request.source_sha256:
-            raise EPUBError("STALE_SOURCE", "Source SHA-256 differs from request")
+        require_source_digest(
+            request.source_sha256, digest(stream), "Source SHA-256 differs from request"
+        )
         with ZipFile(stream) as archive:
             container_issue = check_archive(archive, repairable=request.repair_mimetype)
             view = ArchiveView(archive)

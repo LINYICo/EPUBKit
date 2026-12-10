@@ -11,7 +11,7 @@ from epubkit.models import EPUBError
 from epubkit.validation import (
     EPUBCHECK_MIN_VERSION,
     EPUBCHECK_POLICY,
-    supported_epubcheck,
+    detected_epubcheck_version,
 )
 
 RUNTIME = {
@@ -108,8 +108,11 @@ def doctor(smoke: bool = False) -> dict[str, object]:
         "epubcheck": command_version(commands["epubcheck"], ["--version"]),
         "java": command_version(commands["java"], ["-version"]),
     }
-    checker_version = str(versions["epubcheck"].get("version", ""))
-    checker_ok = supported_epubcheck(checker_version)
+    checker_version = detected_epubcheck_version(
+        str(versions["epubcheck"].get("version", ""))
+    )
+    versions["epubcheck"]["detected_version"] = checker_version
+    checker_ok = checker_version is not None
     python_ok = sys.version_info[:3] >= (3, 15, 3)
     isolated = sys.prefix != sys.base_prefix
     ready = (

@@ -40,10 +40,16 @@ def path_digest(path: Path) -> str:
         return digest(stream)
 
 
+def require_source_digest(expected: str, actual: str, message: str) -> None:
+    if expected != actual:
+        raise EPUBError(
+            "STALE_SOURCE", message, {"expected": expected, "actual": actual}
+        )
+
+
 def verify_input_digests(inputs: Iterable[tuple[Path, str]], message: str) -> None:
     for path, expected in dict.fromkeys(inputs):
-        if path_digest(path) != expected:
-            raise EPUBError("STALE_SOURCE", message)
+        require_source_digest(expected, path_digest(path), message)
 
 
 def check_name(name: str) -> None:

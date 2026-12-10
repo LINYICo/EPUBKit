@@ -14,13 +14,28 @@ from epubkit.models import EPUBError
 EPUBCHECK_MIN_VERSION = "5.4.0"
 EPUBCHECK_POLICY = "latest"
 MAX_REPORT_BYTES = 32 * 1024**2
+EPUBCHECK_VERSION = re.compile(r"(?:EPUBCheck v?)?(\d+)\.(\d+)\.(\d+)")
 
 
 def supported_epubcheck(version: object) -> bool:
     if not isinstance(version, str):
         return False
-    match = re.fullmatch(r"(?:EPUBCheck v?)?(\d+)\.(\d+)\.(\d+)", version.strip())
-    return match is not None and tuple(map(int, match.groups())) >= (5, 4, 0)
+    match = EPUBCHECK_VERSION.fullmatch(version.strip())
+    return match is not None and tuple(map(int, match.groups())) >= tuple(
+        map(int, EPUBCHECK_MIN_VERSION.split("."))
+    )
+
+
+def detected_epubcheck_version(output: str) -> str | None:
+    candidates = [
+        line.strip()
+        for line in output.splitlines()
+        if EPUBCHECK_VERSION.fullmatch(line.strip())
+        or re.match(r"EPUBCheck\s+v?\d", line.strip())
+    ]
+    if len(candidates) == 1 and supported_epubcheck(candidates[0]):
+        return candidates[0]
+    return None
 
 
 def validate(path: Path) -> tuple[bool, dict[str, object]]:
