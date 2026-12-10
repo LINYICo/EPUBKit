@@ -10,25 +10,19 @@ macOS is the primary target; Linux is also covered by CI. Reuse a verified envir
 | uv | >= 0.13.13; latest compatible stable release |
 | CPython | >= 3.15.3; project-local managed interpreter |
 | OpenJDK | Latest stable Java (27.0.1.1 at review) |
-| EPUBCheck | Official 5.3.0 release, pinned to EPUB 3.3 |
+| EPUBCheck | Latest official stable release (minimum 5.4.0) |
 | Python packages | See [pyproject.toml](../pyproject.toml); latest compatible stable releases above the reviewed minimums |
 
-Do not use the Homebrew EPUBCheck formula or substitute a different validator. The CLI rejects incompatible validator versions.
+Homebrew manages EPUBCheck on macOS. Linux CI downloads the latest non-prerelease release from W3C's repository and verifies its published SHA-256. The runtime accepts stable versions from 5.4.0, reports the installed version and checks the report schema; it does not query the network or automatically upgrade tools.
 
 ## Setup
 
 From the project root, after authorization:
 
 ```sh
-brew install uv openjdk
+brew install uv openjdk epubcheck
 export PATH="$(brew --prefix openjdk)/bin:$PATH"
-mkdir -p "$PWD/.epubcheck/bin"
-curl --fail --location --silent --show-error https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip -o "$PWD/.epubcheck/epubcheck.zip"
-echo "6c07e68584b2e2ce2f89fe06e1246dfead3eb36b46b340e7d93524f29dcff6c5  $PWD/.epubcheck/epubcheck.zip" | shasum -a 256 -c
-unzip -q "$PWD/.epubcheck/epubcheck.zip" -d "$PWD/.epubcheck"
-printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$PWD/.epubcheck/epubcheck-5.3.0/epubcheck.jar" > "$PWD/.epubcheck/bin/epubcheck"
-chmod +x "$PWD/.epubcheck/bin/epubcheck"
-export PATH="$PWD/.epubcheck/bin:$PATH"
+epubcheck --version
 ```
 
 ```sh
@@ -45,7 +39,7 @@ The temporary `.github/python-downloads.json` override contains only official As
 
 Doctor reports runtime paths, installed versions, imports, isolation and readiness. Smoke additionally builds and validates a temporary EPUB and tests Unicode search. It does not install dependencies or query latest releases. Failure returns `ENV_NOT_READY`.
 
-For an authorized refresh, use `brew update`, `brew upgrade uv openjdk`, `uv python install 3.15.3` (with the verified metadata fallback above) and `uv sync --python 3.15 --upgrade` with the same environment variables. Verify actual managed Python availability and validator version. Do not silently lower the supported minimum. The project ignores local environments and uv.lock.
+For an authorized refresh, use `brew update`, `brew upgrade uv openjdk epubcheck`, `uv python install 3.15.3` (with the verified metadata fallback above) and `uv sync --python 3.15.3 --upgrade` with the same environment variables. Verify actual managed Python availability and validator version. Do not silently lower the supported minimum. The project ignores local environments and uv.lock.
 
 ## Development verification
 
@@ -84,10 +78,10 @@ Verified 2026-12-10. Minimums follow the current stable releases resolved in [Li
 | GitHub Actions | checkout 7.0.1, setup-uv 10.4.2, setup-java 6.3.0 | [checkout](https://github.com/actions/checkout/releases/latest), [setup-uv](https://github.com/astral-sh/setup-uv/releases/latest), [setup-java](https://github.com/actions/setup-java/releases/latest) |
 | Java | 27.0.1.1 | [Homebrew](https://formulae.brew.sh/formula/openjdk), [Temurin](https://adoptium.net/support/) |
 
-The validator stays at 5.3.0. [EPUBCheck 5.4.0](https://github.com/w3c/epubcheck/releases/tag/v5.4.0) targets EPUB 3.4 Candidate Recommendation rules; changing the conformance target requires explicit authorization.
+EPUBCheck follows [official stable releases](https://github.com/w3c/epubcheck/releases/latest) (5.4.0 at review). EPUB 3.3 remains the write target. Newer validators may also accept EPUB 3.4 features; a successful check alone does not prove strict EPUB 3.3 conformance. Do not introduce new-standard authoring features without explicit authorization. Baseline error comparison requires the same actual checker version.
 
 Python download metadata: [official standalone build 20261208](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208), [uv download override](https://docs.astral.sh/uv/reference/environment/#uv_python_downloads_json_url). The fallback catalog is checked against the official asset digests.
 
 ## References
 
-Previously verified 2026-12-10: [EPUBCheck 5.3.0](https://github.com/w3c/epubcheck/releases/tag/v5.3.0), [EPUB 3.3](https://www.w3.org/TR/epub-33/).
+Previously verified 2026-12-10: [EPUBCheck latest](https://github.com/w3c/epubcheck/releases/latest), [Homebrew formula](https://formulae.brew.sh/formula/epubcheck), [EPUB 3.3](https://www.w3.org/TR/epub-33/).

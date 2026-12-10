@@ -192,7 +192,7 @@ Images, stylesheets and licensed fonts supply source, sha256, filename (fonts al
 
 ## Publication safety
 
-EPUB 3.3 is the sole write target (OPF 3.0). EPUB 2 input supports inspection and guarded migration. Empty operations migrate legacy input; source-located edits precede migration. Migrate first for EPUB 3-specific operations. Migration maps supported NCX, guide, cover and metadata refinements, normalizes recognized XHTML DTDs and selected legacy date/subject/language/table constructs. Unsupported metadata, invalid URIs or missing required fields stop publication. Migration strictly validates.
+EPUB 3.3 is the sole write target (OPF 3.0). Use the latest stable official EPUBCheck (minimum 5.4.0). Validation reports retain the actual checker version. Newer validators may accept later-standard features; successful validation alone does not prove strict EPUB 3.3 conformance. The engine retains its explicit authoring constraints. EPUB 2 input supports inspection and guarded migration. Empty operations migrate legacy input; source-located edits precede migration. Migrate first for EPUB 3-specific operations. Migration maps supported NCX, guide, cover and metadata refinements, normalizes recognized XHTML DTDs and selected legacy date/subject/language/table constructs. Unsupported metadata, invalid URIs or missing required fields stop publication. Migration strictly validates.
 
 `repair_mimetype=true` (default) repairs safely readable noncanonical mimetype packaging. Use `inspect --repairable` and query `repairable=true` to inspect it. Wrong/missing MIME bytes, inconsistent headers, unsafe ZIP paths and prefixed archives are rejected. Repair strictly validates.
 
@@ -233,7 +233,7 @@ Draft metadata extra uses additional Dublin Core values; licensed font assets re
 
 Previously verified 2026-12-09/10. Draft/CR documents describe reference semantics only; the engine targets the supported EPUB 3.3 subset.
 
-- [EPUB 3.3](https://www.w3.org/TR/epub-33/), [Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/), [EPUBCheck 5.3.0](https://github.com/w3c/epubcheck/releases/tag/v5.3.0).
+- [EPUB 3.3](https://www.w3.org/TR/epub-33/), [Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/), [EPUBCheck latest](https://github.com/w3c/epubcheck/releases/latest).
 - [CSS Cascade 5 (CR)](https://www.w3.org/TR/css-cascade-5/), [Media Queries 4 (CR draft)](https://www.w3.org/TR/mediaqueries-4/), [CSS Fonts 4 (draft)](https://www.w3.org/TR/css-fonts-4/), [CSS Values 3 fragment URLs (CR)](https://www.w3.org/TR/css-values-3/#local-urls), [CSS Values 4 fragment URLs (draft)](https://www.w3.org/TR/css-values-4/#local-urls), [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986.html).
 - [tinycss2](https://doc.courtbouillon.org/tinycss2/stable/api_reference.html), [cssselect2](https://doc.courtbouillon.org/cssselect2/stable/), [FontTools subset](https://fonttools.readthedocs.io/en/stable/subset/), [SQLite references](../docs/SQLite.md#references).
 

@@ -17,7 +17,7 @@ EPUBKit targets EPUB 3.3, native existing-book editing and SQLite-backed new-boo
 | --- | --- | --- |
 | P0 | Independent delivery revalidation | Repeat the 28-book acceptance set, including the five private legacy samples only in an authorized environment; preserve hashes and distinguish strict validation, existing-error exceptions, safe rejection and skips. |
 | P0 | Interrupted draft recovery | Independently reproduce the large-transaction interruption and recovery scenario three times; verify last committed revision and integrity. |
-| P0 | EPUB 3.3 compatibility | Recheck Chinese book cases and legacy migration against official EPUBCheck 5.3.0; report exact remaining errors. |
+| P0 | EPUB 3.3 compatibility | Recheck Chinese book cases and legacy migration against the latest stable official EPUBCheck; report exact remaining errors. |
 | P1 | Reader acceptance | Inspect mixed Chinese/English fonts, complex navigation, chapter migration, asset optimization and fixed-layout output in an independent reader. |
 | P0 | Security and transactions | Expand independent malformed archive, resource pressure, entity, external URI, protection, validator termination, concurrent process and crash durability checks. |
 | P1 | Core compatibility | Verify complex metadata/refinements, covers, footnotes, nested ranges, multilevel navigation, CSS selectors/IDREFs, resource deduplication and fallback chains in actual tasks. |

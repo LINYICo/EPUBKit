@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import subprocess
 from collections import Counter
@@ -10,8 +11,16 @@ from zipfile import ZipFile
 from epubkit.book.archive import has_member, member_digest, open_regular, read_bounded
 from epubkit.models import EPUBError
 
-EPUBCHECK_VERSION = "5.3.0"
+EPUBCHECK_MIN_VERSION = "5.4.0"
+EPUBCHECK_POLICY = "latest"
 MAX_REPORT_BYTES = 32 * 1024**2
+
+
+def supported_epubcheck(version: object) -> bool:
+    if not isinstance(version, str):
+        return False
+    match = re.fullmatch(r"(?:EPUBCheck v?)?(\d+)\.(\d+)\.(\d+)", version.strip())
+    return match is not None and tuple(map(int, match.groups())) >= (5, 4, 0)
 
 
 def validate(path: Path) -> tuple[bool, dict[str, object]]:
@@ -42,10 +51,10 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
             raise EPUBError("VALIDATOR_FAILED", "Unexpected EPUBCheck report format")
         checker = report.get("checker")
         actual = checker.get("checkerVersion") if isinstance(checker, dict) else None
-        if actual != EPUBCHECK_VERSION:
+        if not supported_epubcheck(actual):
             raise EPUBError(
                 "VALIDATOR_VERSION",
-                f"EPUB 3.3 requires EPUBCheck {EPUBCHECK_VERSION}",
+                f"Use the latest stable EPUBCheck (minimum {EPUBCHECK_MIN_VERSION})",
                 {"actual": actual},
             )
         messages = report["messages"]

@@ -20,7 +20,7 @@ Run from the project root in a verified development environment when authorized:
 .venv/bin/python benchmarks/real_book.py /path/to/book.epub
 ```
 
-Choose fresh profile paths. Memray includes imports and fixture setup, excludes external JVM allocations; draft operation timings exclude setup and digest queries. Compare identical workloads, resolved versions and sample hashes. Local development tests are currently deferred.
+Choose fresh profile paths. Memray includes imports and fixture setup, excludes external JVM allocations; draft operation timings exclude setup and digest queries. Compare identical workloads, resolved versions and sample hashes. CI follows the latest stable EPUBCheck; record the actual version and compare paired workloads under the same environment. Historical results remain version-specific. Local development tests are currently deferred.
 
 ## Synthetic results
 

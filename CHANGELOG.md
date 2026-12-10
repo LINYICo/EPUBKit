@@ -14,16 +14,20 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Changed
 
+- Follow official stable EPUBCheck releases; manage macOS through Homebrew and verify the latest official release asset digest on Linux. Preserve same-version diagnostic baseline comparisons.
+
 - Refresh the compatible toolchain to Python 3.15.3 and reviewed stable dependency floors; use current Java in CI and a verified temporary uv download catalog fallback.
 - Replace deprecated tinycss2 rule/declaration list parsing and use documented ZIP member lookup APIs; retain conservative syntax and archive safeguards.
 
-- Target EPUB 3.3 exclusively with official EPUBCheck 5.3.0; migrate supported EPUB 2 input before publication.
+- Target EPUB 3.3 exclusively with the latest stable official EPUBCheck (minimum 5.4.0); migrate supported EPUB 2 input before publication.
 - Consolidate publication safety, split contracts and draft persistence, group native operations and simplify dispatch.
 - Bound staged resource edits and memory; reuse in-memory draft snapshots with structural disk fallback.
 - Limit CSS and font analysis to inspectable authored facts, static dependencies and local coverage; remove simulated cascade and font-selection logic.
 - Run each OS's complete suite once, require EPUBCheck in CI, improve failure and round-trip assertions, report slow tests, retain automatic real EPUB benchmarks.
 
 ### Fixed
+
+- Check the raw mimetype header before decompression to retain precise rejection of mismatched local compression on Python 3.15.3.
 
 - Guard unsafe ZIP paths, mimetype headers, input size and digest races, resource collisions and protected publications.
 - Preserve source bytes, node tails, URI fragments, supported IDREFs and navigation links during explicit edits.

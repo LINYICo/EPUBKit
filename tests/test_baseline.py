@@ -20,7 +20,7 @@ def report(
     path: str = "EPUB/chapter.xhtml",
     message: str = "Existing problem",
     severity: str = "ERROR",
-    version: str = "5.3.0",
+    version: str = "5.4.0",
     count: int = 1,
 ) -> dict[str, object]:
     return {
@@ -61,7 +61,7 @@ def test_same_error(books: tuple[Path, Path]) -> None:
         report(message="New problem"),
         report(severity="FATAL"),
         report(severity="UNKNOWN"),
-        report(version="5.4.0"),
+        report(version="5.4.1"),
         report(count=2),
         report(path="/unknown/path"),
     ],

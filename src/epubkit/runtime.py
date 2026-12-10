@@ -8,7 +8,11 @@ from tempfile import TemporaryDirectory
 from zipfile import BadZipFile
 
 from epubkit.models import EPUBError
-from epubkit.validation import EPUBCHECK_VERSION
+from epubkit.validation import (
+    EPUBCHECK_MIN_VERSION,
+    EPUBCHECK_POLICY,
+    supported_epubcheck,
+)
 
 RUNTIME = {
     "pydantic": "pydantic",
@@ -105,11 +109,7 @@ def doctor(smoke: bool = False) -> dict[str, object]:
         "java": command_version(commands["java"], ["-version"]),
     }
     checker_version = str(versions["epubcheck"].get("version", ""))
-    checker_ok = checker_version.strip() in {
-        EPUBCHECK_VERSION,
-        f"EPUBCheck v{EPUBCHECK_VERSION}",
-        f"EPUBCheck {EPUBCHECK_VERSION}",
-    }
+    checker_ok = supported_epubcheck(checker_version)
     python_ok = sys.version_info[:3] >= (3, 15, 3)
     isolated = sys.prefix != sys.base_prefix
     ready = (
@@ -138,7 +138,8 @@ def doctor(smoke: bool = False) -> dict[str, object]:
         "isolated": isolated,
         "commands": commands,
         "command_versions": versions,
-        "epubcheck_required_version": EPUBCHECK_VERSION,
+        "epubcheck_required_version": EPUBCHECK_POLICY,
+        "epubcheck_min_version": EPUBCHECK_MIN_VERSION,
         "epubcheck_supported": checker_ok,
         "packages": packages,
         "imports": imports,

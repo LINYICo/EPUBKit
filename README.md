@@ -21,7 +21,7 @@ EPUB 3.3 is the only write target (OPF version 3.0). EPUB 2 is supported as migr
 
 ## Getting started
 
-Follow the [environment guide](references/environment.md) to configure project-local uv, Python and the pinned EPUBCheck 5.3.0 validator.
+Follow the [environment guide](references/environment.md) to configure project-local uv, Python and the latest stable EPUBCheck validator (minimum 5.4.0).
 
 ```sh
 .venv/bin/epubkit doctor --smoke
@@ -38,9 +38,9 @@ Existing books use native ZIP/XML/CSS transactions. New books can use a persiste
 
 ## Safety and limits
 
-Original files are preserved by default. Overwriting the source requires explicit authorization and its current SHA-256. Prepared candidates remain unpublished and unvalidated until approved. Modified publications must pass the pinned validator, except for explicitly authorized, narrowly matched existing errors in eligible EPUB 3 inputs.
+Original files are preserved by default. Overwriting the source requires explicit authorization and its current SHA-256. Prepared candidates remain unpublished and unvalidated until approved. Modified publications must pass the current stable validator, except for explicitly authorized, narrowly matched existing errors in eligible EPUB 3 inputs.
 
-Static analysis does not establish computed styles, font shaping, reader appearance or complete dynamic references. Unsupported structures, uncertain reference coverage, DRM and signatures can block edits. No automatic typography or content cleanup is applied.
+EPUBCheck may accept newer-standard features; successful validation alone does not establish strict EPUB 3.3 conformance. Static analysis does not establish computed styles, font shaping, reader appearance or complete dynamic references. Unsupported structures, uncertain reference coverage, DRM and signatures can block edits. No automatic typography or content cleanup is applied.
 
 ## Documentation
 

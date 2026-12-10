@@ -12,8 +12,8 @@
 ## Safety
 
 - Preserve sources by default; use preview for high-risk edits or requested review.
-- Target EPUB 3.3 exclusively. Validate modified candidates using official EPUBCheck 5.3.0 before atomic publication, subject only to the explicit existing-error exception in the tool contract.
-- Do not adopt draft specification rules or upgrade the validator without explicit revision of the target standard.
+- Target EPUB 3.3 exclusively. Validate modified candidates using the latest stable official EPUBCheck (minimum 5.4.0) before atomic publication, subject only to the explicit existing-error exception in the tool contract.
+- Follow stable validator releases and verify them in CI. Do not adopt draft specification authoring features without explicit revision of the target standard.
 
 ## Engineering
 

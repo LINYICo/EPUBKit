@@ -59,16 +59,22 @@ jobs:
         with:
           distribution: temurin
           java-version: latest
-      - name: Install verified EPUBCheck
+      - name: Install latest stable EPUBCheck
         if: matrix.task != 'static'
         run: |
           java -version
-          curl --fail --location --silent --show-error --max-time 120 https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip -o "$RUNNER_TEMP/epubcheck.zip"
-          echo "6c07e68584b2e2ce2f89fe06e1246dfead3eb36b46b340e7d93524f29dcff6c5  $RUNNER_TEMP/epubcheck.zip" | sha256sum -c
+          curl --fail --location --silent --show-error --max-time 120 https://api.github.com/repos/w3c/epubcheck/releases/latest -o "$RUNNER_TEMP/epubcheck-release.json"
+          tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$RUNNER_TEMP/epubcheck-release.json")
+          version=${tag#v}
+          asset="epubcheck-$version.zip"
+          checksum=$(jq -er --arg asset "$asset" '.assets[] | select(.name == $asset) | .digest | select(test("^sha256:[a-f0-9]{64}$")) | sub("^sha256:"; "")' "$RUNNER_TEMP/epubcheck-release.json")
+          curl --fail --location --silent --show-error --max-time 120 "https://github.com/w3c/epubcheck/releases/download/$tag/$asset" -o "$RUNNER_TEMP/epubcheck.zip"
+          echo "$checksum  $RUNNER_TEMP/epubcheck.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/epubcheck.zip" -d "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/epubcheck-bin"
-          printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$RUNNER_TEMP/epubcheck-5.3.0/epubcheck.jar" > "$RUNNER_TEMP/epubcheck-bin/epubcheck"
+          printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$RUNNER_TEMP/epubcheck-$version/epubcheck.jar" > "$RUNNER_TEMP/epubcheck-bin/epubcheck"
           chmod +x "$RUNNER_TEMP/epubcheck-bin/epubcheck"
+          "$RUNNER_TEMP/epubcheck-bin/epubcheck" --version
           echo "$RUNNER_TEMP/epubcheck-bin" >> "$GITHUB_PATH"
       - name: Independent Linux regression
         if: matrix.task == 'regression'

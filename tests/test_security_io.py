@@ -16,7 +16,7 @@ from epubkit.book.archive import (
 )
 from epubkit.cli import read_request
 from epubkit.models import EPUBError
-from epubkit.validation import validate
+from epubkit.validation import supported_epubcheck, validate
 
 
 def test_small_input(tmp_path: Path) -> None:
@@ -77,8 +77,10 @@ def test_mimetype_local_compression(tmp_path: Path) -> None:
     data = bytearray(path.read_bytes())
     data[8:10] = b"\x08\x00"
     path.write_bytes(data)
-    with ZipFile(path) as archive, pytest.raises(EPUBError, match="local mimetype"):
-        check_archive(archive)
+    for repairable in (False, True):
+        with ZipFile(path) as archive, pytest.raises(EPUBError) as error:
+            check_archive(archive, repairable=repairable)
+        assert error.value.code == "INVALID_MIMETYPE"
 
 
 @pytest.mark.parametrize(
@@ -107,7 +109,7 @@ def test_validator_severity(
         Path(args[2]).write_text(
             json.dumps(
                 {
-                    "checker": {"checkerVersion": "5.3.0"},
+                    "checker": {"checkerVersion": "5.4.0"},
                     "messages": [{"severity": severity}],
                 }
             )
@@ -119,8 +121,20 @@ def test_validator_severity(
     assert actual is accepted
 
 
-def test_validator_rejects_different_version(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("version", "supported"),
+    [
+        ("5.3.0", False),
+        ("5.4.0", True),
+        ("5.4.1", True),
+        ("6.0.0", True),
+        ("5.5.0-beta1", False),
+        ("unknown", False),
+        (None, False),
+    ],
+)
+def test_validator_version_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str | None, supported: bool
 ) -> None:
     candidate = tmp_path / "candidate.epub"
     candidate.write_bytes(b"candidate")
@@ -130,11 +144,17 @@ def test_validator_rejects_different_version(
 
     def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
         Path(args[2]).write_text(
-            json.dumps({"checker": {"checkerVersion": "5.4.0"}, "messages": []})
+            json.dumps({"checker": {"checkerVersion": version}, "messages": []})
         )
         return CompletedProcess(args, 0)
 
     monkeypatch.setattr("epubkit.validation.subprocess.run", run)
-    with pytest.raises(EPUBError) as error:
-        validate(candidate)
-    assert error.value.code == "VALIDATOR_VERSION"
+    if supported:
+        accepted, _ = validate(candidate)
+        assert accepted
+    else:
+        with pytest.raises(EPUBError) as error:
+            validate(candidate)
+        assert error.value.code == "VALIDATOR_VERSION"
+    if version is not None:
+        assert supported_epubcheck(f"EPUBCheck v{version}") is supported

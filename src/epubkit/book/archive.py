@@ -107,7 +107,6 @@ def check_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
         or first.compress_type != ZIP_STORED
         or first.file_size != len(MIMETYPE)
         or first.extra
-        or archive.read(first) != MIMETYPE
     ):
         raise EPUBError("INVALID_MIMETYPE", "Invalid EPUB mimetype member")
     stream = archive.fp
@@ -131,6 +130,8 @@ def check_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
             )
     finally:
         stream.seek(position)
+    if archive.read(first) != MIMETYPE:
+        raise EPUBError("INVALID_MIMETYPE", "Incorrect mimetype bytes")
 
 
 def check_repairable_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:

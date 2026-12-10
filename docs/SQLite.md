@@ -47,7 +47,7 @@ Structural split, merge and cross-document node moves use the native migration l
 
 Reference queries construct bounded in-memory publication resources. Structural edits reuse the same snapshot machinery with disk fallback at the staged-memory limit, then validate the rebuilt references before commit.
 
-Publication reads a consistent revision, materializes inputs for the shared builder, checks references and uses official EPUBCheck 5.3.0 with atomic output. `prepare=true` binds approval to the database digest, revision and candidate digest. Draft changes require a fresh preview. Publication does not modify the draft.
+Publication reads a consistent revision, materializes inputs for the shared builder, checks references and uses the latest stable EPUBCheck (minimum 5.4.0) with atomic output. `prepare=true` binds approval to the database digest, revision and candidate digest. Draft changes require a fresh preview. Publication does not modify the draft.
 
 ## Backup and recovery
 

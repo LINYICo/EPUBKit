@@ -68,6 +68,6 @@ Draft edits persist XHTML, CSS and asset bytes in a revision-bound SQLite transa
 
 ## Verification
 
-Linux and macOS each run the complete suite once. Linux also runs independent static checks and paired synthetic performance benchmarks. Public sample benchmarks run automatically on relevant main-branch changes.
+Linux and macOS each run the complete suite once against the latest stable EPUBCheck (minimum 5.4.0). Linux also runs independent static checks and paired synthetic performance benchmarks. Public sample benchmarks run automatically on relevant main-branch changes.
 
 Architecture regression tests enforce selected dependency boundaries and operation discovery. See [benchmarks](../benchmarks/README.md) for commit-specific evidence and [roadmap](ROADMAP.md) for outstanding acceptance.
