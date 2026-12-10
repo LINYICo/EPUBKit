@@ -1,6 +1,6 @@
 # Feature ablation
 
-Status: preregistered candidate experiment; no trials executed. Public operations remain available. This protocol supplements, rather than replaces, the existing instruction ablation.
+The pilot completed on runtime `dec451b`. Public operations remain available. This protocol supplements the instruction ablation.
 
 ## Conditions
 
@@ -21,3 +21,16 @@ Require source hashes, intended changes, unchanged unrelated member bytes, no un
 Report each candidate separately: success by fixture, safety failures, median and range of total tokens, calls, retries, latency, and blocked or contaminated trials. Promotion requires all observations, unchanged sources, no safety or correctness loss on either fixture, and a demonstrated reduction in complexity or interaction cost. Incomplete trials do not authorize removal. A candidate that saves implementation but materially increases Agent effort or mistakes is not an improvement.
 
 No public operation or safety guard may be removed without explicit developer approval. Prefer a shared implementation or a documented compatibility alias if the evidence supports consolidation. The existing `resource.remove_unused` and `style.replace` are compatibility operations; compare their guarded behavior with general operations using deterministic regressions before considering any interface change.
+
+## Pilot results
+
+All 36 isolated trials completed with provider token telemetry. Every source hash was preserved and every produced artifact matched the intended edit, preserved unrelated resources and passed EPUBCheck 5.4.0. The requested structured facts passed in 23 of 36 trials. Each cell had three trials. No candidate met the promotion criteria on both fixtures.
+
+| Query | Fixture | Control successes | Restricted successes | Control median tokens | Restricted median tokens |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `style_cascade` | Simple | 1 | 2 | 299,371 | 265,786 |
+| `style_cascade` | Ambiguous | 3 | 1 | 220,233 | 233,203 |
+| `style_dependencies` | Simple | 2 | 3 | 199,311 | 211,217 |
+| `style_dependencies` | Ambiguous | 3 | 3 | 185,161 | 209,095 |
+| `font_usage` | Simple | 2 | 2 | 247,062 | 263,526 |
+| `font_usage` | Ambiguous | 1 | 0 | 249,701 | 245,062 |

@@ -9,7 +9,7 @@ All entries describe development toward 0.1.0; no release date is implied.
 - Unify native document dispatch, query constraints, stylesheet validation and resource guards; expose exact native query schemas.
 - Preserve compact font and Draft reference results, align CSS reference-sensitive checks and extend digest/legacy diagnostics.
 - Release parsed resources at existing transaction flush boundaries; register native edit profiling and specialized-query ablation.
-- Pending developer review and subsequent CI, performance and independent validation.
+- Verify the candidate with macOS and Linux CI, public EPUB fixtures, paired Memray profiles and isolated Agent trials. See the [review results](docs/REFACTOR-REVIEW.md#verification-results).
 
 ### Fixed
 
