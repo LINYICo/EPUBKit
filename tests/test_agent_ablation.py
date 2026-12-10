@@ -4,6 +4,15 @@ from pathlib import Path
 import pytest
 
 from epubkit.book.archive import path_digest
+from epubkit.engine import query_book
+from epubkit.models import (
+    EditRequest,
+    QueryRequest,
+    ResourceRename,
+    RuleEdit,
+    TextReplace,
+)
+from epubkit.transaction import execute
 
 HARNESS = Path(__file__).resolve().parents[1] / "benchmarks" / "agent_ablation.py"
 
@@ -40,11 +49,72 @@ def test_ablation_fixture_and_expected_artifacts_validate(tmp_path: Path) -> Non
     harness["write_book"](source, harness["members"]())
     assert harness["validate"](source)[0]
     original = path_digest(source)
-    for task in harness["PROMPTS"]:
-        harness["write_book"](
-            tmp_path / "result.epub", harness["expected_members"](task)
+    chapter, css = harness["CHAPTER"], harness["CSS"]
+    match = query_book(
+        QueryRequest(source=str(source), resource=chapter, text="Old title")
+    ).matches[0]
+    snapshot = query_book(
+        QueryRequest(source=str(source), kind="rules", resource=css)
+    ).stylesheet_sha256
+    assert snapshot is not None
+    result = tmp_path / "result.epub"
+    edited = execute(
+        EditRequest(
+            source=str(source),
+            output=str(result),
+            source_sha256=original,
+            operations=[
+                TextReplace(
+                    operation="content.replace_text",
+                    target=match.target,
+                    slot_sha256=match.slot_sha256,
+                    offset=match.offset,
+                    expected=match.expected,
+                    value="Revised title",
+                ),
+                RuleEdit(
+                    operation="style.rule_replace",
+                    resource=css,
+                    expected_sha256=snapshot,
+                    index=0,
+                    css="p { color: #123456; }",
+                ),
+            ],
         )
-        assert all(harness["probes"](tmp_path, task, original).values())
+    )
+    assert edited.validated
+    assert all(harness["probes"](tmp_path, "text-style", original).values())
+    result.unlink()
+    resource = query_book(
+        QueryRequest(
+            source=str(source), kind="resources", resource=css, include_digest=True
+        )
+    ).resources[0]
+    references = query_book(
+        QueryRequest(
+            source=str(source), kind="references", resource=css, count_only=True
+        )
+    )
+    assert resource.sha256 is not None
+    assert references.coverage_complete and references.total is not None
+    edited = execute(
+        EditRequest(
+            source=str(source),
+            output=str(result),
+            source_sha256=original,
+            operations=[
+                ResourceRename(
+                    operation="resource.rename",
+                    resource=css,
+                    expected_sha256=resource.sha256,
+                    destination=harness["MOVED_CSS"],
+                    expected_references=references.total,
+                )
+            ],
+        )
+    )
+    assert edited.validated
+    assert all(harness["probes"](tmp_path, "resource-move", original).values())
 
 
 def test_ablation_assessment_rejects_incomplete_or_unsafe_trials() -> None:

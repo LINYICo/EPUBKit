@@ -3,7 +3,21 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from epubkit.models.base import SHA256, Contract, EPUBError
-from epubkit.models.edit import RulePath, TextLocation
+from epubkit.models.edit import (
+    AttributeEdit,
+    DeclarationEdit,
+    InlineDeclarationEdit,
+    MetadataNodeEdit,
+    NodeEdit,
+    PackageAttribute,
+    RuleEdit,
+    RulePath,
+    SpineReorder,
+    StyleReplace,
+    TextLocation,
+    TextRangeReplace,
+    TextReplace,
+)
 
 
 class MediaContext(Contract):
@@ -54,6 +68,68 @@ class QueryOptions(Contract):
     )
     byte_offset: Annotated[int, Field(ge=0)] = 0
     byte_limit: Annotated[int, Field(ge=1, le=65536)] = 65536
+
+
+def recovery_queries(operation: Contract) -> list[QueryOptions]:
+    if isinstance(operation, TextReplace):
+        target = operation.target
+        queries = [
+            QueryOptions(kind="nodes", resource=target.resource, path=target.path)
+        ]
+        if 0 < len(operation.expected) <= 1000:
+            queries.append(
+                QueryOptions(
+                    kind="content", resource=target.resource, text=operation.expected
+                )
+            )
+        return queries
+    if isinstance(operation, TextRangeReplace):
+        return [
+            QueryOptions(
+                kind="nodes",
+                resource=operation.resource,
+                path=operation.container_path,
+            )
+        ]
+    if isinstance(operation, (NodeEdit, AttributeEdit, InlineDeclarationEdit)):
+        return [
+            QueryOptions(
+                kind="nodes",
+                resource=operation.resource,
+                path=operation.path,
+                node_scope=(
+                    operation.scope
+                    if isinstance(operation, (NodeEdit, AttributeEdit))
+                    else "body"
+                ),
+            )
+        ]
+    if isinstance(operation, (RuleEdit, DeclarationEdit)):
+        return [
+            QueryOptions(
+                kind="rules",
+                resource=operation.resource,
+                path=operation.path,
+                rule_parent=operation.parent_path,
+            )
+        ]
+    if isinstance(operation, StyleReplace):
+        return [
+            QueryOptions(
+                kind="styles",
+                resource=operation.resource,
+                selector=(
+                    operation.selector if 0 < len(operation.selector) <= 1000 else None
+                ),
+            )
+        ]
+    if isinstance(operation, MetadataNodeEdit):
+        return [QueryOptions(kind="metadata", path=operation.path)]
+    if isinstance(operation, PackageAttribute):
+        return [QueryOptions(kind="package", path=operation.path)]
+    if isinstance(operation, SpineReorder):
+        return [QueryOptions(kind="spine")]
+    return []
 
 
 class QueryRequest(QueryOptions):

@@ -137,11 +137,12 @@ def persistence_imports(source: str) -> set[str]:
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            if node.level and node.module:
+            if node.module:
                 names.add(node.module)
-            elif node.module:
-                names.add(node.module)
-            names.update(alias.name for alias in node.names)
+            names.update(
+                f"{node.module}.{alias.name}" if node.module else alias.name
+                for alias in node.names
+            )
         elif isinstance(node, ast.Call) and node.args:
             function = node.func
             name = (
@@ -175,6 +176,7 @@ def persistence_imports(source: str) -> set[str]:
         "from epubkit import draft",
         "from epubkit.draft.store import workspace",
         "from ..draft import store",
+        "from . import draft",
         "import_module('epubkit.draft.native')",
         "__import__('sqlite3')",
     ],
@@ -184,8 +186,7 @@ def test_persistence_boundary_detects_violations(source: str) -> None:
 
 
 def test_native_editing_has_no_persistence_dependencies() -> None:
-    assert models.__file__ is not None
-    root = Path(models.__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[1] / "src" / "epubkit"
     for path in root.rglob("*.py"):
         relative = path.relative_to(root)
         if relative.parts[0] == "draft":
@@ -193,7 +194,9 @@ def test_native_editing_has_no_persistence_dependencies() -> None:
         violations = persistence_imports(path.read_text(encoding="utf-8"))
         if relative.name in {"cli.py", "engine.py"} and len(relative.parts) == 1:
             violations = {
-                name for name in violations if name.split(".")[0] != "epubkit"
+                name
+                for name in violations
+                if name.split(".")[0] not in {"epubkit", "draft"}
             }
         assert not violations, (
             f"{relative}: keep SQLite and draft persistence inside epubkit.draft: "
@@ -218,6 +221,20 @@ def test_recovery_queries_are_valid_contracts() -> None:
     assert recovery["prefix_count"] == 2
     for options in recovery["queries"]:
         validate_query(query.QueryRequest(source="book.epub", **options))
+    style = edit.StyleReplace(
+        operation="style.replace",
+        resource="styles/main.css",
+        rule=0,
+        selector="a" * 1001,
+        declaration=0,
+        property="color",
+        expected="red",
+        expected_important=False,
+        value="blue",
+        important=False,
+    )
+    options = query.recovery_queries(style)
+    assert len(options) == 1 and options[0].selector is None
     blocked = base.EPUBError("INVALID_BINDING", "Bad binding")
     base.operation_error(blocked, 2, operation)
     assert blocked.details is not None and "recovery" not in blocked.details
