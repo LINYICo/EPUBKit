@@ -34,6 +34,7 @@ EPUB queries require `source`. Default kind is `content`. Paginated queries use 
 | --- | --- |
 | `content` | Optional resource and literal text; XHTML inventory or exact text/tail matches |
 | `metadata` | Root and direct children, optionally one path; node hashes and bounded markup |
+| `package` | OPF root, immediate children, metadata/manifest/spine entries; paths, hashes and bounded markup |
 | `spine` | Complete manifest ID order, resource, linear flag and properties |
 | `navigation` | NAV/NCX entries; `navigation_section`: toc, landmarks, page-list, all |
 | `resources` | Manifest entries, optional resource filter and digest |
@@ -86,9 +87,9 @@ An edit request contains `source`, `output`, `source_sha256` and up to 1,000 ord
 | `cover.replace` | resource, expected_sha256, image, image_sha256 |
 | `cover.set` | expected_resource, resource, expected_sha256 for selected image |
 
-Plain metadata edits reject duplicates/ambiguity and blank required title or language. Identified nodes, the last required values and managed modification timestamps are protected. EPUB 3 metadata node edits support selected DC and property metadata with valid refinement targets; replacement preserves node type and ID. Identifier replacement preserves the ID and updates the associated NCX UID where supported. Migrate EPUB 2 before these EPUB 3-specific operations.
+Plain metadata edits reject duplicates/ambiguity and blank required title or language. Identified nodes, the last required values and managed modification timestamps are protected. EPUB 3 metadata node edits support selected DC, property metadata and metadata link elements with valid refinement targets; replacement preserves node type and ID. Identifier replacement preserves the ID and updates the associated NCX UID where supported. Migrate EPUB 2 before these EPUB 3-specific operations.
 
-Cover replacement retains declared raster format, path and ID. Cover declaration changes do not delete images or edit cover-page links automatically.
+Cover replacement retains the declared format, path and ID by default (including static SVG). To replace with a new resource, provide destination, id and media_type together; the new declared cover must match its extension and validated bytes. Existing image resources remain. Cover declaration changes do not delete images or edit cover-page links automatically.
 
 ### Content
 
@@ -99,22 +100,25 @@ Cover replacement retains declared raster format, path and ID. Cover declaration
 | `content.node_add` | resource, path to parent, expected_sha256, position, markup |
 | `content.node_replace` / `content.node_remove` | resource, path, expected_sha256, markup for replacement |
 | `content.node_move` / `content.node_copy` | resource, path, expected_sha256, parent_path, parent_sha256, position |
-| `content.node_move_between` | Same node/parent guards plus destination |
+| `content.node_move_between` / `content.node_copy_between` | Same node/parent guards plus destination |
 | `content.attribute` | resource, path, expected_sha256, name, expected, value |
 | `content.anchor_rename` | resource, expected_sha256, expected_id, value, expected_references |
 
-A TextLocation contains resource, path and slot (text/tail). Text ranges use inclusive start and exclusive end offsets within a supported inline container. Replacement uses the initial slot's formatting and preserves markup. `across_blocks=true` permits compatible adjacent sibling text blocks, using their common parent hash and literal newline separators in expected text; no implicit paragraph joining or deletion.
+A TextLocation contains resource, path and slot (text/tail). Text ranges use inclusive start and exclusive end offsets within a supported inline container. Replacement uses the initial slot's formatting and preserves markup. `across_blocks=true` permits compatible adjacent sibling text blocks, using their common parent hash and literal newline separators in expected text; no implicit paragraph joining or deletion. Set nested_blocks=true together with across_blocks=true to select ordered text leaves under a supported common ancestor without flattening intermediate elements.
 
-Node operations reject unsafe fragments, scripts, event handlers and duplicate IDs. Removal/move preserves outside tail text. Copying IDs requires explicit replacement markup. `scope=head` supports selected static title/meta/style/link nodes and insertion, not arbitrary head scripts or root removal. Attribute edits support selected static attributes, including guarded href/src and inline style; null expected/value represents absence/removal.
+Node operations reject unsafe fragments, scripts, event handlers and duplicate IDs. Removal/move preserves outside tail text. Copying IDs requires explicit replacement markup. `scope=head` supports selected static title/meta/style/link nodes and insertion, not arbitrary head scripts or root removal. Attribute edits support selected static attributes, including guarded href/src, inline style, EPUB semantics, selected ARIA attributes and table/image attributes; null expected/value represents absence/removal.
 
-Cross-document movement requires distinct non-navigation documents, compatible context and complete supported references. It relocates incoming fragments and outgoing URIs, retains IDREFs only when endpoints remain together, and recalculates supported NCX ordering. Ambiguous CSS fragment scope and anchor collisions block the edit.
+Cross-document movement requires distinct non-navigation documents, compatible context and complete supported references. It relocates incoming fragments and outgoing URIs, retains IDREFs only when endpoints remain together, and recalculates supported NCX ordering. Ambiguous CSS fragment scope and anchor collisions block the edit. Cross-document copy uses the same guards and outgoing reference relocation, preserves source and incoming links, and rejects destination ID collisions.
 
 ### Chapters and navigation
 
 | Operation | Key fields |
 | --- | --- |
+| `package.attribute` | path (empty for OPF root), expected_sha256, name, expected, value |
+| `spine.item_add` / `spine.item_remove` | idref, expected_sha256, position for add; optional linear/properties for add |
 | `spine.reorder` | expected, order |
 | `navigation.rename` | section, resource, path, expected_href, expected, value |
+| `navigation.node_add` / `navigation.node_remove` / `navigation.node_move` / `navigation.target_replace` | section, resource, expected_sha256 (section digest), path, parent_path, position, label, href as applicable |
 | `chapter.add` | resource, id, title, language, source, sha256, format, expected_order, position |
 | `chapter.remove` | resource, expected_sha256, expected_order, expected_label |
 | `chapter.split` | resource, expected_sha256, expected_order, boundary, destination, id, title |
@@ -122,7 +126,13 @@ Cross-document movement requires distinct non-navigation documents, compatible c
 
 Spine reorder requires an exact ID permutation; it does not rewrite navigation. Rename edits plain labels only. NCX queries support toc only; migrate for other NAV sections.
 
+Package attributes include root prefix/dir/xml:lang, manifest properties/fallback/media-overlay, spine page-progression-direction, itemref linear/properties. Missing/cyclic fallbacks, protected manifest properties and loss of all linear entries are rejected. Spine add binds the spine hash; removal binds the itemref hash and rejects identified entries. These operations do not automatically synchronize navigation.
+
+Independent navigation operations require EPUB 3 with NAV only and an existing section. Query navigation for section_sha256 and label paths. Add uses a label, local spine href, optional parent label path and zero-based list position; move uses path, optional parent path and position after detachment; remove uses path; target replacement uses path and href. Verify fragment targets. Nested edits are TOC-only; NCX synchronization is not automatic for these operations.
+
 Default chapter operations require a unique linear EPUB 3 Spine and simple flat NAV. Add/remove reject conflicting package semantics and unsupported incoming references; the last chapter cannot be removed. Split boundary counts retained top-level body elements; merge combines adjacent chapters with compatible heads/bodies. Default split/merge require same-directory paths and reject additional incoming links.
+
+For add/remove, navigation_sha256 opts into supported nested NAV with one primary whole-document link per spine item. Removal rejects other incoming links or nested chapters; insertion selects an explicit spine position. NCX is excluded from this add/remove mode.
 
 `migrate_references=true` on split/merge permits supported linked chapters, cross-directory relocation, nested NAV and synchronized NCX. Both TOCs must have one primary whole-document link per Spine entry in order. Split routes links by anchor partition and moves an unambiguous trailing subtree. Merge requires an existing ID on the following chapter's first block and preserves TOC labels as fragment links. Supported NCX pageTarget/navTarget, depth and playOrder are synchronized. Unknown fragments/CFIs, cross-boundary IDREFs, inconsistent NCX, duplicate IDs, incompatible markup and uncertain CSS scope remain blockers.
 
@@ -194,6 +204,8 @@ Images, stylesheets and licensed fonts supply source, sha256, filename (fonts al
 
 `publication.export` requires source, source_sha256, distinct output and format (txt/json/html/xhtml). HTML/XHTML require a selected resource; TXT/JSON default to linear XHTML Spine. XHTML exports exact member bytes; HTML normalizes supported namespace markup, TXT extracts text and JSON includes text/markup. Export is bounded to 128 MiB, rejects protected/legacy input and uncertain markup, never overwrites and reports losses and digests. It does not bundle assets or write/validate an EPUB.
 
+Bundle export (`format=bundle`, `.zip`, no resource filter) copies all native file members of an unprotected EPUB 3 under `publication/`, retaining relative links and embedded assets, and writes `manifest.json` with the package path, spine and resource paths. ZIP metadata and directory entries are not retained. The native content is not sanitized or rendered, and remote assets are not fetched. Size and collision guards apply.
+
 ## Publication safety
 
 EPUB 3.3 is the sole write target (OPF 3.0). Use the latest stable official EPUBCheck (minimum 5.4.0). Validation reports retain the actual checker version. Newer validators may accept later-standard features; successful validation alone does not prove strict EPUB 3.3 conformance. The engine retains its explicit authoring constraints. EPUB 2 input supports inspection and guarded migration. Empty operations migrate legacy input; source-located edits precede migration. Migrate first for EPUB 3-specific operations. Migration maps supported NCX, guide, cover and metadata refinements, normalizes recognized XHTML DTDs and selected legacy date/subject/language/table constructs. Unsupported metadata, invalid URIs or missing required fields stop publication. Migration strictly validates.
@@ -232,6 +244,8 @@ See [SQLite workspace](../docs/SQLite.md) for storage, revision, recovery and st
 Draft edit operations include `draft.chapter_put` (id/chapter), `draft.chapter_remove` (id), `draft.reorder` (order), `draft.metadata_set` (metadata), `draft.asset_put` (asset), `draft.asset_remove` (resource/expected_sha256) and `draft.cover_set` (cover or null). Native text/range/node/attribute and CSS rule/declaration/inline edits reuse current resource guards; supported structural operations include split/merge and cross-document movement. Check the schema for the exact draft subset. Use stable IDs in expected_order. A native query binds the same source and a single resource.
 
 Draft metadata extra uses additional Dublin Core values; licensed font assets retain native bytes. Clear cover selection before removing its image. Unresolved references may persist during ordinary editing; structural edits and publication check the whole reference graph. Integrity is storage validation, not EPUB conformance.
+
+Draft history uses `draft.query` with kind=history. For undo, retain an earlier `draft.backup` checkpoint and submit `draft.undo` with source, expected_revision, checkpoint, checkpoint_revision and checkpoint_sha256. Restoring creates a new revision, preserving prior summaries. See the [SQLite guide](../docs/SQLite.md).
 
 ## Standards and APIs
 

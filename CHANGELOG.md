@@ -7,6 +7,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 ### Added
 
 - Focused operation-family schemas, bounded same-book batch queries, and indexed edit failure context for Agent workflows.
+- Guarded package attributes and spine entries, NAV tree edits, nested chapter add/remove, metadata links, nested text ranges, cross-document copy and explicit SVG/cross-format cover replacement.
+- Native asset bundles, revision history queries and atomic checkpoint undo.
 
 - Six-command JSON CLI; native inspection, metadata, cover, text, node, navigation, chapter, CSS, font and resource operations.
 - EPUB 3 creation from TXT, JSON, HTML and XHTML with explicit assets, nested NAV and fixed-layout viewports; bounded document export.

@@ -14,7 +14,7 @@ Standard-library `sqlite3`; schema version 1, application ID `0x45504B54`, STRIC
 | resources | Path, media type, native bytes, SHA-256 |
 | revisions | Revision and operation summary |
 
-XHTML is the onlycontent representation; CSS and assets retain native bytes. Each successful edit batch advances one revision and persists atomically. Revision summaries are not full content history or undo.
+XHTML is the only content representation; CSS and assets retain native bytes. Each successful edit batch advances one revision and persists atomically. Revision summaries record operations; full historical content is retained in explicit backup checkpoints, not automatically in the workspace.
 
 | Limit | Value |
 | --- | ---: |
@@ -31,17 +31,18 @@ Publication and query-specific limits also apply.
 | Operation | Purpose |
 | --- | --- |
 | `draft.create` | Create an empty workspace with metadata and layout |
-| `draft.query` | Summary, chapters, resources, text, native queries, references, fonts or integrity |
+| `draft.query` | Summary, chapters, resources, text, native queries, references, fonts, integrity or history |
 | `draft.edit` | Apply explicit edits bound to `expected_revision` |
 | `draft.publish` | Publish the selected revision; optionally prepare for approval |
 | `draft.backup` / `draft.restore` | Copy a consistent revision into a new workspace |
+| `draft.undo` | Restore an explicit earlier checkpoint as a new revision |
 | `draft.recover` | Explicitly recover an interrupted rollback journal |
 
 Discover `draft_request_schema` and `draft_query_schema` with `epubkit tools --schema`. Query the current revision before every write.
 
 Draft edits include chapter put/remove/reorder, metadata set, image/CSS/licensed font put, guarded asset removal and cover set. Native text, node, attribute and CSS operations use current resource preconditions. A nested native query supports content, nodes, styles and rules for a single resource and must name the same draft source.
 
-Structural split, merge and cross-document node moves use the native migration logic and complete reference checks. Split/merge require a flat reflowable TOC without a cover; expected order contains stable draft IDs. Split destination must be under `EPUB/text/`; merge cannot retain fragment-level TOC entries. Ordinary draft edits may temporarily leave unresolved references.
+Structural split, merge and cross-document node moves/copies use the native migration logic and complete reference checks. Split/merge require a flat reflowable TOC without a cover; expected order contains stable draft IDs. Split destination must be under `EPUB/text/`; merge cannot retain fragment-level TOC entries. Ordinary draft edits may temporarily leave unresolved references.
 
 ## Publication
 
@@ -49,9 +50,11 @@ Reference queries construct bounded in-memory publication resources. Structural 
 
 Publication reads a consistent revision, materializes inputs for the shared builder, checks references and uses the latest stable EPUBCheck (minimum 5.4.0) with atomic output. `prepare=true` binds approval to the database digest, revision and candidate digest. Draft changes require a fresh preview. Publication does not modify the draft.
 
-## Backup and recovery
+## History, backup and recovery
 
 Backup and restore use the SQLite Backup API, verify schema, resource digests and revision sequence, and require a distinct output. Use `draft.query` kind `integrity` to inspect storage; this does not establish EPUB conformance.
+
+`draft.query` with `kind=history` returns newest-first revision and operation summaries, with offset/limit pagination. Before changes that may need undo, create a checkpoint using `draft.backup` and retain its revision and file digest. `draft.undo` takes source, expected_revision, checkpoint, checkpoint_revision and checkpoint_sha256. It requires a distinct earlier checkpoint of the same identifier and layout, verifies its integrity and digest, restores metadata, resources, chapter order and cover atomically, and appends a new revision without discarding the current log. It does not modify the checkpoint. There is no automatic snapshot for every revision.
 
 After `DRAFT_RECOVERY_REQUIRED`, preserve the database and journal. With authorization, execute `draft.recover` using the last known committed revision. SQLite performs rollback under its own locks; recovery checks integrity without creating an editorial revision. `DRAFT_BUSY` means another process holds a lock. Never delete the journal or bypass locking. A revision mismatch stops business changes, though physical rollback may already have occurred.
 

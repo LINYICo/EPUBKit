@@ -9,12 +9,12 @@ Agent-first EPUB editing and creation for macOS. EPUBKit provides deterministic 
 | Area | Capabilities |
 | --- | --- |
 | Inspect | Batch queries, metadata, cover, reading order, navigation, resources, static references |
-| Edit | Guarded XHTML text and node edits, metadata, cover, chapters and navigation |
+| Edit | Guarded XHTML text and node edits, OPF metadata, manifest, spine, cover, chapters and navigation |
 | Style | External, embedded and inline CSS edits; static selector and authored style diagnostics |
 | Optimize | Licensed font inspection, subset, conversion and embedding; explicit asset conversion and removal |
 | Create | Reflowable or fixed-layout EPUB from TXT, JSON, HTML and XHTML |
-| Draft | Revision-bound SQLite workspaces, native editing, backup, recovery and publication |
-| Export | TXT, JSON, HTML and XHTML with explicit loss reporting |
+| Draft | Revision-bound SQLite workspaces, native editing, history, checkpoint undo, backup, recovery and publication |
+| Export | TXT, JSON, HTML, XHTML and full native asset ZIP bundles |
 | Publish | Ordered transactions, previews, digest checks, EPUBCheck and atomic output |
 
 EPUB 3.3 is the only write target (OPF version 3.0). EPUB 2 is supported as migration input.
