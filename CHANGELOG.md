@@ -6,6 +6,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Added
 
+- Provider-neutral Agent guidance ablation harness, preregistered task probes and transcript-based reporting protocol.
+
 - Schema field semantics, read-only stale-target recovery hints and executable draft persistence boundaries.
 
 - Staged same-slot digest bindings for consecutive text edits, exact operation schema discovery, compact query output, count-only reference queries and Agent query payload benchmarks.

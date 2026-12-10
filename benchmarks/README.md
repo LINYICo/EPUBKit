@@ -2,6 +2,10 @@
 
 Benchmarks measure execution time, allocation and compatibility. Results are commit-specific and do not establish reader rendering or universal performance.
 
+## Agent instruction ablation
+
+See the [preregistered protocol](agent-ablation.md) and provider-neutral preparation/grading harness. Unlike the Python payload benchmark, it requires actual isolated Agent runs and transcript/token telemetry. Fixture tests do not constitute an Agent outcome.
+
 ## Workloads
 
 | Script | Workload |

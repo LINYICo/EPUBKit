@@ -1,4 +1,5 @@
 import ast
+import re
 from inspect import getsource
 from pathlib import Path
 from types import ModuleType
@@ -220,3 +221,17 @@ def test_recovery_queries_are_valid_contracts() -> None:
     blocked = base.EPUBError("INVALID_BINDING", "Bad binding")
     base.operation_error(blocked, 2, operation)
     assert blocked.details is not None and "recovery" not in blocked.details
+
+
+def test_agent_reference_links_exist() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path in (
+        root / "AGENTS.md",
+        root / "SKILL.md",
+        *sorted((root / "references").glob("*.md")),
+    ):
+        for link in re.findall(r"\]\(([^)]+)\)", path.read_text(encoding="utf-8")):
+            if "://" in link or link.startswith("#"):
+                continue
+            target = link.split("#", 1)[0]
+            assert (path.parent / target).is_file(), f"{path.name}: missing {link}"

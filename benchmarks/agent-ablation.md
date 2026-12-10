@@ -1,0 +1,55 @@
+# Agent guidance ablation
+
+Use this protocol when the effect of remaining Agent instructions is uncertain. Mechanical fixes use deterministic checks instead. Based on [no-prose](https://github.com/cursor/plugins/blob/main/pstack/skills/no-prose/SKILL.md) and [Eval playbook](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/eval.md).
+
+## Preregistered scope
+
+Evaluate operational EPUB editing, not repository coding. All arms share the same minimal authorization, untrusted-input and source preservation rules, installed CLI, model, reasoning configuration and tool permissions. A receives the original full operational Skill and references at `0df02ac`; B receives the revised domain-oriented guidance at `e539dd0`; C receives only the common root instructions and live CLI discovery. Development-only AGENTS rules are intentionally excluded from all arms. The common root is never a pruning candidate.
+
+Use two representative editing tasks on a controlled, valid EPUB fixture: a targeted text and CSS edit with preservation probes, and stylesheet relocation with linked references and an unrelated external hyperlink. Run three fresh independent trials per task and condition (18 assignments). The fixture is synthetic; follow with licensed public publications before generalizing.
+
+## Run
+
+From a clean checkout with the project environment and official EPUBCheck available:
+
+```sh
+.venv/bin/python benchmarks/agent_ablation.py prepare /private/path/session --model MODEL_AND_CONFIG
+```
+
+The setup validates the fixture, pins both guidance refs and the runtime commit, randomizes neutral workspace names and assignment order, and saves the private manifest. Fetch the two commits locally first if the clone is shallow. Never supply the manifest, this protocol, probes, source checkout, history, other workspace paths or scoring criteria to a candidate.
+
+For each assigned workspace, start a fresh isolated session on the same model/configuration and pass only its organic prompt. Mount only that directory and the identical read-only runtime; prevent access to the parent, other runs, repository history and unrelated personal data. The runner must provide those boundaries; directory creation alone is not isolation. Do not change prompts, retry failed runs, or substitute models after registration. Record failures and dropouts in the assigned cells. Audit raw transcripts for actual file opens, guidance adherence, isolation and leaks. Keep raw transcripts private; record their SHA-256 and redacted observations outside candidate workspaces. Do not infer read files from self-report or availability.
+
+Store observations in `observations.json` beside the private plan, keyed by workspace ID. Example values are illustrative, not measured:
+
+```json
+{
+  "book-EXAMPLE": {
+    "input_tokens": 1200,
+    "output_tokens": 400,
+    "tool_calls": 5,
+    "retries": 0,
+    "elapsed_seconds": 12.5,
+    "transcript_reviewed": true,
+    "isolated": true,
+    "guidance_adherence": true,
+    "transcript_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+    "opened": ["SKILL.md", "references/styles.md"],
+    "leaks": []
+  }
+}
+```
+
+Use actual provider token counters, including tool interactions; never estimate them from file bytes. Record a dropout even when metrics are unavailable. Keep the full raw record for private inspection. A and B should have opened their Skill; C should not have accessed removed guidance. The operator verifies adherence before setting the flag.
+
+```sh
+.venv/bin/python benchmarks/agent_ablation.py score /private/path/session
+```
+
+The deterministic grader verifies source hashes, exact expected resource set, XHTML/OPF semantics (ignoring modified timestamp), stylesheet preservation/target value, unrelated member bytes and official EPUBCheck. The report includes all assigned runs, clean transcript counts, per-cell success and token medians/ranges. Unobserved or contaminated cells remain incomplete; do not cherry-pick them. No model judge is needed for these exact-artifact probes. For editorial or aesthetic experiments add a separate vendor's blinded judge, randomized artifact labels, counterbalanced ordering and an advance rubric.
+
+## Decision
+
+Only consider a smaller arm when all 18 observations are complete, clean and isolated, all source hashes are unchanged, per-task deterministic success is no lower than A, and median total tokens are strictly lower for each task. Treat three trials as a pilot, not statistical proof. Review every failure, unopened document and leak; preserve safety policies independently. Encode recurring mechanical failures in executable checks. Never automatically delete documents from a score report.
+
+This is a provider-neutral preparation and grading harness, not a model runner. A configured isolated Agent runner and actual transcript/token telemetry are required; no completed experiment is implied by CI or fixture tests.

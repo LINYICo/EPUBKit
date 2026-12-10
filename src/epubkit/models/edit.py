@@ -511,7 +511,8 @@ class EditRequest(Contract):
     source_sha256: SHA256 = Field(description="SHA-256 of the entire original EPUB.")
     operations: Annotated[list[Operation], Field(max_length=1000)]
     overwrite_source: bool = Field(
-        default=False, description="Requires explicit authorization to replace the source."
+        default=False,
+        description="Requires explicit authorization to replace the source.",
     )
     allow_existing_errors: bool = Field(
         default=False,
