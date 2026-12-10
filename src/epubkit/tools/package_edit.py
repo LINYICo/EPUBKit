@@ -82,9 +82,8 @@ def edit_package(
             allowed = {"page-progression-direction"}
         elif node.getparent() is spine and node.tag == OPF + "itemref":
             allowed = {"linear", "properties"}
-        elif (
-            node.tag == OPF + "item"
-            and node.getparent() is root.find(OPF + "manifest")
+        elif node.tag == OPF + "item" and node.getparent() is root.find(
+            OPF + "manifest"
         ):
             allowed = {"properties", "fallback", "media-overlay"}
         if name not in allowed:
