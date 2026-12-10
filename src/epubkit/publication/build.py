@@ -26,8 +26,8 @@ from epubkit.models import (
     Viewport,
 )
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
-from epubkit.tools.content import XHTML, parse_document
-from epubkit.tools.images import MAX_IMAGE_BYTES, verify_image
+from epubkit.tools.content.document import XHTML, parse_document
+from epubkit.tools.resources.images import MAX_IMAGE_BYTES, verify_image
 
 EPUB_NS = "http://www.idpf.org/2007/ops"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
@@ -417,7 +417,7 @@ def publication_resources(
             )
             resources["EPUB/" + href] = data
     if request.fonts:
-        from epubkit.tools.fonts import FONT_FORMAT_MEDIA, verify_embedding_font
+        from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA, verify_embedding_font
 
         font_names: set[str] = set()
         for index, font in enumerate(request.fonts, 1):
@@ -526,7 +526,7 @@ def create(
     preview_binding: tuple[Contract, list[tuple[Path, str]]] | None = None,
     extra_change: Change | None = None,
 ) -> EditResult:
-    from epubkit.tools.resources import ReferenceScan
+    from epubkit.tools.resources.references import ReferenceScan
 
     output = output_path(request.output)
     with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:

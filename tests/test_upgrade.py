@@ -25,7 +25,7 @@ from epubkit.models import (
     TextLocation,
     TextRangeReplace,
 )
-from epubkit.tools.content import node_sha256
+from epubkit.tools.content.document import node_sha256
 from epubkit.transaction import execute
 
 CONTAINER = b'<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'

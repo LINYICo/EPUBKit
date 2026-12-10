@@ -30,6 +30,8 @@
 
 ### Changed
 
+- Group native content, CSS, font and resource operations into cohesive packages and move creation/export into the publication package. Share CSS syntax and font Unicode-range parsing independently of higher-level editors; coordinate cross-document node moves with chapter structure operations.
+
 - Split draft persistence, native resource operations, snapshots and orchestration into the `draft` package; organize Pydantic contracts into the `models` package while preserving existing public imports and request schemas. No SQLite schema migration.
 
 - Extract shared output safety, validation and atomic publication from existing-book transactions into `publication.atomic`; keep publication behavior and request contracts unchanged.

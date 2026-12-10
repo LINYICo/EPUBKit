@@ -160,7 +160,7 @@ def execute(request: Path) -> None:
         ):
             return execute_draft(submitted)
         if isinstance(submitted, ExportRequest):
-            from epubkit.tools.export import export
+            from epubkit.publication.export import export
 
             return export(submitted)
         if isinstance(submitted, PreviewRecover):
@@ -174,7 +174,7 @@ def execute(request: Path) -> None:
         prepare = isinstance(submitted, PreviewPrepare)
         plan = submitted.plan if isinstance(submitted, PreviewPrepare) else submitted
         if isinstance(plan, CreateRequest):
-            from epubkit.tools.publication import create
+            from epubkit.publication.build import create
 
             return create(plan, prepare=prepare)
         if isinstance(plan, EditRequest):

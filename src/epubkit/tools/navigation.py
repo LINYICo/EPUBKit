@@ -11,7 +11,7 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
 )
-from epubkit.tools.content import XHTML, ContentEdits, element_path
+from epubkit.tools.content.document import XHTML, ContentEdits, element_path
 
 NCX = "{http://www.daisy.org/z3986/2005/ncx/}"
 EPUB_TYPE = "{http://www.idpf.org/2007/ops}type"

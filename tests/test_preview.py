@@ -25,7 +25,7 @@ from epubkit.models import (
     PreviewRecover,
 )
 from epubkit.preview import action, recover
-from epubkit.tools.publication import create
+from epubkit.publication.build import create
 from epubkit.transaction import execute
 
 

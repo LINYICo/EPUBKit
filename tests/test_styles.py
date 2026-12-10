@@ -19,7 +19,7 @@ from epubkit.models import (
     StyleDeclaration,
     StyleReplace,
 )
-from epubkit.tools.styles import Stylesheet
+from epubkit.tools.css.styles import Stylesheet
 from epubkit.transaction import execute
 from epubkit.validation import validate
 

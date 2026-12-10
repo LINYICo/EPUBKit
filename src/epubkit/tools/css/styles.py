@@ -1,5 +1,4 @@
 from collections.abc import Iterator
-from importlib import import_module
 from typing import Any
 
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
@@ -19,7 +18,7 @@ from epubkit.models import (
     StyleInventoryEntry,
     StyleReplace,
 )
-from epubkit.tools.content import (
+from epubkit.tools.content.document import (
     XHTML,
     ContentEdits,
     DocumentEdits,
@@ -30,18 +29,7 @@ from epubkit.tools.content import (
     scoped_node,
     slot_digest,
 )
-
-css: Any = import_module("tinycss2")
-selectors: Any = import_module("cssselect2")
-
-
-def stylesheet_bytes(rules: list[Any], *, bom: bool = False) -> bytes:
-    prefix = b"\xef\xbb\xbf" if bom else b""
-    data = prefix + css.serialize(rules).encode("utf-8")
-    if len(data) > MAX_XML_BYTES:
-        raise EPUBError("RESOURCE_LIMIT", "Edited CSS exceeds byte limit")
-    return data
-
+from epubkit.tools.css.syntax import css, selectors, stylesheet_bytes, valid_tokens
 
 def stylesheet_paths(package: Package) -> set[str]:
     return {
@@ -53,21 +41,6 @@ def stylesheet_paths(package: Package) -> set[str]:
 
 def value_text(declaration: Any) -> str:
     return css.serialize(declaration.value).strip()
-
-
-def valid_tokens(tokens: list[Any], depth: int = 0) -> bool:
-    if depth > 64:
-        return False
-    for token in tokens:
-        if token.type in {"error", "{} block", "at-keyword"}:
-            return False
-        if token.type == "function" and not valid_tokens(token.arguments, depth + 1):
-            return False
-        if token.type in {"[] block", "() block"} and not valid_tokens(
-            token.content, depth + 1
-        ):
-            return False
-    return True
 
 
 GROUP_RULES = {
@@ -833,7 +806,7 @@ def copy_style_between(
     from urllib.parse import urlsplit
 
     from epubkit.book.paths import relative_href
-    from epubkit.tools.resources import ReferenceScan
+    from epubkit.tools.resources.references import ReferenceScan
 
     source, destination = operation.resource, operation.destination
     if source == destination or package.version != "3.0":

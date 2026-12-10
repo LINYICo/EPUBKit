@@ -8,10 +8,9 @@ from epubkit.models import (
     SelectorMatch,
     StyleDependency,
 )
-from epubkit.tools.content import element_path, node_sha256, read_document
-from epubkit.tools.css_selectors import compile_static, namespace_bindings
-from epubkit.tools.resources import ReferenceScan
-from epubkit.tools.styles import (
+from epubkit.tools.content.document import element_path, node_sha256, read_document
+from epubkit.tools.css.selectors import compile_static, namespace_bindings
+from epubkit.tools.css.styles import (
     Stylesheet,
     css,
     embedded_node,
@@ -19,6 +18,7 @@ from epubkit.tools.styles import (
     stylesheet_paths,
     walk_rules,
 )
+from epubkit.tools.resources.references import ReferenceScan
 
 GROUPS = {"media", "supports", "layer", "container", "scope", "starting-style"}
 

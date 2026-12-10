@@ -15,7 +15,7 @@ from epubkit.models import (
     MetadataReplace,
     QueryRequest,
 )
-from epubkit.tools.publication import build_publication
+from epubkit.publication.build import build_publication
 from epubkit.transaction import execute
 
 

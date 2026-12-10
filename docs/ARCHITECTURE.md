@@ -30,3 +30,9 @@ CLI dispatches application operations. Existing-book transactions and SQLite dra
 - `draft/service.py`: draft request orchestration and schema discovery.
 
 Both packages preserve their existing public import paths through explicit exports. SQLite schema version and SQL statements remain unchanged. The first-stage macOS and Linux checks passed; four real EPUB samples passed and the Moby Dick job was cancelled. Stage 2 requires its own verification.
+
+## Stage 3 layout
+
+Native editing is grouped by responsibility under `tools/content/`, `tools/css/`, `tools/fonts/` and `tools/resources/`. The publication builder and exporter now live alongside the atomic output boundary in `publication/`. Metadata, navigation and EPUB 2 migration remain individual modules.
+
+CSS serialization and token validation are shared through `tools/css/syntax.py`, so reference scanning and XHTML editing no longer depend on stylesheet editing. Cross-document node movement belongs to chapter structure operations, rather than the lower-level document editor. Font Unicode-range parsing is shared by usage and migration without importing the usage scanner from migration. Internal Python module paths changed; CLI names, JSON schemas, SQLite storage, and operation semantics are preserved by design. Stage 2 core macOS and Linux checks passed; three real EPUB jobs were cancelled. Stage 3 requires independent CI verification.

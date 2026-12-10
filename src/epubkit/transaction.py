@@ -51,10 +51,10 @@ from epubkit.models import (
     TextReplace,
 )
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
-from epubkit.tools.content import ContentEdits
+from epubkit.tools.content.document import ContentEdits
 
 if TYPE_CHECKING:
-    from epubkit.tools.styles import StyleEdits
+    from epubkit.tools.css.styles import StyleEdits
 
 
 def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
@@ -178,7 +178,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 if resource_operation:
                     flush()
                 if isinstance(operation, FontDeobfuscate):
-                    from epubkit.tools.fonts import remove_obfuscation
+                    from epubkit.tools.fonts.core import remove_obfuscation
 
                     if index != 0 or request.allow_existing_errors:
                         raise EPUBError(
@@ -207,11 +207,11 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     assert content is not None
                     change = replace_identifier(content, operation)
                 elif isinstance(operation, CoverSet):
-                    from epubkit.tools.images import set_cover
+                    from epubkit.tools.resources.images import set_cover
 
                     change = set_cover(package, operation)
                 elif isinstance(operation, CoverReplace):
-                    from epubkit.tools.images import replace_cover
+                    from epubkit.tools.resources.images import replace_cover
 
                     change = replace_cover(package, overlay, operation)
                     inputs.append(
@@ -220,7 +220,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 elif isinstance(
                     operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)
                 ):
-                    from epubkit.tools.chapters import (
+                    from epubkit.tools.content.chapters import (
                         add_chapter,
                         merge_chapters,
                         remove_chapter,
@@ -238,33 +238,33 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     else:
                         change = remove_chapter(package, operation, overlay, deletions)
                 elif isinstance(operation, AssetEdit):
-                    from epubkit.tools.assets import edit_asset
+                    from epubkit.tools.resources.assets import edit_asset
 
                     change = edit_asset(
                         package, operation, overlay, additions, deletions, inputs
                     )
                 elif isinstance(operation, ResourceRemove):
-                    from epubkit.tools.resources import remove_unused
+                    from epubkit.tools.resources.references import remove_unused
 
                     change = remove_unused(package, operation, deletions)
                 elif isinstance(operation, AnchorRename):
-                    from epubkit.tools.resources import rename_anchor
+                    from epubkit.tools.resources.references import rename_anchor
 
                     change = rename_anchor(package, operation, overlay)
                 elif isinstance(operation, NodeMoveBetween):
-                    from epubkit.tools.content import move_between
+                    from epubkit.tools.content.chapters import move_between
 
                     change = move_between(package, operation, overlay)
                 elif isinstance(operation, StyleCopyBetween):
-                    from epubkit.tools.styles import copy_style_between
+                    from epubkit.tools.css.styles import copy_style_between
 
                     change = copy_style_between(package, operation, overlay)
                 elif isinstance(operation, ResourceRename):
-                    from epubkit.tools.resources import rename_resource
+                    from epubkit.tools.resources.references import rename_resource
 
                     change = rename_resource(package, operation, overlay, renames)
                 elif isinstance(operation, (FontEmbed, FontReplace)):
-                    from epubkit.tools.fonts import embed_font, replace_font
+                    from epubkit.tools.fonts.core import embed_font, replace_font
 
                     if isinstance(operation, FontEmbed):
                         change = embed_font(package, operation, overlay, additions)
@@ -274,24 +274,24 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         (Path(operation.font).absolute(), operation.font_sha256)
                     )
                 elif isinstance(operation, FontConvert):
-                    from epubkit.tools.fonts import convert_embedded_font
+                    from epubkit.tools.fonts.core import convert_embedded_font
 
                     change = convert_embedded_font(
                         package, operation, additions, overlay
                     )
                 elif isinstance(operation, ImageTransform):
-                    from epubkit.tools.images import transform_image
+                    from epubkit.tools.resources.images import transform_image
 
                     change = transform_image(package, operation, additions)
                 elif isinstance(operation, FontSubset):
-                    from epubkit.tools.fonts import subset_font
+                    from epubkit.tools.fonts.core import subset_font
 
                     change = subset_font(package, operation, overlay)
                 elif (
                     isinstance(operation, (RuleEdit, DeclarationEdit))
                     and operation.path is not None
                 ):
-                    from epubkit.tools.styles import edit_embedded
+                    from epubkit.tools.css.styles import edit_embedded
 
                     if content is None:
                         content = ContentEdits(package)
@@ -299,7 +299,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     change = edit_embedded(content, operation)
                 elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)):
                     if styles is None:
-                        from epubkit.tools.styles import StyleEdits
+                        from epubkit.tools.css.styles import StyleEdits
 
                         styles = StyleEdits(package)
                     assert styles is not None
@@ -331,7 +331,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
 
                         change = rename(content, operation)
                     elif isinstance(operation, InlineDeclarationEdit):
-                        from epubkit.tools.styles import edit_inline
+                        from epubkit.tools.css.styles import edit_inline
 
                         change = edit_inline(content, operation)
                     elif isinstance(operation, AttributeEdit):
@@ -379,7 +379,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 with ZipFile(candidate) as changed_archive:
                     check_archive(changed_archive)
                     if structural:
-                        from epubkit.tools.resources import check_references
+                        from epubkit.tools.resources.references import check_references
 
                         check_references(Package(changed_archive))
                 result = EditResult(

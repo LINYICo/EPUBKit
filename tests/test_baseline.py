@@ -12,7 +12,7 @@ from epubkit.models import (
     EPUBError,
     MetadataReplace,
 )
-from epubkit.tools.publication import create
+from epubkit.publication.build import create
 from epubkit.transaction import execute
 from epubkit.validation import compare_existing_errors, validate
 

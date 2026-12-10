@@ -55,7 +55,7 @@ def smoke_test() -> dict[str, object]:
     from epubkit.book.archive import path_digest
     from epubkit.engine import inspect_book, query_book
     from epubkit.models import CreateChapter, CreateRequest, QueryRequest
-    from epubkit.tools.publication import create
+    from epubkit.publication.build import create
 
     with TemporaryDirectory() as temporary:
         root = Path(temporary)

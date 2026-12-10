@@ -18,7 +18,7 @@ from epubkit.models import (
     QueryRequest,
     ResourceRename,
 )
-from epubkit.tools.resources import ReferenceScan, check_references
+from epubkit.tools.resources.references import ReferenceScan, check_references
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -684,7 +684,7 @@ def test_rename_rejects_oversized_css(
     original = path_digest(book)
     output = tmp_path / "oversized.epub"
     request = plan(book, output)
-    monkeypatch.setattr("epubkit.tools.styles.MAX_XML_BYTES", len(CSS.encode()))
+    monkeypatch.setattr("epubkit.tools.css.syntax.MAX_XML_BYTES", len(CSS.encode()))
     with pytest.raises(EPUBError) as error:
         execute(request)
     assert error.value.code == "INCOMPLETE_REFERENCES"

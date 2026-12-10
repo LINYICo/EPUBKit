@@ -98,7 +98,7 @@ def validate_query(request: QueryRequest) -> None:
 
 def query_book(request: QueryRequest) -> QueryResult:
     from epubkit.book.package import Package
-    from epubkit.tools.content import query_content
+    from epubkit.tools.content.document import query_content
 
     validate_query(request)
     source = Path(request.source)
@@ -138,7 +138,7 @@ def query_book(request: QueryRequest) -> QueryResult:
                         next_offset=end if end < len(resources) else None,
                     )
                 elif request.kind in {"styles", "selector"}:
-                    from epubkit.tools.styles import query_selector, query_styles
+                    from epubkit.tools.css.styles import query_selector, query_styles
 
                     result = (
                         query_styles(package, request)
@@ -146,23 +146,23 @@ def query_book(request: QueryRequest) -> QueryResult:
                         else query_selector(package, request)
                     )
                 elif request.kind == "style_inventory":
-                    from epubkit.tools.styles import query_style_inventory
+                    from epubkit.tools.css.styles import query_style_inventory
 
                     result = query_style_inventory(package, request)
                 elif request.kind == "style_dependencies":
-                    from epubkit.tools.css_dependencies import query_dependencies
+                    from epubkit.tools.css.dependencies import query_dependencies
 
                     result = query_dependencies(package, request)
                 elif request.kind == "font_usage":
-                    from epubkit.tools.font_usage import query_font_usage
+                    from epubkit.tools.fonts.usage import query_font_usage
 
                     result = query_font_usage(package, request)
                 elif request.kind == "style_cascade":
-                    from epubkit.tools.cascade import query_cascade
+                    from epubkit.tools.css.cascade import query_cascade
 
                     result = query_cascade(package, request)
                 elif request.kind == "bytes":
-                    from epubkit.tools.assets import query_bytes
+                    from epubkit.tools.resources.assets import query_bytes
 
                     result = query_bytes(package, request)
                 elif request.kind == "metadata":
@@ -170,27 +170,27 @@ def query_book(request: QueryRequest) -> QueryResult:
 
                     result = query_metadata(package, request)
                 elif request.kind == "nodes":
-                    from epubkit.tools.content import query_nodes
+                    from epubkit.tools.content.document import query_nodes
 
                     result = query_nodes(package, request)
                 elif request.kind == "rules":
-                    from epubkit.tools.styles import query_rules
+                    from epubkit.tools.css.styles import query_rules
 
                     result = query_rules(package, request)
                 elif request.kind == "font_references":
-                    from epubkit.tools.fonts import query_font_references
+                    from epubkit.tools.fonts.core import query_font_references
 
                     result = query_font_references(package, request)
                 elif request.kind == "fonts":
-                    from epubkit.tools.fonts import query_fonts
+                    from epubkit.tools.fonts.core import query_fonts
 
                     result = query_fonts(package, request)
                 elif request.kind == "unused":
-                    from epubkit.tools.resources import query_unused
+                    from epubkit.tools.resources.references import query_unused
 
                     result = query_unused(package, request)
                 elif request.kind == "references":
-                    from epubkit.tools.resources import query_references
+                    from epubkit.tools.resources.references import query_references
 
                     result = query_references(package, request)
                 else:

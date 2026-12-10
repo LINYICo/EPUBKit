@@ -32,7 +32,7 @@ from epubkit.models import (
     QueryRequest,
     Viewport,
 )
-from epubkit.tools.publication import (
+from epubkit.publication.build import (
     IMAGE_TYPES,
     build_publication,
     create,
@@ -117,7 +117,7 @@ def snapshot_plan(
         ):
             images.append(CreateImage.model_validate(fields))
         elif row["path"] == "EPUB/fonts/" + filename:
-            from epubkit.tools.fonts import FONT_FORMAT_MEDIA
+            from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA
 
             if FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) != row["media_type"]:
                 raise EPUBError("INVALID_DRAFT", "Font media type differs")
@@ -160,9 +160,8 @@ def edit_structure(
     operation: ChapterSplit | ChapterMerge | NodeMoveBetween,
 ) -> None:
     from epubkit.book.package import Package
-    from epubkit.tools.chapters import merge_chapters, split_chapter
-    from epubkit.tools.content import move_between
-    from epubkit.tools.resources import check_references
+    from epubkit.tools.content.chapters import merge_chapters, move_between, split_chapter
+    from epubkit.tools.resources.references import check_references
 
     book = book_for(connection)
     rows = connection.execute("SELECT * FROM chapters ORDER BY position, id").fetchall()
@@ -265,7 +264,7 @@ def query_draft_references(
     connection: sqlite3.Connection, request: DraftQuery, book: sqlite3.Row
 ) -> dict[str, object]:
     from epubkit.book.package import Package
-    from epubkit.tools.resources import query_references
+    from epubkit.tools.resources.references import query_references
 
     if connection.execute("SELECT count(*) FROM chapters").fetchone()[0] == 0:
         return {

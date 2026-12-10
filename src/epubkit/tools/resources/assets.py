@@ -12,8 +12,9 @@ from epubkit.models import (
     QueryResult,
     ResourceBytes,
 )
-from epubkit.tools.images import verify_image
-from epubkit.tools.resources import IMAGE_MEDIA, ReferenceScan, css
+from epubkit.tools.css.syntax import css
+from epubkit.tools.resources.images import verify_image
+from epubkit.tools.resources.references import IMAGE_MEDIA, ReferenceScan
 
 ASSET_EXTENSIONS = {
     "image/png": {".png"},

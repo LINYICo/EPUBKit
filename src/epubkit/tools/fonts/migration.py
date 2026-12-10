@@ -7,10 +7,11 @@ from epubkit.book.archive import read_xml
 from epubkit.book.package import Package, xml_bytes
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import EPUBError, FontConvert, FontSubset
-from epubkit.tools.content import XHTML, read_document, scoped_node
-from epubkit.tools.css_selectors import css_uri, meaningful, selector_branches
-from epubkit.tools.resources import ReferenceScan
-from epubkit.tools.styles import GROUP_RULES, css, stylesheet_bytes, stylesheet_paths
+from epubkit.tools.content.document import XHTML, read_document, scoped_node
+from epubkit.tools.css.selectors import css_uri, meaningful, selector_branches
+from epubkit.tools.css.styles import GROUP_RULES, css, stylesheet_bytes, stylesheet_paths
+from epubkit.tools.fonts.ranges import unicode_ranges
+from epubkit.tools.resources.references import ReferenceScan
 
 serializer: Any = import_module("tinycss2.serializer")
 
@@ -243,8 +244,6 @@ class FontRangeSync(FontFaceEditor):
         self.points = sorted(points)
 
     def edit_face(self, resource: str, declarations: list[Any]) -> bool:
-        from epubkit.tools.font_usage import unicode_ranges
-
         sources = [
             item
             for item in declarations

@@ -24,7 +24,7 @@ from epubkit.models import (
     Viewport,
 )
 from epubkit.publication.atomic import output_path, sync_directory
-from epubkit.tools.publication import IMAGE_TYPES
+from epubkit.publication.build import IMAGE_TYPES
 
 APPLICATION_ID = 0x45504B54
 SCHEMA_VERSION = 1
@@ -328,7 +328,7 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
         ):
             CreateImage.model_validate(fields)
         elif resource == "EPUB/fonts/" + filename:
-            from epubkit.tools.fonts import FONT_FORMAT_MEDIA
+            from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA
 
             CreateFont.model_validate({**fields, "license_confirmed": True})
             if FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) != media:

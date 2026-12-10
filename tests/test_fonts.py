@@ -26,7 +26,7 @@ from epubkit.models import (
     FontSubset,
     QueryRequest,
 )
-from epubkit.tools.fonts import convert_font, inspect_font
+from epubkit.tools.fonts.core import convert_font, inspect_font
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -652,7 +652,7 @@ def test_font_usage_fallback_and_range(book: Path, tmp_path: Path) -> None:
 def test_unicode_range_parser(
     value: str, expected: list[tuple[int, int]] | None
 ) -> None:
-    from epubkit.tools.font_usage import unicode_ranges
+    from epubkit.tools.fonts.ranges import unicode_ranges
 
     assert unicode_ranges(value) == expected
 
@@ -1375,7 +1375,7 @@ def test_font_migration_rejects_oversized_css(
             )
         ],
     )
-    monkeypatch.setattr("epubkit.tools.styles.MAX_XML_BYTES", len(css.encode()))
+    monkeypatch.setattr("epubkit.tools.css.syntax.MAX_XML_BYTES", len(css.encode()))
     with pytest.raises(EPUBError, match="Edited CSS exceeds byte limit") as error:
         execute(request)
     assert error.value.code == "RESOURCE_LIMIT"

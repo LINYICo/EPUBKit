@@ -23,8 +23,8 @@ from epubkit.models import (
     QueryRequest,
     Viewport,
 )
-from epubkit.tools.export import export
-from epubkit.tools.publication import create
+from epubkit.publication.build import create
+from epubkit.publication.export import export
 
 XHTML = (
     '<?xml version="1.0" encoding="UTF-8"?>'
@@ -497,7 +497,7 @@ def test_xhtml_export_reads_member_once(
         calls.append(name)
         return read_xml(archive, name)
 
-    monkeypatch.setattr("epubkit.tools.export.read_xml", counted)
+    monkeypatch.setattr("epubkit.publication.export.read_xml", counted)
     output = tmp_path / "chapter.xhtml"
     export(
         ExportRequest(

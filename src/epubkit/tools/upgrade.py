@@ -6,7 +6,7 @@ from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import DC, OPF, Package, etree, parse_xml, xml_parser
 from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
-from epubkit.tools.content import XHTML, read_document
+from epubkit.tools.content.document import XHTML, read_document
 from epubkit.tools.navigation import EPUB_TYPE, NCX
 
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"

@@ -9,7 +9,7 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
 )
-from epubkit.tools.content import (
+from epubkit.tools.content.document import (
     ContentEdits,
     element_path,
     locate_element,

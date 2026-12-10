@@ -444,7 +444,7 @@ def inspect_fonts(
 
 def query_font_references(package: Package, request: QueryRequest) -> QueryResult:
     from epubkit.book.archive import member_digest
-    from epubkit.tools.resources import ReferenceScan
+    from epubkit.tools.resources.references import ReferenceScan
 
     items = [
         item
@@ -502,7 +502,7 @@ def query_font_references(package: Package, request: QueryRequest) -> QueryResul
 
 
 def retain_characters(package: Package, extra: str) -> set[int]:
-    from epubkit.tools.resources import ReferenceScan
+    from epubkit.tools.resources.references import ReferenceScan
 
     result = set(range(32, 127))
 
@@ -632,7 +632,7 @@ def subset_font(
         raise EPUBError("INVALID_FONT", "Font subsetting failed") from exc
     references = None
     if operation.synchronize_unicode_range:
-        from epubkit.tools.font_migration import synchronize_font_ranges
+        from epubkit.tools.fonts.migration import synchronize_font_ranges
 
         references = synchronize_font_ranges(package, operation, mapped, overlay)
     overlay[operation.resource] = output
@@ -872,7 +872,7 @@ def convert_embedded_font(
     converted = convert_font(data, operation.format)
     references = None
     if operation.migrate_references:
-        from epubkit.tools.font_migration import migrate_font_sources
+        from epubkit.tools.fonts.migration import migrate_font_sources
 
         if operation.expected_references is None:
             raise EPUBError("INVALID_TARGET", "Expected font reference count required")

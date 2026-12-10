@@ -20,21 +20,20 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
-from epubkit.tools.content import (
+from epubkit.publication.build import (
+    IMAGE_TYPES,
+    add_viewport,
+    import_chapter,
+    validate_stylesheet,
+)
+from epubkit.tools.content.document import (
     DocumentEdits,
     node_sha256,
     parse_document,
     query_document_matches,
     query_document_nodes,
 )
-from epubkit.tools.images import verify_image
-from epubkit.tools.publication import (
-    IMAGE_TYPES,
-    add_viewport,
-    import_chapter,
-    validate_stylesheet,
-)
-from epubkit.tools.styles import (
+from epubkit.tools.css.styles import (
     StylesheetData,
     css,
     edit_embedded,
@@ -42,6 +41,7 @@ from epubkit.tools.styles import (
     embedded_node,
     query_rule_rows,
 )
+from epubkit.tools.resources.images import verify_image
 
 
 def put_chapter(
@@ -95,7 +95,7 @@ def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
         verify_image(data, media)
         path = "EPUB/images/" + asset.filename
     elif isinstance(asset, CreateFont):
-        from epubkit.tools.fonts import FONT_FORMAT_MEDIA, verify_embedding_font
+        from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA, verify_embedding_font
 
         format = Path(asset.filename).suffix[1:]
         verify_embedding_font(data, format)

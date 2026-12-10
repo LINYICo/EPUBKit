@@ -22,8 +22,8 @@ from epubkit.models import (
     ResourceRemove,
     ResourceRename,
 )
-from epubkit.tools.publication import create
-from epubkit.tools.resources import ReferenceScan
+from epubkit.publication.build import create
+from epubkit.tools.resources.references import ReferenceScan
 from epubkit.transaction import execute
 
 FIRST = "EPUB/text/first.xhtml"

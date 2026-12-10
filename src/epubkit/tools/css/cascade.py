@@ -13,7 +13,7 @@ from epubkit.models import (
     QueryResult,
     StyleInventoryEntry,
 )
-from epubkit.tools.content import (
+from epubkit.tools.content.document import (
     XHTML,
     element_path,
     eligible,
@@ -22,14 +22,14 @@ from epubkit.tools.content import (
     read_document,
     slot_digest,
 )
-from epubkit.tools.css_selectors import (
+from epubkit.tools.css.selectors import (
     compile_static,
     css_uri,
     meaningful,
     namespace_bindings,
     selector_branches,
 )
-from epubkit.tools.styles import (
+from epubkit.tools.css.styles import (
     css,
     inventory_declarations,
     selectors,

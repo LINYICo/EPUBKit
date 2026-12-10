@@ -27,7 +27,7 @@ from epubkit.models import (
     ResourceRename,
     RuleEdit,
 )
-from epubkit.tools.publication import create
+from epubkit.publication.build import create
 from epubkit.transaction import execute
 
 CHAPTER = "EPUB/text/chapter-0001.xhtml"

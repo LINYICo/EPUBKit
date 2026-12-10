@@ -19,7 +19,7 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
-from epubkit.tools.content import (
+from epubkit.tools.content.document import (
     element_path,
     eligible,
     node_sha256,

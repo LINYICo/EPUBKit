@@ -19,8 +19,8 @@ from epubkit.models import (
     ResourceRemove,
     ResourceRename,
 )
+from epubkit.tools.css.syntax import css, stylesheet_bytes
 
-css: Any = import_module("tinycss2")
 css_serializer: Any = import_module("tinycss2.serializer")
 XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
 XHTML = "http://www.w3.org/1999/xhtml"
@@ -613,8 +613,6 @@ class ReferenceScan:
             if encoding.name != "utf-8":
                 self.issue(source, "Only UTF-8 stylesheets can be rewritten")
                 return
-            from epubkit.tools.styles import stylesheet_bytes
-
             self.overlay[source] = stylesheet_bytes(
                 rules, bom=data.startswith(b"\xef\xbb\xbf")
             )
