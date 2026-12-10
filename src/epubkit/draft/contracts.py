@@ -133,6 +133,7 @@ class DraftQuery(Contract):
         "references",
         "fonts",
         "integrity",
+        "history",
     ] = "summary"
     characters: Annotated[str, Field(max_length=10_000)] | None = None
     native: QueryRequest | None = None
@@ -164,4 +165,15 @@ class DraftRecover(Contract):
     expected_revision: Revision
 
 
-DraftRequest = DraftCreate | DraftEdit | DraftPublish | DraftBackup | DraftRecover
+class DraftUndo(Contract):
+    operation: Literal["draft.undo"]
+    source: str
+    expected_revision: Revision
+    checkpoint: str
+    checkpoint_revision: Revision
+    checkpoint_sha256: SHA256
+
+
+DraftRequest = (
+    DraftCreate | DraftEdit | DraftPublish | DraftBackup | DraftRecover | DraftUndo
+)

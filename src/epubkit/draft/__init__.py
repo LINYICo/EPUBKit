@@ -16,6 +16,7 @@ from epubkit.draft.contracts import (
     DraftRecover,
     DraftReorder,
     DraftRequest,
+    DraftUndo,
     Revision,
 )
 from epubkit.draft.native import (
@@ -51,6 +52,7 @@ from epubkit.draft.store import (
     recover_draft,
     require_revision,
     resource_for,
+    undo_draft,
     workspace,
 )
 
@@ -77,6 +79,7 @@ __all__ = [
     "DraftRecover",
     "DraftReorder",
     "DraftRequest",
+    "DraftUndo",
     "NativeEdit",
     "Revision",
     "backup_draft",
@@ -104,5 +107,6 @@ __all__ = [
     "require_revision",
     "resource_for",
     "snapshot_plan",
+    "undo_draft",
     "workspace",
 ]

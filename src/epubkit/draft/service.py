@@ -17,6 +17,7 @@ from epubkit.draft.contracts import (
     DraftRecover,
     DraftReorder,
     DraftRequest,
+    DraftUndo,
 )
 from epubkit.draft.native import edit_native, put_asset, put_chapter, query_native
 from epubkit.draft.snapshot import edit_structure, publish_draft, query_draft_references
@@ -32,6 +33,7 @@ from epubkit.draft.store import (
     recover_draft,
     require_revision,
     resource_for,
+    undo_draft,
     workspace,
 )
 from epubkit.models import (
@@ -167,6 +169,20 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
             raise EPUBError(
                 "INVALID_QUERY", "Native request requires native query kind"
             )
+        if request.kind == "history":
+            rows = connection.execute(
+                "SELECT revision, operations FROM revisions "
+                "ORDER BY revision DESC LIMIT ? OFFSET ?",
+                (request.limit + 1, request.offset),
+            ).fetchall()
+            result["history"] = [
+                {"revision": row["revision"], "operations": json.loads(row["operations"])}
+                for row in rows[: request.limit]
+            ]
+            result["next_offset"] = (
+                request.offset + request.limit if len(rows) > request.limit else None
+            )
+            return result
         if request.kind == "integrity":
             check_integrity(connection, book)
             result["accepted"] = True
@@ -257,6 +273,8 @@ def execute_draft(request: DraftRequest) -> object:
         return backup_draft(request)
     if isinstance(request, DraftRecover):
         return recover_draft(request)
+    if isinstance(request, DraftUndo):
+        return undo_draft(request)
     return publish_draft(request)
 
 
@@ -271,6 +289,7 @@ def draft_specs(schema: bool) -> dict[str, object]:
                 DraftQuery,
                 DraftBackup,
                 DraftRecover,
+                DraftUndo,
             )
             for tag in operation_tags(model)
         ]

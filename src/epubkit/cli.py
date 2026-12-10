@@ -121,6 +121,7 @@ def execute(request: Path) -> None:
         DraftEdit,
         DraftPublish,
         DraftRecover,
+        DraftUndo,
         execute_draft,
     )
     from epubkit.models import (
@@ -155,6 +156,7 @@ def execute(request: Path) -> None:
                 DraftPublish,
                 DraftBackup,
                 DraftRecover,
+                DraftUndo,
             )
             for tag in operation_tags(model)
         }
@@ -163,7 +165,8 @@ def execute(request: Path) -> None:
             raise ValueError(f"Unknown execute operation: {operation}")
         submitted = contract.model_validate(payload)
         if isinstance(
-            submitted, (DraftCreate, DraftEdit, DraftPublish, DraftBackup, DraftRecover)
+            submitted,
+            (DraftCreate, DraftEdit, DraftPublish, DraftBackup, DraftRecover, DraftUndo),
         ):
             return execute_draft(submitted)
         if isinstance(submitted, ExportRequest):

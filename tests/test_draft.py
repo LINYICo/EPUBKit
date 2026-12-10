@@ -23,12 +23,14 @@ from epubkit.draft import (
     DraftQuery,
     DraftRecover,
     DraftReorder,
+    DraftUndo,
     backup_draft,
     create_draft,
     edit_draft,
     publish_draft,
     query_draft,
     recover_draft,
+    undo_draft,
 )
 from epubkit.models import (
     ChapterMerge,
@@ -790,3 +792,68 @@ os._exit(17)
         query_draft(DraftQuery(operation="draft.query", source=str(source)))["revision"]
         == 2
     )
+
+
+def test_checkpoint_undo_preserves_history(tmp_path: Path) -> None:
+    source = new_draft(tmp_path)
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=0,
+            operations=[chapter(tmp_path, "first")],
+        )
+    )
+    checkpoint = tmp_path / "saved.epubkit"
+    backup_draft(
+        DraftBackup(
+            operation="draft.backup",
+            source=str(source),
+            expected_revision=1,
+            output=str(checkpoint),
+        )
+    )
+    checksum = path_digest(checkpoint)
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=1,
+            operations=[
+                chapter(tmp_path, "second"),
+                DraftMetadataSet(
+                    operation="draft.metadata_set",
+                    metadata=DraftMetadata(title="Changed", language="en"),
+                ),
+            ],
+        )
+    )
+    before = path_digest(source)
+    request = DraftUndo(
+        operation="draft.undo",
+        source=str(source),
+        expected_revision=2,
+        checkpoint=str(checkpoint),
+        checkpoint_revision=1,
+        checkpoint_sha256=checksum,
+    )
+    with pytest.raises(EPUBError, match="digest differs"):
+        undo_draft(request.model_copy(update={"checkpoint_sha256": "0" * 64}))
+    assert path_digest(source) == before
+    result = undo_draft(request)
+    assert result["revision"] == 3 and result["restored_revision"] == 1
+    assert path_digest(checkpoint) == checksum
+    summary = query_draft(DraftQuery(operation="draft.query", source=str(source)))
+    assert summary["chapter_count"] == 1
+    assert summary["metadata"] == DraftMetadata(
+        title="Book", language="en", creators=["Author"]
+    ).model_dump()
+    history = query_draft(
+        DraftQuery(operation="draft.query", source=str(source), kind="history")
+    )
+    assert history["history"] == [
+        {"revision": 3, "operations": ["draft.undo", "checkpoint:1"]},
+        {"revision": 2, "operations": ["draft.chapter_put", "draft.metadata_set"]},
+        {"revision": 1, "operations": ["draft.chapter_put"]},
+        {"revision": 0, "operations": []},
+    ]

@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import sqlite3
 from collections.abc import Generator
@@ -13,6 +14,7 @@ from epubkit.draft.contracts import (
     DraftCreate,
     DraftMetadata,
     DraftRecover,
+    DraftUndo,
 )
 from epubkit.models import (
     CreateChapter,
@@ -396,3 +398,67 @@ def backup_draft(request: DraftBackup) -> dict[str, object]:
     except OSError as exc:
         result["durability_issue"] = str(exc)
     return result
+
+
+def undo_draft(request: DraftUndo) -> dict[str, object]:
+    checkpoint = Path(request.checkpoint).absolute()
+    source = Path(request.source).absolute()
+    if (
+        not checkpoint.is_file()
+        or checkpoint.is_symlink()
+        or not source.is_file()
+        or source.samefile(checkpoint)
+        or request.checkpoint_revision >= request.expected_revision
+    ):
+        raise EPUBError("INVALID_CHECKPOINT", "Expected a distinct earlier checkpoint")
+    with workspace(request.source, write=True) as connection:
+        book = book_for(connection)
+        require_revision(book, request.expected_revision)
+        check_integrity(connection, book)
+        with workspace(request.checkpoint) as saved:
+            old = book_for(saved)
+            require_revision(old, request.checkpoint_revision)
+            check_integrity(saved, old)
+            if (
+                old["identifier"] != book["identifier"]
+                or old["layout"] != book["layout"]
+            ):
+                raise EPUBError("INVALID_CHECKPOINT", "Checkpoint identity differs")
+            if path_digest(checkpoint) != request.checkpoint_sha256:
+                raise EPUBError("STALE_TARGET", "Checkpoint digest differs")
+            connection.execute("DELETE FROM chapters")
+            connection.execute("DELETE FROM resources")
+            connection.executemany(
+                "INSERT INTO resources VALUES (?, ?, ?, ?, ?)",
+                saved.execute(
+                    "SELECT path, path_key, media_type, data, sha256 FROM resources"
+                ),
+            )
+            connection.executemany(
+                "INSERT INTO chapters VALUES (?, ?, ?, ?, ?, ?)",
+                saved.execute(
+                    "SELECT id, resource, title, position, nav_depth, viewport FROM chapters"
+                ),
+            )
+            connection.execute(
+                "UPDATE metadata SET value=? WHERE id=1",
+                (metadata_for(saved).model_dump_json(),),
+            )
+            revision = request.expected_revision + 1
+            connection.execute(
+                "UPDATE book SET cover=?, revision=? WHERE id=1",
+                (old["cover"], revision),
+            )
+            connection.execute(
+                "INSERT INTO revisions VALUES (?, ?)",
+                (revision, json.dumps(["draft.undo", f"checkpoint:{old['revision']}"])),
+            )
+            check_integrity(connection, book_for(connection))
+            if path_digest(checkpoint) != request.checkpoint_sha256:
+                raise EPUBError("STALE_TARGET", "Checkpoint changed during undo")
+    return {
+        "path": request.source,
+        "revision": revision,
+        "restored_revision": request.checkpoint_revision,
+        "checkpoint_sha256": request.checkpoint_sha256,
+    }

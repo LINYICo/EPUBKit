@@ -95,6 +95,7 @@ def test_operation_discovery_contracts() -> None:
         "draft.backup",
         "draft.restore",
         "draft.recover",
+        "draft.undo",
     ]
 
 
