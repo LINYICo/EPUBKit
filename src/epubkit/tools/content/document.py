@@ -680,7 +680,11 @@ class DocumentEdits:
             not scoped_node(node, operation.scope)
             or node_sha256(node) != operation.expected_sha256
         ):
-            raise EPUBError("STALE_TARGET", "Node digest differs or node is ineligible")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Node digest differs or node is ineligible",
+                {"actual": {"expected_sha256": node_sha256(node)}},
+            )
         allowed = {
             "class",
             "lang",

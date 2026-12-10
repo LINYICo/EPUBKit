@@ -271,6 +271,14 @@ def test_cli_tools_contract() -> None:
         "resource.add",
         "resource.replace",
         "resource.remove",
+        "package.attribute",
+        "spine.item_add",
+        "spine.item_remove",
+        "navigation.node_add",
+        "navigation.node_remove",
+        "navigation.node_move",
+        "navigation.target_replace",
+        "content.node_copy_between",
     }
     assert "request_schema" in payload
 

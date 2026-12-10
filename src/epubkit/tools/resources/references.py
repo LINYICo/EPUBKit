@@ -92,6 +92,13 @@ SAFE_SELECTOR_ATTRIBUTES = {
     "media",
     "title",
     "alt",
+    "aria-label",
+    "aria-hidden",
+    "aria-level",
+    "aria-expanded",
+    "aria-current",
+    "aria-description",
+    "aria-roledescription",
 }
 
 
@@ -107,7 +114,10 @@ def independent_attribute_selector(
         and parts[2].type == "ident"
     ):
         namespace = (namespaces or {}).get(parts[0].value)
-        if namespace != "http://www.idpf.org/2007/ops" or parts[2].value != "type":
+        if (namespace, parts[2].value) not in {
+            ("http://www.idpf.org/2007/ops", "type"),
+            ("http://www.w3.org/XML/1998/namespace", "lang"),
+        }:
             return False
         parts = parts[2:]
     if not parts or parts[0].type != "ident":
@@ -586,6 +596,7 @@ class ReferenceScan:
                         "supports",
                         "layer",
                         "container",
+                        "starting-style",
                     }:
                         nested = parse_rules(rule.content)
                         if self.stylesheet_rules(

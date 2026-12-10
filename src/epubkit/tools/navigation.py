@@ -261,7 +261,7 @@ def edit_tree(edits: ContentEdits, operation: NavigationTreeEdit) -> Change:
 
     def href_value() -> str:
         href = operation.href
-        if not href:
+        if not href or any(ord(char) <= 32 or ord(char) == 127 for char in href):
             raise EPUBError("INVALID_TARGET", "Expected an explicit local href")
         try:
             parsed = urlsplit(href)

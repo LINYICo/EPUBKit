@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -17,11 +18,21 @@ from epubkit.models import (
     EditRequest,
     EPUBError,
     NodeMoveBetween,
+    NavigationTreeEdit,
+    PackageAttribute,
+    ExportRequest,
+    SpineItemEdit,
+    TextLocation,
+    TextRangeReplace,
     QueryRequest,
     ResourceRemove,
     ResourceRename,
 )
 from epubkit.publication.build import create
+from epubkit.publication.export import export
+from epubkit.tools.content.document import DocumentEdits, node_sha256
+from epubkit.tools.resources.references import independent_attribute_selector
+from epubkit.tools.css.syntax import css
 from epubkit.tools.resources.references import ReferenceScan
 from epubkit.transaction import execute
 
@@ -910,3 +921,187 @@ def test_structural_edit_rejects_uncertain_css_fragment(
         error.value.details
     )
     assert not output.exists() and path_digest(source) == original
+
+
+@pytest.mark.epubcheck
+def test_copy_between_preserves_incoming_references(tmp_path: Path) -> None:
+    source = node_move_fixture(tmp_path)
+    output = tmp_path / "copied.epub"
+    request = node_move_request(source, output, SECOND)
+    request.operations[0] = request.operations[0].model_copy(
+        update={"operation": "content.node_copy_between"}
+    )
+    assert execute(request).validated
+    with ZipFile(source) as original, ZipFile(output) as edited:
+        assert edited.read(FIRST) == original.read(FIRST)
+        assert edited.read("EPUB/nav.xhtml") == original.read("EPUB/nav.xhtml")
+        second = edited.read(SECOND)
+        assert b'id="art"' in second
+        assert b'href="#caption"' in second
+        assert b'href="first.xhtml#start"' in second
+        assert b'href="first.xhtml#art"' in second
+    assert path_digest(source) == request.source_sha256
+
+
+def test_nested_range_preserves_block_structure() -> None:
+    data = (
+        b'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head>'
+        b'<body><section><p>Alpha</p><div><p>Beta</p></div></section></body></html>'
+    )
+    edits = DocumentEdits({FIRST}, lambda resource: data)
+    tree = edits.document(FIRST)
+    container = tree.getroot()[1][0]
+    result = edits.replace_range(
+        TextRangeReplace(
+            operation="content.replace_range",
+            resource=FIRST,
+            container_path=[2, 1],
+            expected_sha256=node_sha256(container),
+            start=TextLocation(resource=FIRST, path=[2, 1, 1], slot="text"),
+            start_offset=0,
+            end=TextLocation(resource=FIRST, path=[2, 1, 2, 1], slot="text"),
+            end_offset=4,
+            expected="Alpha\nBeta",
+            value="Replacement",
+            across_blocks=True,
+            nested_blocks=True,
+        )
+    )
+    assert result is not None
+    assert container[0].text == "Replacement"
+    assert not container[1][0].text
+    assert len(container) == 2 and len(container[1]) == 1
+
+
+def test_bundle_exports_native_members(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    source = publication(tmp_path)
+    digest = path_digest(source)
+    output = tmp_path / "bundle.zip"
+    result = export(
+        ExportRequest(
+            operation="publication.export",
+            source=str(source),
+            source_sha256=digest,
+            output=str(output),
+            format="bundle",
+        )
+    )
+    assert result.published and result.output_sha256 == path_digest(output)
+    with ZipFile(source) as original, ZipFile(output) as bundle:
+        for name in original.namelist():
+            if not name.endswith("/"):
+                assert bundle.read("publication/" + name) == original.read(name)
+        assert json.loads(bundle.read("manifest.json"))["resources"]
+    assert path_digest(source) == digest
+
+
+def test_navigation_tree_and_package_primitives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    source = publication(tmp_path)
+    before = path_digest(source)
+    nav = query_book(QueryRequest(source=str(source), kind="navigation")).navigation
+    assert nav[0].section_sha256 is not None
+    output = tmp_path / "nav.epub"
+    execute(
+        EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=before,
+            operations=[
+                NavigationTreeEdit(
+                    operation="navigation.node_add",
+                    resource=nav[0].resource,
+                    expected_sha256=nav[0].section_sha256,
+                    parent_path=nav[0].path,
+                    position=0,
+                    label="Extra",
+                    href="text/second.xhtml",
+                )
+            ],
+        )
+    )
+    rows = query_book(QueryRequest(source=str(output), kind="navigation")).navigation
+    assert [(row.label, row.depth) for row in rows] == [
+        ("First", 0),
+        ("Extra", 1),
+        ("Second", 0),
+    ]
+    assert rows[1].section_sha256 is not None
+    moved = tmp_path / "moved-nav.epub"
+    execute(
+        EditRequest(
+            source=str(output),
+            output=str(moved),
+            source_sha256=path_digest(output),
+            operations=[
+                NavigationTreeEdit(
+                    operation="navigation.node_move",
+                    resource=rows[1].resource,
+                    expected_sha256=rows[1].section_sha256,
+                    path=rows[1].path,
+                    position=2,
+                )
+            ],
+        )
+    )
+    rows = query_book(QueryRequest(source=str(moved), kind="navigation")).navigation
+    assert [(row.label, row.depth) for row in rows] == [
+        ("First", 0),
+        ("Second", 0),
+        ("Extra", 0),
+    ]
+    nodes = query_book(QueryRequest(source=str(source), kind="package")).nodes
+    item = next(
+        node
+        for node in nodes
+        if node.tag.endswith("}itemref")
+        and node.markup
+        and 'idref="chapter-2"' in node.markup
+    )
+    package_output = tmp_path / "package.epub"
+    execute(
+        EditRequest(
+            source=str(source),
+            output=str(package_output),
+            source_sha256=before,
+            operations=[
+                PackageAttribute(
+                    operation="package.attribute",
+                    path=nodes[0].path,
+                    expected_sha256=nodes[0].sha256,
+                    name="dir",
+                    expected=None,
+                    value="ltr",
+                ),
+                SpineItemEdit(
+                    operation="spine.item_remove",
+                    expected_sha256=item.sha256,
+                    idref="chapter-2",
+                ),
+            ],
+        )
+    )
+    result = query_book(QueryRequest(source=str(package_output), kind="spine"))
+    assert len(result.spine) == 1
+    assert path_digest(source) == before
+
+
+def test_reference_safe_attribute_selectors() -> None:
+    tokens = css.parse_component_value_list('aria-label="note"')
+    assert independent_attribute_selector(tokens)
+    tokens = css.parse_component_value_list('xml|lang="en"')
+    assert independent_attribute_selector(
+        tokens, {"xml": "http://www.w3.org/XML/1998/namespace"}
+    )
+    assert not independent_attribute_selector(
+        css.parse_component_value_list('aria-labelledby="anchor"')
+    )

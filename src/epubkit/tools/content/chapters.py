@@ -379,7 +379,9 @@ def remove_chapter(
         spine,
     )
     item = ordered[index]
-    anchor = item[0]
+    anchor = item.find(XHTML + "a")
+    if anchor is None:
+        raise EPUBError("INVALID_NAVIGATION", "Expected a primary chapter link")
     if "".join(anchor.itertext()) != operation.expected_label:
         raise EPUBError("STALE_TARGET", "Chapter label differs from expectation")
     scan = check_references(package, operation.resource)
