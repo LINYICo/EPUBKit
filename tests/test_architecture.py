@@ -97,6 +97,7 @@ def test_operation_discovery_contracts() -> None:
         "draft.recover",
     ]
 
+
 def test_scoped_tool_discovery() -> None:
     specs = tool_specs(True, "font")
     operations = specs["operations"]

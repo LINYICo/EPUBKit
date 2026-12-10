@@ -223,7 +223,8 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                             (Path(operation.image).absolute(), operation.image_sha256)
                         )
                     elif isinstance(
-                        operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)
+                        operation,
+                        (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge),
                     ):
                         from epubkit.tools.content.chapters import (
                             add_chapter,
@@ -237,11 +238,17 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                                 package, operation, overlay, additions, inputs
                             )
                         elif isinstance(operation, ChapterSplit):
-                            change = split_chapter(package, operation, overlay, additions)
+                            change = split_chapter(
+                                package, operation, overlay, additions
+                            )
                         elif isinstance(operation, ChapterMerge):
-                            change = merge_chapters(package, operation, overlay, deletions)
+                            change = merge_chapters(
+                                package, operation, overlay, deletions
+                            )
                         else:
-                            change = remove_chapter(package, operation, overlay, deletions)
+                            change = remove_chapter(
+                                package, operation, overlay, deletions
+                            )
                     elif isinstance(operation, AssetEdit):
                         from epubkit.tools.resources.assets import edit_asset
 
@@ -299,7 +306,9 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         from epubkit.tools.css.styles import edit_embedded
 
                         change = edit_embedded(document_edits(), operation)
-                    elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)):
+                    elif isinstance(
+                        operation, (StyleReplace, RuleEdit, DeclarationEdit)
+                    ):
                         if styles is None:
                             from epubkit.tools.css.styles import StyleEdits
 

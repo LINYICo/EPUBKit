@@ -438,6 +438,7 @@ def test_search_wide_document_and_large_slot() -> None:
     assert all(match.target.path == [1, 3001] for match in result.matches)
     assert result.next_offset is None
 
+
 def test_batch_query_matches_single_queries_and_reuses_document(
     publication: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

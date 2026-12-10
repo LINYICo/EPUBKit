@@ -58,7 +58,9 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                 elif isinstance(operation, DraftAssetRemove):
                     row = resource_for(connection, operation.resource)
                     if row["media_type"] == "application/xhtml+xml":
-                        raise EPUBError("INVALID_TARGET", "Use chapter removal for XHTML")
+                        raise EPUBError(
+                            "INVALID_TARGET", "Use chapter removal for XHTML"
+                        )
                     if row["sha256"] != operation.expected_sha256:
                         raise EPUBError(
                             "STALE_TARGET",
@@ -91,11 +93,15 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                             ("EPUB/images/" + cover.filename,),
                         ).fetchone()
                         if row is None or not row["media_type"].startswith("image/"):
-                            raise EPUBError("INVALID_COVER", "Cover image is not in draft")
+                            raise EPUBError(
+                                "INVALID_COVER", "Cover image is not in draft"
+                            )
                         if (cover.viewport is not None) != (
                             book["layout"] == "pre-paginated"
                         ):
-                            raise EPUBError("INVALID_VIEWPORT", "Invalid cover viewport")
+                            raise EPUBError(
+                                "INVALID_VIEWPORT", "Invalid cover viewport"
+                            )
                     connection.execute(
                         "UPDATE book SET cover=? WHERE id=1",
                         (cover.model_dump_json() if cover is not None else None,),
@@ -108,19 +114,27 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                     ).fetchone()
                     if row is None or row["sha256"] != operation.expected_sha256:
                         raise EPUBError("STALE_TARGET", "Chapter digest differs")
-                    connection.execute("DELETE FROM chapters WHERE id=?", (operation.id,))
+                    connection.execute(
+                        "DELETE FROM chapters WHERE id=?", (operation.id,)
+                    )
                     connection.execute(
                         "DELETE FROM resources WHERE path=?", (row["resource"],)
                     )
                 elif isinstance(operation, DraftReorder):
-                    ids = {row[0] for row in connection.execute("SELECT id FROM chapters")}
+                    ids = {
+                        row[0] for row in connection.execute("SELECT id FROM chapters")
+                    }
                     if len(operation.order) != len(ids) or set(operation.order) != ids:
-                        raise EPUBError("INVALID_ORDER", "Expected an exact chapter order")
+                        raise EPUBError(
+                            "INVALID_ORDER", "Expected an exact chapter order"
+                        )
                     connection.executemany(
                         "UPDATE chapters SET position=? WHERE id=?",
                         enumerate(operation.order),
                     )
-                elif isinstance(operation, (ChapterSplit, ChapterMerge, NodeMoveBetween)):
+                elif isinstance(
+                    operation, (ChapterSplit, ChapterMerge, NodeMoveBetween)
+                ):
                     edit_structure(connection, operation)
                 else:
                     edit_native(connection, operation)
