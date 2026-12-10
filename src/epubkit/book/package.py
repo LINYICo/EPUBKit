@@ -5,7 +5,13 @@ from io import BytesIO
 from typing import Any
 from zipfile import ZipFile
 
-from epubkit.book.archive import MAX_XML_BYTES, ArchiveView, check_name, read_xml
+from epubkit.book.archive import (
+    MAX_XML_BYTES,
+    ArchiveView,
+    check_name,
+    has_member,
+    read_xml,
+)
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
@@ -168,7 +174,7 @@ class Package:
             resource == self.path
             or resource == "mimetype"
             or resource.startswith("META-INF/")
-            or resource not in self.archive.NameToInfo
+            or not has_member(self.archive, resource)
             or self.archive.getinfo(resource).is_dir()
         ):
             raise EPUBError("INVALID_MANIFEST", "Invalid or missing manifest resource")
@@ -178,7 +184,7 @@ class Package:
         self, resource: str, *, replacing: str | None = None
     ) -> None:
         candidate = resource.casefold()
-        for name in self.archive.NameToInfo:
+        for name in self.archive.namelist():
             existing = name.casefold()
             if name == replacing and existing == candidate:
                 continue

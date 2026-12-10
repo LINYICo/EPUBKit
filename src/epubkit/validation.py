@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from zipfile import ZipFile
 
-from epubkit.book.archive import member_digest, open_regular, read_bounded
+from epubkit.book.archive import has_member, member_digest, open_regular, read_bounded
 from epubkit.models import EPUBError
 
 EPUBCHECK_VERSION = "5.3.0"
@@ -137,8 +137,8 @@ def compare_existing_errors(
     ):
         for path in paths:
             if (
-                path not in original.NameToInfo
-                or path not in changed.NameToInfo
+                not has_member(original, path)
+                or not has_member(changed, path)
                 or original.getinfo(path).is_dir()
                 or changed.getinfo(path).is_dir()
                 or member_digest(original, path) != member_digest(changed, path)

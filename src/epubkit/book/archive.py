@@ -134,7 +134,10 @@ def check_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
 
 
 def check_repairable_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
-    mime = archive.NameToInfo.get("mimetype")
+    try:
+        mime = archive.getinfo("mimetype")
+    except KeyError:
+        mime = None
     if mime is None or mime.is_dir() or mime.file_size != len(MIMETYPE):
         raise EPUBError("INVALID_MIMETYPE", "Missing or invalid mimetype content")
     if min(info.header_offset for info in infos) != 0:
@@ -202,6 +205,14 @@ def read_xml(archive: ZipFile | ArchiveView, name: str) -> bytes:
     return data
 
 
+def has_member(archive: ZipFile | ArchiveView, name: str) -> bool:
+    try:
+        archive.getinfo(name)
+    except KeyError:
+        return False
+    return True
+
+
 def member_digest(archive: ZipFile | ArchiveView, name: str) -> str:
     with archive.open(name) as stream:
         checksum = hashlib.sha256()
@@ -245,7 +256,7 @@ def write_candidate(
                     copyfileobj(source, target, length=1024 * 1024)
         for name, data in (additions or {}).items():
             check_name(name)
-            if name in output.NameToInfo or name.endswith("/"):
+            if has_member(output, name) or name.endswith("/"):
                 raise EPUBError(
                     "OUTPUT_CONFLICT", "New resource collides with archive member"
                 )
@@ -255,18 +266,22 @@ def write_candidate(
 class ArchiveView:
     def __init__(self, source: ZipFile | None):
         self.source = source
-        self.NameToInfo = dict(source.NameToInfo) if source is not None else {}
-        self.origins: dict[str, str | None] = {name: name for name in self.NameToInfo}
+        self._entries = (
+            {info.filename: info for info in source.infolist()}
+            if source is not None
+            else {}
+        )
+        self.origins: dict[str, str | None] = {name: name for name in self._entries}
         self.data: dict[str, bytes] = {}
 
     def getinfo(self, name: str) -> ZipInfo:
-        return self.NameToInfo[name]
+        return self._entries[name]
 
     def namelist(self) -> list[str]:
-        return list(self.NameToInfo)
+        return list(self._entries)
 
     def infolist(self) -> list[ZipInfo]:
-        return list(self.NameToInfo.values())
+        return list(self._entries.values())
 
     def open(self, item: str | ZipInfo) -> IO[bytes]:
         name = item if isinstance(item, str) else item.filename
@@ -289,35 +304,35 @@ class ArchiveView:
         for name, data in overlay.items():
             info = copy(self.getinfo(name))
             info.file_size = len(data)
-            self.NameToInfo[name] = info
+            self._entries[name] = info
             self.data[name] = data
         for name in deletions:
-            del self.NameToInfo[name]
+            del self._entries[name]
             del self.origins[name]
             self.data.pop(name, None)
         for old, new in renames.items():
-            if new in self.NameToInfo:
+            if new in self._entries:
                 raise EPUBError("OUTPUT_CONFLICT", "Staged rename collides")
-            info = copy(self.NameToInfo.pop(old))
+            info = copy(self._entries.pop(old))
             info.filename = info.orig_filename = new
-            self.NameToInfo[new] = info
+            self._entries[new] = info
             self.origins[new] = self.origins.pop(old)
             if old in self.data:
                 self.data[new] = self.data.pop(old)
         for name, data in additions.items():
             check_name(name)
-            if name in self.NameToInfo:
+            if name in self._entries:
                 raise EPUBError("OUTPUT_CONFLICT", "Staged addition collides")
             info = ZipInfo(name)
             info.file_size = len(data)
-            self.NameToInfo[name] = info
+            self._entries[name] = info
             self.origins[name] = None
             self.data[name] = data
         if sum(map(len, self.data.values())) > 128 * 1024**2:
             raise EPUBError(
                 "RESOURCE_LIMIT", "Staged resource bytes exceed transaction limit"
             )
-        if len(self.NameToInfo) > MAX_ENTRIES:
+        if len(self._entries) > MAX_ENTRIES:
             raise EPUBError(
                 "ARCHIVE_LIMIT", "Staged archive member count exceeds limit"
             )
@@ -326,7 +341,7 @@ class ArchiveView:
         overlay = {}
         renames = {}
         additions = {}
-        deletions = set(self.source.NameToInfo) if self.source is not None else set()
+        deletions = set(self.source.namelist()) if self.source is not None else set()
         for name, origin in self.origins.items():
             if origin is None:
                 additions[name] = self.data[name]

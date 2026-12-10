@@ -35,6 +35,7 @@ from epubkit.tools.css.styles import (
     selectors,
     stylesheet_paths,
 )
+from epubkit.tools.css.syntax import parse_declarations, parse_rules
 
 INHERITED = {
     "color",
@@ -331,7 +332,7 @@ class CascadeScan:
                             part = condition or "<anonymous>"
                             current_layer = f"{layer}.{part}" if layer else part
                         self.rules(
-                            css.parse_rule_list(rule.content),
+                            parse_rules(rule.content),
                             resource=resource,
                             origin=origin,
                             checksum=checksum,
@@ -424,7 +425,7 @@ class CascadeScan:
             if not matches:
                 continue
             rows = self.declaration_rows(
-                css.parse_declaration_list(rule.content),
+                parse_declarations(rule.content),
                 resource=resource,
                 origin=origin,
                 checksum=checksum,
@@ -505,7 +506,7 @@ class CascadeScan:
             node = element.etree_element
             if node.get("style") is not None:
                 rows = self.declaration_rows(
-                    css.parse_declaration_list(node.get("style")),
+                    parse_declarations(node.get("style")),
                     resource=self.resource,
                     origin="inline",
                     checksum=node_sha256(node),

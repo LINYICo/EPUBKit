@@ -6,7 +6,7 @@ from math import isfinite
 from pathlib import Path
 from typing import Any, Literal
 
-from epubkit.book.archive import read_input, read_xml
+from epubkit.book.archive import has_member, read_input, read_xml
 from epubkit.book.package import DC, FONT_MEDIA, OCF, Package, parse_xml
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
@@ -262,7 +262,7 @@ IDPF = "http://www.idpf.org/2008/embedding"
 
 
 def obfuscation_entries(package: Package) -> tuple[str, set[str]]:
-    if "META-INF/signatures.xml" in package.archive.NameToInfo:
+    if has_member(package.archive, "META-INF/signatures.xml"):
         raise EPUBError("PROTECTED_BOOK", "Signed publications are not supported")
     data = read_xml(package.archive, ENCRYPTION)
     tree = parse_xml(data)
@@ -347,7 +347,7 @@ def remove_obfuscation(
     overlay: dict[str, bytes],
     deletions: set[str],
 ) -> list[Change]:
-    if ENCRYPTION not in package.archive.NameToInfo:
+    if not has_member(package.archive, ENCRYPTION):
         raise EPUBError("STALE_TARGET", "Missing font obfuscation declaration")
     checksum, resources = obfuscation_entries(package)
     if checksum != operation.encryption_sha256 or resources != set(operation.fonts):
@@ -477,7 +477,7 @@ def query_font_references(package: Package, request: QueryRequest) -> QueryResul
         assert resource is not None
         node = manifest[item.id]
         count = scan.counts[resource]
-        if resource not in package.archive.NameToInfo:
+        if not has_member(package.archive, resource):
             continue
         ordinary = set(node.attrib) == {"id", "href", "media-type"} and not len(node)
         referenced = count > 1 or item.id in idrefs

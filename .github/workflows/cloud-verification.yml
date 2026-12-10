@@ -53,6 +53,12 @@ jobs:
           .venv/bin/ruff format --check || status=1
           .venv/bin/ty check || status=1
           exit "$status"
+      - name: Set up latest stable Java
+        if: matrix.task != 'static'
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: latest
       - name: Install verified EPUBCheck
         if: matrix.task != 'static'
         run: |

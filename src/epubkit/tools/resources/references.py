@@ -5,7 +5,7 @@ from importlib import import_module
 from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
-from epubkit.book.archive import check_name, member_digest, read_xml
+from epubkit.book.archive import check_name, has_member, member_digest, read_xml
 from epubkit.book.package import FONT_MEDIA, Package, parse_xml, xml_bytes, xml_parser
 from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import (
@@ -19,7 +19,12 @@ from epubkit.models import (
     ResourceRemove,
     ResourceRename,
 )
-from epubkit.tools.css.syntax import css, stylesheet_bytes
+from epubkit.tools.css.syntax import (
+    css,
+    parse_declarations,
+    parse_rules,
+    stylesheet_bytes,
+)
 
 css_serializer: Any = import_module("tinycss2.serializer")
 XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
@@ -239,7 +244,7 @@ class ReferenceScan:
                     if (
                         target in self.virtual_resources
                         or (
-                            target in self.package.archive.NameToInfo
+                            has_member(self.package.archive, target)
                             and not self.package.archive.getinfo(target).is_dir()
                         )
                     )
@@ -482,7 +487,7 @@ class ReferenceScan:
         namespaces: dict[str, str] | None = None,
         origin: Any = None,
     ) -> bool:
-        declarations = css.parse_declaration_list(tokens)
+        declarations = parse_declarations(tokens)
         if any(
             item.type not in {"declaration", "whitespace", "comment"}
             for item in declarations
@@ -582,7 +587,7 @@ class ReferenceScan:
                         "layer",
                         "container",
                     }:
-                        nested = css.parse_rule_list(rule.content)
+                        nested = parse_rules(rule.content)
                         if self.stylesheet_rules(
                             source,
                             nested,

@@ -14,6 +14,9 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Changed
 
+- Refresh the compatible toolchain to Python 3.15.3 and reviewed stable dependency floors; use current Java in CI and a verified temporary uv download catalog fallback.
+- Replace deprecated tinycss2 rule/declaration list parsing and use documented ZIP member lookup APIs; retain conservative syntax and archive safeguards.
+
 - Target EPUB 3.3 exclusively with official EPUBCheck 5.3.0; migrate supported EPUB 2 input before publication.
 - Consolidate publication safety, split contracts and draft persistence, group native operations and simplify dispatch.
 - Bound staged resource edits and memory; reuse in-memory draft snapshots with structural disk fallback.

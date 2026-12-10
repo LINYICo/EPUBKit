@@ -8,6 +8,42 @@ css: Any = import_module("tinycss2")
 selectors: Any = import_module("cssselect2")
 
 
+def parse_blocks(
+    source: str | list[Any],
+    excluded: str,
+    *,
+    skip_whitespace: bool = False,
+    skip_comments: bool = False,
+) -> list[Any]:
+    items = css.parse_blocks_contents(
+        source, skip_whitespace=skip_whitespace, skip_comments=skip_comments
+    )
+    for index, item in enumerate(items):
+        if item.type == excluded:
+            items[index] = css.ast.ParseError(
+                item.source_line, item.source_column, "invalid", "Unsupported CSS block"
+            )
+    return items
+
+
+def parse_rules(source: str | list[Any]) -> list[Any]:
+    return parse_blocks(source, "declaration")
+
+
+def parse_declarations(
+    source: str | list[Any],
+    *,
+    skip_whitespace: bool = False,
+    skip_comments: bool = False,
+) -> list[Any]:
+    return parse_blocks(
+        source,
+        "qualified-rule",
+        skip_whitespace=skip_whitespace,
+        skip_comments=skip_comments,
+    )
+
+
 def stylesheet_bytes(rules: list[Any], *, bom: bool = False) -> bytes:
     prefix = b"\xef\xbb\xbf" if bom else b""
     data = prefix + css.serialize(rules).encode("utf-8")

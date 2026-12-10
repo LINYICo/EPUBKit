@@ -2,7 +2,7 @@ import posixpath
 from typing import Any
 from urllib.parse import urlsplit
 
-from epubkit.book.archive import MAX_XML_BYTES, read_xml
+from epubkit.book.archive import MAX_XML_BYTES, has_member, read_xml
 from epubkit.book.package import DC, OPF, Package, etree, parse_xml, xml_parser
 from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
@@ -42,7 +42,7 @@ def local_link(package: Package, source: str, destination: str, href: str) -> st
             f"Unsupported legacy navigation URI in {source}: {href!r}",
         ) from exc
     require(
-        target in package.archive.NameToInfo
+        has_member(package.archive, target)
         and not package.archive.getinfo(target).is_dir(),
         "Legacy navigation target is missing",
     )
@@ -413,7 +413,7 @@ def upgrade(
     index = 1
     destination = posixpath.join(directory, "epubkit-nav.xhtml")
     while any(
-        name.casefold() == destination.casefold() for name in package.archive.NameToInfo
+        name.casefold() == destination.casefold() for name in package.archive.namelist()
     ):
         index += 1
         destination = posixpath.join(directory, f"epubkit-nav-{index}.xhtml")

@@ -2,6 +2,7 @@ from bisect import bisect_right
 from typing import Any
 from urllib.parse import urlsplit
 
+from epubkit.book.archive import has_member
 from epubkit.book.package import FONT_MEDIA, Package
 from epubkit.book.paths import resolve_resource
 from epubkit.models import (
@@ -16,6 +17,7 @@ from epubkit.models import (
 from epubkit.tools.css.cascade import CascadeScan
 from epubkit.tools.css.selectors import css_uri, meaningful, selector_branches
 from epubkit.tools.css.styles import css, value_text
+from epubkit.tools.css.syntax import parse_declarations
 from epubkit.tools.fonts.core import inspect_fonts
 from epubkit.tools.fonts.ranges import unicode_ranges
 
@@ -77,7 +79,7 @@ class FontUsageScan(CascadeScan):
         if rule.content is None:
             self.issue(resource, "Invalid font-face rule")
             return
-        declarations = css.parse_declaration_list(
+        declarations = parse_declarations(
             rule.content, skip_whitespace=True, skip_comments=True
         )
         if any(item.type != "declaration" for item in declarations):
@@ -117,7 +119,7 @@ class FontUsageScan(CascadeScan):
             if target not in self.font_paths:
                 problems.append("Source is not a declared font")
                 continue
-            if target not in self.package.archive.NameToInfo:
+            if not has_member(self.package.archive, target):
                 problems.append("Declared font source is missing")
                 continue
             targets.append(target)

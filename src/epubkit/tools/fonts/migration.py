@@ -10,7 +10,12 @@ from epubkit.models import EPUBError, FontConvert, FontSubset
 from epubkit.tools.content.document import XHTML, read_document, scoped_node
 from epubkit.tools.css.selectors import css_uri, meaningful, selector_branches
 from epubkit.tools.css.styles import GROUP_RULES, stylesheet_paths
-from epubkit.tools.css.syntax import css, stylesheet_bytes
+from epubkit.tools.css.syntax import (
+    css,
+    parse_declarations,
+    parse_rules,
+    stylesheet_bytes,
+)
 from epubkit.tools.fonts.ranges import unicode_ranges
 from epubkit.tools.resources.references import ReferenceScan
 
@@ -34,7 +39,7 @@ class FontFaceEditor:
             if rule.type != "at-rule" or rule.content is None:
                 continue
             if rule.lower_at_keyword in GROUP_RULES:
-                children = css.parse_rule_list(rule.content)
+                children = parse_rules(rule.content)
                 if self.rules(resource, children, depth + 1):
                     rule.content = css.parse_component_value_list(
                         css.serialize(children)
@@ -43,7 +48,7 @@ class FontFaceEditor:
                 continue
             if rule.lower_at_keyword != "font-face":
                 continue
-            declarations = css.parse_declaration_list(rule.content)
+            declarations = parse_declarations(rule.content)
             if any(
                 item.type not in {"declaration", "comment", "whitespace"}
                 for item in declarations

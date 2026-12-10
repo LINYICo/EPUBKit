@@ -29,7 +29,14 @@ from epubkit.tools.content.document import (
     scoped_node,
     slot_digest,
 )
-from epubkit.tools.css.syntax import css, selectors, stylesheet_bytes, valid_tokens
+from epubkit.tools.css.syntax import (
+    css,
+    parse_declarations,
+    parse_rules,
+    selectors,
+    stylesheet_bytes,
+    valid_tokens,
+)
 
 
 def stylesheet_paths(package: Package) -> set[str]:
@@ -72,7 +79,7 @@ def valid_rule(rule: Any, depth: int = 0) -> bool:
         ) and all(
             item.type in {"comment", "whitespace"}
             or (item.type == "declaration" and valid_tokens(item.value))
-            for item in css.parse_declaration_list(rule.content)
+            for item in parse_declarations(rule.content)
         )
     if (
         rule.type == "at-rule"
@@ -81,7 +88,7 @@ def valid_rule(rule: Any, depth: int = 0) -> bool:
     ):
         return all(
             child.type in {"whitespace", "comment"} or valid_rule(child, depth + 1)
-            for child in css.parse_rule_list(rule.content)
+            for child in parse_rules(rule.content)
         )
     return False
 
@@ -100,7 +107,7 @@ def nested_rules(
             or rule.content is None
         ):
             raise EPUBError("UNSUPPORTED_CSS", "Expected supported grouping rule")
-        rules = css.parse_rule_list(rule.content)
+        rules = parse_rules(rule.content)
         if any(child.type == "error" for child in rules):
             raise EPUBError("INVALID_CSS", "Nested CSS contains parse errors")
         parents.append((rule, rules))
@@ -190,7 +197,7 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
         if operation.rule >= len(rules) or not declaration_rule(rules[operation.rule]):
             raise EPUBError("INVALID_CSS", "Expected existing declaration rule")
         rule = rules[operation.rule]
-        declarations = css.parse_declaration_list(rule.content)
+        declarations = parse_declarations(rule.content)
         if any(
             item.type not in {"declaration", "comment", "whitespace"}
             for item in declarations
@@ -207,7 +214,7 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
         else:
             if operation.css is None or operation.index > len(declarations):
                 raise EPUBError("INVALID_CSS", "Invalid declaration edit")
-            parsed = css.parse_declaration_list(
+            parsed = parse_declarations(
                 operation.css, skip_whitespace=True, skip_comments=True
             )
             if (
@@ -250,9 +257,7 @@ class StylesheetData:
 
     def declarations_for(self, index: int) -> list[Any]:
         if index not in self.declarations:
-            self.declarations[index] = css.parse_declaration_list(
-                self.rules[index].content
-            )
+            self.declarations[index] = parse_declarations(self.rules[index].content)
         return self.declarations[index]
 
     def rows(self) -> Iterator[StyleDeclaration]:
@@ -311,7 +316,7 @@ class StylesheetData:
             and operation.important == target.important
         ):
             return None
-        new = css.parse_declaration_list(
+        new = parse_declarations(
             target.name
             + ":"
             + operation.value
@@ -591,7 +596,7 @@ def edit_inline(
     if not scoped_node(node, "body") or node_sha256(node) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Inline style node digest differs")
     before = node.get("style")
-    declarations = css.parse_declaration_list(before or "")
+    declarations = parse_declarations(before or "")
     if any(
         item.type not in {"declaration", "comment", "whitespace"}
         or (item.type == "declaration" and not valid_tokens(item.value))
@@ -610,7 +615,7 @@ def edit_inline(
     else:
         if operation.css is None or index > len(declarations):
             raise EPUBError("INVALID_CSS", "Invalid inline declaration edit")
-        parsed = css.parse_declaration_list(
+        parsed = parse_declarations(
             operation.css, skip_comments=True, skip_whitespace=True
         )
         if (
@@ -697,7 +702,7 @@ def walk_rules(
                 "@" + rule.lower_at_keyword + " " + css.serialize(rule.prelude).strip()
             )
             yield from walk_rules(
-                css.parse_rule_list(rule.content), groups, address, (*conditions, label)
+                parse_rules(rule.content), groups, address, (*conditions, label)
             )
         else:
             yield rule, address, conditions
@@ -718,7 +723,7 @@ def inventory_rules(
             if rule.type == "at-rule":
                 label = "@" + rule.lower_at_keyword + " " + label
             yield from inventory_declarations(
-                css.parse_declaration_list(rule.content),
+                parse_declarations(rule.content),
                 issues,
                 resource=resource,
                 origin=origin,
@@ -770,7 +775,7 @@ def query_style_inventory(package: Package, request: QueryRequest) -> QueryResul
                     )
                 if scoped_node(node, "body") and node.get("style") is not None:
                     yield from inventory_declarations(
-                        css.parse_declaration_list(node.get("style")),
+                        parse_declarations(node.get("style")),
                         issues,
                         resource=resource,
                         origin="inline",

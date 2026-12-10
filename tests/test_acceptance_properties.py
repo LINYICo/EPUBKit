@@ -10,7 +10,13 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from epubkit.book.archive import MIMETYPE, ArchiveView, check_archive, check_name
+from epubkit.book.archive import (
+    MIMETYPE,
+    ArchiveView,
+    check_archive,
+    check_name,
+    has_member,
+)
 from epubkit.book.package import Package, etree, parse_xml, xml_parser
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import EPUBError, StyleReplace
@@ -88,6 +94,8 @@ def test_property_archive_staging_model(ops: list[tuple[str, int, bytes]]) -> No
                     del model[name]
             view.apply({}, {}, {}, set())
             assert set(view.namelist()) == set(model)
+            assert has_member(view, "mimetype")
+            assert not has_member(view, "content/absent.txt")
             for name, val in model.items():
                 with view.open(name) as stream:
                     assert stream.read() == val
@@ -97,6 +105,8 @@ def test_property_archive_staging_model(ops: list[tuple[str, int, bytes]]) -> No
             view.write(output)
             with ZipFile(output) as resulting:
                 check_archive(resulting)
+                assert has_member(resulting, "mimetype")
+                assert not has_member(resulting, "content/absent.txt")
                 assert {
                     name: resulting.read(name) for name in resulting.namelist()
                 } == model

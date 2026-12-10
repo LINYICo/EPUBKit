@@ -19,6 +19,7 @@ from epubkit.models import (
     StyleReplace,
 )
 from epubkit.tools.css.styles import Stylesheet
+from epubkit.tools.css.syntax import css, parse_declarations, parse_rules
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -1337,3 +1338,31 @@ def test_nested_scalar_edit_with_unrelated_external_link(
             assert archive.read(CHAPTER) == chapter.encode()
             assert b"color: blue" in archive.read(RESOURCE)
     assert path_digest(source) == request.source_sha256
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            "/*keep*/ color:red; margin:0;",
+            ["comment", "whitespace", "declaration", "whitespace", "declaration"],
+        ),
+        ("p { color:red; }", ["error"]),
+        ("@media print {}", ["at-rule"]),
+    ],
+)
+def test_declaration_block_parser(source: str, expected: list[str]) -> None:
+    assert [item.type for item in parse_declarations(source)] == expected
+
+
+def test_rule_block_parser_preserves_positions_and_rejects_declarations() -> None:
+    rules = parse_rules("/*keep*/ p:hover {color:red} @media print {p {margin:0}}")
+    assert [item.type for item in rules] == [
+        "comment",
+        "whitespace",
+        "qualified-rule",
+        "whitespace",
+        "at-rule",
+    ]
+    assert css.serialize(rules[2].prelude).strip() == "p:hover"
+    assert [item.type for item in parse_rules("color:red;")] == ["error"]
