@@ -6,20 +6,13 @@ from epubkit.book.package import xml_bytes
 from epubkit.draft.contracts import DraftAssetPut, DraftChapterPut
 from epubkit.draft.store import metadata_for, put_resource, resource_for
 from epubkit.models import (
-    AttributeEdit,
     CreateFont,
     CreateImage,
     DeclarationEdit,
     EPUBError,
-    InlineDeclarationEdit,
-    NodeEdit,
-    NodeTransfer,
     QueryRequest,
-    QueryResult,
     RuleEdit,
     StyleReplace,
-    TextLocation,
-    TextRangeReplace,
     TextReplace,
 )
 from epubkit.models.query import validate_query
@@ -27,7 +20,6 @@ from epubkit.publication.build import (
     IMAGE_TYPES,
     add_viewport,
     import_chapter,
-    validate_stylesheet,
 )
 from epubkit.tools.content.document import (
     DocumentEdits,
@@ -36,14 +28,15 @@ from epubkit.tools.content.document import (
     query_document_matches,
     query_document_nodes,
 )
+from epubkit.tools.content.editing import DocumentOperation, TextBindings, apply_document_edit
 from epubkit.tools.css.styles import (
     StylesheetData,
     css,
-    edit_embedded,
-    edit_inline,
     embedded_node,
     query_rule_rows,
+    query_style_rows,
 )
+from epubkit.tools.css.syntax import validate_stylesheet
 from epubkit.tools.resources.images import verify_image
 
 
@@ -111,23 +104,13 @@ def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
     put_resource(connection, path, media, data, operation.expected_sha256)
 
 
-NativeEdit = (
-    TextReplace
-    | TextRangeReplace
-    | NodeEdit
-    | NodeTransfer
-    | AttributeEdit
-    | StyleReplace
-    | RuleEdit
-    | DeclarationEdit
-    | InlineDeclarationEdit
-)
+NativeEdit = DocumentOperation | StyleReplace
 
 
 def edit_native(
     connection: sqlite3.Connection,
     operation: NativeEdit,
-    staged: dict[int, tuple[TextLocation, str]] | None = None,
+    staged: TextBindings | None = None,
     index: int = 0,
 ) -> None:
     resource = (
@@ -155,20 +138,8 @@ def edit_native(
     if row["media_type"] != "application/xhtml+xml":
         raise EPUBError("INVALID_TARGET", "Expected a draft XHTML document")
     edits = DocumentEdits({resource}, lambda _: row["data"])
-    if isinstance(operation, TextReplace):
-        edits.replace(operation, staged, index)
-    elif isinstance(operation, TextRangeReplace):
-        edits.replace_range(operation)
-    elif isinstance(operation, NodeEdit):
-        edits.edit_node(operation)
-    elif isinstance(operation, NodeTransfer):
-        edits.transfer(operation)
-    elif isinstance(operation, AttributeEdit):
-        edits.edit_attribute(operation)
-    elif isinstance(operation, InlineDeclarationEdit):
-        edit_inline(edits, operation)
-    elif isinstance(operation, (RuleEdit, DeclarationEdit)):
-        edit_embedded(edits, operation)
+    assert not isinstance(operation, StyleReplace)
+    apply_document_edit(edits, operation, staged, index)
     overlay: dict[str, bytes] = {}
     edits.flush(overlay)
     if resource in overlay:
@@ -209,16 +180,7 @@ def query_native(
         if request.kind == "rules" and request.path is None:
             result = query_rule_rows(sheet.rules, sheet.snapshot(), request)
         elif request.kind == "styles":
-            rows = [
-                item
-                for item in sheet.rows()
-                if request.selector is None or item.selector == request.selector
-            ]
-            end = request.offset + request.limit
-            result = QueryResult(
-                styles=rows[request.offset : end],
-                next_offset=end if end < len(rows) else None,
-            )
+            result = query_style_rows(sheet.rows(), request)
         else:
             raise EPUBError("INVALID_QUERY", "Unsupported CSS draft query")
     else:

@@ -51,7 +51,6 @@ from epubkit.models import (
     SpineReorder,
     StyleCopyBetween,
     StyleReplace,
-    TextLocation,
     TextRangeReplace,
     TextReplace,
 )
@@ -59,6 +58,7 @@ from epubkit.models.base import ConditionalOperation, operation_error
 from epubkit.models.query import QueryOptions
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import ContentEdits
+from epubkit.tools.content.editing import apply_document_edit, text_bindings
 
 if TYPE_CHECKING:
     from epubkit.tools.css.styles import StyleEdits
@@ -153,15 +153,7 @@ def execute(
                 deletions.clear()
 
             structural = False
-            text_digests: dict[int, tuple[TextLocation, str]] | None = (
-                {}
-                if any(
-                    isinstance(item, TextReplace)
-                    and not isinstance(item.slot_sha256, str)
-                    for item in request.operations
-                )
-                else None
-            )
+            text_digests = text_bindings(request.operations)
             for index, operation in enumerate(request.operations):
                 try:
                     if isinstance(operation, ConditionalOperation):
@@ -339,9 +331,9 @@ def execute(
                         isinstance(operation, (RuleEdit, DeclarationEdit))
                         and operation.path is not None
                     ):
-                        from epubkit.tools.css.styles import edit_embedded
-
-                        change = edit_embedded(document_edits(), operation)
+                        change = apply_document_edit(
+                            document_edits(), operation, text_digests, index
+                        )
                     elif isinstance(
                         operation, (StyleReplace, RuleEdit, DeclarationEdit)
                     ):
@@ -381,20 +373,10 @@ def execute(
                             from epubkit.tools.navigation import rename
 
                             change = rename(edits, operation)
-                        elif isinstance(operation, InlineDeclarationEdit):
-                            from epubkit.tools.css.styles import edit_inline
-
-                            change = edit_inline(edits, operation)
-                        elif isinstance(operation, AttributeEdit):
-                            change = edits.edit_attribute(operation)
-                        elif isinstance(operation, NodeTransfer):
-                            change = edits.transfer(operation)
-                        elif isinstance(operation, NodeEdit):
-                            change = edits.edit_node(operation)
-                        elif isinstance(operation, TextRangeReplace):
-                            change = edits.replace_range(operation)
                         else:
-                            change = edits.replace(operation, text_digests, index)
+                            change = apply_document_edit(
+                                edits, operation, text_digests, index
+                            )
                     else:
                         change = package.replace(operation)
                     if change is not None:

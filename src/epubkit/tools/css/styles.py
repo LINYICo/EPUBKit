@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
@@ -434,21 +434,28 @@ def query_styles(package: Package, request: QueryRequest) -> QueryResult:
         if request.resource not in paths:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared stylesheet")
         paths = [request.resource]
+    return query_style_rows(
+        (row for resource in paths for row in Stylesheet(package, resource).rows()),
+        request,
+    )
+
+
+def query_style_rows(
+    rows: Iterable[StyleDeclaration], request: QueryRequest
+) -> QueryResult:
     matches = []
     skipped = 0
-    for resource in paths:
-        sheet = Stylesheet(package, resource)
-        for row in sheet.rows():
-            if request.selector is not None and row.selector != request.selector:
-                continue
-            if skipped < request.offset:
-                skipped += 1
-                continue
-            if len(matches) == request.limit:
-                return QueryResult(
-                    styles=matches, next_offset=request.offset + request.limit
-                )
-            matches.append(row)
+    for row in rows:
+        if request.selector is not None and row.selector != request.selector:
+            continue
+        if skipped < request.offset:
+            skipped += 1
+            continue
+        if len(matches) == request.limit:
+            return QueryResult(
+                styles=matches, next_offset=request.offset + request.limit
+            )
+        matches.append(row)
     return QueryResult(styles=matches)
 
 

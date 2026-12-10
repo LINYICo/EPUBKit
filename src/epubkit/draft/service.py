@@ -44,7 +44,6 @@ from epubkit.models import (
     CreateCover,
     EPUBError,
     NodeMoveBetween,
-    TextLocation,
     TextReplace,
 )
 from epubkit.models.base import (
@@ -54,20 +53,15 @@ from epubkit.models.base import (
     operation_tags,
 )
 
+from epubkit.tools.content.editing import text_bindings
+
 
 def edit_draft(request: DraftEdit) -> dict[str, object]:
     with workspace(request.source, write=True) as connection:
         book = book_for(connection)
         require_revision(book, request.expected_revision)
         tags = []
-        text_digests: dict[int, tuple[TextLocation, str]] | None = (
-            {}
-            if any(
-                isinstance(item, TextReplace) and not isinstance(item.slot_sha256, str)
-                for item in request.operations
-            )
-            else None
-        )
+        text_digests = text_bindings(request.operations)
         for index, operation in enumerate(request.operations):
             try:
                 if isinstance(operation, ConditionalOperation):

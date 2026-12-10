@@ -444,7 +444,11 @@ def inspect_fonts(
 
 def query_font_references(package: Package, request: QueryRequest) -> QueryResult:
     from epubkit.book.archive import member_digest
-    from epubkit.tools.resources.references import ReferenceScan
+    from epubkit.tools.resources.references import (
+        ReferenceScan,
+        ordinary_manifest_item,
+        package_id_references,
+    )
 
     items = [
         item
@@ -462,14 +466,7 @@ def query_font_references(package: Package, request: QueryRequest) -> QueryResul
     if package.protected and len(issues) < 100:
         issues.append("Protected publication requires review")
     manifest = package.manifest_items()
-    idrefs = {
-        token
-        for node in package.tree.iter()
-        if isinstance(node.tag, str)
-        for key, value in node.attrib.items()
-        if key not in {"id", "{http://www.w3.org/XML/1998/namespace}id"}
-        for token in value.replace("#", " ").split()
-    }
+    idrefs = package_id_references(package)
     end = request.offset + request.limit
     result = QueryResult(
         font_references=[], issues=issues, next_offset=end if end < len(items) else None
@@ -481,7 +478,7 @@ def query_font_references(package: Package, request: QueryRequest) -> QueryResul
         count = scan.counts[resource]
         if not has_member(package.archive, resource):
             continue
-        ordinary = set(node.attrib) == {"id", "href", "media-type"} and not len(node)
+        ordinary = ordinary_manifest_item(node)
         referenced = count > 1 or item.id in idrefs
         incomplete = bool(issues) or count < 1
         result.font_references.append(
