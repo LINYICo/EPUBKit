@@ -48,6 +48,7 @@ class QueryOptions(Contract):
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     include_digest: bool = False
+    count_only: bool = False
     byte_offset: Annotated[int, Field(ge=0)] = 0
     byte_limit: Annotated[int, Field(ge=1, le=65536)] = 65536
 
@@ -331,9 +332,18 @@ class QueryResult(Contract):
     stylesheet_sha256: SHA256 | None = None
     issues: list[str] = Field(default_factory=list)
     next_offset: int | None = None
+    total: int | None = None
+    coverage_complete: bool | None = None
+
+    def compact_dump(self) -> dict[str, object]:
+        return self.model_dump(include=self.model_fields_set | {"issues", "next_offset"})
 
 
 def validate_query(request: QueryRequest) -> None:
+    if request.count_only and (request.kind != "references" or request.offset != 0):
+        raise EPUBError(
+            "INVALID_QUERY", "Count-only requires a reference query without offset"
+        )
     if request.path == [] and request.kind != "package":
         raise EPUBError("INVALID_QUERY", "Empty path selects the package root only")
     if request.kind != "bytes" and (

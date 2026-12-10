@@ -89,10 +89,14 @@ def doctor(smoke: bool = False) -> None:
 
 
 @app.command()
-def tools(schema: bool = False, category: str | None = None) -> None:
+def tools(
+    schema: bool = False,
+    category: str | None = None,
+    operation: str | None = None,
+) -> None:
     from epubkit.engine import tool_specs
 
-    run(lambda: tool_specs(schema, category))
+    run(lambda: tool_specs(schema, category, operation))
 
 
 @app.command()
@@ -124,19 +128,20 @@ def request_object(path: Path) -> dict[str, object]:
 
 
 @app.command()
-def query(request: Path) -> None:
+def query(request: Path, compact: bool = False) -> None:
     def dispatch() -> object:
         payload = request_object(request)
         if "operation" not in payload:
             from epubkit.engine import query_book
             from epubkit.models import QueryRequest
 
-            return query_book(QueryRequest.model_validate(payload))
+            result = query_book(QueryRequest.model_validate(payload))
+            return result.compact_dump() if compact else result
         if payload["operation"] == "query.batch":
             from epubkit.engine import query_batch
             from epubkit.models.query import BatchQuery
 
-            return query_batch(BatchQuery.model_validate(payload))
+            return query_batch(BatchQuery.model_validate(payload), compact=compact)
         if payload["operation"] == "draft.query":
             from epubkit.draft import DraftQuery, query_draft
 

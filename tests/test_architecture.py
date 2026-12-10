@@ -110,3 +110,18 @@ def test_scoped_tool_discovery() -> None:
     assert "ChapterSplit" not in schemas
     assert "request_schema" not in specs
     assert "batch_query_schema" in tool_specs(True, "query")
+
+
+def test_exact_operation_discovery() -> None:
+    specs = tool_specs(True, operation="content.replace_text")
+    assert specs["operations"] == ["content.replace_text"]
+    schemas = specs["operation_schemas"]
+    assert isinstance(schemas, dict)
+    assert set(schemas) == {"TextReplace"}
+    assert "edit_request_fields" in specs
+    assert tool_specs(False, operation="draft.edit")["draft_operations"] == [
+        "draft.edit"
+    ]
+    assert tool_specs(False, operation="transaction.abort")["operations"] == [
+        "transaction.abort"
+    ]

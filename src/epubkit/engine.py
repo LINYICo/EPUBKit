@@ -197,9 +197,18 @@ def query_many(
 ) -> list[QueryResult]:
     from epubkit.tools.content.document import read_document
 
-    @lru_cache(maxsize=1)
-    def reader(resource: str) -> Any:
+    @lru_cache(maxsize=4)
+    def small_document(resource: str) -> Any:
         return read_document(package, resource)
+
+    @lru_cache(maxsize=1)
+    def large_document(resource: str) -> Any:
+        return read_document(package, resource)
+
+    def reader(resource: str) -> Any:
+        if package.archive.getinfo(resource).file_size <= 2 * 1024**2:
+            return small_document(resource)
+        return large_document(resource)
 
     results = []
     size = 0
@@ -219,11 +228,12 @@ def query_many(
         except EPUBError as exc:
             exc.details = {**(exc.details or {}), "query_index": index}
             raise
-    reader.cache_clear()
+    small_document.cache_clear()
+    large_document.cache_clear()
     return results
 
 
-def query_batch(request: BatchQuery) -> dict[str, object]:
+def query_batch(request: BatchQuery, *, compact: bool = False) -> dict[str, object]:
     from epubkit.book.package import Package
 
     source = Path(request.source)
@@ -249,24 +259,43 @@ def query_batch(request: BatchQuery) -> dict[str, object]:
             raise EPUBError("STALE_SOURCE", "Source changed during batch query")
     return {
         "source_sha256": sha256,
-        "results": [result.model_dump() for result in results],
+        "results": [
+            result.compact_dump() if compact else result.model_dump()
+            for result in results
+        ],
     }
 
 
-def tool_specs(schema: bool, category: str | None = None) -> dict[str, object]:
+def tool_specs(
+    schema: bool, category: str | None = None, operation: str | None = None
+) -> dict[str, object]:
     from epubkit.draft import draft_specs
+
+    if operation is not None:
+        prefix = operation.partition(".")[0]
+        if category is not None and category != prefix:
+            raise EPUBError("INVALID_QUERY", "Operation differs from category")
+        category = prefix
+
+    def selected_tag(tag: str) -> bool:
+        return tag.partition(".")[0] == category and (
+            operation is None or tag == operation
+        )
 
     if category is not None:
         models = [
             model
             for model in get_args(Operation)
-            if any(tag.partition(".")[0] == category for tag in operation_tags(model))
+            if any(selected_tag(tag) for tag in operation_tags(model))
         ]
         if models:
             selected: dict[str, object] = {
                 "category": category,
                 "operations": [
-                    tag for model in models for tag in operation_tags(model)
+                    tag
+                    for model in models
+                    for tag in operation_tags(model)
+                    if selected_tag(tag)
                 ],
             }
             if schema:
@@ -282,12 +311,18 @@ def tool_specs(schema: bool, category: str | None = None) -> dict[str, object]:
                 }
             return selected
         if category == "query":
+            if operation not in (None, "query.batch"):
+                raise EPUBError("INVALID_QUERY", "Unknown query operation")
             return {
                 "category": category,
                 "operations": ["query.batch"],
                 **(
                     {
-                        "query_schema": QueryRequest.model_json_schema(),
+                        **(
+                            {"query_schema": QueryRequest.model_json_schema()}
+                            if operation is None
+                            else {}
+                        ),
                         "batch_query_schema": BatchQuery.model_json_schema(),
                     }
                     if schema
@@ -295,17 +330,28 @@ def tool_specs(schema: bool, category: str | None = None) -> dict[str, object]:
                 ),
             }
         if category == "draft":
-            return draft_specs(schema)
+            return draft_specs(schema, operation)
         groups = {
             "publication": (CreateRequest, ExportRequest),
             "transaction": (PreviewPrepare, PreviewAction, PreviewRecover),
         }
         if category not in groups:
             raise EPUBError("INVALID_QUERY", "Unknown operation category")
-        group = groups[category]
+        group = [
+            model
+            for model in groups[category]
+            if any(selected_tag(tag) for tag in operation_tags(model))
+        ]
+        if not group:
+            raise EPUBError("INVALID_QUERY", "Unknown operation")
         return {
             "category": category,
-            "operations": [tag for model in group for tag in operation_tags(model)],
+            "operations": [
+                tag
+                for model in group
+                for tag in operation_tags(model)
+                if selected_tag(tag)
+            ],
             **(
                 {
                     "operation_schemas": {

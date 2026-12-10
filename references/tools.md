@@ -24,11 +24,11 @@ EPUB queries and edit requests omit a top-level operation tag. Draft queries req
 
 ## Queries
 
-`epubkit tools` lists categories; `epubkit tools --schema --category content` returns only that family's operation schemas and shared edit request fields. Use `query`, `publication`, `transaction` or `draft` for those contract families. The unfiltered schema remains available.
+`epubkit tools --schema --operation content.replace_text` returns the exact operation contract and shared edit request fields. Use `--operation` for a single native, publication, transaction or draft operation, or `query.batch`. `epubkit tools` lists categories; `epubkit tools --schema --category content` returns only that family's operation schemas and shared edit request fields. Use `query`, `publication`, `transaction` or `draft` for those contract families. The unfiltered schema remains available.
 
-`query.batch` takes source, optional source_sha256 and repairable, and 1–20 query objects without repeated source fields. It opens and verifies one archive/package, returns source_sha256 and ordered results, reuses the most recent parsed XHTML for text/node queries and bounds aggregate JSON results to 32 MiB. `query_index` identifies a failed query. Other query kinds may parse their own resources.
+`query.batch` takes source, optional source_sha256 and repairable, and 1–20 query objects without repeated source fields. It opens and verifies one archive/package, returns source_sha256 and ordered results, reuses up to four parsed XHTML documents of at most 2 MiB each and one larger document for text/node queries and bounds aggregate JSON results to 32 MiB. `query_index` identifies a failed query. Other query kinds may parse their own resources.
 
-EPUB queries require `source`. Default kind is `content`. Paginated queries use `offset` (default 0), `limit` (1–100, default 20) and `next_offset`; read all pages for complete orders or counts. `include_digest=true` requests the source SHA-256 and applicable member digests. Resource paths are decoded ZIP paths, not encoded hrefs.
+EPUB queries require `source`. Default kind is `content`. Paginated queries use `offset` (default 0), `limit` (1–100, default 20) and `next_offset`; read all pages for complete orders or counts. `include_digest=true` requests the source SHA-256 and applicable member digests. Resource paths are decoded ZIP paths, not encoded hrefs. Use `epubkit query REQUEST.json --compact` for single or batch EPUB queries to omit unrelated top-level defaults while retaining explicit empty results, issues, pagination and nested fields. Reference queries also return `total` and `coverage_complete`; set `count_only=true` with zero offset to obtain the count without reference rows or pagination. A count with incomplete coverage is partial and must never authorize an edit; edit operations independently recheck their guards.
 
 | Kind | Selection and result |
 | --- | --- |

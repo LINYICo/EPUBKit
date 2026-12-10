@@ -752,3 +752,15 @@ def test_rename_allows_case_only_change(
         assert IMAGE not in after.namelist()
         assert before.read(IMAGE) == after.read(destination)
     assert path_digest(book) == original
+
+
+def test_reference_count_only(book: Path) -> None:
+    request = QueryRequest(
+        source=str(book), kind="references", resource=IMAGE, count_only=True
+    )
+    result = query_book(request)
+    assert result.total == 4 and result.coverage_complete
+    assert result.references == [] and result.next_offset is None
+    request.offset = 1
+    with pytest.raises(EPUBError, match="Count-only"):
+        query_book(request)

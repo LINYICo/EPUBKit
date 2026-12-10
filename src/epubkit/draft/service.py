@@ -286,21 +286,28 @@ def execute_draft(request: DraftRequest) -> object:
     return publish_draft(request)
 
 
-def draft_specs(schema: bool) -> dict[str, object]:
+def draft_specs(schema: bool, operation: str | None = None) -> dict[str, object]:
+    models = (
+        DraftCreate,
+        DraftEdit,
+        DraftPublish,
+        DraftQuery,
+        DraftBackup,
+        DraftRecover,
+        DraftUndo,
+    )
+    if operation is not None:
+        for model in models:
+            if operation in operation_tags(model):
+                selected: dict[str, object] = {"draft_operations": [operation]}
+                if schema:
+                    selected["operation_schemas"] = {
+                        model.__name__: model.model_json_schema()
+                    }
+                return selected
+        raise EPUBError("INVALID_QUERY", "Unknown draft operation")
     result: dict[str, object] = {
-        "draft_operations": [
-            tag
-            for model in (
-                DraftCreate,
-                DraftEdit,
-                DraftPublish,
-                DraftQuery,
-                DraftBackup,
-                DraftRecover,
-                DraftUndo,
-            )
-            for tag in operation_tags(model)
-        ]
+        "draft_operations": [tag for model in models for tag in operation_tags(model)]
     }
     if schema:
         result["draft_request_schema"] = TypeAdapter(DraftRequest).json_schema()

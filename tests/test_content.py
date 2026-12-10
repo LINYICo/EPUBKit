@@ -574,3 +574,35 @@ def test_staged_text_digest_rejects_other_slot(
         execute(request)
     assert not output.exists()
     assert path_digest(publication) == before
+
+
+def test_compact_query_batch_reuses_multiple_documents(
+    publication: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from epubkit.tools.content import document
+
+    calls: list[str] = []
+    original = document.read_document
+
+    def read(package: Any, resource: str, parser: Any = None) -> Any:
+        calls.append(resource)
+        return original(package, resource, parser)
+
+    monkeypatch.setattr(document, "read_document", read)
+    second = "OPS/Text/two.xhtml"
+    queries = [
+        QueryOptions(resource=RESOURCE, text="猫"),
+        QueryOptions(resource=second, text="猫"),
+        QueryOptions(resource=RESOURCE, text="absent"),
+    ]
+    request = BatchQuery(
+        operation="query.batch", source=str(publication), queries=queries
+    )
+    result = query_batch(request, compact=True)
+    assert calls == [RESOURCE, second]
+    assert result["source_sha256"] == path_digest(publication)
+    rows = result["results"]
+    assert isinstance(rows, list)
+    assert all(set(row) == {"matches", "issues", "next_offset"} for row in rows)
+    assert rows[2]["matches"] == []
+    assert len(rows[0]["matches"]) == 4

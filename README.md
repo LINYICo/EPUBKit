@@ -26,9 +26,9 @@ Follow the [environment guide](references/environment.md) to configure project-l
 ```sh
 .venv/bin/epubkit doctor --smoke
 .venv/bin/epubkit tools
-.venv/bin/epubkit tools --schema --category content
+.venv/bin/epubkit tools --schema --operation content.replace_text
 .venv/bin/epubkit inspect book.epub --digest
-.venv/bin/epubkit query request.json
+.venv/bin/epubkit query request.json --compact
 .venv/bin/epubkit execute plan.json
 .venv/bin/epubkit validate output.epub
 ```

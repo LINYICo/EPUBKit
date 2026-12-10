@@ -275,7 +275,10 @@ class ReferenceScan:
         if request is not None and (
             request.resource is None or target == request.resource
         ):
-            if request.offset <= self.matched_count < request.offset + request.limit:
+            if (
+                not request.count_only
+                and request.offset <= self.matched_count < request.offset + request.limit
+            ):
                 self.references.append(
                     ReferenceInfo(
                         source=source,
@@ -926,7 +929,11 @@ def query_references(package: Package, request: QueryRequest) -> QueryResult:
     return QueryResult(
         references=scan.references,
         issues=scan.issues,
-        next_offset=end if end < scan.matched_count else None,
+        next_offset=(
+            end if not request.count_only and end < scan.matched_count else None
+        ),
+        total=scan.matched_count,
+        coverage_complete=not scan.issues,
     )
 
 
