@@ -12,6 +12,7 @@ See the [preregistered protocol](agent-ablation.md) and provider-neutral prepara
 | --- | --- |
 | `profile.py` | 50 chapters × 1,001 paragraphs, seven query/startup repetitions, one validated metadata edit |
 | `draft_structure.py` | 50-chapter SQLite draft, five split/merge pairs |
+| `cli_profile.py` | Paired cold-process CLI and fresh-process API phases: 20 alternating baseline/current pairs per workload on a dedicated Linux CI job |
 | `real_book.py` | One existing EPUB: inspection, bounded query scenarios, Agent query costs, validation and conditional editing |
 
 Run from the project root in a verified development environment when authorized:
@@ -25,6 +26,12 @@ Run from the project root in a verified development environment when authorized:
 ```
 
 Choose fresh profile paths. Memray includes imports and fixture setup, excludes external JVM allocations; draft operation timings exclude setup and digest queries. Compare identical workloads, resolved versions and sample hashes. CI follows the latest stable EPUBCheck; record the actual version and compare paired workloads under the same environment. Historical results remain version-specific. Local development tests are currently deferred.
+
+## CLI regression profiling
+
+The dedicated `cli-profile` CI matrix job compares the tested pre-refactor commit `0f28c06` with the checked-out version, using the same interpreter, dependencies and generated 50-chapter EPUB and SQLite draft. Every case warms up both versions once, then runs 20 sequential pairs with alternating order on one allowed CPU. Fresh processes measure wall and child CPU time; API workers separately measure model imports, dispatch imports, request reading/parsing, query or schema execution and serialization, plus process peak RSS. No cold filesystem-cache claim is made. Query results must agree (the documented explicit empty diagnostics in draft responses are normalized); schema payloads may differ by design. Input hashes and per-version output stability are checked. Raw pairs, environment, medians, ranges and paired percentage changes are logged; no timings are discarded.
+
+Memray separately profiles fresh CLI processes for exact schema, Draft native query and ordinary query; allocation tracing is excluded from the uninstrumented timing samples. Hosted runner hardware is shared outside the job, so distinguish consistent CPU regressions from wall-clock noise. The benchmark is diagnostic, not a fixed timing threshold or an Agent token measurement. It uses synthetic fixtures; existing real-book and publication benchmarks remain authoritative for those separate workloads.
 
 ## Synthetic results
 

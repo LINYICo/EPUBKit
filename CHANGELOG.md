@@ -15,6 +15,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Added
 
+- Dedicated paired CLI/API regression profiling against the pre-contract-refactor baseline, with phase timings and focused Memray allocation evidence.
+
 - Tag-specific field policies for shared edit models, reflected in exact and family schemas and checked by EPUB and draft transactions (CON-I05).
 
 - Verify registered ablation guidance hashes, raw transcript evidence, model identity and validator version; preserve XML comments and CSS token boundaries during grading.

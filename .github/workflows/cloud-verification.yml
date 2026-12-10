@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [static, regression, performance]
+        task: [static, regression, performance, cli-profile]
     env:
       UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.python
       UV_PYTHON_BIN_DIR: ${{ github.workspace }}/.python-bin
@@ -54,13 +54,13 @@ jobs:
           .venv/bin/ty check || status=1
           exit "$status"
       - name: Set up latest stable Java
-        if: matrix.task != 'static'
+        if: matrix.task == 'regression' || matrix.task == 'performance'
         uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: latest
       - name: Install latest stable EPUBCheck
-        if: matrix.task != 'static'
+        if: matrix.task == 'regression' || matrix.task == 'performance'
         run: |
           java -version
           curl --fail --location --silent --show-error --max-time 120 https://api.github.com/repos/w3c/epubcheck/releases/latest -o "$RUNNER_TEMP/epubcheck-release.json"
@@ -108,4 +108,29 @@ jobs:
             echo "DRAFT PROFILE $version"
             PYTHONPATH="$source_path" .venv/bin/python -m memray run -o "$RUNNER_TEMP/draft-$version.bin" benchmarks/draft_structure.py
             .venv/bin/python -m memray stats "$RUNNER_TEMP/draft-$version.bin"
+          done
+      - name: Paired CLI and API profiling
+        if: matrix.task == 'cli-profile'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/cli-baseline" 0f28c06a6e9a80f731797f40c521c73e629e09724ccff94a9ef44090afaa2a9f
+          .venv/bin/python benchmarks/cli_profile.py compare "$RUNNER_TEMP/cli-baseline/src" "$GITHUB_WORKSPACE/src" "$RUNNER_TEMP/cli-profile"
+      - name: Focused CLI allocation profiles
+        if: matrix.task == 'cli-profile'
+        run: |
+          for version in baseline current; do
+            if [ "$version" = baseline ]; then
+              source_path="$RUNNER_TEMP/cli-baseline/src"
+            else
+              source_path="$GITHUB_WORKSPACE/src"
+            fi
+            for case in exact draft query; do
+              echo "CLI_MEMRAY $version $case"
+              if [ "$case" = exact ]; then
+                set -- tools --schema --operation metadata.node_replace
+              else
+                set -- query "$RUNNER_TEMP/cli-profile/$case.json"
+              fi
+              PYTHONPATH="$source_path" .venv/bin/python -m memray run -o "$RUNNER_TEMP/cli-$version-$case.bin" -m epubkit "$@" > "$RUNNER_TEMP/cli-$version-$case.stdout"
+              .venv/bin/python -m memray stats "$RUNNER_TEMP/cli-$version-$case.bin"
+            done
           done

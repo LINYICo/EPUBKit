@@ -1,0 +1,369 @@
+import argparse
+import json
+import os
+import platform
+import resource
+import subprocess
+import sys
+from collections.abc import Callable
+from hashlib import sha256
+from importlib import import_module
+from importlib.metadata import version
+from pathlib import Path
+from statistics import median
+from time import perf_counter_ns, process_time_ns
+from typing import Any
+
+REPETITIONS = 20
+CASES = (
+    "help",
+    "query",
+    "compact",
+    "batch",
+    "draft",
+    "exact",
+    "full",
+    "api_query",
+    "api_batch",
+    "api_draft",
+    "api_exact",
+    "api_full",
+)
+RESOURCE = "EPUB/text/chapter-0.xhtml"
+
+
+def prepare(root: Path) -> dict[str, str]:
+    from epubkit.book.archive import path_digest
+    from epubkit.draft import (
+        DraftChapterPut,
+        DraftCreate,
+        DraftEdit,
+        DraftMetadata,
+        create_draft,
+        edit_draft,
+    )
+    from epubkit.models import CreateChapter, CreateRequest
+    from epubkit.publication.build import build_publication
+
+    root.mkdir(parents=True, exist_ok=False)
+    text = root / "chapter.txt"
+    text.write_text("Synthetic chapter 猫 repeated text.\n" * 1000, encoding="utf-8")
+    book = root / "book.epub"
+    draft = root / "book.epubkit"
+    chapters = [
+        CreateChapter(
+            title=f"Chapter {index}",
+            filename=f"chapter-{index}.xhtml",
+            source=str(text),
+            sha256=path_digest(text),
+            format="txt",
+        )
+        for index in range(50)
+    ]
+    build_publication(
+        CreateRequest(
+            operation="publication.create",
+            output=str(book),
+            title="Benchmark",
+            language="en",
+            chapters=chapters,
+        ),
+        book,
+    )
+    create_draft(
+        DraftCreate(
+            operation="draft.create",
+            output=str(draft),
+            metadata=DraftMetadata(title="Benchmark", language="en"),
+        )
+    )
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(draft),
+            expected_revision=0,
+            operations=[
+                DraftChapterPut(
+                    operation="draft.chapter_put", id=f"chapter-{index}", chapter=item
+                )
+                for index, item in enumerate(chapters)
+            ],
+        )
+    )
+    query = {"kind": "content", "resource": RESOURCE, "text": "猫", "limit": 20}
+    requests = {
+        "query": {"source": str(book), **query},
+        "batch": {
+            "operation": "query.batch",
+            "source": str(book),
+            "source_sha256": path_digest(book),
+            "queries": [{**query, "offset": offset} for offset in range(0, 100, 20)],
+        },
+        "draft": {
+            "operation": "draft.query",
+            "source": str(draft),
+            "kind": "native",
+            "native": {"source": str(draft), **query},
+        },
+    }
+    for name, request in requests.items():
+        (root / f"{name}.json").write_text(json.dumps(request), encoding="utf-8")
+    return {str(path): path_digest(path) for path in (book, draft, text)}
+
+
+def timed[T](
+    stages: dict[str, dict[str, int]], name: str, function: Callable[[], T]
+) -> T:
+    wall, cpu = perf_counter_ns(), process_time_ns()
+    value = function()
+    stages[name] = {
+        "wall_ns": perf_counter_ns() - wall,
+        "cpu_ns": process_time_ns() - cpu,
+    }
+    return value
+
+
+def payload_digest(case: str, data: bytes) -> str:
+    if case == "help":
+        return sha256(data).hexdigest()
+    value = json.loads(data)
+    if case == "draft":
+        value.setdefault("issues", [])
+        value.setdefault("next_offset", None)
+    return sha256(
+        json.dumps(value, sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
+
+
+def worker(case: str, root: Path) -> dict[str, Any]:
+    stages: dict[str, dict[str, int]] = {}
+    models = timed(stages, "models_import", lambda: import_module("epubkit.models"))
+    if case == "draft":
+        draft = timed(stages, "dispatch_import", lambda: import_module("epubkit.draft"))
+        contract, execute = draft.DraftQuery, draft.query_draft
+    else:
+        engine = timed(stages, "dispatch_import", lambda: import_module("epubkit.engine"))
+        if case == "query":
+            contract, execute = models.QueryRequest, engine.query_book
+        elif case == "batch":
+            from epubkit.models.query import BatchQuery
+
+            contract = BatchQuery
+
+            def execute(request: Any) -> object:
+                return engine.query_batch(request, compact=True)
+        else:
+            contract, execute = None, None
+    if case in {"exact", "full"}:
+        value = timed(
+            stages,
+            "schema_generation",
+            lambda: engine.tool_specs(
+                True, operation="metadata.node_replace" if case == "exact" else None
+            ),
+        )
+    else:
+        assert contract is not None and execute is not None
+        payload = timed(
+            stages, "request_read", lambda: (root / f"{case}.json").read_bytes()
+        )
+        request = timed(
+            stages, "request_parse", lambda: contract.model_validate_json(payload)
+        )
+        value = timed(stages, "query_execution", lambda: execute(request))
+    data = timed(
+        stages,
+        "serialization",
+        lambda: (
+            value.model_dump_json()
+            if isinstance(value, models.Contract)
+            else json.dumps(value, ensure_ascii=False)
+        ).encode(),
+    )
+    return {
+        "source_module": models.__file__,
+        "stages": stages,
+        "payload_bytes": len(data),
+        "payload_sha256": payload_digest(case, data),
+        "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+    }
+
+
+def command(case: str, root: Path) -> list[str]:
+    if case.startswith("api_"):
+        return [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "worker",
+            case.removeprefix("api_"),
+            str(root),
+        ]
+    base = [sys.executable, "-m", "epubkit"]
+    if case == "help":
+        return [*base, "--help"]
+    if case in {"exact", "full"}:
+        args = ["--operation", "metadata.node_replace"] if case == "exact" else []
+        return [*base, "tools", "--schema", *args]
+    request = "query" if case == "compact" else case
+    flags = ["--compact"] if case in {"compact", "batch"} else []
+    return [*base, "query", str(root / f"{request}.json"), *flags]
+
+
+def child_cpu_ns() -> int:
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return round((usage.ru_utime + usage.ru_stime) * 1_000_000_000)
+
+
+def sample(case: str, root: Path, source: Path) -> dict[str, Any]:
+    environment = {
+        **os.environ,
+        "PYTHONPATH": str(source),
+        "PYTHONHASHSEED": "0",
+        "PYTHONNOUSERSITE": "1",
+        "NO_COLOR": "1",
+    }
+    wall, cpu = perf_counter_ns(), child_cpu_ns()
+    process = subprocess.run(
+        command(case, root),
+        env=environment,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    )
+    result = {
+        "wall_ns": perf_counter_ns() - wall,
+        "cpu_ns": child_cpu_ns() - cpu,
+    }
+    if case.startswith("api_"):
+        measured = json.loads(process.stdout)
+        if not Path(measured.pop("source_module")).resolve().is_relative_to(source):
+            raise RuntimeError("Benchmark imported the wrong checkout")
+        return {**result, **measured}
+    return {
+        **result,
+        "payload_bytes": len(process.stdout),
+        "payload_sha256": payload_digest(
+            "query" if case == "compact" else case, process.stdout
+        ),
+    }
+
+
+def metrics(values: list[int | float]) -> dict[str, int | float]:
+    return {"median": median(values), "min": min(values), "max": max(values)}
+
+
+def paired_summary(
+    pairs: list[dict[str, Any]], key: str, stage: str | None = None
+) -> dict[str, object]:
+    def values(label: str) -> list[int | float]:
+        return [
+            pair[label]["stages"][stage][key] if stage else pair[label][key]
+            for pair in pairs
+        ]
+
+    baseline, current = values("baseline"), values("current")
+    deltas = [
+        100 * (new / old - 1)
+        for old, new in zip(baseline, current, strict=True)
+        if old > 0
+    ]
+    return {
+        "baseline": metrics(baseline),
+        "current": metrics(current),
+        "paired_change_pct": metrics(deltas) if deltas else None,
+        "paired_changes": len(deltas),
+        "current_slower_pairs": sum(delta > 0 for delta in deltas),
+    }
+
+
+def compare(baseline: Path, current: Path, root: Path) -> None:
+    sources = {"baseline": baseline.resolve(), "current": current.resolve()}
+    root = root.resolve()
+    original = prepare(root)
+    affinity = sorted(os.sched_getaffinity(0))
+    os.sched_setaffinity(0, {affinity[0]})
+    all_pairs: dict[str, list[dict[str, Any]]] = {}
+    summaries: dict[str, object] = {}
+    for case in CASES:
+        warmups = {label: sample(case, root, path) for label, path in sources.items()}
+        pairs = []
+        for index in range(REPETITIONS):
+            order = ("baseline", "current") if index % 2 == 0 else ("current", "baseline")
+            pair = {
+                "pair": index + 1,
+                "order": order,
+                "load_average": os.getloadavg(),
+                **{label: sample(case, root, sources[label]) for label in order},
+            }
+            for label in order:
+                if pair[label]["payload_sha256"] != warmups[label]["payload_sha256"]:
+                    raise RuntimeError(f"Unstable output: {case} {label}")
+            pairs.append(pair)
+        if case.removeprefix("api_") not in {"exact", "full"} and (
+            warmups["baseline"]["payload_sha256"] != warmups["current"]["payload_sha256"]
+        ):
+            raise RuntimeError(f"Query or help output differs: {case}")
+        all_pairs[case] = pairs
+        summary = {
+            key: paired_summary(pairs, key)
+            for key in ("wall_ns", "cpu_ns", "payload_bytes")
+        }
+        if case.startswith("api_"):
+            summary["peak_rss_kib"] = paired_summary(pairs, "peak_rss_kib")
+            for stage in warmups["baseline"]["stages"]:
+                for key in ("wall_ns", "cpu_ns"):
+                    summary[f"{stage}.{key}"] = paired_summary(pairs, key, stage)
+        summaries[case] = summary
+        print(f"CLI_PROFILE_SUMMARY {case} {json.dumps(summary)}", flush=True)
+    for path, expected in original.items():
+        with Path(path).open("rb") as stream:
+            if sha256(stream.read()).hexdigest() != expected:
+                raise RuntimeError("Benchmark fixture changed")
+    report = {
+        "commits": {
+            label: subprocess.check_output(
+                ["git", "-C", str(path.parent), "rev-parse", "HEAD"], text=True
+            ).strip()
+            for label, path in sources.items()
+        },
+        "python": sys.version,
+        "platform": platform.platform(),
+        "dependencies": {
+            name: version(name)
+            for name in (
+                "pydantic", "typer", "lxml", "tinycss2", "cssselect2",
+                "fonttools", "brotli", "pillow", "memray",
+            )
+        },
+        "original_affinity": affinity,
+        "selected_cpu": affinity[0],
+        "fixture_sha256": original,
+        "repetitions": REPETITIONS,
+        "summary": summaries,
+        "pairs": all_pairs,
+    }
+    (root / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print("CLI_PROFILE_ENV " + json.dumps({k: v for k, v in report.items() if k not in {"summary", "pairs"}}))
+    for case, pairs in all_pairs.items():
+        print(f"CLI_PROFILE_RAW {case} {json.dumps(pairs)}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="action", required=True)
+    compare_parser = sub.add_parser("compare")
+    compare_parser.add_argument("baseline", type=Path)
+    compare_parser.add_argument("current", type=Path)
+    compare_parser.add_argument("root", type=Path)
+    worker_parser = sub.add_parser("worker")
+    worker_parser.add_argument("case")
+    worker_parser.add_argument("root", type=Path)
+    args = parser.parse_args()
+    if args.action == "compare":
+        compare(args.baseline, args.current, args.root)
+    else:
+        print(json.dumps(worker(args.case, args.root)))
+
+
+if __name__ == "__main__":
+    main()
