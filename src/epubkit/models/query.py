@@ -42,7 +42,7 @@ class QueryOptions(Contract):
     xpath: Annotated[str, Field(min_length=1, max_length=512)] | None = None
     path: (
         Annotated[
-            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+            list[Annotated[int, Field(ge=1)]], Field(max_length=128)
         ]
         | None
     ) = None
@@ -337,6 +337,8 @@ class QueryResult(Contract):
 
 
 def validate_query(request: QueryRequest) -> None:
+    if request.path == [] and request.kind != "package":
+        raise EPUBError("INVALID_QUERY", "Empty path selects the package root only")
     if request.kind != "bytes" and (
         request.byte_offset != 0 or request.byte_limit != 65536
     ):

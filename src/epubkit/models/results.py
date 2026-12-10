@@ -5,6 +5,7 @@ from pydantic import Field
 from epubkit.models.base import SHA256, Contract
 from epubkit.models.edit import EditRequest, TextLocation
 from epubkit.models.publication import CreateRequest
+from epubkit.models.query import QueryOptions, QueryResult
 
 
 class Change(Contract):
@@ -61,11 +62,15 @@ class EditResult(Contract):
     cleanup_issue: str | None = None
     published: bool = False
     output_sha256: SHA256 | None = None
+    staged_results: list[QueryResult] | None = None
 
 
 class PreviewPrepare(Contract):
     operation: Literal["transaction.prepare"]
     plan: EditRequest | CreateRequest
+    staged_queries: Annotated[list[QueryOptions], Field(max_length=20)] = Field(
+        default_factory=list
+    )
 
 
 class PreviewAction(Contract):

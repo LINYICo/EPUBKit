@@ -26,7 +26,7 @@ from epubkit.models import (
     QueryResult,
 )
 from epubkit.models.base import operation_tags
-from epubkit.models.query import BatchQuery, validate_query
+from epubkit.models.query import BatchQuery, QueryOptions, validate_query
 
 if TYPE_CHECKING:
     from epubkit.book.package import Package
@@ -187,27 +187,46 @@ def query_book(request: QueryRequest) -> QueryResult:
     return result
 
 
-def query_batch(request: BatchQuery) -> dict[str, object]:
-    from epubkit.book.package import Package
+def query_many(
+    package: Package,
+    queries: list[QueryOptions],
+    *,
+    source: str,
+    repairable: bool = False,
+    sha256: str | None = None,
+) -> list[QueryResult]:
     from epubkit.tools.content.document import read_document
 
-    queries = [
-        QueryRequest(
-            source=request.source,
-            repairable=request.repairable,
-            **options.model_dump(),
-        )
-        for options in request.queries
-    ]
-    for index, query in enumerate(queries):
+    @lru_cache(maxsize=1)
+    def reader(resource: str) -> Any:
+        return read_document(package, resource)
+
+    results = []
+    size = 0
+    for index, options in enumerate(queries):
         try:
+            query = QueryRequest(
+                source=source, repairable=repairable, **options.model_dump()
+            )
             validate_query(query)
+            result = query_package(package, query, reader)
+            if query.include_digest:
+                result.source_sha256 = sha256
+            size += len(result.model_dump_json().encode("utf-8"))
+            if size > MAX_XML_BYTES:
+                raise EPUBError("RESOURCE_LIMIT", "Batch result exceeds limit")
+            results.append(result)
         except EPUBError as exc:
             exc.details = {**(exc.details or {}), "query_index": index}
             raise
+    reader.cache_clear()
+    return results
+
+
+def query_batch(request: BatchQuery) -> dict[str, object]:
+    from epubkit.book.package import Package
+
     source = Path(request.source)
-    results = []
-    size = 0
     with open_regular(source) as stream:
         sha256 = digest(stream)
         if request.source_sha256 is not None and sha256 != request.source_sha256:
@@ -219,27 +238,19 @@ def query_batch(request: BatchQuery) -> dict[str, object]:
         with ZipFile(stream) as archive:
             check_archive(archive, repairable=request.repairable)
             package = Package(archive)
-
-            @lru_cache(maxsize=1)
-            def reader(resource: str) -> Any:
-                return read_document(package, resource)
-
-            for index, query in enumerate(queries):
-                try:
-                    result = query_package(package, query, reader)
-                    if query.include_digest:
-                        result.source_sha256 = sha256
-                    size += len(result.model_dump_json().encode("utf-8"))
-                    if size > MAX_XML_BYTES:
-                        raise EPUBError("RESOURCE_LIMIT", "Batch result exceeds limit")
-                    results.append(result.model_dump())
-                except EPUBError as exc:
-                    exc.details = {**(exc.details or {}), "query_index": index}
-                    raise
-            reader.cache_clear()
+            results = query_many(
+                package,
+                request.queries,
+                source=request.source,
+                repairable=request.repairable,
+                sha256=sha256,
+            )
         if path_digest(source) != sha256:
             raise EPUBError("STALE_SOURCE", "Source changed during batch query")
-    return {"source_sha256": sha256, "results": results}
+    return {
+        "source_sha256": sha256,
+        "results": [result.model_dump() for result in results],
+    }
 
 
 def tool_specs(schema: bool, category: str | None = None) -> dict[str, object]:

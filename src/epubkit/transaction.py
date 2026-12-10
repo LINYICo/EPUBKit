@@ -54,6 +54,7 @@ from epubkit.models import (
     TextReplace,
 )
 from epubkit.models.base import operation_error
+from epubkit.models.query import QueryOptions
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import ContentEdits
 
@@ -61,7 +62,14 @@ if TYPE_CHECKING:
     from epubkit.tools.css.styles import StyleEdits
 
 
-def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
+def execute(
+    request: EditRequest,
+    *,
+    prepare: bool = False,
+    staged_queries: list[QueryOptions] | None = None,
+) -> EditResult:
+    if staged_queries and (not prepare or len(staged_queries) > 20):
+        raise EPUBError("INVALID_QUERY", "Staged queries require an edit preview")
     source = Path(request.source).absolute()
     overwrite_sha256 = request.source_sha256 if request.overwrite_source else None
     if request.overwrite_source and (
@@ -96,6 +104,8 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     "PROTECTED_BOOK", "Signed or encrypted book is not editable yet"
                 )
             upgrading = package.version == "2.0"
+            if upgrading and staged_queries:
+                raise EPUBError("INVALID_QUERY", "Migrate before staged queries")
             if (
                 upgrading or container_issue is not None
             ) and request.allow_existing_errors:
@@ -385,6 +395,14 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 flush()
                 changes.extend(upgrade(package, additions, overlay))
                 flush()
+            staged_results = None
+            if staged_queries:
+                from epubkit.engine import query_many
+
+                flush()
+                staged_results = query_many(
+                    package, staged_queries, source=request.source
+                )
             if not changes:
                 verify_source()
                 return EditResult(
@@ -393,6 +411,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     changed=False,
                     changes=[],
                     validated=False,
+                    staged_results=staged_results,
                 )
 
             flush()
@@ -417,6 +436,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                     changed=True,
                     changes=changes,
                     validated=False,
+                    staged_results=staged_results,
                 )
                 if prepare:
                     from epubkit.preview import store_preview

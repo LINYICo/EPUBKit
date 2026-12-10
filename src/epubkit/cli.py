@@ -190,12 +190,17 @@ def execute(request: Path) -> None:
             return action(submitted)
         prepare = isinstance(submitted, PreviewPrepare)
         plan = submitted.plan if isinstance(submitted, PreviewPrepare) else submitted
+        staged_queries = (
+            submitted.staged_queries if isinstance(submitted, PreviewPrepare) else None
+        )
         if isinstance(plan, CreateRequest):
+            if staged_queries:
+                raise EPUBError("INVALID_QUERY", "Staged queries require an edit plan")
             from epubkit.publication.build import create
 
             return create(plan, prepare=prepare)
         if isinstance(plan, EditRequest):
-            return apply(plan, prepare=prepare)
+            return apply(plan, prepare=prepare, staged_queries=staged_queries)
         raise ValueError("Unknown publication plan")
 
     run(dispatch)

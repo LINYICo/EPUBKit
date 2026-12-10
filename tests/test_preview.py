@@ -18,11 +18,13 @@ from epubkit.models import (
     EditResult,
     EPUBError,
     MetadataReplace,
+    PackageAttribute,
     PreviewAction,
     PreviewInfo,
     PreviewPrepare,
     PreviewRecover,
 )
+from epubkit.models.query import QueryOptions
 from epubkit.preview import action, recover
 from epubkit.publication.build import create
 from epubkit.transaction import execute
@@ -454,4 +456,49 @@ def test_overwrite_locked_source(
         flock(stream.fileno(), LOCK_EX | LOCK_NB)
         with pytest.raises(EPUBError, match="locked"):
             execute(plan)
+    assert path_digest(Path(plan.source)) == plan.source_sha256
+
+
+def test_staged_query_binds_dependent_package_edit(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    result = execute(
+        plan,
+        prepare=True,
+        staged_queries=[QueryOptions(kind="package", path=[])],
+    )
+    assert result.preview is not None and result.staged_results is not None
+    root = result.staged_results[0].nodes[0]
+    assert root.path == [] and root.markup is not None
+    assert "New" in root.markup
+    assert "2026-01-01T00:00:00Z" in root.markup
+    action(approval(plan.output, result.preview, abort=True))
+    plan.operations.append(
+        PackageAttribute(
+            operation="package.attribute",
+            path=root.path,
+            expected_sha256=root.sha256,
+            name="dir",
+            expected=None,
+            value="ltr",
+        )
+    )
+    revised = execute(plan, prepare=True)
+    assert revised.preview is not None
+    assert len(revised.changes) >= 2
+    action(approval(plan.output, revised.preview, abort=True))
+    assert path_digest(Path(plan.source)) == plan.source_sha256
+    assert not Path(plan.output).exists()
+
+
+def test_invalid_staged_query_leaves_no_preview(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    with pytest.raises(EPUBError) as failure:
+        execute(
+            plan,
+            prepare=True,
+            staged_queries=[QueryOptions(kind="nodes")],
+        )
+    assert failure.value.details == {"query_index": 0}
+    assert not list(tmp_path.glob(".epubkit-preview-*"))
+    assert not Path(plan.output).exists()
     assert path_digest(Path(plan.source)) == plan.source_sha256

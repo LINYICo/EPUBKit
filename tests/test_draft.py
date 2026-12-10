@@ -728,7 +728,8 @@ def test_draft_move_between_chapters(
     assert len(nodes(second_resource, "//h:p").nodes) == 2
 
 
-def test_interrupted_draft_recovery(tmp_path: Path) -> None:
+@pytest.mark.parametrize("size", [5_000_000, 10_000_000, 20_000_000])
+def test_interrupted_draft_recovery(tmp_path: Path, size: int) -> None:
     source = new_draft(tmp_path)
     edit_draft(
         DraftEdit(
@@ -747,12 +748,14 @@ import sys
 connection = sqlite3.connect(sys.argv[1], autocommit=True)
 connection.execute("PRAGMA cache_size=8")
 connection.execute("BEGIN IMMEDIATE")
-connection.execute("UPDATE resources SET data=zeroblob(5000000)")
+connection.execute("UPDATE resources SET data=zeroblob(?)", (int(sys.argv[2]),))
 connection.execute("UPDATE book SET revision=99")
 os._exit(17)
 """
     result = subprocess.run(
-        [sys.executable, "-c", code, str(source)], check=False, timeout=30
+        [sys.executable, "-c", code, str(source), str(size)],
+        check=False,
+        timeout=30,
     )
     assert result.returncode == 17
     journal = source.with_name(source.name + "-journal")
