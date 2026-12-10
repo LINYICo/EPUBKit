@@ -283,3 +283,51 @@ def test_draft_discovery_lists_nested_operations() -> None:
         for model in get_args(get_args(contracts.DraftOperation)[0])
         for tag in base.operation_tags(model)
     ]
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        edit.MetadataNodeEdit,
+        edit.NodeEdit,
+        edit.RuleEdit,
+        edit.DeclarationEdit,
+        edit.InlineDeclarationEdit,
+        edit.AssetEdit,
+        edit.SpineItemEdit,
+        edit.NavigationTreeEdit,
+    ],
+)
+def test_conditional_operation_contracts(
+    model: type[base.ConditionalOperation],
+) -> None:
+    assert set(model.field_policies) == set(base.operation_tags(model))
+    family = model.model_json_schema()
+    assert len(family["allOf"]) == len(model.field_policies)
+    for tag, (required, null_only) in model.field_policies.items():
+        schema = base.operation_schema(model, tag)
+        assert set(required) <= set(schema["required"])
+        properties = schema["properties"]
+        for name in required:
+            assert "anyOf" not in properties[name]
+            assert properties[name].get("type") != "null"
+            assert "default" not in properties[name]
+            instance = model.model_construct(
+                operation=tag, **dict.fromkeys(required, "provided")
+            )
+            setattr(instance, name, None)
+            with pytest.raises(base.EPUBError) as failure:
+                instance.check_fields()
+            assert failure.value.details is not None
+            assert name in failure.value.details["missing_fields"]
+        for name in null_only:
+            assert properties[name]["type"] == "null"
+            instance = model.model_construct(
+                operation=tag, **dict.fromkeys(required, "provided")
+            )
+            instance.check_fields()
+            setattr(instance, name, "forbidden")
+            with pytest.raises(base.EPUBError) as failure:
+                instance.check_fields()
+            assert failure.value.details is not None
+            assert name in failure.value.details["forbidden_fields"]

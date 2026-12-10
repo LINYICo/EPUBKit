@@ -54,7 +54,7 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
-from epubkit.models.base import operation_error
+from epubkit.models.base import ConditionalOperation, operation_error
 from epubkit.models.query import QueryOptions
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import ContentEdits
@@ -162,6 +162,8 @@ def execute(
             )
             for index, operation in enumerate(request.operations):
                 try:
+                    if isinstance(operation, ConditionalOperation):
+                        operation.check_fields()
                     if text_digests is not None and not isinstance(
                         operation, TextReplace
                     ):

@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from epubkit.models.base import SHA256, Contract, MetadataField
+from epubkit.models.base import SHA256, ConditionalOperation, Contract, MetadataField
 
 
 class MetadataReplace(Contract):
@@ -25,7 +25,13 @@ class MetadataRemove(Contract):
     expected: str
 
 
-class MetadataNodeEdit(Contract):
+class MetadataNodeEdit(ConditionalOperation):
+    field_error = "INVALID_METADATA"
+    field_policies = {
+        "metadata.node_add": (("markup", "position"), ()),
+        "metadata.node_replace": (("markup",), ("position",)),
+        "metadata.node_remove": ((), ("markup", "position")),
+    }
     operation: Literal[
         "metadata.node_add", "metadata.node_replace", "metadata.node_remove"
     ]
@@ -276,7 +282,13 @@ class ResourceRemove(Contract):
     expected_sha256: SHA256
 
 
-class NodeEdit(Contract):
+class NodeEdit(ConditionalOperation):
+    field_error = "INVALID_NODE"
+    field_policies = {
+        "content.node_add": (("markup", "position"), ()),
+        "content.node_replace": (("markup",), ("position",)),
+        "content.node_remove": ((), ("markup", "position")),
+    }
     scope: Literal["body", "head"] = "body"
     operation: Literal[
         "content.node_add", "content.node_replace", "content.node_remove"
@@ -335,7 +347,13 @@ class AttributeEdit(Contract):
 RulePath = Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=32)]
 
 
-class RuleEdit(Contract):
+class RuleEdit(ConditionalOperation):
+    field_error = "INVALID_CSS"
+    field_policies = {
+        "style.rule_add": (("css",), ()),
+        "style.rule_replace": (("css",), ()),
+        "style.rule_remove": ((), ("css",)),
+    }
     operation: Literal["style.rule_add", "style.rule_replace", "style.rule_remove"]
     parent_path: RulePath = Field(default_factory=list)
     resource: str
@@ -350,7 +368,13 @@ class RuleEdit(Contract):
     css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
 
 
-class DeclarationEdit(Contract):
+class DeclarationEdit(ConditionalOperation):
+    field_error = "INVALID_CSS"
+    field_policies = {
+        "style.declaration_add": (("css",), ()),
+        "style.declaration_replace": (("css",), ()),
+        "style.declaration_remove": ((), ("css",)),
+    }
     operation: Literal[
         "style.declaration_add", "style.declaration_remove", "style.declaration_replace"
     ]
@@ -380,7 +404,13 @@ class StyleCopyBetween(Contract):
     position: Annotated[int, Field(ge=0)]
 
 
-class InlineDeclarationEdit(Contract):
+class InlineDeclarationEdit(ConditionalOperation):
+    field_error = "INVALID_CSS"
+    field_policies = {
+        "style.inline_add": (("css",), ()),
+        "style.inline_replace": (("css",), ()),
+        "style.inline_remove": ((), ("css",)),
+    }
     operation: Literal[
         "style.inline_add", "style.inline_replace", "style.inline_remove"
     ]
@@ -393,7 +423,12 @@ class InlineDeclarationEdit(Contract):
     css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
 
 
-class AssetEdit(Contract):
+class AssetEdit(ConditionalOperation):
+    field_policies = {
+        "resource.add": (("id", "media_type", "source", "sha256"), ("expected_sha256",)),
+        "resource.replace": (("expected_sha256", "source", "sha256"), ("id", "media_type")),
+        "resource.remove": (("expected_sha256",), ("id", "media_type", "source", "sha256")),
+    }
     operation: Literal["resource.add", "resource.replace", "resource.remove"]
     resource: str
     expected_sha256: SHA256 | None = None
@@ -434,7 +469,12 @@ class PackageAttribute(Contract):
     value: Annotated[str, Field(max_length=100_000)] | None
 
 
-class SpineItemEdit(Contract):
+class SpineItemEdit(ConditionalOperation):
+    field_error = "INVALID_SPINE"
+    field_policies = {
+        "spine.item_add": (("position",), ()),
+        "spine.item_remove": ((), ("position", "linear", "properties")),
+    }
     operation: Literal["spine.item_add", "spine.item_remove"]
     expected_sha256: SHA256
     idref: Annotated[str, Field(min_length=1, max_length=128)]
@@ -443,7 +483,13 @@ class SpineItemEdit(Contract):
     properties: Annotated[str, Field(max_length=1000)] | None = None
 
 
-class NavigationTreeEdit(Contract):
+class NavigationTreeEdit(ConditionalOperation):
+    field_policies = {
+        "navigation.node_add": (("label", "href", "position"), ("path",)),
+        "navigation.node_remove": (("path",), ("label", "href", "position", "parent_path")),
+        "navigation.node_move": (("path", "position"), ("label", "href")),
+        "navigation.target_replace": (("path", "href"), ("label", "position", "parent_path")),
+    }
     operation: Literal[
         "navigation.node_add",
         "navigation.node_remove",

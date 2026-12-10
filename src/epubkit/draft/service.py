@@ -47,7 +47,12 @@ from epubkit.models import (
     TextLocation,
     TextReplace,
 )
-from epubkit.models.base import operation_error, operation_schema, operation_tags
+from epubkit.models.base import (
+    ConditionalOperation,
+    operation_error,
+    operation_schema,
+    operation_tags,
+)
 
 
 def edit_draft(request: DraftEdit) -> dict[str, object]:
@@ -65,6 +70,8 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
         )
         for index, operation in enumerate(request.operations):
             try:
+                if isinstance(operation, ConditionalOperation):
+                    operation.check_fields()
                 if text_digests is not None and not isinstance(operation, TextReplace):
                     text_digests.clear()
                 if isinstance(operation, DraftChapterPut):

@@ -1,6 +1,8 @@
-from typing import Annotated, Literal, get_args
+from typing import Annotated, ClassVar, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
 
 class Contract(BaseModel):
@@ -35,6 +37,54 @@ class EPUBError(Exception):
         self.details = details
 
 
+FieldPolicy = tuple[tuple[str, ...], tuple[str, ...]]
+
+
+def field_constraints(policy: FieldPolicy) -> JsonSchemaValue:
+    required, null_only = policy
+    return {
+        "required": list(required),
+        "properties": {
+            **{name: {"not": {"type": "null"}} for name in required},
+            **{name: {"type": "null"} for name in null_only},
+        },
+    }
+
+
+class ConditionalOperation(Contract):
+    operation: str
+    field_policies: ClassVar[dict[str, FieldPolicy]] = {}
+    field_error: ClassVar[str] = "INVALID_TARGET"
+
+    def check_fields(self) -> None:
+        required, null_only = self.field_policies[self.operation]
+        missing = [name for name in required if getattr(self, name) is None]
+        forbidden = [name for name in null_only if getattr(self, name) is not None]
+        if missing or forbidden:
+            raise EPUBError(
+                self.field_error,
+                "Operation fields do not match the selected tag",
+                {"missing_fields": missing, "forbidden_fields": forbidden},
+            )
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        schema = handler.resolve_ref_schema(handler(core_schema))
+        schema["allOf"] = [
+            {
+                "if": {
+                    "properties": {"operation": {"const": tag}},
+                    "required": ["operation"],
+                },
+                "then": field_constraints(policy),
+            }
+            for tag, policy in cls.field_policies.items()
+        ]
+        return schema
+
+
 def operation_tags(model: type[Contract]) -> tuple[str, ...]:
     return get_args(model.model_fields["operation"].annotation)
 
@@ -47,6 +97,22 @@ def operation_schema(
         field = schema["properties"]["operation"]
         field.pop("enum", None)
         field["const"] = operation
+        if issubclass(model, ConditionalOperation):
+            required, null_only = model.field_policies[operation]
+            schema.pop("allOf", None)
+            schema["required"] = list(dict.fromkeys(schema["required"] + list(required)))
+            for name in required:
+                prop = schema["properties"][name]
+                variants = prop.pop("anyOf")
+                prop.pop("default", None)
+                prop.update(next(item for item in variants if item != {"type": "null"}))
+            for name in null_only:
+                prop = schema["properties"][name]
+                schema["properties"][name] = {
+                    "title": prop["title"],
+                    "type": "null",
+                    "default": None,
+                }
     return schema
 
 
