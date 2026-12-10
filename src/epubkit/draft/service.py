@@ -1,5 +1,4 @@
 import json
-
 from typing import get_args
 
 from pydantic import TypeAdapter

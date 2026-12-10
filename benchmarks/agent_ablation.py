@@ -10,10 +10,10 @@ from uuid import uuid4
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
 import tinycss2
-from lxml import etree
 from pydantic import Field
 
 from epubkit.book.archive import path_digest
+from epubkit.book.package import etree
 from epubkit.models import SHA256, Contract, EPUBError
 from epubkit.validation import validate
 
@@ -282,7 +282,7 @@ def validator_version(report: dict[str, object]) -> str:
     checker = details.get("checker") if isinstance(details, dict) else None
     version = checker.get("checkerVersion") if isinstance(checker, dict) else None
     if not isinstance(version, str):
-        raise ValueError("Missing validator version")
+        raise EPUBError("VALIDATOR_FAILED", "Missing validator version")
     return version
 
 
