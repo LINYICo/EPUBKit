@@ -975,7 +975,16 @@ def move_between(
         or node_sha256(node) != operation.expected_sha256
         or node_sha256(parent) != operation.parent_sha256
     ):
-        raise EPUBError("STALE_TARGET", "Node or destination digest differs")
+        raise EPUBError(
+            "STALE_TARGET",
+            "Node or destination digest differs",
+            {
+                "actual": {
+                    "expected_sha256": node_sha256(node),
+                    "parent_sha256": node_sha256(parent),
+                }
+            },
+        )
     if operation.position > len(parent):
         raise EPUBError("INVALID_NODE", "Invalid transfer position")
     moved_nodes = set(node.iter())

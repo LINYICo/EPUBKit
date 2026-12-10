@@ -56,7 +56,9 @@ def replace_cover(
     cover = package.cover()
     if cover is None or cover.resource != operation.resource:
         raise EPUBError(
-            "STALE_TARGET", "Declared cover differs from requested resource"
+            "STALE_TARGET",
+            "Declared cover differs from requested resource",
+            {"actual": {"resource": cover.resource if cover else None}},
         )
     if cover.resource == "mimetype" or cover.resource.startswith("META-INF/"):
         raise EPUBError("INVALID_COVER", "Reserved resource cannot be a cover")
@@ -67,7 +69,11 @@ def replace_cover(
         else member_digest(package.archive, cover.resource)
     )
     if before != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Cover digest differs from expectation")
+        raise EPUBError(
+            "STALE_TARGET",
+            "Cover digest differs from expectation",
+            {"actual": {"expected_sha256": before}},
+        )
     _, data = read_input(
         operation.image,
         operation.image_sha256,
@@ -161,7 +167,11 @@ def set_cover(package: Package, operation: CoverSet) -> Change | None:
     current = package.cover()
     before = current.resource if current is not None else None
     if before != operation.expected_resource:
-        raise EPUBError("STALE_TARGET", "Cover declaration differs")
+        raise EPUBError(
+            "STALE_TARGET",
+            "Cover declaration differs",
+            {"actual": {"expected_resource": before}},
+        )
     item = None
     if operation.resource is not None:
         matches = [

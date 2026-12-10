@@ -13,7 +13,7 @@ The CLI uses strict Pydantic JSON contracts. Discover the current schema with `e
 | `execute REQUEST.json` | Ordered edits, creation, export, preview actions or draft operations |
 | `validate BOOK` | Official EPUBCheck report |
 
-EPUB queries and edit requests omit a top-level operation tag. Draft queries require `operation: "draft.query"`; other execute request families use their explicit operation tag. Errors return JSON with `error.code`, `error.message` and optional details/notes; failed commands exit nonzero.
+EPUB queries and edit requests omit a top-level operation tag. Draft queries require `operation: "draft.query"`; other execute request families use their explicit operation tag. Errors return JSON with `error.code`, `error.message` and optional details/notes; failed commands exit nonzero. Schema errors return up to 20 field-level issues and their total count, with the operation or query index when unique, without echoing invalid input.
 
 | Schema | Request |
 | --- | --- |

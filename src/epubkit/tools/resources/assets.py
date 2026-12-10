@@ -124,7 +124,11 @@ def edit_asset(
             )
         before = member_digest(package.archive, resource)
         if before != operation.expected_sha256:
-            raise EPUBError("STALE_TARGET", "Asset digest differs from expectation")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Asset digest differs from expectation",
+                {"actual": {"expected_sha256": before}},
+            )
         if operation.operation == "resource.remove":
             if operation.source is not None or operation.sha256 is not None:
                 raise EPUBError("INVALID_TARGET", "Removal cannot supply source bytes")

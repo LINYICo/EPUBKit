@@ -415,14 +415,22 @@ class Package:
         )
 
     def metadata_target(self, field: str, expected: str) -> Any:
+        candidates = self.metadata.findall(DC + field)
         nodes = [
-            node
-            for node in self.metadata.findall(DC + field)
-            if "".join(node.itertext()) == expected
+            node for node in candidates if "".join(node.itertext()) == expected
         ]
         if len(nodes) != 1 or len(nodes[0]):
             raise EPUBError(
-                "AMBIGUOUS_TARGET", "Expected exactly one plain-text metadata match"
+                "AMBIGUOUS_TARGET",
+                "Expected exactly one plain-text metadata match",
+                {
+                    "actual": {
+                        "candidate_values": [
+                            "".join(node.itertext())[:1000] for node in candidates[:20]
+                        ],
+                        "candidate_count": len(candidates),
+                    }
+                },
             )
         return nodes[0]
 

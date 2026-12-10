@@ -2,10 +2,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from subprocess import CompletedProcess
+from subprocess import CompletedProcess, TimeoutExpired
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 import pytest
+from typer.testing import CliRunner
 
 from epubkit.book.archive import (
     check_archive,
@@ -14,7 +15,7 @@ from epubkit.book.archive import (
     read_bounded,
     read_input,
 )
-from epubkit.cli import read_request
+from epubkit.cli import app, read_request
 from epubkit.models import EPUBError
 from epubkit.validation import supported_epubcheck, validate
 
@@ -161,3 +162,62 @@ def test_validator_version_policy(
         assert error.value.code == "VALIDATOR_VERSION"
     if version is not None:
         assert supported_epubcheck(f"EPUBCheck v{version}") is supported
+
+
+def test_schema_failure_reports_index_without_echoing_payload(tmp_path: Path) -> None:
+    request = tmp_path / "request.json"
+    request.write_text(
+        json.dumps(
+            {
+                "source": "book.epub",
+                "output": "out.epub",
+                "source_sha256": "0" * 64,
+                "operations": [
+                    {
+                        "operation": "metadata.replace",
+                        "field": "title",
+                        "expected": "Old",
+                        "value": "New",
+                    },
+                    {
+                        "operation": "metadata.replace",
+                        "field": "title",
+                        "expected": "Old",
+                        "value": {"private": "SENSITIVE_INPUT"},
+                    },
+                ],
+            }
+        )
+    )
+    result = CliRunner().invoke(app, ["execute", str(request)])
+    assert result.exit_code == 1
+    assert "SENSITIVE_INPUT" not in result.output
+    payload = json.loads(result.output)
+    assert payload["error"]["code"] == "INVALID_INPUT"
+    assert payload["details"]["operation_index"] == 1
+    assert payload["details"]["issues"][0]["loc"][-1] == "value"
+
+
+@pytest.mark.parametrize("failure", ["timeout", "missing", "malformed"])
+def test_validator_failure_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    candidate = tmp_path / "candidate.epub"
+    candidate.write_bytes(b"candidate")
+    before = path_digest(candidate)
+    monkeypatch.setattr(
+        "epubkit.validation.shutil.which", lambda name: "/test/epubcheck"
+    )
+
+    def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
+        if failure == "timeout":
+            raise TimeoutExpired(args, 180)
+        if failure == "malformed":
+            Path(args[2]).write_text("{")
+        return CompletedProcess(args, -9)
+
+    monkeypatch.setattr("epubkit.validation.subprocess.run", run)
+    with pytest.raises(EPUBError) as error:
+        validate(candidate)
+    assert error.value.code == "VALIDATOR_FAILED"
+    assert path_digest(candidate) == before

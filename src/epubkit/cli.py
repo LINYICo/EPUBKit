@@ -29,10 +29,37 @@ def run(operation: Callable[[], object]) -> None:
         ValidationError,
     ) as exc:
         code = exc.code if isinstance(exc, EPUBError) else "INVALID_INPUT"
-        error = {"code": code, "message": str(exc)}
+        error = {
+            "code": code,
+            "message": "Request does not match schema"
+            if isinstance(exc, ValidationError)
+            else str(exc),
+        }
         payload: dict[str, object] = {"error": error}
         if isinstance(exc, EPUBError) and exc.details is not None:
             payload["details"] = exc.details
+        if isinstance(exc, ValidationError):
+            issues = exc.errors(
+                include_url=False, include_context=False, include_input=False
+            )
+            details: dict[str, object] = {
+                "issues": issues[:20],
+                "issue_count": exc.error_count(),
+            }
+            for field, key in (
+                ("operations", "operation_index"),
+                ("queries", "query_index"),
+                ("staged_queries", "query_index"),
+            ):
+                indices = {
+                    following
+                    for issue in issues
+                    for name, following in zip(issue["loc"], issue["loc"][1:])
+                    if name == field and isinstance(following, int)
+                }
+                if len(indices) == 1:
+                    details[key] = next(iter(indices))
+            payload["details"] = details
         if notes := getattr(exc, "__notes__", None):
             payload["notes"] = notes
         typer.echo(json.dumps(payload, ensure_ascii=False))

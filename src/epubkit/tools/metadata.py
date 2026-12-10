@@ -111,7 +111,11 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
     node = locate_element(package.tree, operation.path)
     before = node_markup(node)
     if slot_digest(before) != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Metadata node digest differs")
+        raise EPUBError(
+            "STALE_TARGET",
+            "Metadata node digest differs",
+            {"actual": {"expected_sha256": slot_digest(before)}},
+        )
     if operation.operation == "metadata.node_add":
         if (
             node is not package.metadata
