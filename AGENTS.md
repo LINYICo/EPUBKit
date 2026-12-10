@@ -1,15 +1,23 @@
 # Development rules
 
-- Do not write comments in any of the project's code.
-- Explicit user instructions take precedence over skill guidelines, subject to safety and tool invariants.
-- Keep one implementation per responsibility. Prefer standard-library APIs and existing libraries.
-- Keep scope proportional to concrete EPUB editing tasks. Prefer inspectable facts and composable explicit edits over bespoke prediction engines, specialized asset production or speculative format support. Do not expand font engineering, CSS computed styling or reading-system simulation; add support only for demonstrated book-editing needs and verified compatibility. Preserve unsupported legal resources unchanged and report limits. Reassess scope before adding modules, operations or dependencies.
-- Use Pydantic for business contracts and native resource objects as the sole mutable content source.
-- Preserve the source; target EPUB 3.3 for every publication; validate every modified candidate before atomic publication using official EPUBCheck 5.3.0. Do not adopt draft specification rules or upgrade the validator until the target standard is explicitly revised.
-- Do not add dependencies, default typography, persistent indexes, or concurrency frameworks without a demonstrated need.
-- Use project-local uv environments and latest stable compatible releases. Run Ruff, ty, pytest and Hypothesis; use Memray when profiling.
-- Before implementing a new capability or changing a technology/API, verify current official standards, stable releases and upstream API documentation. Prefer maintained public APIs; do not introduce deprecated APIs or obsolete technologies. Record relevant authoritative links and verification date in the tool documentation. Use drafts only where explicitly identified and compatible with the EPUB 3.3 target.
-- The Agent maintains documentation in the local repository and on GitHub, including docs/ROADMAP.md and docs/SQLite.md. Craft documentation is maintained by the developer. Do not proactively synchronize or edit Craft; only do so on explicit request. Preserve any separate developer-managed planning document.
-- Maintain SQLite-backed new-book creation, editing and persistence in docs/SQLite.md. The new-book draft phase is authorized. Do not introduce a database for existing EPUB editing.
+## Scope
 
-- Agent owns semantic analysis, cleanup selection, editorial changes and optimization decisions within the user's authorization. Python provides observable facts, explicit atomic operations, precondition checks and validation; it does not choose content or automatically delete resources. Use preview for high-risk changes or when review is requested.
+- Follow explicit user instructions, subject to safety and tool invariants.
+- Keep one implementation per responsibility. Prefer the standard library and existing dependencies; do not write comments in project code.
+- Use Pydantic contracts and native resource objects as the sole mutable content representation.
+- Agent owns editorial judgment, semantic analysis, optimization and cleanup selection. Python provides facts, explicit operations, guards and validation.
+- Extend capabilities only for demonstrated EPUB editing needs. Preserve unsupported legal resources and report limitations. Avoid speculative format support, font engineering, computed CSS, reading-system simulation, default typography, persistent indexes and concurrency frameworks.
+- SQLite is authorized for new-book drafts only; existing EPUB editing stays native.
+
+## Safety
+
+- Preserve sources by default; use preview for high-risk edits or requested review.
+- Target EPUB 3.3 exclusively. Validate modified candidates using official EPUBCheck 5.3.0 before atomic publication, subject only to the explicit existing-error exception in the tool contract.
+- Do not adopt draft specification rules or upgrade the validator without explicit revision of the target standard.
+
+## Engineering
+
+- Use project-local uv and latest stable compatible dependencies. Do not install, upgrade or add dependencies without authorization or demonstrated need.
+- Verify official standards, stable versions and maintained upstream APIs before introducing capabilities or changing technology; record authoritative links and verification dates in [tool reference](references/tools.md).
+- Verify Ruff lint/format, ty, pytest and Hypothesis; use Memray for profiling. Follow the developer's current instruction to use GitHub CI rather than local development tests. Keep automated real EPUB benchmarks.
+- Keep [roadmap](docs/ROADMAP.md), [SQLite design](docs/SQLite.md), repository documentation and GitHub in sync. Craft is developer-managed; edit it only on explicit request. Preserve separate developer-managed planning documents.

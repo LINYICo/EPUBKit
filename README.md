@@ -1,54 +1,61 @@
 # EPUBKit
 
-An agent-first EPUB processing toolkit for macOS. The Agent decides what to change; the Python engine provides precise queries, explicit atomic operations, precondition checks and EPUBCheck validation.
+Agent-first EPUB editing and creation for macOS. EPUBKit provides deterministic native operations, strict JSON contracts, and validated publication. The agent makes editorial decisions.
 
-## Capabilities
+[![Checks](https://github.com/LINYICo/EPUBKit/actions/workflows/check.yml/badge.svg)](https://github.com/LINYICo/EPUBKit/actions/workflows/check.yml) [![Cloud verification](https://github.com/LINYICo/EPUBKit/actions/workflows/cloud-verification.yml/badge.svg)](https://github.com/LINYICo/EPUBKit/actions/workflows/cloud-verification.yml) [![Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/workflows/real-books.yml/badge.svg)](https://github.com/LINYICo/EPUBKit/actions/workflows/real-books.yml)
 
-| Area | Supported scope |
+## Features
+
+| Area | Capabilities |
 | --- | --- |
-| Inspection | EPUB 3.3 single-rootfile packages; EPUB 2 input inspection and migration, metadata, cover, manifest, Spine, NAV/NCX, static references |
-| Metadata and cover | Dublin Core fields, guarded metadata node CRUD and refinements, identifier replacement; existing declared raster cover replacement |
-| Content | Literal XHTML text search/replacement, XPath node selection, editable body/head node operations, static attribute editing and guarded anchor rename including statically resolved shared/imported CSS |
-| Structure | Spine permutation, NAV TOC, landmarks and page-list label edits and legacy NCX migration; flat EPUB 3 chapter add/remove; opt-in linked split/merge, nested NAV and supported NCX synchronization |
-| CSS | Static selector and dependency queries, external/embedded/inline declaration editing, supported nested rules, bounded authored style candidates with raw shorthand declarations, conditions, layer labels and variable dependencies |
-| Fonts | Single-font metadata/licensing/character coverage, explicit embedding/replacement/removal, guarded IDPF obfuscation handling, supported wrapper conversion and conservative subset with reference/range synchronization |
-| Resources | Bounded byte reads, image/CSS asset CRUD, guarded declared resource relocation and unused raster candidates |
-| Creation | Reflowable or explicit fixed-layout EPUB 3.3 from TXT, text-block JSON, static HTML/XHTML; explicit images, CSS, cover and NAV depth |
-| Transactions | Ordered staged edits across structural/resource operations, prepare/commit/abort |
+| Inspect | Metadata, cover, reading order, navigation, resources, static references |
+| Edit | Guarded XHTML text and node edits, metadata, cover, chapters and navigation |
+| Style | External, embedded and inline CSS edits; static selector and authored style diagnostics |
+| Optimize | Licensed font inspection, subset, conversion and embedding; explicit asset conversion and removal |
+| Create | Reflowable or fixed-layout EPUB from TXT, JSON, HTML and XHTML |
+| Draft | Revision-bound SQLite workspaces, native editing, backup, recovery and publication |
+| Export | TXT, JSON, HTML and XHTML with explicit loss reporting |
+| Publish | Ordered transactions, previews, digest checks, EPUBCheck and atomic output |
 
-## Install
+EPUB 3.3 is the only write target (OPF version 3.0). EPUB 2 is supported as migration input.
 
-Read [environment setup](references/environment.md). Use project-local uv, the latest stable compatible Python and dependencies, and Homebrew-managed uv and Java, and the pinned official EPUBCheck 5.3.0 distribution. Do not change the environment without authorization.
+## Getting started
 
-## Use
+Follow the [environment guide](references/environment.md) to configure project-local uv, Python and the pinned EPUBCheck 5.3.0 validator.
 
-Read [SKILL.md](SKILL.md) and [the tool reference](references/tools.md). Discover the current schemas instead of guessing parameters.
+```sh
+.venv/bin/epubkit doctor --smoke
+.venv/bin/epubkit tools --schema
+.venv/bin/epubkit inspect book.epub --digest
+.venv/bin/epubkit query request.json
+.venv/bin/epubkit execute plan.json
+.venv/bin/epubkit validate output.epub
+```
 
-    .venv/bin/epubkit doctor --smoke
-    .venv/bin/epubkit tools --schema
-    .venv/bin/epubkit inspect book.epub --digest
-    .venv/bin/epubkit query request.json
-    .venv/bin/epubkit execute plan.json
-    .venv/bin/epubkit validate book.epub
+Use the current JSON schemas to construct requests. See the [agent workflow](SKILL.md) and [tool reference](references/tools.md) for query parameters, operation preconditions and supported subsets.
 
-The engine preserves original inputs by default, checks the requested preconditions, and validates modified candidates before publishing to a distinct new path. Editing the original path requires explicit `overwrite_source` authorization and its matching SHA-256. Prepare returns an unpublished, unvalidated candidate for review. Commit validates the approved bytes before publication. No default typography, automatic editorial cleanup or arbitrary content selection is imposed.
+Existing books use native ZIP/XML/CSS transactions. New books can use a persistent `.epubkit` draft; see the [workspace guide](docs/SQLite.md).
 
-Content export supports TXT, JSON and single-document HTML/XHTML with explicit loss reports.
+## Safety and limits
 
-## Limits
+Original files are preserved by default. Overwriting the source requires explicit authorization and its current SHA-256. Prepared candidates remain unpublished and unvalidated until approved. Modified publications must pass the pinned validator, except for explicitly authorized, narrowly matched existing errors in eligible EPUB 3 inputs.
 
-General navigation surgery, unrestricted anchor migration, computed styles, arbitrary resource types, advanced mixed fixed-layout creation, signed/encrypted book editing, and specialist font engineering (including font instancing, reader fallback/selection simulation and rendering) are outside the supported scope. Static reference checks can refuse otherwise valid complex books. EPUBCheck does not guarantee reader rendering. See the [tool reference](references/tools.md) for precise restrictions.
+Static analysis does not establish computed styles, font shaping, reader appearance or complete dynamic references. Unsupported structures, uncertain reference coverage, DRM and signatures can block edits. No automatic typography or content cleanup is applied.
 
-## Development and validation
+## Documentation
 
-Keep development centered on concrete book-editing tasks. See the scope and deferred items in the ROADMAP before expanding a capability. See [architecture](docs/ARCHITECTURE.md) for the refactoring plan. The Agent maintains local repository and GitHub documentation; the developer maintains Craft documentation. See [ROADMAP](docs/ROADMAP.md), [SQLite](docs/SQLite.md), [AGENTS.md](AGENTS.md), [CHANGELOG.md](CHANGELOG.md), [environment setup](references/environment.md) and [benchmark notes](benchmarks/README.md). Run Ruff, ty and pytest in the verified environment; use the existing Hypothesis and Memray development tools as needed. CI runs on macOS and includes actual EPUBCheck integration tests. Benchmark results are measurements, not universal performance guarantees.
+| Document | Purpose |
+| --- | --- |
+| [SKILL.md](SKILL.md) | Agent workflow |
+| [Tool reference](references/tools.md) | Commands, contracts and safety boundaries |
+| [Environment](references/environment.md) | Setup and verification |
+| [Architecture](docs/ARCHITECTURE.md) | Code structure and data flow |
+| [SQLite workspace](docs/SQLite.md) | Draft persistence and recovery |
+| [Roadmap](docs/ROADMAP.md) | Remaining work and acceptance criteria |
+| [Benchmarks](benchmarks/README.md) | Measurements and evidence |
+| [AGENTS.md](AGENTS.md) | Development rules |
+| [Changelog](CHANGELOG.md) | Development history |
 
 ## License
 
-MIT. Third-party dependencies and test publications retain their own licenses.
-
-EPUB 3.3 is the sole write target (OPF `version="3.0"`). Legacy EPUB 2 input is inspected and upgraded before final publication; an empty edit list requests migration alone. Existing source-located edits are applied before migration so that original digests and NCX paths remain meaningful. The initial migration supports local NCX TOC, page lists, mapped guide landmarks, cover and selected metadata refinements; unsupported legacy constructs or strict validation failures stop without publishing. For EPUB 3-only operations, migrate first and re-query the output. Read-only inspection does not mutate books. An authorized existing-error exception applies only to EPUB 3 inputs and does not imply full conformance.
-
-The normal write path repairs a misplaced/compressed mimetype only when its original bytes and ZIP headers can be safely verified; use inspect --repairable and query repairable=true to inspect that limited input class. Incorrect or missing mimetype bytes, unsafe paths and protected input still fail. Set repair_mimetype=false to require canonical input packaging.
-
-Explicit asset operations include raster conversion/resize and embedded font container conversion into new resources, retaining originals until explicitly edited or removed.
+[MIT](LICENSE). Dependencies and sample publications retain their own licenses.
