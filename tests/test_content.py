@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
@@ -8,7 +9,7 @@ from typer.testing import CliRunner
 from epubkit.book.archive import path_digest
 from epubkit.book.package import etree
 from epubkit.cli import app
-from epubkit.engine import query_book
+from epubkit.engine import query_batch, query_book
 from epubkit.models import (
     EditRequest,
     EPUBError,
@@ -19,6 +20,7 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
+from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.tools.content.document import (
     element_path,
     eligible,
@@ -435,3 +437,77 @@ def test_search_wide_document_and_large_slot() -> None:
     assert [match.offset for match in result.matches] == [9996, 9998]
     assert all(match.target.path == [1, 3001] for match in result.matches)
     assert result.next_offset is None
+
+def test_batch_query_matches_single_queries_and_reuses_document(
+    publication: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from epubkit.tools.content import document
+
+    calls: list[str] = []
+    original = document.read_document
+
+    def read(package: Any, resource: str, parser: Any = None) -> Any:
+        calls.append(resource)
+        return original(package, resource, parser)
+
+    monkeypatch.setattr(document, "read_document", read)
+    queries = [
+        QueryOptions(resource=RESOURCE, text="猫"),
+        QueryOptions(resource=RESOURCE, kind="nodes"),
+        QueryOptions(resource=RESOURCE, text="Other"),
+    ]
+    result = query_batch(
+        BatchQuery(operation="query.batch", source=str(publication), queries=queries)
+    )
+    assert calls == [RESOURCE]
+    assert result["source_sha256"] == path_digest(publication)
+    assert result["results"] == [
+        query_book(
+            QueryRequest(source=str(publication), **options.model_dump())
+        ).model_dump()
+        for options in queries
+    ]
+
+
+def test_batch_query_stale_digest_and_query_index(publication: Path) -> None:
+    queries = [QueryOptions(kind="spine"), QueryOptions(kind="nodes")]
+    request = BatchQuery(
+        operation="query.batch",
+        source=str(publication),
+        source_sha256="0" * 64,
+        queries=queries,
+    )
+    with pytest.raises(EPUBError) as stale:
+        query_batch(request)
+    assert stale.value.code == "STALE_SOURCE"
+    request.source_sha256 = path_digest(publication)
+    with pytest.raises(EPUBError) as invalid:
+        query_batch(request)
+    assert invalid.value.details == {"query_index": 1}
+
+
+def test_operation_failure_reports_staged_actual(
+    publication: Path, tmp_path: Path
+) -> None:
+    match = find(publication, resource=RESOURCE).matches[0]
+    output = tmp_path / "failed.epub"
+    source_digest = path_digest(publication)
+    with pytest.raises(EPUBError) as failure:
+        execute(
+            EditRequest(
+                source=str(publication),
+                output=str(output),
+                source_sha256=source_digest,
+                operations=[operation(match, "A"), operation(match, "B")],
+            )
+        )
+    details = failure.value.details
+    assert details is not None
+    assert details["operation_index"] == 1
+    assert details["operation"] == "content.replace_text"
+    expected, actual = details["expected"], details["actual"]
+    assert isinstance(expected, dict) and isinstance(actual, dict)
+    assert expected["expected"] == "猫"
+    assert actual["expected"] == "A"
+    assert not output.exists()
+    assert path_digest(publication) == source_digest

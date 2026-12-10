@@ -249,9 +249,19 @@ def node_sha256(node: Any) -> str:
     return slot_digest(node_markup(node))
 
 
-def query_nodes(package: Package, request: QueryRequest) -> QueryResult:
+def query_nodes(
+    package: Package,
+    request: QueryRequest,
+    reader: Callable[[str], Any] | None = None,
+) -> QueryResult:
     if request.resource is None:
         raise EPUBError("INVALID_QUERY", "Node query requires a resource")
+    if reader is not None:
+        if request.resource not in {doc.resource for doc in package.documents()}:
+            raise EPUBError(
+                "INVALID_TARGET", "Resource is not a declared XHTML document"
+            )
+        return query_document_nodes(reader(request.resource), request)
     return query_document_nodes(
         ContentEdits(package).document(request.resource), request
     )
@@ -380,7 +390,11 @@ def parse_fragment(markup: str) -> Any:
     return root
 
 
-def query_content(package: Package, request: QueryRequest) -> QueryResult:
+def query_content(
+    package: Package,
+    request: QueryRequest,
+    reader: Callable[[str], Any] | None = None,
+) -> QueryResult:
     documents = package.documents()
     if request.resource is not None:
         documents = [doc for doc in documents if doc.resource == request.resource]
@@ -397,7 +411,12 @@ def query_content(package: Package, request: QueryRequest) -> QueryResult:
     parser = xml_parser()
     return query_document_matches(
         (
-            (doc.resource, read_document(package, doc.resource, parser))
+            (
+                doc.resource,
+                reader(doc.resource)
+                if reader is not None
+                else read_document(package, doc.resource, parser),
+            )
             for doc in documents
         ),
         request,
@@ -479,7 +498,16 @@ class DocumentEdits:
             slot_digest(value) != operation.slot_sha256
             or value[operation.offset : end] != operation.expected
         ):
-            raise EPUBError("STALE_TARGET", "Text slot digest or expected text differs")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Text slot digest or expected text differs",
+                {
+                    "actual": {
+                        "slot_sha256": slot_digest(value),
+                        "expected": value[operation.offset : end],
+                    }
+                },
+            )
         if operation.value == operation.expected:
             return None
         setattr(
@@ -506,7 +534,11 @@ class DocumentEdits:
         if not eligible(container):
             raise EPUBError("INVALID_TARGET", "Expected an editable text container")
         if node_sha256(container) != operation.expected_sha256:
-            raise EPUBError("STALE_TARGET", "Text container digest differs")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Text container digest differs",
+                {"actual": {"expected_sha256": node_sha256(container)}},
+            )
         start = locate(tree, operation.start)
         end = locate(tree, operation.end)
         blocks = range_blocks(container, start, end, operation)
@@ -561,7 +593,11 @@ class DocumentEdits:
             fragments.append(value[begin:finish])
         actual = "".join(fragments)
         if actual != operation.expected:
-            raise EPUBError("STALE_TARGET", "Text range expected value differs")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Text range expected value differs",
+                {"actual": {"expected": actual}},
+            )
         if operation.value == actual:
             return None
         for index, (node, slot, value, _) in enumerate(selected):
@@ -606,7 +642,11 @@ class DocumentEdits:
                 "Attribute requires a specialized or explicit node operation",
             )
         if node.get(operation.name) != operation.expected:
-            raise EPUBError("STALE_TARGET", "Attribute differs from expectation")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Attribute differs from expectation",
+                {"actual": {"expected": node.get(operation.name)}},
+            )
         if operation.expected == operation.value:
             return None
         if operation.name == "style" and operation.value is not None:
@@ -684,7 +724,11 @@ class DocumentEdits:
         before = node_markup(node)
         before_digest = slot_digest(before)
         if before_digest != operation.expected_sha256:
-            raise EPUBError("STALE_TARGET", "Node digest differs")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Node digest differs",
+                {"actual": {"expected_sha256": before_digest}},
+            )
         parent = node.getparent()
         parse = head_fragment if operation.scope == "head" else parse_fragment
         if operation.operation == "content.node_add":

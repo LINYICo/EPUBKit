@@ -8,7 +8,7 @@ Agent-first EPUB editing and creation for macOS. EPUBKit provides deterministic 
 
 | Area | Capabilities |
 | --- | --- |
-| Inspect | Metadata, cover, reading order, navigation, resources, static references |
+| Inspect | Batch queries, metadata, cover, reading order, navigation, resources, static references |
 | Edit | Guarded XHTML text and node edits, metadata, cover, chapters and navigation |
 | Style | External, embedded and inline CSS edits; static selector and authored style diagnostics |
 | Optimize | Licensed font inspection, subset, conversion and embedding; explicit asset conversion and removal |
@@ -25,7 +25,8 @@ Follow the [environment guide](references/environment.md) to configure project-l
 
 ```sh
 .venv/bin/epubkit doctor --smoke
-.venv/bin/epubkit tools --schema
+.venv/bin/epubkit tools
+.venv/bin/epubkit tools --schema --category content
 .venv/bin/epubkit inspect book.epub --digest
 .venv/bin/epubkit query request.json
 .venv/bin/epubkit execute plan.json

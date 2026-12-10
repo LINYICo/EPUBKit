@@ -56,10 +56,10 @@ def doctor(smoke: bool = False) -> None:
 
 
 @app.command()
-def tools(schema: bool = False) -> None:
+def tools(schema: bool = False, category: str | None = None) -> None:
     from epubkit.engine import tool_specs
 
-    run(lambda: tool_specs(schema))
+    run(lambda: tool_specs(schema, category))
 
 
 @app.command()
@@ -99,6 +99,11 @@ def query(request: Path) -> None:
             from epubkit.models import QueryRequest
 
             return query_book(QueryRequest.model_validate(payload))
+        if payload["operation"] == "query.batch":
+            from epubkit.engine import query_batch
+            from epubkit.models.query import BatchQuery
+
+            return query_batch(BatchQuery.model_validate(payload))
         if payload["operation"] == "draft.query":
             from epubkit.draft import DraftQuery, query_draft
 

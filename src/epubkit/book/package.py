@@ -294,7 +294,11 @@ class Package:
     def reorder(self, operation: SpineReorder) -> Change | None:
         current = [entry.idref for entry in self.reading_order()]
         if current != operation.expected:
-            raise EPUBError("STALE_TARGET", "Spine order differs from expectation")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Spine order differs from expectation",
+                {"actual": {"expected": current}},
+            )
         if len(set(current)) != len(current):
             raise EPUBError("AMBIGUOUS_SPINE", "Repeated spine IDs cannot be reordered")
         if len(operation.order) != len(current) or set(operation.order) != set(current):
@@ -439,7 +443,11 @@ class Package:
             raise EPUBError("INVALID_METADATA", "Required metadata cannot be blank")
         nodes = self.metadata.findall(DC + operation.field)
         if len(nodes) != operation.expected_count:
-            raise EPUBError("STALE_TARGET", "Metadata count differs from expectation")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Metadata count differs from expectation",
+                {"actual": {"expected_count": len(nodes)}},
+            )
         if any("".join(node.itertext()) == operation.value for node in nodes):
             raise EPUBError("DUPLICATE_VALUE", "Metadata value already exists")
         dc_nodes = [

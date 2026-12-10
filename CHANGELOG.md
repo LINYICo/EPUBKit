@@ -6,6 +6,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Added
 
+- Focused operation-family schemas, bounded same-book batch queries, and indexed edit failure context for Agent workflows.
+
 - Six-command JSON CLI; native inspection, metadata, cover, text, node, navigation, chapter, CSS, font and resource operations.
 - EPUB 3 creation from TXT, JSON, HTML and XHTML with explicit assets, nested NAV and fixed-layout viewports; bounded document export.
 - Ordered transactions, digest-bound previews, explicit source overwrite and output recovery.

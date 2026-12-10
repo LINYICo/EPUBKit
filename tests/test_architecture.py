@@ -96,3 +96,15 @@ def test_operation_discovery_contracts() -> None:
         "draft.restore",
         "draft.recover",
     ]
+
+def test_scoped_tool_discovery() -> None:
+    specs = tool_specs(True, "font")
+    operations = specs["operations"]
+    assert isinstance(operations, list)
+    assert all(tag.startswith("font.") for tag in operations)
+    schemas = specs["operation_schemas"]
+    assert isinstance(schemas, dict)
+    assert "FontSubset" in schemas
+    assert "ChapterSplit" not in schemas
+    assert "request_schema" not in specs
+    assert "batch_query_schema" in tool_specs(True, "query")

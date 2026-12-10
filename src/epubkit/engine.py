@@ -1,8 +1,16 @@
+from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, get_args
+from typing import TYPE_CHECKING, Any, get_args
 from zipfile import ZipFile
 
-from epubkit.book.archive import check_archive, digest, open_regular, path_digest
+from epubkit.book.archive import (
+    MAX_XML_BYTES,
+    check_archive,
+    digest,
+    open_regular,
+    path_digest,
+)
 from epubkit.models import (
     CreateRequest,
     EditRequest,
@@ -18,7 +26,7 @@ from epubkit.models import (
     QueryResult,
 )
 from epubkit.models.base import operation_tags
-from epubkit.models.query import validate_query
+from epubkit.models.query import BatchQuery, validate_query
 
 if TYPE_CHECKING:
     from epubkit.book.package import Package
@@ -43,7 +51,11 @@ def inspect_book(
         return result
 
 
-def query_package(package: Package, request: QueryRequest) -> QueryResult:
+def query_package(
+    package: Package,
+    request: QueryRequest,
+    reader: Callable[[str], Any] | None = None,
+) -> QueryResult:
     if request.kind == "spine":
         values = package.reading_order()
         end = request.offset + request.limit
@@ -73,7 +85,7 @@ def query_package(package: Package, request: QueryRequest) -> QueryResult:
     if request.kind == "content":
         from epubkit.tools.content.document import query_content
 
-        return query_content(package, request)
+        return query_content(package, request, reader)
 
     if request.kind == "styles":
         from epubkit.tools.css.styles import query_styles
@@ -118,7 +130,7 @@ def query_package(package: Package, request: QueryRequest) -> QueryResult:
     if request.kind == "nodes":
         from epubkit.tools.content.document import query_nodes
 
-        return query_nodes(package, request)
+        return query_nodes(package, request, reader)
 
     if request.kind == "rules":
         from epubkit.tools.css.styles import query_rules
@@ -170,10 +182,134 @@ def query_book(request: QueryRequest) -> QueryResult:
     return result
 
 
-def tool_specs(schema: bool) -> dict[str, object]:
+def query_batch(request: BatchQuery) -> dict[str, object]:
+    from epubkit.book.package import Package
+    from epubkit.tools.content.document import read_document
+
+    queries = [
+        QueryRequest(
+            source=request.source,
+            repairable=request.repairable,
+            **options.model_dump(),
+        )
+        for options in request.queries
+    ]
+    for index, query in enumerate(queries):
+        try:
+            validate_query(query)
+        except EPUBError as exc:
+            exc.details = {**(exc.details or {}), "query_index": index}
+            raise
+    source = Path(request.source)
+    results = []
+    size = 0
+    with open_regular(source) as stream:
+        sha256 = digest(stream)
+        if request.source_sha256 is not None and sha256 != request.source_sha256:
+            raise EPUBError(
+                "STALE_SOURCE",
+                "Source digest differs from batch precondition",
+                {"expected": request.source_sha256, "actual": sha256},
+            )
+        with ZipFile(stream) as archive:
+            check_archive(archive, repairable=request.repairable)
+            package = Package(archive)
+
+            @lru_cache(maxsize=1)
+            def reader(resource: str) -> Any:
+                return read_document(package, resource)
+
+            for index, query in enumerate(queries):
+                try:
+                    result = query_package(package, query, reader)
+                    if query.include_digest:
+                        result.source_sha256 = sha256
+                    size += len(result.model_dump_json().encode("utf-8"))
+                    if size > MAX_XML_BYTES:
+                        raise EPUBError("RESOURCE_LIMIT", "Batch result exceeds limit")
+                    results.append(result.model_dump())
+                except EPUBError as exc:
+                    exc.details = {**(exc.details or {}), "query_index": index}
+                    raise
+            reader.cache_clear()
+        if path_digest(source) != sha256:
+            raise EPUBError("STALE_SOURCE", "Source changed during batch query")
+    return {"source_sha256": sha256, "results": results}
+
+
+def tool_specs(schema: bool, category: str | None = None) -> dict[str, object]:
     from epubkit.draft import draft_specs
 
+    if category is not None:
+        models = [
+            model
+            for model in get_args(Operation)
+            if any(tag.partition(".")[0] == category for tag in operation_tags(model))
+        ]
+        if models:
+            selected: dict[str, object] = {
+                "category": category,
+                "operations": [
+                    tag for model in models for tag in operation_tags(model)
+                ],
+            }
+            if schema:
+                selected["operation_schemas"] = {
+                    model.__name__: model.model_json_schema() for model in models
+                }
+                selected["edit_request_fields"] = {
+                    name: field
+                    for name, field in EditRequest.model_json_schema()[
+                        "properties"
+                    ].items()
+                    if name != "operations"
+                }
+            return selected
+        if category == "query":
+            return {
+                "category": category,
+                "operations": ["query.batch"],
+                **(
+                    {
+                        "query_schema": QueryRequest.model_json_schema(),
+                        "batch_query_schema": BatchQuery.model_json_schema(),
+                    }
+                    if schema
+                    else {}
+                ),
+            }
+        if category == "draft":
+            return draft_specs(schema)
+        groups = {
+            "publication": (CreateRequest, ExportRequest),
+            "transaction": (PreviewPrepare, PreviewAction, PreviewRecover),
+        }
+        if category not in groups:
+            raise EPUBError("INVALID_QUERY", "Unknown operation category")
+        group = groups[category]
+        return {
+            "category": category,
+            "operations": [tag for model in group for tag in operation_tags(model)],
+            **(
+                {
+                    "operation_schemas": {
+                        model.__name__: model.model_json_schema() for model in group
+                    }
+                }
+                if schema
+                else {}
+            ),
+        }
     result: dict[str, object] = {
+        "query_operations": ["query.batch"],
+        "categories": sorted(
+            {
+                tag.partition(".")[0]
+                for model in get_args(Operation)
+                for tag in operation_tags(model)
+            }
+            | {"query", "publication", "transaction", "draft"}
+        ),
         "operations": [
             tag for model in get_args(Operation) for tag in operation_tags(model)
         ],
@@ -192,6 +328,7 @@ def tool_specs(schema: bool) -> dict[str, object]:
     if schema:
         result["request_schema"] = EditRequest.model_json_schema()
         result["query_schema"] = QueryRequest.model_json_schema()
+        result["batch_query_schema"] = BatchQuery.model_json_schema()
         result["create_schema"] = CreateRequest.model_json_schema()
         result["export_schema"] = ExportRequest.model_json_schema()
         result["prepare_schema"] = PreviewPrepare.model_json_schema()

@@ -50,6 +50,7 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
+from epubkit.models.base import operation_error
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import ContentEdits
 
@@ -137,217 +138,221 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
 
             structural = False
             for index, operation in enumerate(request.operations):
-                structural_resource = isinstance(
-                    operation,
-                    (
-                        FontDeobfuscate,
-                        ChapterAdd,
-                        ChapterRemove,
-                        ChapterSplit,
-                        ChapterMerge,
-                        AssetEdit,
-                        ResourceRemove,
-                        AnchorRename,
-                        NodeMoveBetween,
-                        StyleCopyBetween,
-                        ResourceRename,
-                        FontConvert,
-                        ImageTransform,
-                    ),
-                )
-                resource_operation = structural_resource or isinstance(
-                    operation,
-                    (CoverReplace, CoverSet, FontEmbed, FontReplace, FontSubset),
-                )
-                structural = (
-                    structural
-                    or structural_resource
-                    or isinstance(
+                try:
+                    structural_resource = isinstance(
                         operation,
                         (
-                            RuleEdit,
-                            InlineDeclarationEdit,
-                            AttributeEdit,
-                            NodeTransfer,
-                            NodeEdit,
+                            FontDeobfuscate,
+                            ChapterAdd,
+                            ChapterRemove,
+                            ChapterSplit,
+                            ChapterMerge,
+                            AssetEdit,
+                            ResourceRemove,
+                            AnchorRename,
+                            NodeMoveBetween,
+                            StyleCopyBetween,
+                            ResourceRename,
+                            FontConvert,
+                            ImageTransform,
                         ),
                     )
-                    or (
-                        isinstance(operation, DeclarationEdit)
-                        and operation.path is not None
+                    resource_operation = structural_resource or isinstance(
+                        operation,
+                        (CoverReplace, CoverSet, FontEmbed, FontReplace, FontSubset),
                     )
-                    or (
-                        isinstance(operation, FontSubset)
-                        and operation.synchronize_unicode_range
-                    )
-                )
-                if resource_operation:
-                    flush()
-                if isinstance(operation, FontDeobfuscate):
-                    from epubkit.tools.fonts.core import remove_obfuscation
-
-                    if index != 0 or request.allow_existing_errors:
-                        raise EPUBError(
-                            "PROTECTED_BOOK",
-                            "Obfuscation removal must be first and strictly validated",
+                    structural = (
+                        structural
+                        or structural_resource
+                        or isinstance(
+                            operation,
+                            (
+                                RuleEdit,
+                                InlineDeclarationEdit,
+                                AttributeEdit,
+                                NodeTransfer,
+                                NodeEdit,
+                            ),
                         )
-                    changes.extend(
-                        remove_obfuscation(package, operation, overlay, deletions)
-                    )
-                    flush()
-                    package.protected = False
-                    continue
-                if isinstance(operation, MetadataAdd):
-                    change = package.add(operation)
-                elif isinstance(operation, MetadataRemove):
-                    change = package.remove(operation)
-                elif isinstance(operation, MetadataNodeEdit):
-                    from epubkit.tools.metadata import edit_metadata
-
-                    change = edit_metadata(package, operation)
-                elif isinstance(operation, IdentifierReplace):
-                    from epubkit.tools.metadata import replace_identifier
-
-                    change = replace_identifier(document_edits(), operation)
-                elif isinstance(operation, CoverSet):
-                    from epubkit.tools.resources.images import set_cover
-
-                    change = set_cover(package, operation)
-                elif isinstance(operation, CoverReplace):
-                    from epubkit.tools.resources.images import replace_cover
-
-                    change = replace_cover(package, overlay, operation)
-                    inputs.append(
-                        (Path(operation.image).absolute(), operation.image_sha256)
-                    )
-                elif isinstance(
-                    operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)
-                ):
-                    from epubkit.tools.content.chapters import (
-                        add_chapter,
-                        merge_chapters,
-                        remove_chapter,
-                        split_chapter,
-                    )
-
-                    if isinstance(operation, ChapterAdd):
-                        change = add_chapter(
-                            package, operation, overlay, additions, inputs
+                        or (
+                            isinstance(operation, DeclarationEdit)
+                            and operation.path is not None
                         )
-                    elif isinstance(operation, ChapterSplit):
-                        change = split_chapter(package, operation, overlay, additions)
-                    elif isinstance(operation, ChapterMerge):
-                        change = merge_chapters(package, operation, overlay, deletions)
-                    else:
-                        change = remove_chapter(package, operation, overlay, deletions)
-                elif isinstance(operation, AssetEdit):
-                    from epubkit.tools.resources.assets import edit_asset
-
-                    change = edit_asset(
-                        package, operation, overlay, additions, deletions, inputs
+                        or (
+                            isinstance(operation, FontSubset)
+                            and operation.synchronize_unicode_range
+                        )
                     )
-                elif isinstance(operation, ResourceRemove):
-                    from epubkit.tools.resources.references import remove_unused
+                    if resource_operation:
+                        flush()
+                    if isinstance(operation, FontDeobfuscate):
+                        from epubkit.tools.fonts.core import remove_obfuscation
 
-                    change = remove_unused(package, operation, deletions)
-                elif isinstance(operation, AnchorRename):
-                    from epubkit.tools.resources.references import rename_anchor
+                        if index != 0 or request.allow_existing_errors:
+                            raise EPUBError(
+                                "PROTECTED_BOOK",
+                                "Obfuscation removal must be first and strictly validated",
+                            )
+                        changes.extend(
+                            remove_obfuscation(package, operation, overlay, deletions)
+                        )
+                        flush()
+                        package.protected = False
+                        continue
+                    if isinstance(operation, MetadataAdd):
+                        change = package.add(operation)
+                    elif isinstance(operation, MetadataRemove):
+                        change = package.remove(operation)
+                    elif isinstance(operation, MetadataNodeEdit):
+                        from epubkit.tools.metadata import edit_metadata
 
-                    change = rename_anchor(package, operation, overlay)
-                elif isinstance(operation, NodeMoveBetween):
-                    from epubkit.tools.content.chapters import move_between
+                        change = edit_metadata(package, operation)
+                    elif isinstance(operation, IdentifierReplace):
+                        from epubkit.tools.metadata import replace_identifier
 
-                    change = move_between(package, operation, overlay)
-                elif isinstance(operation, StyleCopyBetween):
-                    from epubkit.tools.css.styles import copy_style_between
+                        change = replace_identifier(document_edits(), operation)
+                    elif isinstance(operation, CoverSet):
+                        from epubkit.tools.resources.images import set_cover
 
-                    change = copy_style_between(package, operation, overlay)
-                elif isinstance(operation, ResourceRename):
-                    from epubkit.tools.resources.references import rename_resource
+                        change = set_cover(package, operation)
+                    elif isinstance(operation, CoverReplace):
+                        from epubkit.tools.resources.images import replace_cover
 
-                    change = rename_resource(package, operation, overlay, renames)
-                elif isinstance(operation, (FontEmbed, FontReplace)):
-                    from epubkit.tools.fonts.core import embed_font, replace_font
-
-                    if isinstance(operation, FontEmbed):
-                        change = embed_font(package, operation, overlay, additions)
-                    else:
-                        change = replace_font(package, operation, overlay)
-                    inputs.append(
-                        (Path(operation.font).absolute(), operation.font_sha256)
-                    )
-                elif isinstance(operation, FontConvert):
-                    from epubkit.tools.fonts.core import convert_embedded_font
-
-                    change = convert_embedded_font(
-                        package, operation, additions, overlay
-                    )
-                elif isinstance(operation, ImageTransform):
-                    from epubkit.tools.resources.images import transform_image
-
-                    change = transform_image(package, operation, additions)
-                elif isinstance(operation, FontSubset):
-                    from epubkit.tools.fonts.core import subset_font
-
-                    change = subset_font(package, operation, overlay)
-                elif (
-                    isinstance(operation, (RuleEdit, DeclarationEdit))
-                    and operation.path is not None
-                ):
-                    from epubkit.tools.css.styles import edit_embedded
-
-                    change = edit_embedded(document_edits(), operation)
-                elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)):
-                    if styles is None:
-                        from epubkit.tools.css.styles import StyleEdits
-
-                        styles = StyleEdits(package)
-                    assert styles is not None
-                    change = styles.replace(operation)
-                    if (
-                        isinstance(operation, DeclarationEdit)
-                        and not styles.reference_free
+                        change = replace_cover(package, overlay, operation)
+                        inputs.append(
+                            (Path(operation.image).absolute(), operation.image_sha256)
+                        )
+                    elif isinstance(
+                        operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)
                     ):
-                        structural = True
-                elif isinstance(operation, SpineReorder):
-                    change = package.reorder(operation)
-                elif isinstance(
-                    operation,
-                    (
-                        TextReplace,
-                        TextRangeReplace,
-                        NavigationRename,
-                        NodeEdit,
-                        NodeTransfer,
-                        AttributeEdit,
-                        InlineDeclarationEdit,
-                    ),
-                ):
-                    edits = document_edits()
-                    if isinstance(operation, NavigationRename):
-                        from epubkit.tools.navigation import rename
+                        from epubkit.tools.content.chapters import (
+                            add_chapter,
+                            merge_chapters,
+                            remove_chapter,
+                            split_chapter,
+                        )
 
-                        change = rename(edits, operation)
-                    elif isinstance(operation, InlineDeclarationEdit):
-                        from epubkit.tools.css.styles import edit_inline
+                        if isinstance(operation, ChapterAdd):
+                            change = add_chapter(
+                                package, operation, overlay, additions, inputs
+                            )
+                        elif isinstance(operation, ChapterSplit):
+                            change = split_chapter(package, operation, overlay, additions)
+                        elif isinstance(operation, ChapterMerge):
+                            change = merge_chapters(package, operation, overlay, deletions)
+                        else:
+                            change = remove_chapter(package, operation, overlay, deletions)
+                    elif isinstance(operation, AssetEdit):
+                        from epubkit.tools.resources.assets import edit_asset
 
-                        change = edit_inline(edits, operation)
-                    elif isinstance(operation, AttributeEdit):
-                        change = edits.edit_attribute(operation)
-                    elif isinstance(operation, NodeTransfer):
-                        change = edits.transfer(operation)
-                    elif isinstance(operation, NodeEdit):
-                        change = edits.edit_node(operation)
-                    elif isinstance(operation, TextRangeReplace):
-                        change = edits.replace_range(operation)
+                        change = edit_asset(
+                            package, operation, overlay, additions, deletions, inputs
+                        )
+                    elif isinstance(operation, ResourceRemove):
+                        from epubkit.tools.resources.references import remove_unused
+
+                        change = remove_unused(package, operation, deletions)
+                    elif isinstance(operation, AnchorRename):
+                        from epubkit.tools.resources.references import rename_anchor
+
+                        change = rename_anchor(package, operation, overlay)
+                    elif isinstance(operation, NodeMoveBetween):
+                        from epubkit.tools.content.chapters import move_between
+
+                        change = move_between(package, operation, overlay)
+                    elif isinstance(operation, StyleCopyBetween):
+                        from epubkit.tools.css.styles import copy_style_between
+
+                        change = copy_style_between(package, operation, overlay)
+                    elif isinstance(operation, ResourceRename):
+                        from epubkit.tools.resources.references import rename_resource
+
+                        change = rename_resource(package, operation, overlay, renames)
+                    elif isinstance(operation, (FontEmbed, FontReplace)):
+                        from epubkit.tools.fonts.core import embed_font, replace_font
+
+                        if isinstance(operation, FontEmbed):
+                            change = embed_font(package, operation, overlay, additions)
+                        else:
+                            change = replace_font(package, operation, overlay)
+                        inputs.append(
+                            (Path(operation.font).absolute(), operation.font_sha256)
+                        )
+                    elif isinstance(operation, FontConvert):
+                        from epubkit.tools.fonts.core import convert_embedded_font
+
+                        change = convert_embedded_font(
+                            package, operation, additions, overlay
+                        )
+                    elif isinstance(operation, ImageTransform):
+                        from epubkit.tools.resources.images import transform_image
+
+                        change = transform_image(package, operation, additions)
+                    elif isinstance(operation, FontSubset):
+                        from epubkit.tools.fonts.core import subset_font
+
+                        change = subset_font(package, operation, overlay)
+                    elif (
+                        isinstance(operation, (RuleEdit, DeclarationEdit))
+                        and operation.path is not None
+                    ):
+                        from epubkit.tools.css.styles import edit_embedded
+
+                        change = edit_embedded(document_edits(), operation)
+                    elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)):
+                        if styles is None:
+                            from epubkit.tools.css.styles import StyleEdits
+
+                            styles = StyleEdits(package)
+                        assert styles is not None
+                        change = styles.replace(operation)
+                        if (
+                            isinstance(operation, DeclarationEdit)
+                            and not styles.reference_free
+                        ):
+                            structural = True
+                    elif isinstance(operation, SpineReorder):
+                        change = package.reorder(operation)
+                    elif isinstance(
+                        operation,
+                        (
+                            TextReplace,
+                            TextRangeReplace,
+                            NavigationRename,
+                            NodeEdit,
+                            NodeTransfer,
+                            AttributeEdit,
+                            InlineDeclarationEdit,
+                        ),
+                    ):
+                        edits = document_edits()
+                        if isinstance(operation, NavigationRename):
+                            from epubkit.tools.navigation import rename
+
+                            change = rename(edits, operation)
+                        elif isinstance(operation, InlineDeclarationEdit):
+                            from epubkit.tools.css.styles import edit_inline
+
+                            change = edit_inline(edits, operation)
+                        elif isinstance(operation, AttributeEdit):
+                            change = edits.edit_attribute(operation)
+                        elif isinstance(operation, NodeTransfer):
+                            change = edits.transfer(operation)
+                        elif isinstance(operation, NodeEdit):
+                            change = edits.edit_node(operation)
+                        elif isinstance(operation, TextRangeReplace):
+                            change = edits.replace_range(operation)
+                        else:
+                            change = edits.replace(operation)
                     else:
-                        change = edits.replace(operation)
-                else:
-                    change = package.replace(operation)
-                if change is not None:
-                    changes.append(change)
-                if resource_operation:
-                    flush()
+                        change = package.replace(operation)
+                    if change is not None:
+                        changes.append(change)
+                    if resource_operation:
+                        flush()
+                except EPUBError as exc:
+                    operation_error(exc, index, operation)
+                    raise
             if upgrading:
                 from epubkit.tools.upgrade import upgrade
 

@@ -37,3 +37,39 @@ class EPUBError(Exception):
 
 def operation_tags(model: type[Contract]) -> tuple[str, ...]:
     return get_args(model.model_fields["operation"].annotation)
+
+
+def operation_error(exc: EPUBError, index: int, operation: Contract) -> None:
+    data = operation.model_dump(exclude_none=True)
+    target = {
+        name: value
+        for name, value in data.items()
+        if name
+        in {
+            "resource",
+            "path",
+            "target",
+            "field",
+            "id",
+            "rule",
+            "index",
+            "declaration",
+            "container_path",
+            "destination",
+            "parent_path",
+            "section",
+            "offset",
+        }
+    }
+    expected = {
+        name: value
+        for name, value in data.items()
+        if name.startswith("expected") or name in {"slot_sha256", "parent_sha256"}
+    }
+    exc.details = {
+        "operation_index": index,
+        "operation": data.get("operation"),
+        "target": target,
+        "expected": expected,
+        **(exc.details or {}),
+    }

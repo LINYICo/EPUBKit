@@ -178,7 +178,9 @@ def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
             continue
         if entry.href != operation.expected_href or entry.label != operation.expected:
             raise EPUBError(
-                "STALE_TARGET", "Navigation href or label differs from expectation"
+                "STALE_TARGET",
+                "Navigation href or label differs from expectation",
+                {"actual": {"expected_href": entry.href, "expected": entry.label}},
             )
         if not entry.editable:
             raise EPUBError(

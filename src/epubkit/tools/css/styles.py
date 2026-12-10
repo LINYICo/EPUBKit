@@ -354,7 +354,11 @@ class StylesheetData:
             raise EPUBError("INVALID_CSS", "Expected valid UTF-8 stylesheet")
         before = self.snapshot()
         if before != operation.expected_sha256:
-            raise EPUBError("STALE_TARGET", "Stylesheet snapshot differs")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Stylesheet snapshot differs",
+                {"actual": {"expected_sha256": before}},
+            )
         self.declarations.clear()
         self.reference_free = edit_rules(self.rules, operation)
         after = self.snapshot()

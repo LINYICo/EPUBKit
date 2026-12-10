@@ -24,6 +24,10 @@ EPUB queries and edit requests omit a top-level operation tag. Draft queries req
 
 ## Queries
 
+`epubkit tools` lists categories; `epubkit tools --schema --category content` returns only that family's operation schemas and shared edit request fields. Use `query`, `publication`, `transaction` or `draft` for those contract families. The unfiltered schema remains available.
+
+`query.batch` takes source, optional source_sha256 and repairable, and 1–20 query objects without repeated source fields. It opens and verifies one archive/package, returns source_sha256 and ordered results, reuses the most recent parsed XHTML for text/node queries and bounds aggregate JSON results to 32 MiB. `query_index` identifies a failed query. Other query kinds may parse their own resources.
+
 EPUB queries require `source`. Default kind is `content`. Paginated queries use `offset` (default 0), `limit` (1–100, default 20) and `next_offset`; read all pages for complete orders or counts. `include_digest=true` requests the source SHA-256 and applicable member digests. Resource paths are decoded ZIP paths, not encoded hrefs.
 
 | Kind | Selection and result |
@@ -67,7 +71,7 @@ Element paths are one-based element-child positions with root implicit. Node ins
 
 ## Existing-book edits
 
-An edit request contains `source`, `output`, `source_sha256` and up to 1,000 ordered `operations`. Each operation has its own guard. The engine stages changes, reuses parsed objects, flushes dirty resources before dependent operations, and writes one final candidate. Unmodified members retain their content bytes. No-op EPUB 3 edits return without publishing or validating.
+An edit request contains `source`, `output`, `source_sha256` and up to 1,000 ordered `operations`. Each operation has its own guard. Business errors inside ordered edits include zero-based operation_index, operation tag, target and submitted preconditions; guard errors provide actual values where available. For dependent operations, prepare a prefix, query its candidate, prepare a complete revised plan against the original digest and abort the old preview. A fresh preview is required before committing the revised plan. The engine stages changes, reuses parsed objects, flushes dirty resources before dependent operations, and writes one final candidate. Unmodified members retain their content bytes. No-op EPUB 3 edits return without publishing or validating.
 
 ### Metadata and cover
 

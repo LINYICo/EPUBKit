@@ -41,7 +41,7 @@ from epubkit.models import (
     EPUBError,
     NodeMoveBetween,
 )
-from epubkit.models.base import operation_tags
+from epubkit.models.base import operation_error, operation_tags
 
 
 def edit_draft(request: DraftEdit) -> dict[str, object]:
@@ -49,78 +49,86 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
         book = book_for(connection)
         require_revision(book, request.expected_revision)
         tags = []
-        for operation in request.operations:
-            if isinstance(operation, DraftChapterPut):
-                put_chapter(connection, book, operation)
-            elif isinstance(operation, DraftAssetPut):
-                put_asset(connection, operation)
-            elif isinstance(operation, DraftAssetRemove):
-                row = resource_for(connection, operation.resource)
-                if row["media_type"] == "application/xhtml+xml":
-                    raise EPUBError("INVALID_TARGET", "Use chapter removal for XHTML")
-                if row["sha256"] != operation.expected_sha256:
-                    raise EPUBError("STALE_TARGET", "Asset digest differs")
-                cover = connection.execute(
-                    "SELECT cover FROM book WHERE id=1"
-                ).fetchone()[0]
-                if cover is not None and operation.resource == (
-                    "EPUB/images/" + CreateCover.model_validate_json(cover).filename
-                ):
-                    raise EPUBError(
-                        "INVALID_COVER", "Clear the cover declaration first"
-                    )
-                connection.execute(
-                    "DELETE FROM resources WHERE path=?", (operation.resource,)
-                )
-            elif isinstance(operation, DraftMetadataSet):
-                check_metadata(operation.metadata)
-                connection.execute(
-                    "UPDATE metadata SET value=? WHERE id=1",
-                    (operation.metadata.model_dump_json(),),
-                )
-            elif isinstance(operation, DraftCoverSet):
-                cover = operation.cover
-                if cover is not None:
-                    row = connection.execute(
-                        "SELECT media_type FROM resources WHERE path=?",
-                        ("EPUB/images/" + cover.filename,),
-                    ).fetchone()
-                    if row is None or not row["media_type"].startswith("image/"):
-                        raise EPUBError("INVALID_COVER", "Cover image is not in draft")
-                    if (cover.viewport is not None) != (
-                        book["layout"] == "pre-paginated"
+        for index, operation in enumerate(request.operations):
+            try:
+                if isinstance(operation, DraftChapterPut):
+                    put_chapter(connection, book, operation)
+                elif isinstance(operation, DraftAssetPut):
+                    put_asset(connection, operation)
+                elif isinstance(operation, DraftAssetRemove):
+                    row = resource_for(connection, operation.resource)
+                    if row["media_type"] == "application/xhtml+xml":
+                        raise EPUBError("INVALID_TARGET", "Use chapter removal for XHTML")
+                    if row["sha256"] != operation.expected_sha256:
+                        raise EPUBError(
+                            "STALE_TARGET",
+                            "Asset digest differs",
+                            {"actual": {"expected_sha256": row["sha256"]}},
+                        )
+                    cover = connection.execute(
+                        "SELECT cover FROM book WHERE id=1"
+                    ).fetchone()[0]
+                    if cover is not None and operation.resource == (
+                        "EPUB/images/" + CreateCover.model_validate_json(cover).filename
                     ):
-                        raise EPUBError("INVALID_VIEWPORT", "Invalid cover viewport")
-                connection.execute(
-                    "UPDATE book SET cover=? WHERE id=1",
-                    (cover.model_dump_json() if cover is not None else None,),
-                )
-            elif isinstance(operation, DraftChapterRemove):
-                row = connection.execute(
-                    "SELECT resource, sha256 FROM chapters JOIN resources "
-                    "ON resource=path WHERE chapters.id=?",
-                    (operation.id,),
-                ).fetchone()
-                if row is None or row["sha256"] != operation.expected_sha256:
-                    raise EPUBError("STALE_TARGET", "Chapter digest differs")
-                connection.execute("DELETE FROM chapters WHERE id=?", (operation.id,))
-                connection.execute(
-                    "DELETE FROM resources WHERE path=?", (row["resource"],)
-                )
-            elif isinstance(operation, DraftReorder):
-                ids = {row[0] for row in connection.execute("SELECT id FROM chapters")}
-                if len(operation.order) != len(ids) or set(operation.order) != ids:
-                    raise EPUBError("INVALID_ORDER", "Expected an exact chapter order")
-                connection.executemany(
-                    "UPDATE chapters SET position=? WHERE id=?",
-                    enumerate(operation.order),
-                )
-            elif isinstance(operation, (ChapterSplit, ChapterMerge, NodeMoveBetween)):
-                edit_structure(connection, operation)
-            else:
-                edit_native(connection, operation)
-            tags.append(operation.operation)
-            check_limits(connection)
+                        raise EPUBError(
+                            "INVALID_COVER", "Clear the cover declaration first"
+                        )
+                    connection.execute(
+                        "DELETE FROM resources WHERE path=?", (operation.resource,)
+                    )
+                elif isinstance(operation, DraftMetadataSet):
+                    check_metadata(operation.metadata)
+                    connection.execute(
+                        "UPDATE metadata SET value=? WHERE id=1",
+                        (operation.metadata.model_dump_json(),),
+                    )
+                elif isinstance(operation, DraftCoverSet):
+                    cover = operation.cover
+                    if cover is not None:
+                        row = connection.execute(
+                            "SELECT media_type FROM resources WHERE path=?",
+                            ("EPUB/images/" + cover.filename,),
+                        ).fetchone()
+                        if row is None or not row["media_type"].startswith("image/"):
+                            raise EPUBError("INVALID_COVER", "Cover image is not in draft")
+                        if (cover.viewport is not None) != (
+                            book["layout"] == "pre-paginated"
+                        ):
+                            raise EPUBError("INVALID_VIEWPORT", "Invalid cover viewport")
+                    connection.execute(
+                        "UPDATE book SET cover=? WHERE id=1",
+                        (cover.model_dump_json() if cover is not None else None,),
+                    )
+                elif isinstance(operation, DraftChapterRemove):
+                    row = connection.execute(
+                        "SELECT resource, sha256 FROM chapters JOIN resources "
+                        "ON resource=path WHERE chapters.id=?",
+                        (operation.id,),
+                    ).fetchone()
+                    if row is None or row["sha256"] != operation.expected_sha256:
+                        raise EPUBError("STALE_TARGET", "Chapter digest differs")
+                    connection.execute("DELETE FROM chapters WHERE id=?", (operation.id,))
+                    connection.execute(
+                        "DELETE FROM resources WHERE path=?", (row["resource"],)
+                    )
+                elif isinstance(operation, DraftReorder):
+                    ids = {row[0] for row in connection.execute("SELECT id FROM chapters")}
+                    if len(operation.order) != len(ids) or set(operation.order) != ids:
+                        raise EPUBError("INVALID_ORDER", "Expected an exact chapter order")
+                    connection.executemany(
+                        "UPDATE chapters SET position=? WHERE id=?",
+                        enumerate(operation.order),
+                    )
+                elif isinstance(operation, (ChapterSplit, ChapterMerge, NodeMoveBetween)):
+                    edit_structure(connection, operation)
+                else:
+                    edit_native(connection, operation)
+                tags.append(operation.operation)
+                check_limits(connection)
+            except EPUBError as exc:
+                operation_error(exc, index, operation)
+                raise
         revision = request.expected_revision + 1
         connection.execute("UPDATE book SET revision=? WHERE id=1", (revision,))
         connection.execute(

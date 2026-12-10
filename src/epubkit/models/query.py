@@ -10,9 +10,7 @@ class MediaContext(Contract):
     media_type: Literal["screen", "print"] | None = None
 
 
-class QueryRequest(Contract):
-    source: str
-    repairable: bool = False
+class QueryOptions(Contract):
     kind: Literal[
         "content",
         "spine",
@@ -54,6 +52,19 @@ class QueryRequest(Contract):
     include_digest: bool = False
     byte_offset: Annotated[int, Field(ge=0)] = 0
     byte_limit: Annotated[int, Field(ge=1, le=65536)] = 65536
+
+
+class QueryRequest(QueryOptions):
+    source: str
+    repairable: bool = False
+
+
+class BatchQuery(Contract):
+    operation: Literal["query.batch"]
+    source: str
+    repairable: bool = False
+    source_sha256: SHA256 | None = None
+    queries: Annotated[list[QueryOptions], Field(min_length=1, max_length=20)]
 
 
 class DocumentInfo(Contract):
