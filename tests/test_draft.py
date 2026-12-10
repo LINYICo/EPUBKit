@@ -1017,9 +1017,7 @@ def test_snapshot_input_digest_diagnostics(
         assert failure.value.details == {"expected": expected, "actual": original}
         raise failure.value
 
-    monkeypatch.setattr(
-        "epubkit.draft.snapshot.publication_resources", stale_snapshot
-    )
+    monkeypatch.setattr("epubkit.draft.snapshot.publication_resources", stale_snapshot)
     with pytest.raises(EPUBError, match="Chapter source digest differs"):
         query_draft(
             DraftQuery(operation="draft.query", source=str(source), kind="references")

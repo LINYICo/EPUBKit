@@ -135,47 +135,64 @@ def payload_digest(case: str, data: bytes) -> str:
     ).hexdigest()
 
 
+def query_phases[T](
+    stages: dict[str, dict[str, int]],
+    root: Path,
+    case: str,
+    parse: Callable[[bytes], T],
+    execute: Callable[[T], object],
+) -> object:
+    payload = timed(
+        stages, "request_read", lambda: (root / f"{case}.json").read_bytes()
+    )
+    request = timed(stages, "request_parse", lambda: parse(payload))
+    return timed(stages, "query_execution", lambda: execute(request))
+
+
 def worker(case: str, root: Path) -> dict[str, Any]:
     stages: dict[str, dict[str, int]] = {}
     models = timed(stages, "models_import", lambda: import_module("epubkit.models"))
-    execute: Callable[[Any], object] | None
     if case == "draft":
         draft = timed(stages, "dispatch_import", lambda: import_module("epubkit.draft"))
-        contract, execute = draft.DraftQuery, draft.query_draft
+        value = query_phases(
+            stages,
+            root,
+            case,
+            draft.DraftQuery.model_validate_json,
+            draft.query_draft,
+        )
     else:
         engine = timed(
             stages, "dispatch_import", lambda: import_module("epubkit.engine")
         )
         if case == "query":
-            contract, execute = models.QueryRequest, engine.query_book
+            value = query_phases(
+                stages,
+                root,
+                case,
+                models.QueryRequest.model_validate_json,
+                engine.query_book,
+            )
         elif case == "batch":
             from epubkit.models.query import BatchQuery
 
-            contract = BatchQuery
-
-            def batch_execute(request: BatchQuery) -> object:
-                return engine.query_batch(request, compact=True)
-
-            execute = batch_execute
+            value = query_phases(
+                stages,
+                root,
+                case,
+                BatchQuery.model_validate_json,
+                lambda request: engine.query_batch(request, compact=True),
+            )
+        elif case in {"exact", "full"}:
+            value = timed(
+                stages,
+                "schema_generation",
+                lambda: engine.tool_specs(
+                    True, operation="metadata.node_replace" if case == "exact" else None
+                ),
+            )
         else:
-            contract, execute = None, None
-    if case in {"exact", "full"}:
-        value = timed(
-            stages,
-            "schema_generation",
-            lambda: engine.tool_specs(
-                True, operation="metadata.node_replace" if case == "exact" else None
-            ),
-        )
-    else:
-        assert contract is not None and execute is not None
-        payload = timed(
-            stages, "request_read", lambda: (root / f"{case}.json").read_bytes()
-        )
-        request = timed(
-            stages, "request_parse", lambda: contract.model_validate_json(payload)
-        )
-        value = timed(stages, "query_execution", lambda: execute(request))
+            raise ValueError(f"Unknown API profile: {case}")
     data = timed(
         stages,
         "serialization",

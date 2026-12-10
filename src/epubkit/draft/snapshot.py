@@ -173,7 +173,9 @@ def snapshot_package(
         data = materials.pop(path)
         if len(data) > limit:
             raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
-        require_source_digest(expected, checksum(data), f"{label} source digest differs")
+        require_source_digest(
+            expected, checksum(data), f"{label} source digest differs"
+        )
         return path, data
 
     resources, _ = publication_resources(plan, reader)
