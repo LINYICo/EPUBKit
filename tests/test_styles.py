@@ -1397,3 +1397,98 @@ def test_rule_write_requires_css(book: Path, tmp_path: Path, operation: str) -> 
     assert failure.value.details["operation_index"] == 0
     assert failure.value.details["missing_fields"] == ["css"]
     assert not output.exists() and path_digest(book) == source_sha256
+
+
+@pytest.mark.parametrize(
+    ("property_name", "value", "unsafe"),
+    [
+        ("color", "red", False),
+        ("background-image", "url(missing.png)", True),
+        ("color", "var(--ink, url(missing.png))", True),
+    ],
+)
+def test_value_edit_reference_guard(
+    book: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    property_name: str,
+    value: str,
+    unsafe: bool,
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    source = tmp_path / "value.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive, source, {RESOURCE: b"p { background-image: none; color: black; }"}
+        )
+    output = tmp_path / "edited.epub"
+    row = next(row for row in rows(source) if row.property == property_name)
+    request = plan(source, output, edit(row, value))
+    if unsafe:
+        with pytest.raises(EPUBError, match="reference coverage") as failure:
+            execute(request)
+        assert failure.value.code == "INCOMPLETE_REFERENCES"
+        assert not output.exists()
+    else:
+        assert execute(request).published
+        assert (
+            next(row.value for row in rows(output) if row.property == property_name)
+            == value
+        )
+    assert path_digest(source) == request.source_sha256
+
+
+@pytest.mark.parametrize("value", ["rgb(20, 30, 40)", "var(--ink, hsl(0, 0%, 20%))"])
+@pytest.mark.parametrize("declaration_edit", [False, True])
+def test_functional_color_edit_preserves_unscanned_member(
+    book: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    value: str,
+    declaration_edit: bool,
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    source = tmp_path / "with-extra.epub"
+    extra = "OPS/vendor.dat"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {RESOURCE: b"p { color: rgba(1, 2, 3, 0.5); }"},
+            additions={extra: b"unrelated"},
+        )
+    row = rows(source)[0]
+    operation: StyleReplace | DeclarationEdit
+    if declaration_edit:
+        with ZipFile(source) as archive:
+            expected_sha256 = Stylesheet(Package(archive), RESOURCE).snapshot()
+        operation = DeclarationEdit(
+            operation="style.declaration_replace",
+            resource=RESOURCE,
+            expected_sha256=expected_sha256,
+            rule=row.rule,
+            index=row.declaration,
+            css=f"color: {value}",
+        )
+    else:
+        operation = edit(row, value)
+    output = tmp_path / "edited.epub"
+    before = path_digest(source)
+    result = execute(
+        EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=before,
+            operations=[operation],
+        )
+    )
+    assert result.published
+    assert rows(output)[0].value == value
+    with ZipFile(source) as original, ZipFile(output) as published:
+        assert published.read(extra) == original.read(extra)
+        assert published.read(CHAPTER) == original.read(CHAPTER)
+    assert path_digest(source) == before

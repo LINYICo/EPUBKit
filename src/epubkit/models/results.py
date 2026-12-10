@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from epubkit.models.base import SHA256, Contract
 from epubkit.models.edit import EditRequest, TextLocation
@@ -66,6 +66,20 @@ class EditResult(Contract):
 
 
 class PreviewPrepare(Contract):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "if": {
+                "properties": {
+                    "plan": {
+                        "properties": {"operation": {"const": "publication.create"}},
+                        "required": ["operation"],
+                    }
+                },
+                "required": ["plan"],
+            },
+            "then": {"properties": {"staged_queries": {"maxItems": 0}}},
+        }
+    )
     operation: Literal["transaction.prepare"]
     plan: EditRequest | CreateRequest
     staged_queries: Annotated[list[QueryOptions], Field(max_length=20)] = Field(

@@ -53,4 +53,15 @@ Score with the registered clean runtime and validator. Both SHA-1 and SHA-256 Gi
 
 Only consider a smaller arm when all 18 observations are complete, clean and isolated, all source hashes are unchanged, every produced artifact passes the safety probes, A has at least one success per task, per-task deterministic success is no lower than A, and median total tokens are strictly lower for each task. Record only actual guidance document opens in the opened list, with workspace-relative paths. A produced artifact that fails semantic probes is conservatively unverified; it blocks promotion. Treat three trials as a pilot, not statistical proof. Review every failure, unopened document and leak; preserve safety policies independently. Encode recurring mechanical failures in executable checks. Never automatically delete documents from a score report.
 
-This is a provider-neutral preparation and grading harness, not a model runner. A configured isolated Agent runner and actual transcript/token telemetry are required; no completed experiment is implied by CI or fixture tests.
+The provider-neutral harness prepares trials and grades evidence. Use a configured isolated Agent runner with actual provider telemetry for trial execution.
+
+## Pilot results
+
+The completed pilot used runtime `dec451b`, Codex CLI 0.175.0, GPT-6.2 Sol at high reasoning and EPUBCheck 5.4.0. The provider usage limit interrupted the first registration after one completed trial. A fresh registration with the same model, configuration and task protocol yielded 18 completed trials. The first registration was excluded from the comparison.
+
+All six cells had three successful trials with preserved sources and verified artifacts. Conditions B and C qualified for review. Retain the existing guidance pending acceptance beyond the synthetic fixtures.
+
+| Task | A median tokens | B median tokens | C median tokens |
+| --- | ---: | ---: | ---: |
+| Text and style edit | 389,071 | 263,599 | 291,539 |
+| Stylesheet relocation | 295,302 | 258,855 | 235,388 |

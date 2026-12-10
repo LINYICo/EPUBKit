@@ -1,8 +1,10 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
-from pydantic import Field
+from pydantic import Field, GetJsonSchemaHandler
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
-from epubkit.models.base import SHA256, Contract, EPUBError
+from epubkit.models.base import SHA256, Contract, EPUBError, field_constraints
 from epubkit.models.edit import (
     AttributeEdit,
     DeclarationEdit,
@@ -24,28 +26,124 @@ class MediaContext(Contract):
     media_type: Literal["screen", "print"] | None = None
 
 
-class QueryOptions(Contract):
-    kind: Literal[
-        "content",
-        "spine",
-        "navigation",
-        "resources",
-        "references",
-        "styles",
-        "style_inventory",
-        "style_cascade",
-        "style_dependencies",
+QueryKind = Literal[
+    "content",
+    "spine",
+    "navigation",
+    "resources",
+    "references",
+    "styles",
+    "style_inventory",
+    "style_cascade",
+    "style_dependencies",
+    "selector",
+    "fonts",
+    "font_usage",
+    "font_references",
+    "unused",
+    "nodes",
+    "rules",
+    "bytes",
+    "metadata",
+    "package",
+]
+
+CASCADE_INHERITED_PROPERTIES = {
+    "color",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "font-width",
+    "line-height",
+    "text-align",
+    "text-indent",
+    "letter-spacing",
+    "word-spacing",
+}
+CASCADE_PROPERTIES = CASCADE_INHERITED_PROPERTIES | {"background-color", "display"}
+CASCADE_PROPERTY_PATTERN = (
+    "^(?:"
+    + "|".join(
+        "".join(f"[{char}{char.upper()}]" if char.isalpha() else char for char in name)
+        for name in sorted(CASCADE_PROPERTIES | {"font-stretch"})
+    )
+    + ")$"
+)
+
+QUERY_REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
+    "bytes": ("resource",),
+    "nodes": ("resource",),
+    "rules": ("resource",),
+    "selector": ("selector",),
+    "style_cascade": ("resource", "path", "style_property"),
+    "style_dependencies": ("resource",),
+    "font_usage": ("resource", "path"),
+}
+
+QUERY_FIELDS = (
+    (
+        "count_only",
+        ("references",),
+        False,
+        "Count-only requires a reference query without offset",
+    ),
+    ("byte_offset", ("bytes",), 0, "Byte ranges are only supported by byte queries"),
+    ("byte_limit", ("bytes",), 65536, "Byte ranges are only supported by byte queries"),
+    ("xpath", ("nodes",), None, "XPath requires a node query without path"),
+    (
+        "path",
+        (
+            "nodes",
+            "metadata",
+            "package",
+            "style_cascade",
+            "rules",
+            "style_dependencies",
+            "font_usage",
+        ),
+        None,
+        "Path requires a node, metadata, style or font usage query",
+    ),
+    ("style_property", ("style_cascade",), None, "Property requires a cascade query"),
+    (
+        "media_context",
+        ("style_cascade", "font_usage"),
+        None,
+        "Media requires a cascade or font usage query",
+    ),
+    ("node_scope", ("nodes",), "body", "Node scope requires node query"),
+    ("rule_parent", ("rules",), [], "Rule parent requires rules query"),
+    (
+        "navigation_section",
+        ("navigation",),
+        "toc",
+        "Navigation section requires navigation query",
+    ),
+    (
+        "characters",
+        ("fonts", "font_usage"),
+        None,
+        "Characters are only supported by font queries",
+    ),
+    (
         "selector",
-        "fonts",
-        "font_usage",
-        "font_references",
-        "unused",
-        "nodes",
-        "rules",
-        "bytes",
-        "metadata",
-        "package",
-    ] = "content"
+        ("styles", "style_inventory", "style_dependencies", "selector"),
+        None,
+        "Selector is only supported by style queries",
+    ),
+    ("text", ("content",), None, "Text is only supported by content queries"),
+    (
+        "resource",
+        tuple(kind for kind in get_args(QueryKind) if kind != "spine"),
+        None,
+        "Spine queries do not accept a resource filter",
+    ),
+)
+
+
+class QueryOptions(Contract):
+    kind: QueryKind = "content"
     resource: str | None = None
     rule_parent: RulePath = Field(default_factory=list)
     style_property: Annotated[str, Field(min_length=1, max_length=128)] | None = None
@@ -68,6 +166,62 @@ class QueryOptions(Contract):
     )
     byte_offset: Annotated[int, Field(ge=0)] = 0
     byte_limit: Annotated[int, Field(ge=1, le=65536)] = 65536
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        schema = handler.resolve_ref_schema(handler(core_schema))
+        schema["allOf"] = (
+            [
+                {
+                    "if": {
+                        "properties": {"kind": {"enum": list(kinds)}},
+                        **({"required": ["kind"]} if "content" not in kinds else {}),
+                    },
+                    "else": {"properties": {name: {"const": default}}},
+                }
+                for name, kinds, default, _ in QUERY_FIELDS
+            ]
+            + [
+                {
+                    "if": {
+                        "properties": {"kind": {"const": kind}},
+                        "required": ["kind"],
+                    },
+                    "then": field_constraints((required, ())),
+                }
+                for kind, required in QUERY_REQUIRED_FIELDS.items()
+            ]
+            + [
+                {
+                    "if": {
+                        "properties": {"count_only": {"const": True}},
+                        "required": ["count_only"],
+                    },
+                    "then": {"properties": {"offset": {"const": 0}}},
+                },
+                {
+                    "if": {
+                        "properties": {"path": {"const": []}},
+                        "required": ["path"],
+                    },
+                    "then": {
+                        "properties": {"kind": {"const": "package"}},
+                        "required": ["kind"],
+                    },
+                },
+                {
+                    "if": {
+                        "properties": {"xpath": {"type": "string"}},
+                        "required": ["xpath"],
+                    },
+                    "then": {"properties": {"path": {"type": "null"}}},
+                },
+            ]
+        )
+        schema["properties"]["style_property"]["pattern"] = CASCADE_PROPERTY_PATTERN
+        return schema
 
 
 def recovery_queries(operation: Contract) -> list[QueryOptions]:
@@ -417,71 +571,50 @@ class QueryResult(Contract):
     )
 
     def compact_dump(self) -> dict[str, object]:
+        populated = {
+            name
+            for name in type(self).model_fields
+            if getattr(self, name) is not None and getattr(self, name) != []
+        }
         return self.model_dump(
-            include=self.model_fields_set | {"issues", "next_offset"}
+            include=self.model_fields_set | populated | {"issues", "next_offset"}
         )
 
 
 def validate_query(request: QueryRequest) -> None:
-    if request.count_only and (request.kind != "references" or request.offset != 0):
+    for name, kinds, default, message in QUERY_FIELDS:
+        if request.kind not in kinds and getattr(request, name) != default:
+            raise EPUBError("INVALID_QUERY", message)
+    if request.count_only and request.offset != 0:
         raise EPUBError(
             "INVALID_QUERY", "Count-only requires a reference query without offset"
         )
     if request.path == [] and request.kind != "package":
         raise EPUBError("INVALID_QUERY", "Empty path selects the package root only")
-    if request.kind != "bytes" and (
-        request.byte_offset != 0 or request.byte_limit != 65536
-    ):
-        raise EPUBError(
-            "INVALID_QUERY", "Byte ranges are only supported by byte queries"
-        )
-    if request.xpath is not None and (
-        request.kind != "nodes" or request.path is not None
-    ):
+    if request.xpath is not None and request.path is not None:
         raise EPUBError("INVALID_QUERY", "XPath requires a node query without path")
-    if request.path is not None and request.kind not in {
-        "nodes",
-        "metadata",
-        "package",
-        "style_cascade",
-        "rules",
-        "style_dependencies",
-        "font_usage",
-    }:
-        raise EPUBError(
-            "INVALID_QUERY",
-            "Path requires a node, metadata, style or font usage query",
+
+
+def query_schema(kind: str) -> JsonSchemaValue:
+    if kind not in get_args(QueryKind):
+        raise EPUBError("INVALID_QUERY", "Unknown query kind")
+    schema = QueryRequest.model_json_schema()
+    field = schema["properties"]["kind"]
+    field.pop("enum", None)
+    field["const"] = kind
+    if kind != "content":
+        field.pop("default", None)
+        schema["required"].append("kind")
+    for name, kinds, default, _ in QUERY_FIELDS:
+        if kind not in kinds:
+            schema["properties"][name] = {"const": default, "default": default}
+    for name in QUERY_REQUIRED_FIELDS.get(kind, ()):
+        schema["required"].append(name)
+        prop = schema["properties"][name]
+        variants = prop.pop("anyOf")
+        prop.pop("default", None)
+        prop.update(
+            next(variant for variant in variants if variant != {"type": "null"})
         )
-    if request.style_property is not None and request.kind != "style_cascade":
-        raise EPUBError("INVALID_QUERY", "Property requires a cascade query")
-    if request.media_context is not None and request.kind not in {
-        "style_cascade",
-        "font_usage",
-    }:
-        raise EPUBError("INVALID_QUERY", "Media requires a cascade or font usage query")
-    if request.node_scope != "body" and request.kind != "nodes":
-        raise EPUBError("INVALID_QUERY", "Node scope requires node query")
-    if request.rule_parent and request.kind != "rules":
-        raise EPUBError("INVALID_QUERY", "Rule parent requires rules query")
-    if request.navigation_section != "toc" and request.kind != "navigation":
-        raise EPUBError("INVALID_QUERY", "Navigation section requires navigation query")
-    if request.characters is not None and request.kind not in {
-        "fonts",
-        "font_usage",
-    }:
-        raise EPUBError(
-            "INVALID_QUERY", "Characters are only supported by font queries"
-        )
-    if request.selector is not None and request.kind not in {
-        "styles",
-        "style_inventory",
-        "style_dependencies",
-        "selector",
-    }:
-        raise EPUBError("INVALID_QUERY", "Selector is only supported by style queries")
-    if request.text is not None and request.kind != "content":
-        raise EPUBError("INVALID_QUERY", "Text is only supported by content queries")
-    if request.kind == "spine" and request.resource is not None:
-        raise EPUBError(
-            "INVALID_QUERY", "Spine queries do not accept a resource filter"
-        )
+    schema["allOf"] = schema["allOf"][len(QUERY_FIELDS) + len(QUERY_REQUIRED_FIELDS) :]
+    return schema

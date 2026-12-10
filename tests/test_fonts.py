@@ -13,7 +13,7 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 from epubkit.book.archive import path_digest, write_candidate
-from epubkit.engine import query_book
+from epubkit.engine import query_batch, query_book
 from epubkit.models import (
     AssetEdit,
     EditRequest,
@@ -25,6 +25,7 @@ from epubkit.models import (
     FontSubset,
     QueryRequest,
 )
+from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.tools.fonts.core import convert_font, inspect_font
 from epubkit.transaction import execute
 from epubkit.validation import validate
@@ -1472,3 +1473,98 @@ def test_draft_font_and_metadata_publication(
         assert b"<dc:description>Description</dc:description>" in archive.read(
             "EPUB/book.opf"
         )
+
+
+@pytest.mark.parametrize("kind", ["fonts", "font_references"])
+@pytest.mark.parametrize("offset", [0, 100])
+def test_font_compact_query_parity(book: Path, kind: str, offset: int) -> None:
+    options = QueryOptions.model_validate(
+        {"kind": kind, "resource": FONT, "offset": offset, "include_digest": True}
+    )
+    request = QueryRequest(source=str(book), **options.model_dump())
+    result = query_book(request)
+    expected = result.model_dump()
+    compact = result.compact_dump()
+    assert kind in compact
+    assert compact[kind] == expected[kind]
+    assert bool(compact[kind]) == (offset == 0)
+    assert compact["next_offset"] is None
+    batch = BatchQuery(
+        operation="query.batch",
+        source=str(book),
+        source_sha256=path_digest(book),
+        queries=[options],
+    )
+    output = query_batch(batch, compact=True)
+    assert output["results"] == [compact]
+
+
+def test_all_native_query_serialization_paths(book: Path) -> None:
+    css = "OPS/style.css"
+    requests = [
+        ({"kind": "content", "resource": CHAPTER, "text": "猫"}, "matches"),
+        ({"kind": "spine"}, "spine"),
+        ({"kind": "navigation"}, "navigation"),
+        ({"kind": "resources"}, "resources"),
+        ({"kind": "references", "resource": FONT}, "references"),
+        ({"kind": "styles", "resource": css}, "styles"),
+        ({"kind": "style_inventory", "resource": css}, "style_inventory"),
+        (
+            {
+                "kind": "style_cascade",
+                "resource": CHAPTER,
+                "path": [2, 2],
+                "style_property": "font-family",
+            },
+            "cascade_candidates",
+        ),
+        ({"kind": "style_dependencies", "resource": css}, "style_dependencies"),
+        (
+            {"kind": "selector", "resource": CHAPTER, "selector": "p"},
+            "selector_matches",
+        ),
+        ({"kind": "fonts"}, "fonts"),
+        (
+            {
+                "kind": "font_usage",
+                "resource": CHAPTER,
+                "path": [2, 2],
+                "characters": "猫",
+            },
+            "font_faces",
+        ),
+        ({"kind": "font_references"}, "font_references"),
+        ({"kind": "unused"}, "resources"),
+        ({"kind": "nodes", "resource": CHAPTER}, "nodes"),
+        ({"kind": "rules", "resource": css}, "rules"),
+        ({"kind": "bytes", "resource": FONT}, "bytes"),
+        ({"kind": "metadata"}, "nodes"),
+        ({"kind": "package", "path": []}, "nodes"),
+        ({"kind": "content"}, "documents"),
+    ]
+    before = path_digest(book)
+    options = [
+        QueryOptions.model_validate({**payload, "include_digest": True})
+        for payload, _ in requests
+    ]
+    batch = BatchQuery(
+        operation="query.batch",
+        source=str(book),
+        source_sha256=before,
+        queries=options,
+    )
+    full = query_batch(batch)
+    compact = query_batch(batch, compact=True)
+    full_rows, compact_rows = full["results"], compact["results"]
+    assert isinstance(full_rows, list) and isinstance(compact_rows, list)
+    for option, (_, field), full_row, compact_row in zip(
+        options, requests, full_rows, compact_rows, strict=True
+    ):
+        result = query_book(QueryRequest(source=str(book), **option.model_dump()))
+        assert full_row == result.model_dump()
+        assert compact_row == result.compact_dump()
+        assert field in compact_row
+        assert compact_row[field] == full_row[field]
+        assert compact_row["issues"] == full_row["issues"]
+        assert compact_row["next_offset"] == full_row["next_offset"]
+    assert path_digest(book) == before

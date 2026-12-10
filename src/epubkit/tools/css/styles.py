@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
@@ -143,22 +143,54 @@ def scalar_declaration(item: Any) -> bool:
     return (
         item.type == "declaration"
         and item.lower_name in SCALAR_PROPERTIES
-        and all(
-            token.type
-            in {
-                "whitespace",
-                "comment",
-                "ident",
-                "number",
-                "dimension",
-                "percentage",
-                "hash",
-                "string",
-            }
-            or (token.type == "literal" and token.value == ",")
-            for token in item.value
+        and scalar_value(
+            item.value, color=item.lower_name in {"color", "background-color"}
         )
     )
+
+
+def scalar_value(tokens: list[Any], *, color: bool, depth: int = 0) -> bool:
+    if depth > 32:
+        return False
+    return all(
+        token.type
+        in {
+            "whitespace",
+            "comment",
+            "ident",
+            "number",
+            "dimension",
+            "percentage",
+            "hash",
+            "string",
+        }
+        or (
+            token.type == "literal"
+            and (token.value == "," or (color and token.value == "/"))
+        )
+        or (
+            color
+            and token.type == "function"
+            and token.lower_name in {"rgb", "rgba", "hsl", "hsla", "var"}
+            and scalar_value(token.arguments, color=True, depth=depth + 1)
+        )
+        for token in tokens
+    )
+
+
+def single_declaration(source: str, *, inline: bool = False) -> Any:
+    parsed = parse_declarations(source, skip_whitespace=True, skip_comments=True)
+    if (
+        len(parsed) != 1
+        or parsed[0].type != "declaration"
+        or (inline and not value_text(parsed[0]))
+        or not valid_tokens(parsed[0].value)
+    ):
+        raise EPUBError(
+            "INVALID_CSS",
+            "Expected one inline declaration" if inline else "Expected one declaration",
+        )
+    return parsed[0]
 
 
 def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
@@ -214,17 +246,9 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
         else:
             if operation.css is None or operation.index > len(declarations):
                 raise EPUBError("INVALID_CSS", "Invalid declaration edit")
-            parsed = parse_declarations(
-                operation.css, skip_whitespace=True, skip_comments=True
-            )
-            if (
-                len(parsed) != 1
-                or parsed[0].type != "declaration"
-                or not valid_tokens(parsed[0].value)
-            ):
-                raise EPUBError("INVALID_CSS", "Expected one declaration")
+            declaration = single_declaration(operation.css)
             if operation.operation == "style.declaration_add":
-                declarations.insert(operation.index, parsed[0])
+                declarations.insert(operation.index, declaration)
             else:
                 if (
                     operation.index >= len(declarations)
@@ -233,11 +257,11 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
                     raise EPUBError("INVALID_CSS", "Expected existing declaration")
                 previous = declarations[operation.index]
                 reference_free = (
-                    previous.lower_name == parsed[0].lower_name
+                    previous.lower_name == declaration.lower_name
                     and scalar_declaration(previous)
-                    and scalar_declaration(parsed[0])
+                    and scalar_declaration(declaration)
                 )
-                declarations[operation.index] = parsed[0]
+                declarations[operation.index] = declaration
         rule.content = css.parse_component_value_list(css.serialize(declarations))
     for parent, children in reversed(parents):
         parent.content = css.parse_component_value_list(css.serialize(children))
@@ -332,6 +356,7 @@ class StylesheetData:
             raise EPUBError("INVALID_CSS", "Replacement must be one declaration value")
         if not valid_tokens(new[0].value):
             raise EPUBError("INVALID_CSS", "Replacement contains a CSS parse error")
+        self.reference_free = scalar_declaration(target) and scalar_declaration(new[0])
         target.value = new[0].value
         target.important = operation.important
         self.dirty.add(operation.rule)
@@ -413,15 +438,17 @@ class StyleEdits:
                 self.package, operation.resource
             )
         sheet = self.sheets[operation.resource]
-        if isinstance(operation, StyleReplace):
-            self.reference_free = False
-            return sheet.replace(operation)
-        change = sheet.edit(operation)
-        self.reference_free = sheet.reference_free
+        change = (
+            sheet.replace(operation)
+            if isinstance(operation, StyleReplace)
+            else sheet.edit(operation)
+        )
+        self.reference_free = change is None or sheet.reference_free
         return change
 
-    def flush(self, overlay: dict[str, bytes]) -> None:
-        for resource, sheet in self.sheets.items():
+    def flush(self, overlay: dict[str, bytes], *, release: bool = False) -> None:
+        for resource in list(self.sheets):
+            sheet = self.sheets.pop(resource) if release else self.sheets[resource]
             if sheet.dirty or sheet.structure_dirty:
                 overlay[resource] = sheet.serialize()
 
@@ -432,21 +459,28 @@ def query_styles(package: Package, request: QueryRequest) -> QueryResult:
         if request.resource not in paths:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared stylesheet")
         paths = [request.resource]
+    return query_style_rows(
+        (row for resource in paths for row in Stylesheet(package, resource).rows()),
+        request,
+    )
+
+
+def query_style_rows(
+    rows: Iterable[StyleDeclaration], request: QueryRequest
+) -> QueryResult:
     matches = []
     skipped = 0
-    for resource in paths:
-        sheet = Stylesheet(package, resource)
-        for row in sheet.rows():
-            if request.selector is not None and row.selector != request.selector:
-                continue
-            if skipped < request.offset:
-                skipped += 1
-                continue
-            if len(matches) == request.limit:
-                return QueryResult(
-                    styles=matches, next_offset=request.offset + request.limit
-                )
-            matches.append(row)
+    for row in rows:
+        if request.selector is not None and row.selector != request.selector:
+            continue
+        if skipped < request.offset:
+            skipped += 1
+            continue
+        if len(matches) == request.limit:
+            return QueryResult(
+                styles=matches, next_offset=request.offset + request.limit
+            )
+        matches.append(row)
     return QueryResult(styles=matches)
 
 
@@ -619,22 +653,13 @@ def edit_inline(
     else:
         if operation.css is None or index > len(declarations):
             raise EPUBError("INVALID_CSS", "Invalid inline declaration edit")
-        parsed = parse_declarations(
-            operation.css, skip_comments=True, skip_whitespace=True
-        )
-        if (
-            len(parsed) != 1
-            or parsed[0].type != "declaration"
-            or not value_text(parsed[0])
-            or not valid_tokens(parsed[0].value)
-        ):
-            raise EPUBError("INVALID_CSS", "Expected one inline declaration")
+        declaration = single_declaration(operation.css, inline=True)
         if operation.operation == "style.inline_add":
-            declarations.insert(index, parsed[0])
+            declarations.insert(index, declaration)
         else:
             if index >= len(declarations) or declarations[index].type != "declaration":
                 raise EPUBError("INVALID_CSS", "Expected existing inline declaration")
-            declarations[index] = parsed[0]
+            declarations[index] = declaration
     after = css.serialize(declarations) if declarations else None
     if after == before:
         return None

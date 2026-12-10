@@ -2,8 +2,8 @@ import posixpath
 from typing import Any
 from urllib.parse import urlsplit
 
-from epubkit.book.archive import MAX_XML_BYTES, has_member, read_xml
-from epubkit.book.package import DC, OPF, Package, etree, parse_xml, xml_parser
+from epubkit.book.archive import MAX_XML_BYTES, has_member
+from epubkit.book.package import DC, OPF, Package, etree, read_resource_xml, xml_parser
 from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
 from epubkit.tools.content.document import XHTML, read_document
@@ -14,9 +14,20 @@ XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 DCTERMS = "http://purl.org/dc/terms/"
 
 
-def require(condition: bool, message: str) -> None:
+def require(
+    condition: bool,
+    message: str,
+    *,
+    stage: str | None = None,
+    resource: str | None = None,
+) -> None:
     if not condition:
-        raise EPUBError("UPGRADE_REQUIRED_REPAIR", message)
+        details: dict[str, object] = {
+            key: value
+            for key, value in (("stage", stage), ("resource", resource))
+            if value is not None
+        }
+        raise EPUBError("UPGRADE_REQUIRED_REPAIR", message, details or None)
 
 
 def identifier(package: Package, prefix: str) -> str:
@@ -40,11 +51,14 @@ def local_link(package: Package, source: str, destination: str, href: str) -> st
         raise EPUBError(
             "UPGRADE_REQUIRED_REPAIR",
             f"Unsupported legacy navigation URI in {source}: {href!r}",
+            {"stage": "navigation", "resource": source, "href": href[:4096]},
         ) from exc
     require(
         has_member(package.archive, target)
         and not package.archive.getinfo(target).is_dir(),
         "Legacy navigation target is missing",
+        stage="navigation",
+        resource=source,
     )
     return relative_href(destination, target) + (
         "#" + parsed.fragment if parsed.fragment else ""
@@ -295,7 +309,11 @@ def normalize_xhtml(package: Package, overlay: dict[str, bytes]) -> list[Change]
         resource = document.resource
         total += package.archive.getinfo(resource).file_size
         require(total <= 128 * 1024**2, "Legacy XHTML exceeds migration scan limit")
-        tree = read_document(package, resource, parser)
+        try:
+            tree = read_document(package, resource, parser)
+        except EPUBError as exc:
+            exc.details = {"stage": "xhtml", **(exc.details or {})}
+            raise
         info = tree.docinfo
         root = tree.getroot()
         old_doctype = info.doctype
@@ -390,15 +408,28 @@ def upgrade(
         and toc in items
         and items[toc].get("media-type") == "application/x-dtbncx+xml",
         "Legacy publication requires a declared NCX",
+        stage="package",
+        resource=package.path,
     )
     source = package.manifest_resource(items[toc])
-    tree = parse_xml(read_xml(package.archive, source), ncx=True)
+    try:
+        tree = read_resource_xml(package.archive, source, ncx=True)
+    except EPUBError as exc:
+        exc.details = {"stage": "navigation", **(exc.details or {})}
+        raise
     require(
         tree.getroot().tag == NCX + "ncx" and not tree.xpath("//@xml:base"),
         "Unsupported legacy NCX structure",
+        stage="navigation",
+        resource=source,
     )
     maps = tree.getroot().findall(NCX + "navMap")
-    require(len(maps) == 1, "Legacy NCX requires one navMap")
+    require(
+        len(maps) == 1,
+        "Legacy NCX requires one navMap",
+        stage="navigation",
+        resource=source,
+    )
     require(
         not any("nav" in item.get("properties", "").split() for item in items.values()),
         "Ambiguous existing navigation document",
@@ -408,13 +439,20 @@ def upgrade(
         "Custom NCX navigation lists require explicit migration",
     )
     changes = normalize_xhtml(package, overlay)
-    migrate_metadata(package)
+    try:
+        migrate_metadata(package)
+    except EPUBError as exc:
+        exc.details = {
+            "stage": "metadata",
+            "resource": package.path,
+            **(exc.details or {}),
+        }
+        raise
     directory = posixpath.dirname(source)
     index = 1
     destination = posixpath.join(directory, "epubkit-nav.xhtml")
-    while any(
-        name.casefold() == destination.casefold() for name in package.archive.namelist()
-    ):
+    existing_paths = {name.casefold() for name in package.archive.namelist()}
+    while destination.casefold() in existing_paths:
         index += 1
         destination = posixpath.join(directory, f"epubkit-nav-{index}.xhtml")
     language = next(
@@ -440,7 +478,12 @@ def upgrade(
         "navPoint",
     )
     pages = tree.getroot().findall(NCX + "pageList")
-    require(len(pages) <= 1, "Ambiguous legacy page list")
+    require(
+        len(pages) <= 1,
+        "Ambiguous legacy page list",
+        stage="navigation",
+        resource=source,
+    )
     if pages:
         nav = etree.SubElement(body, XHTML + "nav", attrib={EPUB_TYPE: "page-list"})
         append_points(

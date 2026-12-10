@@ -306,6 +306,9 @@ def query_draft_references(
             "revision": book["revision"],
             "references": [],
             "issues": ["No chapters"],
+            "next_offset": None,
+            "total": 0,
+            "coverage_complete": False,
         }
     with snapshot_package(connection, book) as package:
         result = query_references(
@@ -318,7 +321,7 @@ def query_draft_references(
                 limit=request.limit,
             ),
         )
-    return {"revision": book["revision"], **result.model_dump(exclude_defaults=True)}
+    return {"revision": book["revision"], **result.compact_dump()}
 
 
 def publish_draft(request: DraftPublish) -> EditResult:

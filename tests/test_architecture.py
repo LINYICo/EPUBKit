@@ -360,3 +360,109 @@ def test_conditional_operation_contracts(
                 "missing_fields": [],
                 "forbidden_fields": [name],
             }
+
+
+@pytest.mark.parametrize("kind", get_args(query.QueryKind))
+def test_exact_query_schema(kind: str) -> None:
+    specs = tool_specs(True, operation=f"query.{kind}")
+    assert specs["query_kinds"] == [kind]
+    schema = query.query_schema(kind)
+    assert specs["query_schema"] == schema
+    assert schema["properties"]["kind"]["const"] == kind
+    assert ("kind" in schema["required"]) == (kind != "content")
+    for name, kinds, default, _ in query.QUERY_FIELDS:
+        if kind not in kinds:
+            assert schema["properties"][name]["const"] == default
+    assert len(schema["allOf"]) == 3
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields"),
+    [
+        ("bytes", {"resource"}),
+        ("nodes", {"resource"}),
+        ("rules", {"resource"}),
+        ("selector", {"selector"}),
+        ("style_cascade", {"resource", "path", "style_property"}),
+        ("style_dependencies", {"resource"}),
+        ("font_usage", {"resource", "path"}),
+    ],
+)
+def test_query_schema_requires_non_null_query_inputs(
+    kind: str, fields: set[str]
+) -> None:
+    exact = query.query_schema(kind)
+    assert set(exact["required"]) == {"source", "kind", *fields}
+    for field in fields:
+        assert "anyOf" not in exact["properties"][field]
+        assert "default" not in exact["properties"][field]
+    batch_options = query.BatchQuery.model_json_schema()["$defs"]["QueryOptions"]
+    condition = next(
+        rule["then"]
+        for rule in batch_options["allOf"]
+        if rule["if"].get("properties") == {"kind": {"const": kind}}
+    )
+    assert set(condition["required"]) == fields
+    assert all(
+        constraint.get("not") == {"type": "null"}
+        for constraint in condition["properties"].values()
+    )
+
+
+def test_cascade_schema_preserves_supported_property_spellings() -> None:
+    prop = query.query_schema("style_cascade")["properties"]["style_property"]
+    assert re.fullmatch(prop["pattern"], "FONT-STRETCH")
+    assert re.fullmatch(prop["pattern"], "background-color")
+    assert not re.fullmatch(prop["pattern"], "background-image")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"kind": "nodes", "text": "x"},
+        {"kind": "content", "path": [1]},
+        {"kind": "references", "count_only": True, "offset": 1},
+        {"kind": "nodes", "xpath": "//h:p", "path": [1]},
+        {"kind": "spine", "resource": "OPS/chapter.xhtml"},
+    ],
+)
+def test_query_semantic_constraints(payload: dict[str, object]) -> None:
+    request = query.QueryRequest.model_validate({"source": "book.epub", **payload})
+    with pytest.raises(base.EPUBError, match=".") as failure:
+        validate_query(request)
+    assert failure.value.code == "INVALID_QUERY"
+
+
+def test_preview_creation_rejects_staged_queries_in_schema() -> None:
+    schema = results.PreviewPrepare.model_json_schema()
+    assert schema["if"]["properties"]["plan"]["properties"]["operation"] == {
+        "const": "publication.create"
+    }
+    assert schema["then"]["properties"]["staged_queries"]["maxItems"] == 0
+
+
+def test_compact_retains_populated_default_list() -> None:
+    result = query.QueryResult()
+    result.resources.append(
+        query.ResourceInfo(id="asset", href="asset.css", media_type="text/css")
+    )
+    assert result.compact_dump()["resources"] == result.model_dump()["resources"]
+    assert result.compact_dump()["next_offset"] is None
+
+
+def test_transaction_flush_releases_parsed_documents() -> None:
+    data = (
+        b'<html xmlns="http://www.w3.org/1999/xhtml">'
+        b"<head><title>Test</title></head><body><p>Text</p></body></html>"
+    )
+    resource, unchanged = "chapter.xhtml", "unchanged.xhtml"
+    edits = document.DocumentEdits({resource, unchanged}, lambda _: data)
+    tree = edits.document(resource)
+    edits.document(unchanged)
+    tree.getroot().find(".//{http://www.w3.org/1999/xhtml}p").text = "Changed"
+    edits.dirty.add(resource)
+    overlay: dict[str, bytes] = {}
+    edits.flush(overlay, release=True)
+    assert set(overlay) == {resource}
+    assert b"Changed" in overlay[resource]
+    assert not edits.trees and not edits.dirty

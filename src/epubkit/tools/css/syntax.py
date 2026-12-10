@@ -65,3 +65,13 @@ def valid_tokens(tokens: list[Any], depth: int = 0) -> bool:
         ):
             return False
     return True
+
+
+def validate_stylesheet(data: bytes) -> None:
+    try:
+        data.decode("utf-8-sig")
+    except UnicodeError as exc:
+        raise EPUBError("INVALID_CSS", "Stylesheet must be UTF-8") from exc
+    rules, encoding = css.parse_stylesheet_bytes(data)
+    if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
+        raise EPUBError("INVALID_CSS", "Stylesheet must be valid UTF-8 CSS")

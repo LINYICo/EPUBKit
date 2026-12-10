@@ -1,6 +1,5 @@
 from collections.abc import Callable
 from datetime import UTC, datetime
-from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -27,6 +26,7 @@ from epubkit.models import (
 )
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import XHTML, parse_document
+from epubkit.tools.css.syntax import validate_stylesheet
 from epubkit.tools.resources.images import MAX_IMAGE_BYTES, verify_image
 
 EPUB_NS = "http://www.idpf.org/2007/ops"
@@ -266,17 +266,6 @@ def add_viewport(data: bytes, viewport: Viewport) -> bytes:
         return data
     element(head, XHTML + "meta", name="viewport", content=content)
     return xml_bytes(tree)
-
-
-def validate_stylesheet(data: bytes) -> None:
-    css: Any = import_module("tinycss2")
-    try:
-        data.decode("utf-8-sig")
-    except UnicodeError as exc:
-        raise EPUBError("INVALID_CSS", "Stylesheet must be UTF-8") from exc
-    rules, encoding = css.parse_stylesheet_bytes(data)
-    if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
-        raise EPUBError("INVALID_CSS", "Stylesheet must be valid UTF-8 CSS")
 
 
 def publication_resources(

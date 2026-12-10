@@ -12,9 +12,15 @@ from epubkit.models import (
     QueryResult,
     ResourceBytes,
 )
-from epubkit.tools.css.syntax import css
+from epubkit.tools.css.syntax import validate_stylesheet
 from epubkit.tools.resources.images import verify_image
-from epubkit.tools.resources.references import IMAGE_MEDIA, ReferenceScan
+from epubkit.tools.resources.references import (
+    IMAGE_MEDIA,
+    ReferenceScan,
+    ordinary_manifest_item,
+    package_id_references,
+    remove_manifest_asset,
+)
 
 ASSET_EXTENSIONS = {
     "image/png": {".png"},
@@ -65,10 +71,7 @@ def verify_asset(data: bytes, media_type: str) -> None:
         if tree.getroot().tag != "{http://www.w3.org/2000/svg}svg":
             raise EPUBError("INVALID_XML", "Expected SVG root")
     elif media_type == "text/css":
-        data.decode("utf-8-sig")
-        rules, encoding = css.parse_stylesheet_bytes(data)
-        if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
-            raise EPUBError("INVALID_CSS", "Expected valid UTF-8 CSS")
+        validate_stylesheet(data)
     else:
         raise EPUBError("UNSUPPORTED_TARGET", "Unsupported asset media type")
 
@@ -115,10 +118,8 @@ def edit_asset(
         node = package.manifest_items()[item.id]
         cover = package.cover()
         if (
-            (cover is not None and cover.resource == resource)
-            or set(node.attrib) != {"id", "href", "media-type"}
-            or len(node)
-        ):
+            cover is not None and cover.resource == resource
+        ) or not ordinary_manifest_item(node):
             raise EPUBError(
                 "UNSUPPORTED_TARGET", "Asset has special manifest or cover semantics"
             )
@@ -132,16 +133,12 @@ def edit_asset(
         if operation.operation == "resource.remove":
             if operation.source is not None or operation.sha256 is not None:
                 raise EPUBError("INVALID_TARGET", "Removal cannot supply source bytes")
-            for other in package.tree.iter():
-                if other is node or not isinstance(other.tag, str):
-                    continue
-                if any(
-                    item.id in value.replace("#", " ").split()
-                    for value in other.attrib.values()
-                ):
-                    raise EPUBError(
-                        "REFERENCED_RESOURCE", "Asset has package ID references"
-                    )
+            if item.id in package_id_references(
+                package, excluding=node, include_ids=True
+            ):
+                raise EPUBError(
+                    "REFERENCED_RESOURCE", "Asset has package ID references"
+                )
             scan = ReferenceScan(
                 package, reject_external=True, count_targets={resource}
             )
@@ -152,9 +149,7 @@ def edit_asset(
                     "Asset has references or incomplete coverage",
                     {"issues": scan.issues},
                 )
-            node.getparent().remove(node)
-            package.dirty = True
-            deletions.add(resource)
+            remove_manifest_asset(package, resource, node, deletions)
             return Change(
                 field=operation.operation, before=before, after=None, resource=resource
             )

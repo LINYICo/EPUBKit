@@ -1041,28 +1041,45 @@ def rename_resource(
     )
 
 
+def ordinary_manifest_item(node: Any) -> bool:
+    return set(node.attrib) == {"id", "href", "media-type"} and not len(node)
+
+
+def package_id_references(
+    package: Package, *, excluding: Any = None, include_ids: bool = False
+) -> set[str]:
+    return {
+        token
+        for node in package.tree.iter()
+        if node is not excluding and isinstance(node.tag, str)
+        for key, value in node.attrib.items()
+        if include_ids or key not in {"id", "{http://www.w3.org/XML/1998/namespace}id"}
+        for token in value.replace("#", " ").split()
+    }
+
+
+def remove_manifest_asset(
+    package: Package, resource: str, node: Any, deletions: set[str]
+) -> None:
+    node.getparent().remove(node)
+    package.dirty = True
+    deletions.add(resource)
+
+
 def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
     if package.protected:
         return [], ["Signed or encrypted publication"]
     cover = package.cover()
     candidates = []
     items = package.manifest_items()
-    referenced_ids = {
-        token
-        for node in package.tree.iter()
-        if isinstance(node.tag, str)
-        for key, value in node.attrib.items()
-        if key not in {"id", "{http://www.w3.org/XML/1998/namespace}id"}
-        for token in value.replace("#", " ").split()
-    }
+    referenced_ids = package_id_references(package)
     for item in package.resources():
         if (
             item.resource is not None
             and item.media_type in IMAGE_MEDIA
             and item.id not in referenced_ids
             and (cover is None or cover.resource != item.resource)
-            and set(items[item.id].attrib) == {"id", "href", "media-type"}
-            and len(items[item.id]) == 0
+            and ordinary_manifest_item(items[item.id])
         ):
             candidates.append(item)
     scan = ReferenceScan(
@@ -1117,9 +1134,7 @@ def remove_unused(
     if member_digest(package.archive, operation.resource) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
     node = package.manifest_items()[matches[0].id]
-    node.getparent().remove(node)
-    package.dirty = True
-    deletions.add(operation.resource)
+    remove_manifest_asset(package, operation.resource, node, deletions)
     return Change(
         field="resource.remove_unused",
         before=operation.expected_sha256,

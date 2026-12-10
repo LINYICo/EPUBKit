@@ -13,6 +13,7 @@ from epubkit.models import (
     QueryResult,
     StyleInventoryEntry,
 )
+from epubkit.models.query import CASCADE_INHERITED_PROPERTIES, CASCADE_PROPERTIES
 from epubkit.tools.content.document import (
     XHTML,
     element_path,
@@ -37,20 +38,6 @@ from epubkit.tools.css.styles import (
 )
 from epubkit.tools.css.syntax import parse_declarations, parse_rules
 
-INHERITED = {
-    "color",
-    "font-family",
-    "font-size",
-    "font-style",
-    "font-weight",
-    "font-width",
-    "line-height",
-    "text-align",
-    "text-indent",
-    "letter-spacing",
-    "word-spacing",
-}
-SUPPORTED = INHERITED | {"background-color", "display"}
 FONT_PROPERTIES = {
     "font-family",
     "font-size",
@@ -542,7 +529,7 @@ class CascadeScan:
         for row in ranked:
             if not row.precedence_unknown:
                 by_depth.setdefault(row.inheritance_depth, row)
-        inherited = self.prop in INHERITED
+        inherited = self.prop in CASCADE_INHERITED_PROPERTIES
         force_inherit = False
         for depth in range(len(self.chain)):
             if depth and not (inherited or force_inherit):
@@ -576,7 +563,7 @@ class CascadeScan:
     def info(self, winner: CascadeCandidate | None) -> CascadeInfo:
         return CascadeInfo(
             property=self.prop,
-            inherited=self.prop in INHERITED,
+            inherited=self.prop in CASCADE_INHERITED_PROPERTIES,
             status=(
                 "partial"
                 if self.issues
@@ -594,7 +581,7 @@ def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or request.path is None:
         raise EPUBError("INVALID_QUERY", "Cascade requires a resource and element path")
     prop = canonical_property(request.style_property or "")
-    if prop not in SUPPORTED:
+    if prop not in CASCADE_PROPERTIES:
         raise EPUBError("INVALID_QUERY", "Unsupported static cascade property")
     if request.resource not in {doc.resource for doc in package.documents()}:
         raise EPUBError("INVALID_TARGET", "Expected a declared XHTML document")

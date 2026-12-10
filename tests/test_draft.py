@@ -1023,3 +1023,33 @@ def test_snapshot_input_digest_diagnostics(
             DraftQuery(operation="draft.query", source=str(source), kind="references")
         )
     assert path_digest(source) == before
+
+
+@pytest.mark.parametrize("populated", [False, True])
+def test_draft_reference_empty_contract(tmp_path: Path, populated: bool) -> None:
+    source = new_draft(tmp_path)
+    if populated:
+        edit_draft(
+            DraftEdit(
+                operation="draft.edit",
+                source=str(source),
+                expected_revision=0,
+                operations=[chapter(tmp_path, "first")],
+            )
+        )
+    before = path_digest(source)
+    request = DraftQuery(
+        operation="draft.query",
+        source=str(source),
+        kind="references",
+        resource="EPUB/images/absent.png",
+        offset=100,
+    )
+    result = query_draft(request)
+    assert result["references"] == []
+    assert result["next_offset"] is None
+    assert "issues" in result
+    assert result["total"] == 0
+    assert result["coverage_complete"] is populated
+    assert result["revision"] == int(populated)
+    assert path_digest(source) == before
