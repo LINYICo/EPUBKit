@@ -32,6 +32,14 @@ jobs:
             url: https://github.com/IDPF/epub3-samples/releases/download/20230704/moby-dick.epub
           - id: childrens-literature
             url: https://github.com/IDPF/epub3-samples/releases/download/20230704/childrens-literature.epub
+          - id: japanese-vertical
+            url: https://github.com/IDPF/epub3-samples/releases/download/20230704/kusamakura-japanese-vertical-writing.epub
+          - id: fixed-layout
+            url: https://github.com/IDPF/epub3-samples/releases/download/20230704/haruko-html-jpeg.epub
+          - id: mathml
+            url: https://github.com/IDPF/epub3-samples/releases/download/20230704/linear-algebra.epub
+          - id: media-overlays
+            url: https://github.com/IDPF/epub3-samples/releases/download/20230704/moby-dick-mo.epub
     runs-on: macos-latest
     timeout-minutes: 20
     env:

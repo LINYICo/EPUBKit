@@ -60,6 +60,10 @@ The [workflow](https://github.com/LINYICo/EPUBKit/actions/workflows/real-books.y
 | Frankenstein, EPUB 2 | [Gutenberg 84](https://www.gutenberg.org/ebooks/84) |
 | Moby Dick | [EPUB 3 Samples](https://github.com/IDPF/epub3-samples/releases/tag/20230704) |
 | Children's Literature | [EPUB 3 Samples](https://github.com/IDPF/epub3-samples/releases/tag/20230704) |
+| Kusamakura (Japanese vertical writing) | [EPUB 3 Samples](https://github.com/IDPF/epub3-samples/releases/tag/20230704) |
+| Haruko (fixed layout) | [EPUB 3 Samples](https://github.com/IDPF/epub3-samples/releases/tag/20230704) |
+| Linear Algebra (MathML) | [EPUB 3 Samples](https://github.com/IDPF/epub3-samples/releases/tag/20230704) |
+| Moby Dick (media overlays) | [EPUB 3 Samples](https://github.com/IDPF/epub3-samples/releases/tag/20230704) |
 
 Reports include source hash, archive size, OPF version, query medians/p95, coverage issues, validation, conditional edit outcomes and peak RSS. The Agent query workload compares five separate logical queries with one compact batch, checks projected result equivalence, and reports normalized UTF-8 JSON bytes, exact versus category schema bytes and in-process elapsed times. These are payload and logical-call measurements, not model token counts, subprocess timings or end-to-end Agent task success. A completed profile does not imply every operation succeeded. Distinguish strict validation, authorized existing-error exceptions, safe rejections and skipped edits. Preserve sample licenses; never upload private books without authorization.
 
