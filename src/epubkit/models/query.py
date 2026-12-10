@@ -48,7 +48,10 @@ class QueryOptions(Contract):
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     include_digest: bool = False
-    count_only: bool = False
+    count_only: bool = Field(
+        default=False,
+        description="Reference count without rows; usable only with complete coverage.",
+    )
     byte_offset: Annotated[int, Field(ge=0)] = 0
     byte_limit: Annotated[int, Field(ge=1, le=65536)] = 65536
 
@@ -333,7 +336,9 @@ class QueryResult(Contract):
     issues: list[str] = Field(default_factory=list)
     next_offset: int | None = None
     total: int | None = None
-    coverage_complete: bool | None = None
+    coverage_complete: bool | None = Field(
+        default=None, description="False means the reference count is partial."
+    )
 
     def compact_dump(self) -> dict[str, object]:
         return self.model_dump(

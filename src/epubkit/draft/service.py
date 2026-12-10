@@ -155,7 +155,7 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                 tags.append(operation.operation)
                 check_limits(connection)
             except EPUBError as exc:
-                operation_error(exc, index, operation)
+                operation_error(exc, index, operation, draft=True)
                 raise
         revision = request.expected_revision + 1
         connection.execute("UPDATE book SET revision=? WHERE id=1", (revision,))

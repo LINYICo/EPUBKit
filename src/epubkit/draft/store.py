@@ -168,7 +168,14 @@ def require_revision(book: sqlite3.Row, expected: int) -> None:
         raise EPUBError(
             "STALE_DRAFT",
             "Draft revision differs",
-            {"current_revision": book["revision"]},
+            {
+                "current_revision": book["revision"],
+                "recovery": {
+                    "action": "review_and_requery",
+                    "source_kind": "draft",
+                    "query": {"kind": "summary"},
+                },
+            },
         )
 
 

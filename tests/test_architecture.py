@@ -1,7 +1,10 @@
 import ast
 from inspect import getsource
+from pathlib import Path
 from types import ModuleType
 from typing import get_args
+
+import pytest
 
 from epubkit import draft, models
 from epubkit.draft import contracts, native, service, snapshot, store
@@ -125,3 +128,95 @@ def test_exact_operation_discovery() -> None:
     assert tool_specs(False, operation="transaction.abort")["operations"] == [
         "transaction.abort"
     ]
+
+
+def persistence_imports(source: str) -> set[str]:
+    names = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level and node.module:
+                names.add(node.module)
+            elif node.module:
+                names.add(node.module)
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.Call) and node.args:
+            function = node.func
+            name = (
+                function.id
+                if isinstance(function, ast.Name)
+                else function.attr
+                if isinstance(function, ast.Attribute)
+                else ""
+            )
+            argument = node.args[0]
+            if (
+                name in {"import_module", "__import__"}
+                and isinstance(argument, ast.Constant)
+                and isinstance(argument.value, str)
+            ):
+                names.add(argument.value)
+    return {
+        name
+        for name in names
+        if name.split(".")[0] in {"sqlite3", "_sqlite3", "draft"}
+        or name == "epubkit.draft"
+        or name.startswith("epubkit.draft.")
+    }
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import sqlite3",
+        "from sqlite3 import connect",
+        "from epubkit import draft",
+        "from epubkit.draft.store import workspace",
+        "from ..draft import store",
+        "import_module('epubkit.draft.native')",
+        "__import__('sqlite3')",
+    ],
+)
+def test_persistence_boundary_detects_violations(source: str) -> None:
+    assert persistence_imports(source)
+
+
+def test_native_editing_has_no_persistence_dependencies() -> None:
+    assert models.__file__ is not None
+    root = Path(models.__file__).resolve().parent.parent
+    for path in root.rglob("*.py"):
+        relative = path.relative_to(root)
+        if relative.parts[0] == "draft":
+            continue
+        violations = persistence_imports(path.read_text(encoding="utf-8"))
+        if relative.name in {"cli.py", "engine.py"} and len(relative.parts) == 1:
+            violations = {
+                name for name in violations if name.split(".")[0] != "epubkit"
+            }
+        assert not violations, (
+            f"{relative}: keep SQLite and draft persistence inside epubkit.draft: "
+            f"{sorted(violations)}"
+        )
+
+
+def test_recovery_queries_are_valid_contracts() -> None:
+    operation = edit.TextReplace(
+        operation="content.replace_text",
+        target=edit.TextLocation(resource="chapter.xhtml", path=[2, 1], slot="text"),
+        slot_sha256="0" * 64,
+        offset=0,
+        expected="old",
+        value="new",
+    )
+    error = base.EPUBError("STALE_TARGET", "Changed")
+    base.operation_error(error, 2, operation)
+    assert error.details is not None
+    recovery = error.details["recovery"]
+    assert isinstance(recovery, dict)
+    assert recovery["prefix_count"] == 2
+    for options in recovery["queries"]:
+        validate_query(query.QueryRequest(source="book.epub", **options))
+    blocked = base.EPUBError("INVALID_BINDING", "Bad binding")
+    base.operation_error(blocked, 2, operation)
+    assert blocked.details is not None and "recovery" not in blocked.details

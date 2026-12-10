@@ -510,6 +510,14 @@ def test_operation_failure_reports_staged_actual(
     assert isinstance(expected, dict) and isinstance(actual, dict)
     assert expected["expected"] == "猫"
     assert actual["expected"] == "A"
+    recovery = details["recovery"]
+    assert isinstance(recovery, dict)
+    assert recovery["source_kind"] == "epub"
+    assert recovery["prefix_count"] == 1
+    assert recovery["queries"] == [
+        {"kind": "nodes", "resource": RESOURCE, "path": match.target.path},
+        {"kind": "content", "resource": RESOURCE, "text": match.expected},
+    ]
     assert not output.exists()
     assert path_digest(publication) == source_digest
 

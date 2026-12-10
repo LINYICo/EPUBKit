@@ -83,7 +83,9 @@ class StagedTextDigest(Contract):
 class TextReplace(Contract):
     operation: Literal["content.replace_text"]
     target: TextLocation
-    slot_sha256: SHA256 | StagedTextDigest
+    slot_sha256: SHA256 | StagedTextDigest = Field(
+        description="Complete current text/tail digest or earlier same-slot operation index."
+    )
     offset: Annotated[int, Field(ge=0)]
     expected: Annotated[str, Field(min_length=1, max_length=100_000)]
     value: Annotated[str, Field(max_length=100_000)]
@@ -506,8 +508,13 @@ Operation = (
 class EditRequest(Contract):
     source: str
     output: str
-    source_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    source_sha256: SHA256 = Field(description="SHA-256 of the entire original EPUB.")
     operations: Annotated[list[Operation], Field(max_length=1000)]
-    overwrite_source: bool = False
-    allow_existing_errors: bool = False
+    overwrite_source: bool = Field(
+        default=False, description="Requires explicit authorization to replace the source."
+    )
+    allow_existing_errors: bool = Field(
+        default=False,
+        description="Requires approval to preserve eligible unchanged baseline errors.",
+    )
     repair_mimetype: bool = True

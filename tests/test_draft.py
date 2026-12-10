@@ -227,6 +227,12 @@ def test_draft_rollback_and_revision(tmp_path: Path) -> None:
             )
         )
     assert error.value.code == "STALE_DRAFT"
+    assert error.value.details is not None
+    assert error.value.details["recovery"] == {
+        "action": "review_and_requery",
+        "source_kind": "draft",
+        "query": {"kind": "summary"},
+    }
     assert (
         query_draft(DraftQuery(operation="draft.query", source=str(path)))["revision"]
         == 1
