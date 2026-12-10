@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import get_args
+from typing import TYPE_CHECKING, get_args
 from zipfile import ZipFile
 
 from epubkit.book.archive import check_archive, digest, open_regular, path_digest
@@ -17,6 +17,11 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
 )
+from epubkit.models.base import operation_tags
+from epubkit.models.query import validate_query as validate_query
+
+if TYPE_CHECKING:
+    from epubkit.book.package import Package
 
 
 def inspect_book(
@@ -38,67 +43,120 @@ def inspect_book(
         return result
 
 
-def validate_query(request: QueryRequest) -> None:
-    if request.kind != "bytes" and (
-        request.byte_offset != 0 or request.byte_limit != 65536
-    ):
-        raise EPUBError(
-            "INVALID_QUERY", "Byte ranges are only supported by byte queries"
+def query_package(package: Package, request: QueryRequest) -> QueryResult:
+    if request.kind == "spine":
+        values = package.reading_order()
+        end = request.offset + request.limit
+        return QueryResult(
+            spine=values[request.offset : end],
+            next_offset=end if end < len(values) else None,
         )
-    if request.xpath is not None and (
-        request.kind != "nodes" or request.path is not None
-    ):
-        raise EPUBError("INVALID_QUERY", "XPath requires a node query without path")
-    if request.path is not None and request.kind not in {
-        "nodes",
-        "metadata",
-        "style_cascade",
-        "rules",
-        "style_dependencies",
-        "font_usage",
-    }:
-        raise EPUBError(
-            "INVALID_QUERY",
-            "Path requires a node, metadata, style or font usage query",
+    if request.kind == "resources":
+        resources = package.resources()
+        if request.resource is not None:
+            resources = [
+                item
+                for item in resources
+                if item.resource == request.resource
+            ]
+        end = request.offset + request.limit
+        page = resources[request.offset : end]
+        if request.include_digest:
+            from epubkit.book.archive import member_digest
+
+            for item in page:
+                if item.resource is not None:
+                    item.sha256 = member_digest(package.archive, item.resource)
+        return QueryResult(
+            resources=page,
+            next_offset=end if end < len(resources) else None,
         )
-    if request.style_property is not None and request.kind != "style_cascade":
-        raise EPUBError("INVALID_QUERY", "Property requires a cascade query")
-    if request.media_context is not None and request.kind not in {
-        "style_cascade",
-        "font_usage",
-    }:
-        raise EPUBError("INVALID_QUERY", "Media requires a cascade or font usage query")
-    if request.node_scope != "body" and request.kind != "nodes":
-        raise EPUBError("INVALID_QUERY", "Node scope requires node query")
-    if request.rule_parent and request.kind != "rules":
-        raise EPUBError("INVALID_QUERY", "Rule parent requires rules query")
-    if request.navigation_section != "toc" and request.kind != "navigation":
-        raise EPUBError("INVALID_QUERY", "Navigation section requires navigation query")
-    if request.characters is not None and request.kind not in {
-        "fonts",
-        "font_usage",
-    }:
-        raise EPUBError(
-            "INVALID_QUERY", "Characters are only supported by font queries"
-        )
-    if request.selector is not None and request.kind not in {
-        "styles",
-        "style_inventory",
-        "style_dependencies",
-        "selector",
-    }:
-        raise EPUBError("INVALID_QUERY", "Selector is only supported by style queries")
-    if request.text is not None and request.kind != "content":
-        raise EPUBError("INVALID_QUERY", "Text is only supported by content queries")
-    if request.kind == "spine" and request.resource is not None:
-        raise EPUBError(
-            "INVALID_QUERY", "Spine queries do not accept a resource filter"
-        )
+
+    if request.kind == "content":
+        from epubkit.tools.content.document import query_content
+
+        return query_content(package, request)
+
+    if request.kind == "styles":
+        from epubkit.tools.css.styles import query_styles
+
+        return query_styles(package, request)
+
+    if request.kind == "selector":
+        from epubkit.tools.css.styles import query_selector
+
+        return query_selector(package, request)
+
+    if request.kind == "style_inventory":
+        from epubkit.tools.css.styles import query_style_inventory
+
+        return query_style_inventory(package, request)
+
+    if request.kind == "style_dependencies":
+        from epubkit.tools.css.dependencies import query_dependencies
+
+        return query_dependencies(package, request)
+
+    if request.kind == "font_usage":
+        from epubkit.tools.fonts.usage import query_font_usage
+
+        return query_font_usage(package, request)
+
+    if request.kind == "style_cascade":
+        from epubkit.tools.css.cascade import query_cascade
+
+        return query_cascade(package, request)
+
+    if request.kind == "bytes":
+        from epubkit.tools.resources.assets import query_bytes
+
+        return query_bytes(package, request)
+
+    if request.kind == "metadata":
+        from epubkit.tools.metadata import query_metadata
+
+        return query_metadata(package, request)
+
+    if request.kind == "nodes":
+        from epubkit.tools.content.document import query_nodes
+
+        return query_nodes(package, request)
+
+    if request.kind == "rules":
+        from epubkit.tools.css.styles import query_rules
+
+        return query_rules(package, request)
+
+    if request.kind == "font_references":
+        from epubkit.tools.fonts.core import query_font_references
+
+        return query_font_references(package, request)
+
+    if request.kind == "fonts":
+        from epubkit.tools.fonts.core import query_fonts
+
+        return query_fonts(package, request)
+
+    if request.kind == "unused":
+        from epubkit.tools.resources.references import query_unused
+
+        return query_unused(package, request)
+
+    if request.kind == "references":
+        from epubkit.tools.resources.references import query_references
+
+        return query_references(package, request)
+
+    if request.kind == "navigation":
+        from epubkit.tools.navigation import query_navigation
+
+        return query_navigation(package, request)
+
+    raise EPUBError("INVALID_QUERY", "Unknown query kind")
 
 
 def query_book(request: QueryRequest) -> QueryResult:
     from epubkit.book.package import Package
-    from epubkit.tools.content.document import query_content
 
     validate_query(request)
     source = Path(request.source)
@@ -107,96 +165,7 @@ def query_book(request: QueryRequest) -> QueryResult:
         with ZipFile(stream) as archive:
             check_archive(archive, repairable=request.repairable)
             package = Package(archive)
-            if request.kind == "content":
-                result = query_content(package, request)
-            else:
-                if request.kind == "spine":
-                    values = package.reading_order()
-                    end = request.offset + request.limit
-                    result = QueryResult(
-                        spine=values[request.offset : end],
-                        next_offset=end if end < len(values) else None,
-                    )
-                elif request.kind == "resources":
-                    resources = package.resources()
-                    if request.resource is not None:
-                        resources = [
-                            item
-                            for item in resources
-                            if item.resource == request.resource
-                        ]
-                    end = request.offset + request.limit
-                    page = resources[request.offset : end]
-                    if request.include_digest:
-                        from epubkit.book.archive import member_digest
-
-                        for item in page:
-                            if item.resource is not None:
-                                item.sha256 = member_digest(archive, item.resource)
-                    result = QueryResult(
-                        resources=page,
-                        next_offset=end if end < len(resources) else None,
-                    )
-                elif request.kind in {"styles", "selector"}:
-                    from epubkit.tools.css.styles import query_selector, query_styles
-
-                    result = (
-                        query_styles(package, request)
-                        if request.kind == "styles"
-                        else query_selector(package, request)
-                    )
-                elif request.kind == "style_inventory":
-                    from epubkit.tools.css.styles import query_style_inventory
-
-                    result = query_style_inventory(package, request)
-                elif request.kind == "style_dependencies":
-                    from epubkit.tools.css.dependencies import query_dependencies
-
-                    result = query_dependencies(package, request)
-                elif request.kind == "font_usage":
-                    from epubkit.tools.fonts.usage import query_font_usage
-
-                    result = query_font_usage(package, request)
-                elif request.kind == "style_cascade":
-                    from epubkit.tools.css.cascade import query_cascade
-
-                    result = query_cascade(package, request)
-                elif request.kind == "bytes":
-                    from epubkit.tools.resources.assets import query_bytes
-
-                    result = query_bytes(package, request)
-                elif request.kind == "metadata":
-                    from epubkit.tools.metadata import query_metadata
-
-                    result = query_metadata(package, request)
-                elif request.kind == "nodes":
-                    from epubkit.tools.content.document import query_nodes
-
-                    result = query_nodes(package, request)
-                elif request.kind == "rules":
-                    from epubkit.tools.css.styles import query_rules
-
-                    result = query_rules(package, request)
-                elif request.kind == "font_references":
-                    from epubkit.tools.fonts.core import query_font_references
-
-                    result = query_font_references(package, request)
-                elif request.kind == "fonts":
-                    from epubkit.tools.fonts.core import query_fonts
-
-                    result = query_fonts(package, request)
-                elif request.kind == "unused":
-                    from epubkit.tools.resources.references import query_unused
-
-                    result = query_unused(package, request)
-                elif request.kind == "references":
-                    from epubkit.tools.resources.references import query_references
-
-                    result = query_references(package, request)
-                else:
-                    from epubkit.tools.navigation import query_navigation
-
-                    result = query_navigation(package, request)
+            result = query_package(package, request)
         if sha256 is not None and path_digest(source) != sha256:
             raise EPUBError("STALE_SOURCE", "Source changed during query")
     result.source_sha256 = sha256
@@ -210,16 +179,18 @@ def tool_specs(schema: bool) -> dict[str, object]:
         "operations": [
             tag
             for model in get_args(Operation)
-            for tag in get_args(model.model_fields["operation"].annotation)
+            for tag in operation_tags(model)
         ],
         "implemented_fields": list(get_args(MetadataField)),
-        "publication_operations": ["publication.create", "publication.export"],
+        "publication_operations": [
+            tag
+            for model in (CreateRequest, ExportRequest)
+            for tag in operation_tags(model)
+        ],
         "transaction_operations": [
-            "transaction.prepare",
-            "transaction.commit",
-            "transaction.abort",
-            "transaction.prune",
-            "transaction.recover",
+            tag
+            for model in (PreviewPrepare, PreviewAction, PreviewRecover)
+            for tag in operation_tags(model)
         ],
     }
     if schema:

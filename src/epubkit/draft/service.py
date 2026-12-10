@@ -12,6 +12,7 @@ from epubkit.draft.contracts import (
     DraftCreate,
     DraftEdit,
     DraftMetadataSet,
+    DraftPublish,
     DraftQuery,
     DraftRecover,
     DraftReorder,
@@ -40,6 +41,7 @@ from epubkit.models import (
     EPUBError,
     NodeMoveBetween,
 )
+from epubkit.models.base import operation_tags
 
 
 def edit_draft(request: DraftEdit) -> dict[str, object]:
@@ -239,13 +241,16 @@ def execute_draft(request: DraftRequest) -> object:
 def draft_specs(schema: bool) -> dict[str, object]:
     result: dict[str, object] = {
         "draft_operations": [
-            "draft.create",
-            "draft.edit",
-            "draft.publish",
-            "draft.query",
-            "draft.backup",
-            "draft.restore",
-            "draft.recover",
+            tag
+            for model in (
+                DraftCreate,
+                DraftEdit,
+                DraftPublish,
+                DraftQuery,
+                DraftBackup,
+                DraftRecover,
+            )
+            for tag in operation_tags(model)
         ]
     }
     if schema:

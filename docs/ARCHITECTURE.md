@@ -36,3 +36,13 @@ Both packages preserve their existing public import paths through explicit expor
 Native editing is grouped by responsibility under `tools/content/`, `tools/css/`, `tools/fonts/` and `tools/resources/`. The publication builder and exporter now live alongside the atomic output boundary in `publication/`. Metadata, navigation and EPUB 2 migration remain individual modules.
 
 CSS serialization and token validation are shared through `tools/css/syntax.py`, so reference scanning and XHTML editing no longer depend on stylesheet editing. Cross-document node movement belongs to chapter structure operations, rather than the lower-level document editor. Font Unicode-range parsing is shared by usage and migration without importing the usage scanner from migration. Internal Python module paths changed; CLI names, JSON schemas, SQLite storage, and operation semantics are preserved by design. Stage 2 core macOS and Linux checks passed; three real EPUB jobs were cancelled. Stage 3 requires independent CI verification.
+
+## Stage 4 dispatch and boundaries
+
+- Discover operation tags from Pydantic Literal fields for CLI execution and tool discovery. Preserve the existing operation order and validation errors for public requests.
+- Share query argument validation at the contract layer; native draft queries no longer import the application engine.
+- Separate archive lifecycle and query dispatch; preserve source digest verification and lazy imports.
+- Reuse transaction document editor initialization while retaining resource flush boundaries, ordered edits and strict publication validation.
+- Test dependency boundaries for low-level CSS, document editing, reference scanning, font ranges and atomic publication, plus operation discovery compatibility.
+
+Stage 3 static, migration, performance, macOS and real EPUB checks passed on the correction commit; Linux regression was still running when stage 4 was prepared. Stage 4 must pass independent CI before performance changes.

@@ -115,6 +115,12 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
             deletions: set[str] = set()
             styles: StyleEdits | None = None
 
+            def document_edits() -> ContentEdits:
+                nonlocal content
+                if content is None:
+                    content = ContentEdits(package)
+                return content
+
             def flush() -> None:
                 nonlocal content, styles
                 if content is not None:
@@ -202,10 +208,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 elif isinstance(operation, IdentifierReplace):
                     from epubkit.tools.metadata import replace_identifier
 
-                    if content is None:
-                        content = ContentEdits(package)
-                    assert content is not None
-                    change = replace_identifier(content, operation)
+                    change = replace_identifier(document_edits(), operation)
                 elif isinstance(operation, CoverSet):
                     from epubkit.tools.resources.images import set_cover
 
@@ -293,10 +296,7 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                 ):
                     from epubkit.tools.css.styles import edit_embedded
 
-                    if content is None:
-                        content = ContentEdits(package)
-                    assert content is not None
-                    change = edit_embedded(content, operation)
+                    change = edit_embedded(document_edits(), operation)
                 elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)):
                     if styles is None:
                         from epubkit.tools.css.styles import StyleEdits
@@ -323,27 +323,25 @@ def execute(request: EditRequest, *, prepare: bool = False) -> EditResult:
                         InlineDeclarationEdit,
                     ),
                 ):
-                    if content is None:
-                        content = ContentEdits(package)
-                    assert content is not None
+                    edits = document_edits()
                     if isinstance(operation, NavigationRename):
                         from epubkit.tools.navigation import rename
 
-                        change = rename(content, operation)
+                        change = rename(edits, operation)
                     elif isinstance(operation, InlineDeclarationEdit):
                         from epubkit.tools.css.styles import edit_inline
 
-                        change = edit_inline(content, operation)
+                        change = edit_inline(edits, operation)
                     elif isinstance(operation, AttributeEdit):
-                        change = content.edit_attribute(operation)
+                        change = edits.edit_attribute(operation)
                     elif isinstance(operation, NodeTransfer):
-                        change = content.transfer(operation)
+                        change = edits.transfer(operation)
                     elif isinstance(operation, NodeEdit):
-                        change = content.edit_node(operation)
+                        change = edits.edit_node(operation)
                     elif isinstance(operation, TextRangeReplace):
-                        change = content.replace_range(operation)
+                        change = edits.replace_range(operation)
                     else:
-                        change = content.replace(operation)
+                        change = edits.replace(operation)
                 else:
                     change = package.replace(operation)
                 if change is not None:

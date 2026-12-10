@@ -30,6 +30,8 @@
 
 ### Changed
 
+- Derive operation tags from Pydantic contracts for CLI dispatch and discovery; share query validation below the application engine, flatten query dispatch, and reuse transaction document-editor initialization. Add regression tests for dependency boundaries and operation discovery.
+
 - Group native content, CSS, font and resource operations into cohesive packages and move creation/export into the publication package. Share CSS syntax and font Unicode-range parsing independently of higher-level editors; coordinate cross-document node moves with chapter structure operations.
 
 - Split draft persistence, native resource operations, snapshots and orchestration into the `draft` package; organize Pydantic contracts into the `models` package while preserving existing public imports and request schemas. No SQLite schema migration.

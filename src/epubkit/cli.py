@@ -127,6 +127,7 @@ def execute(request: Path) -> None:
         PreviewPrepare,
         PreviewRecover,
     )
+    from epubkit.models.base import operation_tags
     from epubkit.transaction import execute as apply
 
     def dispatch() -> object:
@@ -137,19 +138,20 @@ def execute(request: Path) -> None:
         if not isinstance(operation, str):
             raise EPUBError("INVALID_INPUT", "Request operation must be a string")
         contracts = {
-            "publication.create": CreateRequest,
-            "publication.export": ExportRequest,
-            "transaction.prepare": PreviewPrepare,
-            "transaction.commit": PreviewAction,
-            "transaction.abort": PreviewAction,
-            "transaction.prune": PreviewAction,
-            "transaction.recover": PreviewRecover,
-            "draft.create": DraftCreate,
-            "draft.edit": DraftEdit,
-            "draft.publish": DraftPublish,
-            "draft.backup": DraftBackup,
-            "draft.restore": DraftBackup,
-            "draft.recover": DraftRecover,
+            tag: model
+            for model in (
+                CreateRequest,
+                ExportRequest,
+                PreviewPrepare,
+                PreviewAction,
+                PreviewRecover,
+                DraftCreate,
+                DraftEdit,
+                DraftPublish,
+                DraftBackup,
+                DraftRecover,
+            )
+            for tag in operation_tags(model)
         }
         contract = contracts.get(operation)
         if contract is None:

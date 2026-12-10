@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -33,3 +33,7 @@ class EPUBError(Exception):
         super().__init__(message)
         self.code = code
         self.details = details
+
+
+def operation_tags(model: type[Contract]) -> tuple[str, ...]:
+    return get_args(model.model_fields["operation"].annotation)

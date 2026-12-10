@@ -20,6 +20,7 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
+from epubkit.models.query import validate_query
 from epubkit.publication.build import (
     IMAGE_TYPES,
     add_viewport,
@@ -172,8 +173,6 @@ def edit_native(connection: sqlite3.Connection, operation: NativeEdit) -> None:
 def query_native(
     connection: sqlite3.Connection, request: QueryRequest
 ) -> dict[str, object]:
-    from epubkit.engine import validate_query
-
     validate_query(request)
     if request.resource is None or request.kind not in {
         "content",
