@@ -110,7 +110,7 @@ def doctor(smoke: bool = False) -> dict[str, object]:
         f"EPUBCheck v{EPUBCHECK_VERSION}",
         f"EPUBCheck {EPUBCHECK_VERSION}",
     }
-    python_ok = sys.version_info[:3] >= (3, 15, 2)
+    python_ok = sys.version_info[:3] >= (3, 15, 3)
     isolated = sys.prefix != sys.base_prefix
     ready = (
         python_ok

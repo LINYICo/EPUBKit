@@ -27,7 +27,7 @@ jobs:
         run: |
           brew update
           brew install uv openjdk
-          brew upgrade uv
+          brew upgrade uv openjdk
           echo "$(brew --prefix openjdk)/bin" >> "$GITHUB_PATH"
           curl --fail --location --silent --show-error --max-time 120 https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip -o "$RUNNER_TEMP/epubcheck.zip"
           echo "6c07e68584b2e2ce2f89fe06e1246dfead3eb36b46b340e7d93524f29dcff6c5  $RUNNER_TEMP/epubcheck.zip" | shasum -a 256 -c
@@ -39,9 +39,10 @@ jobs:
       - name: Sync latest project environment
         run: |
           uv --version
-          uv python install 3.15
-          uv sync --python 3.15 --upgrade
+          uv python install 3.15.3 || UV_PYTHON_DOWNLOADS_JSON_URL="$PWD/.github/python-downloads.json" uv python install 3.15.3
+          uv sync --python 3.15.3 --upgrade
           .venv/bin/python --version
+          .venv/bin/python -c 'import sys; assert sys.version_info[:3] == (3, 15, 3)'
           epubcheck --version
       - name: Build distribution
         run: uv build

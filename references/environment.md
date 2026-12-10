@@ -8,7 +8,7 @@ macOS is the primary target; Linux is also covered by CI. Reuse a verified envir
 | --- | --- |
 | Homebrew | System tool manager |
 | uv | >= 0.13.13; latest compatible stable release |
-| CPython | >= 3.15.2; project-local managed interpreter |
+| CPython | >= 3.15.3; project-local managed interpreter |
 | OpenJDK | Java runtime for EPUBCheck |
 | EPUBCheck | Official 5.3.0 release, pinned to EPUB 3.3 |
 | Python packages | See [pyproject.toml](../pyproject.toml); latest compatible stable releases |
@@ -36,14 +36,16 @@ export UV_PYTHON_INSTALL_DIR="$PWD/.python"
 export UV_PYTHON_BIN_DIR="$PWD/.python-bin"
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
 export UV_CACHE_DIR="$PWD/.uv-cache"
-uv python install 3.15
-uv sync --python 3.15 --no-dev --upgrade
+uv python install 3.15.3 || UV_PYTHON_DOWNLOADS_JSON_URL="$PWD/.github/python-downloads.json" uv python install 3.15.3
+uv sync --python 3.15.3 --no-dev --upgrade
 .venv/bin/epubkit doctor --smoke
 ```
 
+The temporary `.github/python-downloads.json` override contains only official Astral 20261208 CPython 3.15.3 downloads for macOS and glibc Linux on ARM64/x86-64, checked against release asset SHA-256 values. uv 0.13.13 predates this interpreter; remove the fallback after stable uv ships the updated catalog. Do not use a prerelease uv or an unverified Python archive.
+
 Doctor reports runtime paths, installed versions, imports, isolation and readiness. Smoke additionally builds and validates a temporary EPUB and tests Unicode search. It does not install dependencies or query latest releases. Failure returns `ENV_NOT_READY`.
 
-For an authorized refresh, use `brew update`, `brew upgrade uv openjdk`, `uv python upgrade 3.15` and `uv sync --python 3.15 --upgrade` with the same environment variables. Verify actual managed Python availability and validator version. Do not silently lower the supported minimum. The project ignores local environments and uv.lock.
+For an authorized refresh, use `brew update`, `brew upgrade uv openjdk`, `uv python install 3.15.3` (with the verified metadata fallback below) and `uv sync --python 3.15 --upgrade` with the same environment variables. Verify actual managed Python availability and validator version. Do not silently lower the supported minimum. The project ignores local environments and uv.lock.
 
 ## Development verification
 
