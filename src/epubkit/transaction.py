@@ -351,10 +351,7 @@ def execute(
                             styles = StyleEdits(package)
                         assert styles is not None
                         change = styles.replace(operation)
-                        if (
-                            isinstance(operation, DeclarationEdit)
-                            and not styles.reference_free
-                        ):
+                        if not styles.reference_free:
                             structural = True
                     elif isinstance(operation, (PackageAttribute, SpineItemEdit)):
                         from epubkit.tools.package_edit import edit_package

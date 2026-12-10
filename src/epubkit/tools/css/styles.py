@@ -332,6 +332,7 @@ class StylesheetData:
             raise EPUBError("INVALID_CSS", "Replacement must be one declaration value")
         if not valid_tokens(new[0].value):
             raise EPUBError("INVALID_CSS", "Replacement contains a CSS parse error")
+        self.reference_free = scalar_declaration(target) and scalar_declaration(new[0])
         target.value = new[0].value
         target.important = operation.important
         self.dirty.add(operation.rule)
@@ -413,11 +414,12 @@ class StyleEdits:
                 self.package, operation.resource
             )
         sheet = self.sheets[operation.resource]
-        if isinstance(operation, StyleReplace):
-            self.reference_free = False
-            return sheet.replace(operation)
-        change = sheet.edit(operation)
-        self.reference_free = sheet.reference_free
+        change = (
+            sheet.replace(operation)
+            if isinstance(operation, StyleReplace)
+            else sheet.edit(operation)
+        )
+        self.reference_free = change is None or sheet.reference_free
         return change
 
     def flush(self, overlay: dict[str, bytes]) -> None:

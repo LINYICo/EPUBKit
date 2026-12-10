@@ -410,7 +410,7 @@ def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
 def inspect_fonts(
     package: Package, items: list[ResourceInfo], characters: str | None
 ) -> QueryResult:
-    result = QueryResult()
+    result = QueryResult(fonts=[])
     obfuscated: set[str] = set()
     key = b""
     if package.protected:
@@ -471,7 +471,9 @@ def query_font_references(package: Package, request: QueryRequest) -> QueryResul
         for token in value.replace("#", " ").split()
     }
     end = request.offset + request.limit
-    result = QueryResult(issues=issues, next_offset=end if end < len(items) else None)
+    result = QueryResult(
+        font_references=[], issues=issues, next_offset=end if end < len(items) else None
+    )
     for item in items[request.offset : end]:
         resource = item.resource
         assert resource is not None

@@ -6,7 +6,12 @@ from pathlib import Path
 from time import time
 from uuid import uuid4
 
-from epubkit.book.archive import path_digest, read_bounded, verify_input_digests
+from epubkit.book.archive import (
+    path_digest,
+    read_bounded,
+    require_source_digest,
+    verify_input_digests,
+)
 from epubkit.models import (
     Contract,
     EditRequest,
@@ -144,10 +149,12 @@ def action(request: PreviewAction) -> EditResult:
         if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
             raise EPUBError("INVALID_PREVIEW", "Preview manifest changed")
         data = read_bounded(stream, MAX_MANIFEST_BYTES, "Preview manifest")
-        if len(data) > MAX_MANIFEST_BYTES or sha256(data) != request.manifest_sha256:
-            raise EPUBError(
-                "STALE_PREVIEW", "Preview manifest digest differs from approval"
-            )
+        require_source_digest(
+            request.manifest_sha256,
+            sha256(data),
+            "Preview manifest digest differs from approval",
+            stale_code="STALE_PREVIEW",
+        )
         manifest = PreviewManifest.model_validate_json(data)
         if (
             manifest.token != request.token
@@ -225,12 +232,22 @@ def recover(request: PreviewRecover) -> EditResult:
     from epubkit.engine import inspect_book
 
     output = Path(request.output).absolute()
-    if output.is_symlink() or path_digest(output) != request.candidate_sha256:
+    if output.is_symlink():
         raise EPUBError("STALE_OUTPUT", "Output does not match approved candidate")
+    require_source_digest(
+        request.candidate_sha256,
+        path_digest(output),
+        "Output does not match approved candidate",
+        stale_code="STALE_OUTPUT",
+    )
     inspection = inspect_book(output)
     accepted, report = validate(output)
-    if path_digest(output) != request.candidate_sha256:
-        raise EPUBError("STALE_OUTPUT", "Output changed during recovery verification")
+    require_source_digest(
+        request.candidate_sha256,
+        path_digest(output),
+        "Output changed during recovery verification",
+        stale_code="STALE_OUTPUT",
+    )
     return EditResult(
         path=str(output),
         version=inspection.version,

@@ -417,8 +417,13 @@ class QueryResult(Contract):
     )
 
     def compact_dump(self) -> dict[str, object]:
+        populated = {
+            name
+            for name in type(self).model_fields
+            if getattr(self, name) is not None and getattr(self, name) != []
+        }
         return self.model_dump(
-            include=self.model_fields_set | {"issues", "next_offset"}
+            include=self.model_fields_set | populated | {"issues", "next_offset"}
         )
 
 

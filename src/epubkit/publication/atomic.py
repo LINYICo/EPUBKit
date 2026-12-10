@@ -4,7 +4,12 @@ from collections.abc import Callable
 from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
 
-from epubkit.book.archive import digest, open_regular, path_digest
+from epubkit.book.archive import (
+    digest,
+    open_regular,
+    path_digest,
+    require_source_digest,
+)
 from epubkit.models import EditResult, EPUBError
 from epubkit.validation import compare_existing_errors, validate
 
@@ -21,10 +26,15 @@ def output_path(
             "OUTPUT_CONFLICT",
             "Output must be a new file or explicitly authorized regular file",
         )
-    if overwrite_sha256 is not None and (
-        not output.is_file() or path_digest(output) != overwrite_sha256
-    ):
-        raise EPUBError("STALE_OUTPUT", "Authorized output digest differs")
+    if overwrite_sha256 is not None:
+        if not output.is_file():
+            raise EPUBError("STALE_OUTPUT", "Authorized output digest differs")
+        require_source_digest(
+            overwrite_sha256,
+            path_digest(output),
+            "Authorized output digest differs",
+            stale_code="STALE_OUTPUT",
+        )
     if output.suffix.lower() != suffix:
         raise EPUBError("INVALID_OUTPUT", f"Output must have a {suffix} extension")
 
@@ -49,9 +59,12 @@ def validate_and_publish(
     baseline_source: Path | None = None,
 ) -> dict[str, object]:
     candidate_digest = path_digest(candidate)
-    if expected_digest is not None and candidate_digest != expected_digest:
-        raise EPUBError(
-            "STALE_CANDIDATE", "Candidate digest differs from approved preview"
+    if expected_digest is not None:
+        require_source_digest(
+            expected_digest,
+            candidate_digest,
+            "Candidate digest differs from approved preview",
+            stale_code="STALE_CANDIDATE",
         )
     accepted, report = validate(candidate)
     if not accepted:
@@ -77,10 +90,12 @@ def validate_and_publish(
         raise
     try:
         with open_regular(candidate) as candidate_stream:
-            if digest(candidate_stream) != candidate_digest:
-                raise EPUBError(
-                    "STALE_CANDIDATE", "Candidate changed before publication"
-                )
+            require_source_digest(
+                candidate_digest,
+                digest(candidate_stream),
+                "Candidate changed before publication",
+                stale_code="STALE_CANDIDATE",
+            )
             os.fsync(candidate_stream.fileno())
             info = os.fstat(candidate_stream.fileno())
             current = os.stat(
@@ -117,10 +132,12 @@ def validate_and_publish(
                         raise EPUBError(
                             "OUTPUT_BUSY", "Authorized output is locked"
                         ) from exc
-                    if digest(destination) != overwrite_sha256:
-                        raise EPUBError(
-                            "STALE_OUTPUT", "Authorized output digest differs"
-                        )
+                    require_source_digest(
+                        overwrite_sha256,
+                        digest(destination),
+                        "Authorized output digest differs",
+                        stale_code="STALE_OUTPUT",
+                    )
                     actual = os.stat(
                         output.name, dir_fd=directory_fd, follow_symlinks=False
                     )
