@@ -924,3 +924,65 @@ def test_checkpoint_undo_preserves_history(tmp_path: Path) -> None:
         {"revision": 1, "operations": ["draft.chapter_put"]},
         {"revision": 0, "operations": []},
     ]
+
+
+@pytest.mark.parametrize("kind", ["chapter", "asset"])
+def test_stale_draft_input_digest(tmp_path: Path, kind: str) -> None:
+    path = new_draft(tmp_path)
+    first = chapter(tmp_path, "first")
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(path),
+            expected_revision=0,
+            operations=[first],
+        )
+    )
+    before = path_digest(path)
+    source = tmp_path / "third.txt"
+    source.write_text("Changed", encoding="utf-8")
+    actual = path_digest(source)
+    expected = "0" * 64
+    invalid: DraftOperation
+    if kind == "chapter":
+        invalid = DraftChapterPut(
+            operation="draft.chapter_put",
+            id="third",
+            chapter=CreateChapter(
+                title="Third",
+                source=str(source),
+                sha256=expected,
+                format="txt",
+                filename="third.xhtml",
+            ),
+        )
+    else:
+        invalid = DraftAssetPut(
+            operation="draft.asset_put",
+            asset=CreateStylesheet(
+                source=str(source), sha256=expected, filename="style.css"
+            ),
+        )
+    request = DraftEdit(
+        operation="draft.edit",
+        source=str(path),
+        expected_revision=1,
+        operations=[chapter(tmp_path, "second"), invalid],
+    )
+    request_file = tmp_path / "request.json"
+    request_file.write_text(request.model_dump_json(), encoding="utf-8")
+    response = CliRunner().invoke(app, ["execute", str(request_file)])
+    assert response.exit_code == 1
+    payload = json.loads(response.stdout)
+    assert payload["error"]["code"] == "STALE_SOURCE"
+    details = payload["details"]
+    assert details["expected"] == expected
+    assert details["actual"] == actual
+    assert details["operation_index"] == 1
+    assert details["operation"] == invalid.operation
+    assert details["target_expected"] == {"expected_sha256": None}
+    assert path_digest(path) == before and path_digest(source) == actual
+    summary = query_draft(
+        DraftQuery(operation="draft.query", source=str(path), kind="summary")
+    )
+    assert summary["revision"] == 1

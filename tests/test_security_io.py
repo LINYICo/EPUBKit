@@ -28,8 +28,12 @@ def test_small_input(tmp_path: Path) -> None:
     assert read_input(str(path), expected, 32 * 1024**2, "Input") == (path, data)
     with pytest.raises(EPUBError, match="exceeds byte limit"):
         read_input(str(path), expected, 4, "Input")
-    with pytest.raises(EPUBError, match="digest differs"):
-        read_input(str(path), "0" * 64, 32 * 1024**2, "Input")
+    for code in ("STALE_SOURCE", "STALE_IMAGE", "STALE_FONT"):
+        with pytest.raises(EPUBError, match="digest differs") as failure:
+            read_input(str(path), "0" * 64, 32 * 1024**2, "Input", stale_code=code)
+        assert failure.value.code == code
+        assert failure.value.details == {"expected": "0" * 64, "actual": expected}
+        assert path.read_bytes() == data
 
 
 def test_fifo_rejected(tmp_path: Path) -> None:

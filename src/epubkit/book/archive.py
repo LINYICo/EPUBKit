@@ -40,11 +40,11 @@ def path_digest(path: Path) -> str:
         return digest(stream)
 
 
-def require_source_digest(expected: str, actual: str, message: str) -> None:
+def require_source_digest(
+    expected: str, actual: str, message: str, *, stale_code: str = "STALE_SOURCE"
+) -> None:
     if expected != actual:
-        raise EPUBError(
-            "STALE_SOURCE", message, {"expected": expected, "actual": actual}
-        )
+        raise EPUBError(stale_code, message, {"expected": expected, "actual": actual})
 
 
 def verify_input_digests(inputs: Iterable[tuple[Path, str]], message: str) -> None:
@@ -196,8 +196,12 @@ def read_input(
     source = Path(path).absolute()
     with open_regular(source) as stream:
         data = read_bounded(stream, limit, f"{label} source")
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise EPUBError(stale_code, f"{label} source digest differs from expectation")
+    require_source_digest(
+        expected,
+        hashlib.sha256(data).hexdigest(),
+        f"{label} source digest differs from expectation",
+        stale_code=stale_code,
+    )
     return source, data
 
 

@@ -128,10 +128,23 @@ def test_duplicate_chapter(tmp_path: Path) -> None:
 
 def test_stale_source(tmp_path: Path) -> None:
     request = plan(tmp_path)
-    Path(request.chapters[0].source).write_text("Changed")
-    with pytest.raises(EPUBError, match="source digest"):
+    chapter = request.chapters[0]
+    source = Path(chapter.source)
+    source.write_text("Changed")
+    actual = path_digest(source)
+    with pytest.raises(EPUBError, match="source digest") as failure:
         create(request)
-    assert not Path(request.output).exists()
+    expected_details = {"expected": chapter.sha256, "actual": actual}
+    assert failure.value.code == "STALE_SOURCE"
+    assert failure.value.details == expected_details
+    request_file = tmp_path / "request.json"
+    request_file.write_text(request.model_dump_json(), encoding="utf-8")
+    response = CliRunner().invoke(app, ["execute", str(request_file)])
+    assert response.exit_code == 1
+    payload = json.loads(response.stdout)
+    assert payload["error"]["code"] == "STALE_SOURCE"
+    assert payload["details"] == expected_details
+    assert not Path(request.output).exists() and path_digest(source) == actual
 
 
 @pytest.mark.parametrize(
@@ -279,10 +292,15 @@ def test_duplicate_image(tmp_path: Path) -> None:
 
 def test_stale_image(tmp_path: Path) -> None:
     request = illustrated_plan(tmp_path)
-    Path(request.images[0].source).write_bytes(b"changed")
-    with pytest.raises(EPUBError, match="Image source digest"):
+    image = request.images[0]
+    source = Path(image.source)
+    source.write_bytes(b"changed")
+    actual = path_digest(source)
+    with pytest.raises(EPUBError, match="Image source digest") as failure:
         create(request)
-    assert not Path(request.output).exists()
+    assert failure.value.code == "STALE_SOURCE"
+    assert failure.value.details == {"expected": image.sha256, "actual": actual}
+    assert not Path(request.output).exists() and path_digest(source) == actual
 
 
 def test_unsupported_html(tmp_path: Path) -> None:

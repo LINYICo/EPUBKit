@@ -161,11 +161,12 @@ def operation_error(
                 "prefix_count": index,
                 "queries": [query.model_dump(exclude_unset=True) for query in queries],
             }
+    expected_key = "target_expected" if "expected" in (exc.details or {}) else "expected"
     exc.details = {
         "operation_index": index,
         "operation": data.get("operation"),
         "target": target,
-        "expected": expected,
+        expected_key: expected,
         **recovery,
         **(exc.details or {}),
     }

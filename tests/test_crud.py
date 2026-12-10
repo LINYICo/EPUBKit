@@ -938,3 +938,48 @@ def test_combined_edit_matches_sequential(
             ):
                 item.text = "2026-01-01T00:00:00Z"
         assert xml_bytes(left_package.tree) == xml_bytes(right_package.tree)
+
+
+def test_asset_input_digest_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    book = publication(tmp_path)
+    before = path_digest(book)
+    source = tmp_path / "replacement.css"
+    source.write_text("p { color: red; }", encoding="utf-8")
+    actual = path_digest(source)
+    target_digest = query_book(
+        QueryRequest(
+            source=str(book), kind="resources", resource=CSS, include_digest=True
+        )
+    ).resources[0].sha256
+    output = tmp_path / "output.epub"
+    request = EditRequest(
+        source=str(book),
+        output=str(output),
+        source_sha256=before,
+        operations=[
+            MetadataReplace(field="title", expected="Book", value="Changed"),
+            AssetEdit(
+                operation="resource.replace",
+                resource=CSS,
+                expected_sha256=target_digest,
+                source=str(source),
+                sha256="0" * 64,
+            ),
+        ],
+    )
+    with pytest.raises(EPUBError) as failure:
+        execute(request)
+    assert failure.value.code == "STALE_SOURCE"
+    details = failure.value.details
+    assert details is not None
+    assert details["expected"] == "0" * 64
+    assert details["actual"] == actual
+    assert details["operation_index"] == 1
+    assert details["target_expected"] == {"expected_sha256": target_digest}
+    assert not output.exists()
+    assert path_digest(book) == before and path_digest(source) == actual
