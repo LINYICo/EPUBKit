@@ -134,7 +134,10 @@ def test_validator_severity(
     ],
 )
 def test_validator_version_policy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str | None, supported: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str | None,
+    supported: bool,
 ) -> None:
     candidate = tmp_path / "candidate.epub"
     candidate.write_bytes(b"candidate")
