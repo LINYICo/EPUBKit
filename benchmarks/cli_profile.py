@@ -32,7 +32,9 @@ CASES = (
 RESOURCE = "EPUB/text/chapter-0.xhtml"
 
 
-def prepare(root: Path) -> dict[str, str]:
+def prepare(
+    root: Path, *, chapter_count: int = 50, paragraphs: int = 1000
+) -> dict[str, str]:
     from epubkit.book.archive import path_digest
     from epubkit.draft import (
         DraftChapterPut,
@@ -47,7 +49,7 @@ def prepare(root: Path) -> dict[str, str]:
 
     root.mkdir(parents=True, exist_ok=False)
     text = root / "chapter.txt"
-    text.write_text("Synthetic chapter 猫 repeated text.\n" * 1000, encoding="utf-8")
+    text.write_text("Synthetic chapter 猫 repeated text.\n" * paragraphs, encoding="utf-8")
     book = root / "book.epub"
     draft = root / "book.epubkit"
     chapters = [
@@ -58,7 +60,7 @@ def prepare(root: Path) -> dict[str, str]:
             sha256=path_digest(text),
             format="txt",
         )
-        for index in range(50)
+        for index in range(chapter_count)
     ]
     build_publication(
         CreateRequest(

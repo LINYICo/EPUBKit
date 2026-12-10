@@ -1479,7 +1479,7 @@ def test_draft_font_and_metadata_publication(
 @pytest.mark.parametrize("offset", [0, 100])
 def test_font_compact_query_parity(book: Path, kind: str, offset: int) -> None:
     options = QueryOptions.model_validate(
-        {"kind": kind, "resource": FONT, "offset": offset}
+        {"kind": kind, "resource": FONT, "offset": offset, "include_digest": True}
     )
     request = QueryRequest(source=str(book), **options.model_dump())
     result = query_book(request)

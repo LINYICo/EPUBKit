@@ -15,7 +15,11 @@ DCTERMS = "http://purl.org/dc/terms/"
 
 
 def require(
-    condition: bool, message: str, *, stage: str | None = None, resource: str | None = None
+    condition: bool,
+    message: str,
+    *,
+    stage: str | None = None,
+    resource: str | None = None
 ) -> None:
     if not condition:
         details = {

@@ -16,11 +16,7 @@ from epubkit.models import (
     TextReplace,
 )
 from epubkit.models.query import validate_query
-from epubkit.publication.build import (
-    IMAGE_TYPES,
-    add_viewport,
-    import_chapter,
-)
+from epubkit.publication.build import IMAGE_TYPES, add_viewport, import_chapter
 from epubkit.tools.content.document import (
     DocumentEdits,
     node_sha256,
@@ -28,7 +24,11 @@ from epubkit.tools.content.document import (
     query_document_matches,
     query_document_nodes,
 )
-from epubkit.tools.content.editing import DocumentOperation, TextBindings, apply_document_edit
+from epubkit.tools.content.editing import (
+    DocumentOperation,
+    TextBindings,
+    apply_document_edit,
+)
 from epubkit.tools.css.styles import (
     StylesheetData,
     css,

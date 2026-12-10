@@ -40,7 +40,7 @@ Publication and query-specific limits also apply.
 
 Discover `draft_request_schema` and `draft_query_schema` with `epubkit tools --schema`. Query the current revision before every write.
 
-Draft edits include chapter put/remove/reorder, metadata set, image/CSS/licensed font put, guarded asset removal and cover set. Native text, node, attribute and CSS operations use current resource preconditions. A nested native query supports content, nodes, styles and rules for a single resource and must name the same draft source.
+Draft edits include chapter put/remove/reorder, metadata set, image/CSS/licensed font put, guarded asset removal and cover set. Native text, node, attribute and CSS operations use current resource preconditions and shared document-operation dispatch. Reference queries return explicit rows, issues, pagination and coverage, including empty results. A nested native query supports content, nodes, styles and rules for a single resource and must name the same draft source.
 
 Structural split, merge and cross-document node moves/copies use the native migration logic and complete reference checks. Split/merge require a flat reflowable TOC without a cover; expected order contains stable draft IDs. Split destination must be under `EPUB/text/`; merge cannot retain fragment-level TOC entries. Ordinary draft edits may temporarily leave unresolved references.
 

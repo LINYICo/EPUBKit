@@ -28,7 +28,13 @@ from epubkit.models import (
 )
 from epubkit.models.base import operation_schema, operation_tags
 from epubkit.models.edit import EditRequestFields
-from epubkit.models.query import BatchQuery, QueryKind, QueryOptions, query_schema, validate_query
+from epubkit.models.query import (
+    BatchQuery,
+    QueryKind,
+    QueryOptions,
+    query_schema,
+    validate_query,
+)
 
 if TYPE_CHECKING:
     from epubkit.book.package import Package

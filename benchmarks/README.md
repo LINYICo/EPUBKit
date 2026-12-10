@@ -11,6 +11,7 @@ See the [preregistered protocol](agent-ablation.md) and provider-neutral prepara
 | Script | Workload |
 | --- | --- |
 | `profile.py` | 50 chapters × 1,001 paragraphs, seven query/startup repetitions, one validated metadata edit |
+| `native_edits.py` | Same-resource or multi-resource guarded text batches; native EPUB publication and SQLite revision updates |
 | `draft_structure.py` | 50-chapter SQLite draft, five split/merge pairs |
 | `cli_profile.py` | Paired cold-process CLI and fresh-process API phases: 20 alternating baseline/current pairs per workload on a dedicated Linux CI job |
 | `real_book.py` | One existing EPUB: inspection, bounded query scenarios, Agent query costs, validation and conditional editing |
@@ -26,6 +27,12 @@ Run from the project root in a verified development environment when authorized:
 ```
 
 Choose fresh profile paths. Memray includes imports and fixture setup, excludes external JVM allocations; draft operation timings exclude setup and digest queries. Compare identical workloads, resolved versions and sample hashes. CI follows the latest stable EPUBCheck; record the actual version and compare paired workloads under the same environment. Historical results remain version-specific. Local development tests are currently deferred.
+
+## Native edit profiling
+
+After approval, compare the review branch against `3b1ceb5` with identical dependencies and fixtures. Use `python -m benchmarks.native_edits draft --chapters 1 --edits 100 --paragraphs 10000` for repeated edits of one resource and `python -m benchmarks.native_edits epub --chapters 50 --edits 10 --paragraphs 10000` for many resources; run both modes on both workload shapes. Each run verifies edited text and original fixture hashes. EPUB timing includes strict EPUBCheck; Draft timing measures one committed revision. Compare like modes only. Repeat in alternating order on the same runner; collect actual wall and CPU times, and separately profile with `python -m memray run -m benchmarks.native_edits`. Memray includes setup and verification, and excludes JVM allocations. No result or memory improvement is asserted before execution. Use the existing CLI and structural benchmarks to isolate schema, query and snapshot costs.
+
+See [feature ablation](feature-ablation.md) for the separate Agent experiments.
 
 ## CLI regression profiling
 

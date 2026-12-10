@@ -49,20 +49,63 @@ QueryKind = Literal[
 ]
 
 QUERY_FIELDS = (
-    ("count_only", ("references",), False, "Count-only requires a reference query without offset"),
+    (
+        "count_only",
+        ("references",),
+        False,
+        "Count-only requires a reference query without offset",
+    ),
     ("byte_offset", ("bytes",), 0, "Byte ranges are only supported by byte queries"),
     ("byte_limit", ("bytes",), 65536, "Byte ranges are only supported by byte queries"),
     ("xpath", ("nodes",), None, "XPath requires a node query without path"),
-    ("path", ("nodes", "metadata", "package", "style_cascade", "rules", "style_dependencies", "font_usage"), None, "Path requires a node, metadata, style or font usage query"),
+    (
+        "path",
+        (
+            "nodes",
+            "metadata",
+            "package",
+            "style_cascade",
+            "rules",
+            "style_dependencies",
+            "font_usage",
+        ),
+        None,
+        "Path requires a node, metadata, style or font usage query",
+    ),
     ("style_property", ("style_cascade",), None, "Property requires a cascade query"),
-    ("media_context", ("style_cascade", "font_usage"), None, "Media requires a cascade or font usage query"),
+    (
+        "media_context",
+        ("style_cascade", "font_usage"),
+        None,
+        "Media requires a cascade or font usage query",
+    ),
     ("node_scope", ("nodes",), "body", "Node scope requires node query"),
     ("rule_parent", ("rules",), [], "Rule parent requires rules query"),
-    ("navigation_section", ("navigation",), "toc", "Navigation section requires navigation query"),
-    ("characters", ("fonts", "font_usage"), None, "Characters are only supported by font queries"),
-    ("selector", ("styles", "style_inventory", "style_dependencies", "selector"), None, "Selector is only supported by style queries"),
+    (
+        "navigation_section",
+        ("navigation",),
+        "toc",
+        "Navigation section requires navigation query",
+    ),
+    (
+        "characters",
+        ("fonts", "font_usage"),
+        None,
+        "Characters are only supported by font queries",
+    ),
+    (
+        "selector",
+        ("styles", "style_inventory", "style_dependencies", "selector"),
+        None,
+        "Selector is only supported by style queries",
+    ),
     ("text", ("content",), None, "Text is only supported by content queries"),
-    ("resource", tuple(kind for kind in get_args(QueryKind) if kind != "spine"), None, "Spine queries do not accept a resource filter"),
+    (
+        "resource",
+        tuple(kind for kind in get_args(QueryKind) if kind != "spine"),
+        None,
+        "Spine queries do not accept a resource filter",
+    ),
 )
 
 
@@ -107,15 +150,27 @@ class QueryOptions(Contract):
             for name, kinds, default, _ in QUERY_FIELDS
         ] + [
             {
-                "if": {"properties": {"count_only": {"const": True}}, "required": ["count_only"]},
+                "if": {
+                    "properties": {"count_only": {"const": True}},
+                    "required": ["count_only"],
+                },
                 "then": {"properties": {"offset": {"const": 0}}},
             },
             {
-                "if": {"properties": {"path": {"const": []}}, "required": ["path"]},
-                "then": {"properties": {"kind": {"const": "package"}}, "required": ["kind"]},
+                "if": {
+                    "properties": {"path": {"const": []}},
+                    "required": ["path"],
+                },
+                "then": {
+                    "properties": {"kind": {"const": "package"}},
+                    "required": ["kind"],
+                },
             },
             {
-                "if": {"properties": {"xpath": {"type": "string"}}, "required": ["xpath"]},
+                "if": {
+                    "properties": {"xpath": {"type": "string"}},
+                    "required": ["xpath"],
+                },
                 "then": {"properties": {"path": {"type": "null"}}},
             },
         ]
@@ -506,5 +561,5 @@ def query_schema(kind: str) -> JsonSchemaValue:
     for name, kinds, default, _ in QUERY_FIELDS:
         if kind not in kinds:
             schema["properties"][name] = {"const": default, "default": default}
-    schema["allOf"] = schema["allOf"][len(QUERY_FIELDS):]
+    schema["allOf"] = schema["allOf"][len(QUERY_FIELDS) :]
     return schema

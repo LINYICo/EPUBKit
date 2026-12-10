@@ -173,8 +173,14 @@ class StyleReplace(Contract):
 class FontSubset(Contract):
     model_config = ConfigDict(
         json_schema_extra={
-            "if": {"properties": {"synchronize_unicode_range": {"const": True}}, "required": ["synchronize_unicode_range"]},
-            "then": {"required": ["expected_references"], "properties": {"expected_references": {"type": "integer"}}},
+            "if": {
+                "properties": {"synchronize_unicode_range": {"const": True}},
+                "required": ["synchronize_unicode_range"],
+            },
+            "then": {
+                "required": ["expected_references"],
+                "properties": {"expected_references": {"type": "integer"}},
+            },
             "else": {"properties": {"expected_references": {"type": "null"}}},
         }
     )
@@ -190,8 +196,14 @@ class FontSubset(Contract):
 class ImageTransform(Contract):
     model_config = ConfigDict(
         json_schema_extra={
-            "if": {"properties": {"width": {"type": "integer"}}, "required": ["width"]},
-            "then": {"required": ["height"], "properties": {"height": {"type": "integer"}}},
+            "if": {
+                "properties": {"width": {"type": "integer"}},
+                "required": ["width"],
+            },
+            "then": {
+                "required": ["height"],
+                "properties": {"height": {"type": "integer"}},
+            },
             "else": {"properties": {"height": {"type": "null"}}},
         }
     )
@@ -211,8 +223,14 @@ class ImageTransform(Contract):
 class FontConvert(Contract):
     model_config = ConfigDict(
         json_schema_extra={
-            "if": {"properties": {"migrate_references": {"const": True}}, "required": ["migrate_references"]},
-            "then": {"required": ["expected_references"], "properties": {"expected_references": {"type": "integer"}}},
+            "if": {
+                "properties": {"migrate_references": {"const": True}},
+                "required": ["migrate_references"],
+            },
+            "then": {
+                "required": ["expected_references"],
+                "properties": {"expected_references": {"type": "integer"}},
+            },
             "else": {"properties": {"expected_references": {"type": "null"}}},
         }
     )
