@@ -1,8 +1,13 @@
+import json
+from copy import deepcopy
+from hashlib import sha256
+
 import pytest
 
 from benchmarks.performance_gate import (
     output_status,
     paired_statistics,
+    verify_bound_report,
     verify_registration,
 )
 from benchmarks.runtime_profile import tree_rss
@@ -51,3 +56,47 @@ def test_registration_rejects_missing_entire_workload() -> None:
         verify_registration(query, registration)
     with pytest.raises(ValueError, match="differ from registration"):
         verify_registration((query | batch) - {("batch", 30)}, registration)
+
+
+def test_formal_gate_binds_metadata_and_raw_output() -> None:
+    registration = {
+        "format": 2,
+        "workloads": {"query": 30},
+        "margin_pct": 5.0,
+        "commits": {"baseline": "a" * 40, "current": "b" * 40},
+        "python": "3.15.3",
+        "platform": "Linux",
+        "dependencies": {"pydantic": "2.14.4"},
+        "original_affinity": [1, 2],
+        "selected_cpu": 1,
+        "fixture_sha256": {"book.epub": "c" * 64},
+        "repetitions": 30,
+        "chapter_count": 250,
+        "cache_policy": "isolated",
+    }
+    raw = json.dumps(registration).encode()
+    value = {"payload_sha256": "d" * 64, "raw_payload_sha256": "e" * 64}
+    report = {
+        **registration,
+        "registration_sha256": sha256(raw).hexdigest(),
+        "warmups": {"query": {"baseline": value, "current": value}},
+        "pairs": {"query": [
+            {"pair": 1, "order": ["baseline", "current"], "baseline": value, "current": value}
+        ]},
+    }
+    verify_bound_report(report, raw, 5.0, "baseline", "current")
+    for key, wrong in (
+        ("commits", {"baseline": "f" * 40, "current": "b" * 40}),
+        ("fixture_sha256", {}),
+        ("cache_policy", "other"),
+        ("python", "different"),
+        ("margin_pct", 10.0),
+    ):
+        with pytest.raises(ValueError, match="metadata differs"):
+            verify_bound_report({**report, key: wrong}, raw, 5.0, "baseline", "current")
+    with pytest.raises(ValueError, match="margin"):
+        verify_bound_report(report, raw, 10.0, "baseline", "current")
+    damaged = deepcopy(report)
+    damaged["pairs"]["query"][0]["baseline"] = {"payload_sha256": "d" * 64}
+    with pytest.raises(ValueError, match="Output digest"):
+        verify_bound_report(damaged, raw, 5.0, "baseline", "current")
