@@ -91,7 +91,7 @@ def target(resource: str, href: str) -> tuple[str, str]:
     parts = urlsplit(href)
     assert not (parts.scheme or parts.netloc or parts.query)
     path = (
-        posixpath.normpath(posixpath.join(posixpath.dirname(resource), unquote(parts.path)))
+
         if parts.path
         else resource
     )
@@ -154,9 +154,7 @@ def modified(node) -> bool:
 def timestamp(node) -> None:
     assert len(node) == 0
     text = node.text or ""
-    assert datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    ) == text, "invalid modification timestamp"
+
 
 
 def verify_epub3_metadata(before: bytes, after: bytes, title: str) -> None:
@@ -184,8 +182,7 @@ def verify_legacy_metadata(old, new) -> None:
     expected_extra: list[tuple] = []
     history_ref = None
     uid = old.get("unique-identifier")
-    source_id = next(node.text for node in before.findall(DC + "identifier") if node.get("id") == uid)
-    for original, actual in zip(before, list(after)[:len(before)], strict=True):
+
         if not isinstance(original.tag, str) or not original.tag.startswith(DC):
             if modified(original):
                 timestamp(actual)
@@ -201,14 +198,13 @@ def verify_legacy_metadata(old, new) -> None:
             if not key.startswith(OPF):
                 continue
             value = attrs.pop(key)
-            local = key[len(OPF):]
+
             if local in {"role", "file-as"}:
                 extra = {"scheme": "marc:relators"} if local == "role" else {}
                 refinements.append((local, value, extra))
             elif local == "scheme" and tag == DC + "identifier":
                 if value.lower() == "isbn":
-                    digits = text.removeprefix("urn:isbn:").replace("-", "").replace(" ", "")
-                    refinements.append(("identifier-type", "02" if len(digits) == 10 else "15", {"scheme": "onix:codelist5"}))
+
                 else:
                     assert value.lower() in {"uri", "url", "urn", "uuid"}
                     refinements.append(("identifier-type", value, {}))
@@ -225,7 +221,7 @@ def verify_legacy_metadata(old, new) -> None:
                     assert isinstance(ref, str) and ref.startswith("#")
                     if history_ref is None:
                         history_ref = ref
-                        expected_extra.append(meta_fact(DC + "source", {"id": ref[1:]}, source_id))
+
                     assert ref == history_ref, "changed historical date source"
                     attrs["refines"] = ref
                 else:
@@ -251,13 +247,11 @@ def verify_legacy_metadata(old, new) -> None:
             assert identity
             attrs["id"] = identity
             for prop, value, extra in refinements:
-                expected_extra.append(meta_fact(OPF + "meta", {
-                    "property": prop, "refines": "#" + identity, **extra
-                }, value))
+
         assert fact(actual) == (
-            tag, tuple(sorted(attrs.items())), text, fact(original)[3]
+
         ), "changed legacy metadata value or attributes"
-    extra_nodes = list(after)[len(before):]
+
     dates = [node for node in after if modified(node)]
     assert len(dates) == 1
     timestamp(dates[0])
@@ -270,22 +264,18 @@ def verify_legacy_metadata(old, new) -> None:
     )
 
 
-def verify_auxiliary_navigation(old, ncx, nav, package: str, ncx_path: str, nav_path: str) -> None:
+
     sections = {}
     for section in nav.iter(XHTML + "nav"):
         kind = section.get(EPUB_TYPE)
         assert kind in {"toc", "page-list", "landmarks"} and kind not in sections
         sections[kind] = section
     pages = [
-        (point.findtext(f"{NCX}navLabel/{NCX}text"), target(ncx_path, point.find(NCX + "content").get("src")))
+
         for point in ncx.iter(NCX + "pageTarget")
     ]
     guide = old.find(OPF + "guide")
-    landmarks = [
-        (GUIDE_TYPES[ref.get("type")], ref.get("title"), target(package, ref.get("href")))
-        for ref in guide.findall(OPF + "reference")
-    ] if guide is not None else []
-    expected = {"toc"} | ({"page-list"} if pages else set()) | ({"landmarks"} if landmarks else set())
+
     assert sections.keys() == expected, "missing or extra navigation section"
     if pages:
         assert pages == [
@@ -294,7 +284,7 @@ def verify_auxiliary_navigation(old, ncx, nav, package: str, ncx_path: str, nav_
         ], "changed page-list"
     if landmarks:
         assert landmarks == [
-            (anchor.get(EPUB_TYPE), "".join(anchor.itertext()), target(nav_path, anchor.get("href")))
+
             for anchor in sections["landmarks"].iter(XHTML + "a")
         ], "changed landmarks"
 
@@ -303,9 +293,9 @@ def verify_migration(source, output, package: str, differences: set[str]) -> Non
     with ZipFile(source) as before, ZipFile(output) as after:
         old = parse(before.read(package)).getroot()
         new = parse(after.read(package)).getroot()
-        assert dict(old.attrib) | {"version": "3.0"} == dict(new.attrib), "changed package attributes"
+
         verify_legacy_metadata(old, new)
-        assert [fact(node) for node in old if node.tag not in {OPF + "metadata", OPF + "manifest"}] == [fact(node) for node in new if node.tag not in {OPF + "metadata", OPF + "manifest"}], "changed package structure"
+
         old_items, new_items = manifest(old), manifest(new)
         cover = old.find(f"{OPF}metadata/{OPF}meta[@name='cover']")
         cover_id = cover.get("content") if cover is not None else None
@@ -321,7 +311,7 @@ def verify_migration(source, output, package: str, differences: set[str]) -> Non
         }
         for identity, item in old_items.items():
             replacement = new_items[identity]
-            assert {k: v for k, v in replacement.attrib.items() if k != "properties"} == {k: v for k, v in item.attrib.items() if k != "properties"}, "changed manifest resource"
+
             old_props = set(item.get("properties", "").split())
             new_props = set(replacement.get("properties", "").split())
             required = old_props | ({"cover-image"} if identity == cover_id else set())
@@ -348,7 +338,7 @@ def verify_migration(source, output, package: str, differences: set[str]) -> Non
             parse(after.read(nav_path)).getroot(), nav_path, legacy=False
         ), "changed navigation"
         verify_auxiliary_navigation(
-            old, parse(before.read(ncx_path)).getroot(), parse(after.read(nav_path)).getroot(), package, ncx_path, nav_path
+
         )
         titles: dict[str, set[str]] = {}
         for _, label, (resource, fragment) in old_navigation:

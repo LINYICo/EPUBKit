@@ -109,7 +109,6 @@ def test_revision_requires_a_query_after_last_edit() -> None:
     assert not check_revision([query, publish], actual_revision=3)
 
 
-
 def test_original_creation_task_titles() -> None:
     assert CREATION_TITLES == {"A09": "Local fixture", "A10": "Draft Local"}
 
