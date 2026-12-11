@@ -353,9 +353,7 @@ def discovery_strings(specs: dict[str, object], key: str) -> set[str]:
     return set(values)
 
 
-def unknown_documented_operations(
-    source: str, specs: dict[str, object]
-) -> set[str]:
+def unknown_documented_operations(source: str, specs: dict[str, object]) -> set[str]:
     categories = discovery_strings(specs, "categories")
     operations = set().union(
         *(
@@ -385,9 +383,7 @@ def test_documented_operations_exist() -> None:
         root / "docs" / "SQLite.md",
         *sorted((root / "references").glob("*.md")),
     ):
-        unknown = unknown_documented_operations(
-            path.read_text(encoding="utf-8"), specs
-        )
+        unknown = unknown_documented_operations(path.read_text(encoding="utf-8"), specs)
         assert not unknown, (
             f"{path.name}: discover current operation names: {sorted(unknown)}"
         )
