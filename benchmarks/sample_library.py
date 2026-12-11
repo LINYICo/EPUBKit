@@ -9,8 +9,9 @@ from time import perf_counter
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from benchmarks.acceptance_guard import require_assertions
 from benchmarks.external_samples import verified_bytes
-from benchmarks.migration_oracle import verify_migration
+from benchmarks.migration_oracle import verify_epub3_metadata, verify_migration
 from benchmarks.reference_validation import verify
 from epubkit.book.archive import member_digest
 from epubkit.book.package import etree
@@ -18,6 +19,8 @@ from epubkit.models import EditRequest, EPUBError, MetadataReplace
 from epubkit.samples import sample_root
 from epubkit.transaction import execute
 from epubkit.validation import validate
+
+require_assertions()
 
 ROOT = sample_root()
 
@@ -102,6 +105,10 @@ def exercise(path: Path, output: Path, reference_jar: Path | None = None) -> dic
         report["changed_members"] = sorted(differences)
         if version == "3.0":
             assert differences == {package}
+            with ZipFile(path) as old_archive, ZipFile(output) as new_archive:
+                verify_epub3_metadata(
+                    old_archive.read(package), new_archive.read(package), title
+                )
         else:
             assert all(member in candidate for member in original if member != package)
             report["migration_changed_original_members"] = sorted(

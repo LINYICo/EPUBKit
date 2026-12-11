@@ -4,6 +4,7 @@ import math
 import random
 import re
 from collections import defaultdict
+from hashlib import sha256
 from pathlib import Path
 from statistics import median
 
@@ -88,6 +89,88 @@ def verify_registration(seen: set[tuple[str, int]], registration: dict) -> None:
         raise ValueError("Observed workloads or repetitions differ from registration")
 
 
+def verify_bound_report(
+    document: dict,
+    registration_bytes: bytes,
+    margin: float,
+    baseline: str,
+    candidate: str,
+) -> None:
+    registration = json.loads(registration_bytes)
+    if registration.get("format") != 2 or document.get("format") != 2:
+        raise ValueError("Formal gate requires version 2 premeasurement registration")
+    if document.get("registration_sha256") != sha256(registration_bytes).hexdigest():
+        raise ValueError("Registration digest differs")
+    fields = (
+        "workloads",
+        "commits",
+        "python",
+        "platform",
+        "dependencies",
+        "original_affinity",
+        "selected_cpu",
+        "fixture_sha256",
+        "repetitions",
+        "chapter_count",
+        "cache_policy",
+        "margin_pct",
+    )
+    if any(
+        key not in registration or document.get(key) != registration[key]
+        for key in fields
+    ):
+        raise ValueError("Report metadata differs from registration")
+    if margin != registration["margin_pct"] or margin != 5.0:
+        raise ValueError(
+            "Formal regression margin must match the registered 5% threshold"
+        )
+    commits = registration["commits"]
+    if (
+        set(commits) != {baseline, candidate}
+        or len(set(commits.values())) != 2
+        or not all(
+            re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value)
+            for value in commits.values()
+        )
+    ):
+        raise ValueError("Invalid registered commits")
+    fixtures = registration["fixture_sha256"]
+    if not fixtures or not all(
+        re.fullmatch(r"[0-9a-f]{64}", value) for value in fixtures.values()
+    ):
+        raise ValueError("Invalid registered fixture digests")
+    pairs_by_workload = document["pairs"]
+    seen: set[tuple[str, int]] = set()
+    for workload, pairs in pairs_by_workload.items():
+        for pair in pairs:
+            index = pair["pair"]
+            key = (workload, index)
+            if type(index) is not int or key in seen:
+                raise ValueError("Invalid or duplicate paired repetition")
+            seen.add(key)
+    verify_registration(seen, registration)
+    if set(document["warmups"]) != set(registration["workloads"]):
+        raise ValueError("Missing registered warmups")
+    for workload, pairs in pairs_by_workload.items():
+        warmups = document["warmups"][workload]
+        for pair in pairs:
+            order = [baseline, candidate] if pair["pair"] % 2 else [candidate, baseline]
+            if pair["order"] != order:
+                raise ValueError("Pair order differs from alternating registration")
+            for label in order:
+                wall = pair[label].get("wall_ns")
+                if type(wall) is not int or wall <= 0:
+                    raise ValueError("Formal timing must be a positive integer in ns")
+                for key in ("payload_sha256", "raw_payload_sha256"):
+                    value = pair[label].get(key)
+                    if (
+                        not isinstance(value, str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", value)
+                        or value != warmups[label].get(key)
+                    ):
+                        raise ValueError("Output digest missing or differs from warmup")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("report", type=Path)
@@ -138,7 +221,14 @@ def main() -> None:
     if not groups:
         raise ValueError("No paired workloads")
     if args.registration is not None:
-        verify_registration(seen, json.loads(args.registration.read_text()))
+        registered = args.registration.read_bytes()
+        verify_registration(seen, json.loads(registered))
+        if args.gate:
+            if not isinstance(document, dict) or "pairs" not in document:
+                raise ValueError("Formal gate requires a structured paired report")
+            verify_bound_report(
+                document, registered, args.margin, args.baseline, args.candidate
+            )
     failed = False
     for workload, pairs in sorted(groups.items()):
         key = "wall_ns" if "wall_ns" in pairs[0][0] else "total_seconds"

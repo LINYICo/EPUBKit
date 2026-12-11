@@ -7,7 +7,7 @@ import resource
 import subprocess
 import sys
 from collections.abc import Callable
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
@@ -16,6 +16,7 @@ from time import perf_counter_ns, process_time_ns
 from typing import Any
 
 REPETITIONS = 30
+CACHE_POLICY = "isolated per checkout; writable warmup; read-only measured runs"
 CASES = (
     "help",
     "query",
@@ -125,7 +126,7 @@ def prepare(
     }
     for name, request in requests.items():
         (root / f"{name}.json").write_text(json.dumps(request), encoding="utf-8")
-    return {str(path): path_digest(path) for path in (book, draft, text)}
+    return fixture_hashes(root)
 
 
 def timed[T](
@@ -350,72 +351,52 @@ def paired_summary(
     }
 
 
-def compare(
-    baseline: Path,
-    current: Path,
-    root: Path,
-    cases: tuple[str, ...] = CASES,
-    chapter_count: int = 50,
-) -> None:
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
+def fixture_hashes(root: Path) -> dict[str, str]:
+    names = (
+        "book.epub",
+        "book.epubkit",
+        "chapter.txt",
+        "query.json",
+        "batch.json",
+        "draft.json",
+        "inventory.json",
+    )
+    return {str(root / name): file_sha256(root / name) for name in names}
+
+
+def registration_metadata(
+    sources: dict[str, Path], root: Path, cases: tuple[str, ...], chapter_count: int
+) -> dict[str, Any]:
     if sys.platform != "linux":
         raise RuntimeError("Paired CLI profiling requires Linux CPU affinity")
-    sources = {"baseline": baseline.resolve(), "current": current.resolve()}
-    root = root.resolve()
-    original = prepare(root, chapter_count=chapter_count)
+    if len(set(cases)) != len(cases):
+        raise ValueError("Duplicate registered workload")
+    for path in sources.values():
+        status = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(path.parent),
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--",
+                "src/epubkit",
+            ],
+            text=True,
+        )
+        if status:
+            raise ValueError("Benchmark source tree differs from its registered commit")
     affinity = sorted(os.sched_getaffinity(0))
-    os.sched_setaffinity(0, {affinity[0]})
-    all_pairs: dict[str, list[dict[str, Any]]] = {}
-    summaries: dict[str, object] = {}
-    warmup_records: dict[str, dict[str, Any]] = {}
-    caches = {label: root / "pycache" / label for label in sources}
-    for case in cases:
-        warmups = {
-            label: sample(case, root, path, cache_prefix=caches[label], warmup=True)
-            for label, path in sources.items()
-        }
-        warmup_records[case] = warmups
-        pairs = []
-        for index in range(REPETITIONS):
-            order = (
-                ("baseline", "current") if index % 2 == 0 else ("current", "baseline")
-            )
-            pair: dict[str, Any] = {
-                "pair": index + 1,
-                "order": order,
-                "load_average": os.getloadavg(),
-                **{
-                    label: sample(
-                        case, root, sources[label], cache_prefix=caches[label]
-                    )
-                    for label in order
-                },
-            }
-            for label in order:
-                if pair[label]["payload_sha256"] != warmups[label]["payload_sha256"]:
-                    raise RuntimeError(f"Unstable output: {case} {label}")
-            pairs.append(pair)
-        if case.removeprefix("api_") not in {"exact", "full"} and (
-            warmups["baseline"]["payload_sha256"]
-            != warmups["current"]["payload_sha256"]
-        ):
-            raise RuntimeError(f"Query or help output differs: {case}")
-        all_pairs[case] = pairs
-        summary = {
-            key: paired_summary(pairs, key)
-            for key in ("wall_ns", "cpu_ns", "payload_bytes")
-        }
-        if case.startswith("api_"):
-            summary["peak_rss_kib"] = paired_summary(pairs, "peak_rss_kib")
-            for stage in warmups["baseline"]["stages"]:
-                for key in ("wall_ns", "cpu_ns"):
-                    summary[f"{stage}.{key}"] = paired_summary(pairs, key, stage)
-        summaries[case] = summary
-        print(f"CLI_PROFILE_SUMMARY {case} {json.dumps(summary)}", flush=True)
-    for path, expected in original.items():
-        with Path(path).open("rb") as stream:
-            if sha256(stream.read()).hexdigest() != expected:
-                raise RuntimeError("Benchmark fixture changed")
-    report = {
+    return {
+        "format": 2,
+        "workloads": dict.fromkeys(cases, REPETITIONS),
+        "margin_pct": 5.0,
         "commits": {
             label: subprocess.check_output(
                 ["git", "-C", str(path.parent), "rev-parse", "HEAD"], text=True
@@ -440,10 +421,128 @@ def compare(
         },
         "original_affinity": affinity,
         "selected_cpu": affinity[0],
-        "fixture_sha256": original,
+        "fixture_sha256": fixture_hashes(root),
         "repetitions": REPETITIONS,
         "chapter_count": chapter_count,
-        "cache_policy": "isolated per checkout; writable warmup; read-only measured runs",
+        "cache_policy": CACHE_POLICY,
+    }
+
+
+def register(
+    baseline: Path,
+    current: Path,
+    root: Path,
+    cases: tuple[str, ...],
+    chapter_count: int,
+    registration: Path,
+) -> None:
+    root = root.resolve()
+    if registration.resolve().is_relative_to(root):
+        raise ValueError("Registration must be outside the measured directory")
+    if registration.exists():
+        raise FileExistsError(registration)
+    prepare(root, chapter_count=chapter_count)
+    record = registration_metadata(
+        {"baseline": baseline.resolve(), "current": current.resolve()},
+        root,
+        cases,
+        chapter_count,
+    )
+    with registration.open("x", encoding="utf-8") as stream:
+        json.dump(record, stream, indent=2)
+
+
+def compare(
+    baseline: Path,
+    current: Path,
+    root: Path,
+    cases: tuple[str, ...] = CASES,
+    chapter_count: int = 50,
+    registration: Path | None = None,
+) -> None:
+    if sys.platform != "linux":
+        raise RuntimeError("Paired CLI profiling requires Linux CPU affinity")
+    sources = {"baseline": baseline.resolve(), "current": current.resolve()}
+    root = root.resolve()
+    registration_digest = None
+    if registration is None:
+        prepare(root, chapter_count=chapter_count)
+    else:
+        raw = registration.read_bytes()
+        registration_digest = sha256(raw).hexdigest()
+        if registration.resolve().is_relative_to(root):
+            raise ValueError("Registration must be outside the measured directory")
+        if json.loads(raw) != registration_metadata(
+            sources, root, cases, chapter_count
+        ):
+            raise ValueError("Prepared workload differs from registration")
+        if (root / "report.json").exists() or (root / "pycache").exists():
+            raise ValueError("Registered measurement directory has already been used")
+    metadata = registration_metadata(sources, root, cases, chapter_count)
+    original = metadata["fixture_sha256"]
+    affinity = metadata["original_affinity"]
+    os.sched_setaffinity(0, {affinity[0]})
+    try:
+        all_pairs: dict[str, list[dict[str, Any]]] = {}
+        summaries: dict[str, object] = {}
+        warmup_records: dict[str, dict[str, Any]] = {}
+        caches = {label: root / "pycache" / label for label in sources}
+        for case in cases:
+            warmups = {
+                label: sample(case, root, path, cache_prefix=caches[label], warmup=True)
+                for label, path in sources.items()
+            }
+            warmup_records[case] = warmups
+            pairs = []
+            for index in range(REPETITIONS):
+                order = (
+                    ("baseline", "current")
+                    if index % 2 == 0
+                    else ("current", "baseline")
+                )
+                pair: dict[str, Any] = {
+                    "pair": index + 1,
+                    "order": order,
+                    "load_average": os.getloadavg(),
+                    **{
+                        label: sample(
+                            case, root, sources[label], cache_prefix=caches[label]
+                        )
+                        for label in order
+                    },
+                }
+                for label in order:
+                    if (
+                        pair[label]["payload_sha256"]
+                        != warmups[label]["payload_sha256"]
+                    ):
+                        raise RuntimeError(f"Unstable output: {case} {label}")
+                pairs.append(pair)
+            if case.removeprefix("api_") not in {"exact", "full"} and (
+                warmups["baseline"]["payload_sha256"]
+                != warmups["current"]["payload_sha256"]
+            ):
+                raise RuntimeError(f"Query or help output differs: {case}")
+            all_pairs[case] = pairs
+            summary = {
+                key: paired_summary(pairs, key)
+                for key in ("wall_ns", "cpu_ns", "payload_bytes")
+            }
+            if case.startswith("api_"):
+                summary["peak_rss_kib"] = paired_summary(pairs, "peak_rss_kib")
+                for stage in warmups["baseline"]["stages"]:
+                    for key in ("wall_ns", "cpu_ns"):
+                        summary[f"{stage}.{key}"] = paired_summary(pairs, key, stage)
+            summaries[case] = summary
+            print(f"CLI_PROFILE_SUMMARY {case} {json.dumps(summary)}", flush=True)
+        for path, expected in original.items():
+            if file_sha256(Path(path)) != expected:
+                raise RuntimeError("Benchmark fixture changed")
+    finally:
+        os.sched_setaffinity(0, set(affinity))
+    report = {
+        **metadata,
+        "registration_sha256": registration_digest,
         "summary": summaries,
         "warmups": warmup_records,
         "pairs": all_pairs,
@@ -460,25 +559,31 @@ def compare(
 def main() -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="action", required=True)
-    compare_parser = sub.add_parser("compare")
-    compare_parser.add_argument("baseline", type=Path)
-    compare_parser.add_argument("current", type=Path)
-    compare_parser.add_argument("root", type=Path)
-    compare_parser.add_argument("--case", action="append", choices=CASES)
-    compare_parser.add_argument("--chapters", type=int, default=50)
+    for action in ("register", "compare"):
+        command_parser = sub.add_parser(action)
+        command_parser.add_argument("baseline", type=Path)
+        command_parser.add_argument("current", type=Path)
+        command_parser.add_argument("root", type=Path)
+        command_parser.add_argument("--case", action="append", choices=CASES)
+        command_parser.add_argument("--chapters", type=int, default=50)
+        command_parser.add_argument(
+            "--registration", type=Path, required=action == "register"
+        )
     worker_parser = sub.add_parser("worker")
     worker_parser.add_argument("case")
     worker_parser.add_argument("root", type=Path)
     args = parser.parse_args()
-    if args.action == "compare":
+    if args.action in {"register", "compare"}:
         if args.chapters < 1:
             parser.error("Chapter count must be positive")
-        compare(
+        action = register if args.action == "register" else compare
+        action(
             args.baseline,
             args.current,
             args.root,
             tuple(args.case) if args.case else CASES,
             args.chapters,
+            args.registration,
         )
     else:
         print(json.dumps(worker(args.case, args.root)))

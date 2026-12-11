@@ -64,3 +64,17 @@ Track the GitHub Dependency Graph workflow independently from functional CI. The
 ## Evidence required before completion
 
 Retain exact commit and sample manifest, test output, original agent transcripts and artifacts, registered ablation and recovery results, raw timing and RSS measurements, and GitHub workflow run links. The repository implementation does not assert that these experiments have already run.
+
+## P5 deterministic acceptance
+
+Live Agent and token experiments are suspended until the user supplies the authorized local environment. Existing protocols remain available; no scripted run counts as a live Agent trial. The supplemental grader rejects Python optimized mode.
+
+Formal performance acceptance now uses a separate preparation step:
+
+```sh
+.venv/bin/python -m benchmarks.cli_profile register BASELINE_SRC CURRENT_SRC OUTPUT_DIR --case api_inventory --chapters 250 --registration REGISTRATION.json
+.venv/bin/python -m benchmarks.cli_profile compare BASELINE_SRC CURRENT_SRC OUTPUT_DIR --case api_inventory --chapters 250 --registration REGISTRATION.json
+.venv/bin/python -m benchmarks.performance_gate OUTPUT_DIR/report.json --baseline baseline --candidate current --registration REGISTRATION.json --gate
+```
+
+The registration captures exact source commits, runtime/dependencies, CPU affinity, fixture and request digests, workload count, cache policy, and the 5% margin before warmup. Keep it outside the measurement directory. Older unregistered reports remain exploratory, and the previous matrix-only registration cannot establish a formal P5 pass.

@@ -100,8 +100,8 @@ jobs:
         if: matrix.task == 'samples'
         run: |
           git worktree add --detach "$RUNNER_TEMP/inventory-baseline" e58ca882281a40c9a568bdad9bd2d1e629af89e7750b665d782e6ed3cfc22ee6
-          printf '%s\n' '{"workloads":{"api_inventory":30}}' > "$RUNNER_TEMP/inventory-registration.json"
-          .venv/bin/python -m benchmarks.cli_profile compare "$RUNNER_TEMP/inventory-baseline/src" "$GITHUB_WORKSPACE/src" "$RUNNER_TEMP/inventory-profile" --case api_inventory --chapters 250
+          .venv/bin/python -m benchmarks.cli_profile register "$RUNNER_TEMP/inventory-baseline/src" "$GITHUB_WORKSPACE/src" "$RUNNER_TEMP/inventory-profile" --case api_inventory --chapters 250 --registration "$RUNNER_TEMP/inventory-registration.json"
+          .venv/bin/python -m benchmarks.cli_profile compare "$RUNNER_TEMP/inventory-baseline/src" "$GITHUB_WORKSPACE/src" "$RUNNER_TEMP/inventory-profile" --case api_inventory --chapters 250 --registration "$RUNNER_TEMP/inventory-registration.json"
           .venv/bin/python -m benchmarks.performance_gate "$RUNNER_TEMP/inventory-profile/report.json" --baseline baseline --candidate current --registration "$RUNNER_TEMP/inventory-registration.json" --gate
       - name: Same-runner baseline comparison
         if: matrix.task == 'performance'
