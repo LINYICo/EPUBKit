@@ -56,7 +56,7 @@ Run the suite locally and use GitHub CI to verify both supported platforms. See 
 
 ## Reviewed toolchain
 
-Verified 2026-12-11. Minimums follow the compatible stable releases resolved in [Linux CI](https://github.com/LINYICo/EPUBKit/actions/runs/48728124077) and [macOS CI](https://github.com/LINYICo/EPUBKit/actions/runs/48728124064); future compatible updates remain enabled. The uv_build version follows the matching [PyPI release](https://pypi.org/project/uv-build/0.13.14/).
+Verified 2026-12-11. Minimums follow the compatible stable releases resolved in [Linux CI](https://github.com/LINYICo/EPUBKit/actions/runs/48728124077) and [macOS CI](https://github.com/LINYICo/EPUBKit/actions/runs/48728124064); future compatible updates remain enabled. The matching [uv_build release](https://pypi.org/project/uv-build/0.13.14/) and updated dependency floors passed [macOS checks](https://github.com/LINYICo/EPUBKit/actions/runs/48729620580), [Linux verification](https://github.com/LINYICo/EPUBKit/actions/runs/48729620658) and [real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48729620507). See [API review](standards.md#toolchain-update-review-2026-12-11).
 
 | Component | Version | Official documentation |
 | --- | --- | --- |

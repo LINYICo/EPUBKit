@@ -1,75 +1,76 @@
 # Architecture
 
-EPUBKit is a synchronous, agent-first modular monolith. JSON contracts define the public interface; native EPUB resources define publication content. SQLite is limited to new-book drafts.
+EPUBKit is a synchronous, agent-first modular monolith. Strict JSON contracts define the public interface; native EPUB resources define publication content. SQLite is used for persistent new-book drafts.
 
-## Layout
-
-```text
-src/epubkit/
-├── book/
-├── draft/
-├── models/
-├── publication/
-└── tools/
-    ├── content/
-    ├── css/
-    ├── fonts/
-    └── resources/
-```
+## Components
 
 | Component | Responsibility |
 | --- | --- |
-| `cli.py` | Six commands, JSON dispatch and errors |
-| `engine.py` | Inspection, query routing and schema discovery |
-| `models/` | Shared strict edit, query, publication and result contracts |
-| `book/` | ZIP limits, staged archive, OPF/XML and URI primitives |
-| `transaction.py` | Ordered existing-book edits and staged resource flushes |
-| `draft/` | Contracts, SQLite storage, native edits, snapshots and service |
-| `tools/` | Content, chapters, CSS, fonts, assets, references, metadata, navigation and migration |
-| `publication/` | Creation, export and atomic publication |
-| `preview.py` | Digest-bound approval, expiry and recovery |
-| `validation.py` | EPUBCheck invocation and existing-error comparison |
-| `runtime.py` | Environment readiness and smoke test |
+| [CLI](../src/epubkit/cli.py) | Six commands, request parsing, JSON results and error reporting |
+| [Engine](../src/epubkit/engine.py) | Inspection, native query routing and schema discovery |
+| [Models](../src/epubkit/models) | Strict Pydantic edit, query, publication and result contracts |
+| [Book](../src/epubkit/book) | Archive limits and overlays, OPF/XML and URI primitives |
+| [Tools](../src/epubkit/tools) | Native content, structure, CSS, font, resource, metadata, navigation and migration operations |
+| [Transaction](../src/epubkit/transaction.py) | Ordered existing-book edits, staged preconditions and resource flushes |
+| [Draft](../src/epubkit/draft) | SQLite storage, revision-bound editing, native queries, snapshots and services |
+| [Publication](../src/epubkit/publication) | EPUB creation, document export and atomic output |
+| [Preview](../src/epubkit/preview.py) | Digest-bound review, expiry and recovery |
+| [Validation](../src/epubkit/validation.py) | Official EPUBCheck and authorized baseline diagnostic comparison |
+| [Runtime](../src/epubkit/runtime.py) | Environment readiness and smoke verification |
 
-## Execution
+## Execution model
 
 ```mermaid
 flowchart TD
-    A[Agent] --> B[CLI and contracts]
-    B --> C[Queries]
-    B --> D[Existing-book edits]
-    B --> E[Draft service]
-    C --> F[Native resources]
-    D --> F
-    E --> F
-    E --> M[(SQLite workspace)]
-    E -->|Publish| H[Publication builder]
-    B -->|Create| H
-    B --> N[Document export]
-    D -->|Changed| G[Candidate EPUB]
-    H --> G
-    G --> I{Review requested?}
-    I -->|Yes| J[Prepared preview]
-    J -->|Approve| K[EPUBCheck]
-    I -->|No| K
-    K -->|Accepted or authorized baseline exception| L[Atomic publication]
+    A[Agent or CLI caller] --> B[CLI and strict contracts]
+    B --> Q[Read-only queries]
+    B --> T[Existing EPUB transaction]
+    B --> D[Draft service]
+    B --> H[Publication builder]
+    B --> E[Document export]
+    Q --> N[Native resource operations]
+    T --> N
+    D --> N
+    D --> S[(SQLite workspace)]
+    D -->|Publish revision| H
+    T -->|Changed candidate| C[Candidate EPUB]
+    H --> C
+    C --> R{Prepare for review?}
+    R -->|Yes| P[Digest-bound preview]
+    P -->|Approved commit| V[EPUBCheck]
+    R -->|No| V
+    V -->|Accepted or authorized baseline exception| O[Atomic publication]
 ```
 
-Existing-book edits use an archive overlay with explicit additions, renames and deletions. Resource-level operations see earlier staged changes; dirty XML/CSS is flushed before dependent operations. Consecutive text edits can bind the digest of an earlier edit of the same slot. Native EPUB and Draft share document-operation dispatch and binding initialization. The EPUB transaction releases parsed resources during its existing flush boundaries; the archive byte limit is not a process-memory guarantee. Read-only query batches reuse bounded document caches and group reference pages by target; caches do not cross transactions. Final publication writes the candidate once; unchanged EPUB 3 edits return without publication. Document export is a separate non-EPUB output path. EPUB 2 migration runs after source-located edits.
+### Queries and contracts
 
-Draft edits persist XHTML, CSS and asset bytes in a revision-bound SQLite transaction. Reference queries and structural edits reuse publication resources in a bounded in-memory archive. Large structural snapshots retain a temporary ZIP fallback. Publication uses the same builder and validation boundary. See [SQLite](SQLite.md).
+Inspection and queries are read-only. Batches share one verified archive, reuse bounded parsed-document caches and group same-target reference pages. Caches do not cross transactions. Compact output retains populated lists, explicit empty results, coverage and pagination. Exact query discovery selects the schema without changing the untagged native request envelope. Schema constraints and runtime validation jointly enforce the request contract.
 
-## Boundaries
+### Existing EPUB transactions
 
-- Lower-level archive, XML, URI and contract helpers do not depend on application dispatch.
-- CSS syntax, reference scanning and font range parsing are independent of higher-level editors.
+An archive overlay represents additions, renames and deletions. Operations execute in order and see preceding staged changes. Dirty XML/CSS is flushed before dependent operations; parsed resources are released at existing flush boundaries. The archive byte limit does not bound total process memory.
+
+Consecutive text edits can bind a previous digest for the same resource, element path and slot. Native EPUB and Draft share document dispatch and digest-binding initialization. Unchanged EPUB 3 edits return without publishing or validating. Supported EPUB 2 migration runs after source-located edits. Changed candidates are materialized once per publication attempt.
+
+### Drafts and creation
+
+Draft edits persist native XHTML, CSS and assets in a revision-bound SQLite transaction. Draft reference queries and structural operations reuse publication resources in bounded in-memory snapshots, with a temporary ZIP fallback for large structural snapshots. Draft publication and direct creation use the shared builder and validation boundary. See [SQLite workspace](SQLite.md).
+
+Document export is a separate non-EPUB output path.
+
+### Publication and safety
+
+Publication rechecks source, destination and candidate identities and digests before atomic output. High-risk edits may be prepared for review; approval is bound to the candidate and its inputs. The original is preserved unless an exact-digest overwrite is explicitly authorized. EPUB 3.3 is the write target. The latest stable EPUBCheck is required, subject to the narrow, explicitly authorized same-version baseline exception. Validation alone does not prove EPUB 3.3 conformance or reader appearance.
+
+## Dependency boundaries
+
+- Archive, XML, URI and contract helpers do not depend on application dispatch.
+- Native editing layers do not import SQLite or draft persistence; Draft may reuse native operations.
+- CLI and engine discovery are explicit integration entry points.
+- CSS syntax, reference scanning and font range parsing remain independent of higher-level editors.
 - Publication owns output validation, input rechecking and atomic filesystem operations.
-- Explicit requests determine all semantic edits. Static diagnostics are conservative; no reader simulation.
+- The Agent makes semantic and editorial decisions. Static diagnostics describe authored facts without simulating reader behavior.
 
 ## Verification
 
-Linux and macOS each run the complete suite once against the latest stable EPUBCheck (minimum 5.4.0). Linux also runs independent static checks and paired synthetic performance benchmarks. Public sample benchmarks run automatically on relevant main-branch changes.
-
-Architecture regression tests enforce selected dependency boundaries and operation discovery. See [benchmarks](../benchmarks/README.md) for commit-specific evidence.
-
-The native editing layers must not depend on SQLite or draft persistence. Architecture tests enforce this boundary, with CLI and engine discovery as explicit integration entry points. Draft services may reuse native EPUB operations. Query discovery supports an exact kind alongside operation and category discovery. Compact results retain populated lists and explicit empty result fields. Operation contracts, query limits and runtime guards are authoritative; [domain references](../references/tools.md) explain semantics that types cannot express.
+[Architecture tests](../tests/test_architecture.py) enforce selected import boundaries, operation discovery and schema/runtime consistency; negative probes demonstrate persistence-boundary enforcement. Regression tests cover source preservation, guards, rollback and publication. Both macOS and Linux run the complete suite with official EPUBCheck. Linux also runs static checks and paired synthetic profiles; public EPUB benchmarks exercise real publications. See [benchmarks](../benchmarks/README.md) for commit-specific measurements and the [tool reference](../references/tools.md) for domain semantics.

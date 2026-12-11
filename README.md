@@ -12,8 +12,6 @@ An agent-first EPUB processing toolkit for macOS. The Agent decides what to chan
 - Export text, structured data, HTML, XHTML and native asset bundles.
 - Preview changes, validate publications and publish atomically while preserving originals by default.
 
-EPUB 3.3 is the write target. Supported EPUB 2 inputs can be migrated.
-
 ## Install
 
 Requires macOS, Homebrew, Python 3.15.3 or later, uv and the latest stable EPUBCheck (at least 5.4.0).
@@ -34,20 +32,69 @@ uv sync --python 3.15.3 --no-dev --upgrade
 .venv/bin/epubkit doctor --smoke
 ```
 
-See the [environment guide](references/environment.md) for toolchain requirements and updates.
-
 ## Usage
 
+### Agent
+
+Give a terminal-capable Agent the path to this repository and ask it to load [SKILL.md](SKILL.md). If the Agent supports skills, register the EPUBKit directory as a skill using the Agent's own installation mechanism. Run EPUBKit from its project root with the installed environment, or provide the Agent the absolute path to `.venv/bin/epubkit`.
+
+Example request:
+
+> Use EPUBKit to inspect book.epub, correct the title and author, and save a validated copy as corrected.epub. Preserve the original. Show a preview before any high-risk changes.
+
+The Agent discovers current operation schemas, queries the relevant resources, binds the required preconditions and executes the approved edits. It reports the resulting file, validation and any warnings.
+
+### CLI
+
+From the project root, activate the installed environment:
+
 ```sh
-.venv/bin/epubkit tools
-.venv/bin/epubkit tools --schema --operation content.replace_text
-.venv/bin/epubkit inspect book.epub --digest
-.venv/bin/epubkit query request.json --compact
-.venv/bin/epubkit execute plan.json
-.venv/bin/epubkit validate output.epub
+source .venv/bin/activate
+epubkit doctor --smoke
+epubkit --help
+epubkit tools
+epubkit inspect book.epub --digest
 ```
 
-Give your Agent [SKILL.md](SKILL.md) as its workflow guide. Discover current operation schemas before constructing JSON requests and consult the [tool reference](references/tools.md) for shared conventions.
+Query metadata using a JSON request:
+
+```sh
+cat > request.json <<'JSON'
+{"source":"book.epub","kind":"metadata","include_digest":true}
+JSON
+epubkit query request.json --compact
+```
+
+Discover the exact contract for an edit:
+
+```sh
+epubkit tools --schema --operation metadata.replace
+```
+
+Save the following example as `plan.json`, replacing the source SHA-256 and expected title with the actual values returned by inspection and queries:
+
+```json
+{
+  "source": "book.epub",
+  "output": "corrected.epub",
+  "source_sha256": "<actual source SHA-256>",
+  "operations": [
+    {
+      "operation": "metadata.replace",
+      "field": "title",
+      "expected": "Original title",
+      "value": "Corrected title"
+    }
+  ]
+}
+```
+
+```sh
+epubkit execute plan.json
+epubkit validate corrected.epub
+```
+
+Use the live schemas for creation, export, previews and draft operations. The [tool reference](references/tools.md) explains request conventions, preconditions and error results.
 
 ## How it works
 
@@ -57,24 +104,28 @@ Existing EPUBs use native transactions; new books can use [SQLite drafts](docs/S
 
 Static analysis describes authored facts and known references. Reader appearance, computed styles, typography and font licensing require separate judgment. Unsupported structures, incomplete reference coverage, DRM and signatures may block edits.
 
-See the [architecture](docs/ARCHITECTURE.md) and [transaction guide](references/transactions.md) for implementation details.
-
 ## Development
 
-Develop directly on `main`. In the project-local environment, install development dependencies and run:
+Work directly on `main`. Complete Install first and reuse its project-local environment. In a new shell, restore the environment variables from Install before running uv.
 
 ```sh
-uv sync --python 3.15.3 --upgrade
-uv build
-.venv/bin/ruff format --check
-.venv/bin/ruff check
-.venv/bin/ty check
-.venv/bin/pytest -q --require-epubcheck --durations=15
+uv sync --python 3.15.3
+source .venv/bin/activate
+epubkit doctor --smoke
 ```
 
-GitHub Actions runs [macOS checks](https://github.com/LINYICo/EPUBKit/actions/workflows/check.yml), [Linux verification](https://github.com/LINYICo/EPUBKit/actions/workflows/cloud-verification.yml) and [real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/workflows/real-books.yml).
+Format and check the code, run the full test suite with EPUBCheck, and build the distribution before committing:
 
-See [development rules](AGENTS.md), [benchmarks](benchmarks/README.md) and the [changelog](CHANGELOG.md).
+```sh
+ruff format
+ruff format --check
+ruff check
+ty check
+pytest -q --require-epubcheck --durations=15
+uv build
+```
+
+Add regression tests for behavior changes, including invalid input, stale preconditions and rollback when applicable. For performance changes, compare the same workload and dependency versions using Memray. Review the diff before committing. Upgrade dependencies explicitly with `uv sync --python 3.15.3 --upgrade`.
 
 ## License
 

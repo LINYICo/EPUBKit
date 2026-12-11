@@ -9,7 +9,7 @@ All entries describe development toward 0.1.0; no release date is implied.
 - Unify native document dispatch, query constraints, stylesheet validation and resource guards; expose exact native query schemas.
 - Preserve compact font and Draft reference results, align CSS reference-sensitive checks and extend digest/legacy diagnostics.
 - Release parsed resources at existing transaction flush boundaries; register native edit profiling and specialized-query ablation.
-- Verified the refactor with macOS and Linux CI, public EPUB fixtures, paired Memray profiles and isolated Agent trials. See the [review results](docs/REFACTOR-REVIEW.md#verification-results).
+- Verified the refactor with macOS and Linux CI, public EPUB fixtures, paired Memray profiles and isolated Agent trials. See [benchmark evidence](benchmarks/README.md), [Agent trials](benchmarks/agent-ablation.md) and [feature trials](benchmarks/feature-ablation.md).
 
 ### Fixed
 
@@ -50,6 +50,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 - Property, architecture, security and EPUBCheck regression tests; synthetic and public EPUB benchmarks.
 
 ### Changed
+
+- Review the upgraded toolchain APIs; clarify Agent and CLI usage, local development, architecture, instruction design and SQLite workspace lifecycle. Remove the historical refactor review from the current documentation tree.
 
 - Refresh the reviewed stable toolchain to uv/uv_build 0.13.14, Ruff 0.17.7, ty 1.4.0 and Hypothesis 6.170.44; retain the verified Python download fallback. Rewrite the README and develop directly on main.
 
