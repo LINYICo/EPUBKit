@@ -361,36 +361,35 @@ def draft_specs(schema: bool, operation: str | None = None) -> dict[str, object]
         DraftRecover,
         DraftUndo,
     )
+    edit_models = get_args(get_args(DraftOperation)[0])
     if operation is not None:
-        for model in models:
-            if operation in operation_tags(model):
-                selected: dict[str, object] = {"draft_operations": [operation]}
+        for key, group in (
+            ("draft_operations", models),
+            ("draft_edit_operations", edit_models),
+        ):
+            for model in group:
+                if operation not in operation_tags(model):
+                    continue
+                selected: dict[str, object] = {key: [operation]}
                 if schema:
                     selected["operation_schemas"] = {
                         model.__name__: operation_schema(model, operation)
                     }
-                return selected
-        for model in get_args(get_args(DraftOperation)[0]):
-            if operation in operation_tags(model):
-                selected = {"draft_edit_operations": [operation]}
-                if schema:
-                    selected["operation_schemas"] = {
-                        model.__name__: operation_schema(model, operation)
-                    }
-                    selected["draft_edit_request_fields"] = {
-                        name: field
-                        for name, field in DraftEdit.model_json_schema()[
-                            "properties"
-                        ].items()
-                        if name != "operations"
-                    }
+                    if key == "draft_edit_operations":
+                        selected["draft_edit_request_fields"] = {
+                            name: field
+                            for name, field in DraftEdit.model_json_schema()[
+                                "properties"
+                            ].items()
+                            if name != "operations"
+                        }
                 return selected
         raise EPUBError("INVALID_QUERY", "Unknown draft operation")
     result: dict[str, object] = {
         "draft_operations": [tag for model in models for tag in operation_tags(model)],
         "draft_edit_operations": [
             tag
-            for model in get_args(get_args(DraftOperation)[0])
+            for model in edit_models
             for tag in operation_tags(model)
         ],
     }
