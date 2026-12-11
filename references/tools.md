@@ -24,7 +24,7 @@ For new plans prefer `style.declaration_replace` with the current rules snapshot
 
 ## Queries and errors
 
-EPUB queries and edit requests omit a top-level operation tag; tagged request families use their explicit tag. Use `epubkit tools --schema --category query` for query contracts. `query.batch` shares one verified archive and returns its source digest and ordered results. Same-target reference pages share a scan. `query_index` identifies a failed query.
+EPUB queries and edit requests omit a top-level operation tag; tagged request families use their explicit tag. Use `epubkit tools --schema --category query` for query contracts. `query.batch` shares one verified archive and returns its source digest and ordered results. Same-target reference pages share a scan. Required fields and query options are checked before executing any batch query. `query_index` identifies a failed query.
 
 Resource paths are decoded ZIP paths. Use `include_digest=true` for source and applicable member hashes. Read all `next_offset` pages for complete orders and inventories. `count_only=true` returns reference totals without rows; require `coverage_complete=true` before relying on a count. `--compact` omits unrelated top-level defaults, retaining explicit empty results, issues, pagination and nested fields. For `nodes`, `metadata` and `package`, set `include_markup=false` to return node identities and digests without serialized subtrees; default output is unchanged.
 

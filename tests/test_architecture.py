@@ -466,6 +466,8 @@ def test_cascade_schema_preserves_supported_property_spellings() -> None:
         {"kind": "references", "count_only": True, "offset": 1},
         {"kind": "nodes", "xpath": "//h:p", "path": [1]},
         {"kind": "spine", "resource": "OPS/chapter.xhtml"},
+        {"kind": "style_cascade", "resource": "chapter.xhtml", "path": [1]},
+        {"kind": "font_usage", "resource": "chapter.xhtml"},
     ],
 )
 def test_query_semantic_constraints(payload: dict[str, object]) -> None:

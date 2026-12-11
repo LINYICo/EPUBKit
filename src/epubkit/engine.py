@@ -222,34 +222,32 @@ def query_many(
             return small_document(resource)
         return large_document(resource)
 
+    requests = []
+    reference_groups: dict[str | None, list[tuple[int, QueryRequest]]] = {}
+    for index, options in enumerate(queries):
+        try:
+            validate_query(options)
+        except EPUBError as exc:
+            exc.details = {**(exc.details or {}), "query_index": index}
+            raise
+        request = QueryRequest(
+            source=source, repairable=repairable, **options.model_dump()
+        )
+        requests.append(request)
+        if request.kind == "references":
+            reference_groups.setdefault(request.resource, []).append((index, request))
     results = []
     reference_results: dict[int, QueryResult] = {}
     size = 0
-    for index, options in enumerate(queries):
+    for index, query in enumerate(requests):
         try:
-            query = QueryRequest(
-                source=source, repairable=repairable, **options.model_dump()
-            )
-            validate_query(query)
             if query.kind == "references":
                 if index not in reference_results:
                     from epubkit.tools.resources.references import (
                         query_reference_pages,
                     )
 
-                    group = [
-                        (
-                            later_index,
-                            QueryRequest(
-                                source=source,
-                                repairable=repairable,
-                                **later.model_dump(),
-                            ),
-                        )
-                        for later_index, later in enumerate(queries[index:], index)
-                        if later.kind == "references"
-                        and later.resource == query.resource
-                    ]
+                    group = reference_groups.pop(query.resource)
                     pages = query_reference_pages(
                         package, [request for _, request in group]
                     )

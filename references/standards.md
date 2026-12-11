@@ -27,3 +27,9 @@ The dependency update at `7fe70c2` passed [macOS checks](https://github.com/LINY
 
 - [EPUB 3.3 resource model](https://www.w3.org/TR/epub-33/#sec-resource-locations): external hyperlinked content is distinct from publication resources; preserve ordinary static hyperlinks under a shared creation and edit policy without fetching them.
 - [EPUB Accessibility 1.1](https://www.w3.org/TR/epub-a11y-11/), [techniques](https://www.w3.org/TR/epub-a11y-tech-11/) and [WCAG](https://www.w3.org/WAI/standards-guidelines/wcag/): expose and edit authored facts and discovery metadata using existing contracts. An accessibility conformance claim requires evaluation; EPUBCheck acceptance is not such an evaluation. See [Accessibility](accessibility.md).
+
+## Runtime API and query review (2026-12-11)
+
+- [Python 3.15 itertools](https://docs.python.org/3.15/library/itertools.html): use `pairwise` for adjacent validation error locations, avoiding a sliced sequence. Use `islice` with [lxml element iteration](https://lxml.de/apidoc/lxml.etree.html) for element-only positional lookup; retain full XPath for caller-authored expressions and preserve one-based element paths.
+- [tinycss2 1.5.1 API](https://doc.courtbouillon.org/tinycss2/stable/api_reference.html), [Pillow 13 deprecations](https://pillow.readthedocs.io/en/stable/deprecations.html) and [FontTools TTFont](https://fonttools.readthedocs.io/en/stable/ttLib/ttFont.html): inspected parser, image transformation and font inspection calls. The existing block parser, Resampling enum, TTFont context and cmap APIs remain supported; no speculative migration to development releases.
+- Query validation uses the same required-field table as schema generation. Batch requests validate before executing queries, construct each request once and group same-target reference scans. Reference scans are conservative by default; ordinary external hyperlinks remain permitted.

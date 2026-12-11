@@ -359,8 +359,19 @@ def test_cross_node_text_range_rejects_stale(
         QueryRequest(source="missing.epub", kind="nodes", text="text"),
         QueryRequest(source="missing.epub", kind="metadata", byte_offset=1),
         QueryRequest(source="missing.epub", kind="fonts", selector="p"),
+        QueryRequest(source="missing.epub", kind="nodes"),
+        QueryRequest(source="missing.epub", kind="rules"),
+        QueryRequest(source="missing.epub", kind="selector"),
     ],
-    ids=["spine-resource", "node-text", "metadata-bytes", "font-selector"],
+    ids=[
+        "spine-resource",
+        "node-text",
+        "metadata-bytes",
+        "font-selector",
+        "node-resource",
+        "rule-resource",
+        "selector-required",
+    ],
 )
 def test_query_rejects_invalid_parameters_before_io(
     tmp_path: Path, query: QueryRequest

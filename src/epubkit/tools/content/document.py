@@ -1,7 +1,7 @@
 import hashlib
 from collections.abc import Callable, Iterable, Iterator
 from copy import deepcopy
-from itertools import chain
+from itertools import chain, islice
 from typing import Any, Literal
 
 from epubkit.book.archive import read_xml
@@ -183,10 +183,12 @@ def element_path(node: Any) -> list[int]:
 def locate_element(tree: Any, path: list[int]) -> Any:
     node = tree.getroot()
     for index in path:
-        nodes = node.xpath(f"./*[{index}]")
-        if len(nodes) != 1:
+        if index < 1:
             raise EPUBError("STALE_TARGET", "Element path no longer exists")
-        node = nodes[0]
+        child = next(islice(node.iterchildren("*"), index - 1, None), None)
+        if child is None:
+            raise EPUBError("STALE_TARGET", "Element path no longer exists")
+        node = child
     return node
 
 

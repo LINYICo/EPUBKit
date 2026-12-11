@@ -57,6 +57,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Changed
 
+- Validate batch query contracts before scans, reuse grouped requests, use native element iteration for positional lookup and standard-library pairwise error locations. Apply conservative external reference coverage by default.
+
 - Consolidate duplicate mocked and real publication tests, exercise both layout and legacy repair variants with EPUBCheck, isolate benchmark framework checks from the JVM, and compare canonical and compatibility CSS edits with property tests.
 
 - Share the static hyperlink policy across creation, draft publication and existing-book operations; consolidate CSS replacement reference-impact checks. Make performance and real-book workflows optional; retain deterministic regressions and delegate publication-specific adaptations to the agent.

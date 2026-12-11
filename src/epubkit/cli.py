@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -60,7 +61,7 @@ def run(operation: Callable[[], object]) -> None:
                 indices = {
                     following
                     for issue in issues
-                    for name, following in zip(issue["loc"], issue["loc"][1:])
+                    for name, following in pairwise(issue["loc"])
                     if name == field and isinstance(following, int)
                 }
                 if len(indices) == 1:

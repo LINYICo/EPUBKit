@@ -635,10 +635,13 @@ class QueryResult(Contract):
         )
 
 
-def validate_query(request: QueryRequest) -> None:
+def validate_query(request: QueryOptions) -> None:
     for name, kinds, default, message in QUERY_FIELDS:
         if request.kind not in kinds and getattr(request, name) != default:
             raise EPUBError("INVALID_QUERY", message)
+    for name in QUERY_REQUIRED_FIELDS.get(request.kind, ()):
+        if getattr(request, name) is None:
+            raise EPUBError("INVALID_QUERY", f"{request.kind} query requires {name}")
     if request.count_only and request.offset != 0:
         raise EPUBError(
             "INVALID_QUERY", "Count-only requires a reference query without offset"

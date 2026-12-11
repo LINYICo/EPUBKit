@@ -157,7 +157,7 @@ class ReferenceScan:
         rename: ResourceRename | None = None,
         request: QueryRequest | None = None,
         collect_text: Callable[[str], None] | None = None,
-        reject_external: bool = False,
+        reject_external: bool = True,
         count_targets: set[str] | None = None,
         anchor: AnchorRename | None = None,
         external_selectors: dict[str, str] | None = None,

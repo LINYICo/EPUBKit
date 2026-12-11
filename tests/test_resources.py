@@ -834,6 +834,27 @@ def test_remote_image_still_blocks_relocation(book: Path, tmp_path: Path) -> Non
     assert not output.exists() and path_digest(book) == before
 
 
+def test_reference_batch_rejects_invalid_page_before_scan(
+    book: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_scan(scan: ReferenceScan) -> None:
+        pytest.fail("Invalid batch must not start reference scanning")
+
+    monkeypatch.setattr(ReferenceScan, "run", unexpected_scan)
+    request = BatchQuery(
+        operation="query.batch",
+        source=str(book),
+        queries=[
+            QueryOptions(kind="references", resource=IMAGE),
+            QueryOptions(kind="references", resource=IMAGE, count_only=True, offset=1),
+        ],
+    )
+    with pytest.raises(EPUBError) as failure:
+        query_batch(request)
+    assert failure.value.code == "INVALID_QUERY"
+    assert failure.value.details == {"query_index": 1}
+
+
 def test_reference_batch_reuses_scan(
     book: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
