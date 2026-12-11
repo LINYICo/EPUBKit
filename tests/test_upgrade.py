@@ -699,7 +699,9 @@ def test_legacy_modification_date_preserves_source_history(tmp_path: Path) -> No
     with ZipFile(output) as archive:
         root = etree.fromstring(archive.read("OPS/book.opf"))
         primary = root.xpath("//*[local-name()='meta'][@property='dcterms:modified']")
-        historical = root.xpath("//*[local-name()='meta'][@property='schema:dateModified']")
+        historical = root.xpath(
+            "//*[local-name()='meta'][@property='schema:dateModified']"
+        )
         assert len(primary) == 1 and primary[0].text.endswith("Z")
         assert primary[0].get("refines") is None
         assert [node.text for node in historical] == ["2015-03-03", "2016-01-02"]
@@ -726,9 +728,9 @@ def test_legacy_empty_title_and_inline_svg(tmp_path: Path) -> None:
     assert result.validated and result.published and path_digest(source) == original
     with ZipFile(output) as archive:
         root = etree.fromstring(archive.read("OPS/chapter.xhtml"))
-        assert root.xpath("//*[local-name()='head']/*[local-name()='title']/text()") == [
-            "Chapter"
-        ]
+        assert root.xpath(
+            "//*[local-name()='head']/*[local-name()='title']/text()"
+        ) == ["Chapter"]
         package = etree.fromstring(archive.read("OPS/book.opf"))
         assert package.xpath("//*[local-name()='item'][@id='chapter']/@properties") == [
             "svg"

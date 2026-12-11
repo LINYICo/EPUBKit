@@ -42,11 +42,15 @@ def contents(path: Path) -> dict[str, bytes]:
 
 
 def xml(data: bytes) -> ET.Element:
-    stripped = re.sub(br"<!DOCTYPE html\s*>", b"", data, count=1)
-    assert b"<!DOCTYPE" not in stripped.upper() and b"<!ENTITY" not in data.upper()
+    decoded = data.decode("utf-8-sig")
+    assert "\x00" not in decoded
+    stripped = re.sub(r"<!DOCTYPE html\s*>", "", decoded, count=1)
+    assert "<!DOCTYPE" not in stripped.upper() and "<!ENTITY" not in decoded.upper()
     return ET.fromstring(
         data,
-        parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True, insert_pis=True)),
+        parser=ET.XMLParser(
+            target=ET.TreeBuilder(insert_comments=True, insert_pis=True)
+        ),
     )
 
 

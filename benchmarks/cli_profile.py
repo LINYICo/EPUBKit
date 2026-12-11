@@ -166,6 +166,21 @@ def query_phases[T](
     return timed(stages, "query_execution", lambda: execute(request))
 
 
+def peak_memory() -> dict[str, int | str]:
+    raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    fallback = raw // 1024 if sys.platform == "darwin" else raw
+    if sys.platform == "linux":
+        for line in Path("/proc/self/status").read_text().splitlines():
+            if line.startswith("VmHWM:"):
+                return {
+                    "peak_rss_kib": int(line.split()[1]),
+                    "rusage_peak_rss_kib": fallback,
+                    "rss_method": "proc_self_VmHWM",
+                }
+        raise RuntimeError("Linux process high-water mark unavailable")
+    return {"peak_rss_kib": fallback, "rss_method": "getrusage"}
+
+
 def worker(case: str, root: Path) -> dict[str, Any]:
     stages: dict[str, dict[str, int]] = {}
     models = timed(stages, "models_import", lambda: import_module("epubkit.models"))
@@ -225,7 +240,7 @@ def worker(case: str, root: Path) -> dict[str, Any]:
         "payload_bytes": len(data),
         "raw_payload_sha256": sha256(data).hexdigest(),
         "payload_sha256": payload_digest(case, data),
-        "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        **peak_memory(),
     }
 
 
@@ -254,7 +269,14 @@ def child_cpu_ns() -> int:
     return round((usage.ru_utime + usage.ru_stime) * 1_000_000_000)
 
 
-def sample(case: str, root: Path, source: Path) -> dict[str, Any]:
+def sample(
+    case: str,
+    root: Path,
+    source: Path,
+    *,
+    cache_prefix: Path | None = None,
+    warmup: bool = False,
+) -> dict[str, Any]:
     environment = {
         **os.environ,
         "PYTHONPATH": str(source),
@@ -262,6 +284,12 @@ def sample(case: str, root: Path, source: Path) -> dict[str, Any]:
         "PYTHONNOUSERSITE": "1",
         "NO_COLOR": "1",
     }
+    if cache_prefix is not None:
+        environment["PYTHONPYCACHEPREFIX"] = str(cache_prefix)
+        if warmup:
+            environment.pop("PYTHONDONTWRITEBYTECODE", None)
+        else:
+            environment["PYTHONDONTWRITEBYTECODE"] = "1"
     wall, cpu = perf_counter_ns(), child_cpu_ns()
     process = subprocess.run(
         command(case, root),
@@ -339,8 +367,12 @@ def compare(
     all_pairs: dict[str, list[dict[str, Any]]] = {}
     summaries: dict[str, object] = {}
     warmup_records: dict[str, dict[str, Any]] = {}
+    caches = {label: root / "pycache" / label for label in sources}
     for case in cases:
-        warmups = {label: sample(case, root, path) for label, path in sources.items()}
+        warmups = {
+            label: sample(case, root, path, cache_prefix=caches[label], warmup=True)
+            for label, path in sources.items()
+        }
         warmup_records[case] = warmups
         pairs = []
         for index in range(REPETITIONS):
@@ -351,7 +383,10 @@ def compare(
                 "pair": index + 1,
                 "order": order,
                 "load_average": os.getloadavg(),
-                **{label: sample(case, root, sources[label]) for label in order},
+                **{
+                    label: sample(case, root, sources[label], cache_prefix=caches[label])
+                    for label in order
+                },
             }
             for label in order:
                 if pair[label]["payload_sha256"] != warmups[label]["payload_sha256"]:
@@ -406,6 +441,7 @@ def compare(
         "fixture_sha256": original,
         "repetitions": REPETITIONS,
         "chapter_count": chapter_count,
+        "cache_policy": "isolated per checkout; writable warmup; read-only measured runs",
         "summary": summaries,
         "warmups": warmup_records,
         "pairs": all_pairs,

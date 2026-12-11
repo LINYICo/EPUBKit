@@ -133,9 +133,11 @@ def verify_migration(source, output, package: str, differences: set[str]) -> Non
             new_props = set(replacement.get("properties", "").split())
             allowed = old_props | {"cover-image"}
             resource = target(package, item.get("href"))[0]
-            if item.get("media-type") == "application/xhtml+xml" and next(
-                parse(before.read(resource)).getroot().iter(SVG + "svg"), None
-            ) is not None:
+            if (
+                item.get("media-type") == "application/xhtml+xml"
+                and next(parse(before.read(resource)).getroot().iter(SVG + "svg"), None)
+                is not None
+            ):
                 allowed.add("svg")
             assert old_props <= new_props <= allowed
         added_ids = new_items.keys() - old_items.keys()
@@ -162,6 +164,6 @@ def verify_migration(source, output, package: str, differences: set[str]) -> Non
             )
             labels = titles.get(resource, set())
             title = next(iter(labels)) if len(labels) == 1 else None
-            assert equivalent_xhtml(before.read(resource), after.read(resource), title), (
-                f"unexpected XHTML change: {resource}"
-            )
+            assert equivalent_xhtml(
+                before.read(resource), after.read(resource), title
+            ), f"unexpected XHTML change: {resource}"
