@@ -103,9 +103,7 @@ def test_invalid_json_does_not_interrupt_session(tmp_path: Path) -> None:
         b'{"id":"a","id":"b"}\n'
         b'{"id":"b","command":"query","request":{"source":NaN}}\n'
         b'{"id":"c","command":"query","request":{"source":"\\ud800.epub","kind":"spine"}}\n'
-        + json.dumps(
-            request("good", {"source": "book.epub", "kind": "spine"})
-        ).encode()
+        + json.dumps(request("good", {"source": "book.epub", "kind": "spine"})).encode()
         + b"\n"
     )
     sink = io.BytesIO()

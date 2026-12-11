@@ -496,7 +496,9 @@ def compare(
             pairs = []
             for index in range(REPETITIONS):
                 order = (
-                    ("baseline", "current") if index % 2 == 0 else ("current", "baseline")
+                    ("baseline", "current")
+                    if index % 2 == 0
+                    else ("current", "baseline")
                 )
                 pair: dict[str, Any] = {
                     "pair": index + 1,
@@ -510,7 +512,10 @@ def compare(
                     },
                 }
                 for label in order:
-                    if pair[label]["payload_sha256"] != warmups[label]["payload_sha256"]:
+                    if (
+                        pair[label]["payload_sha256"]
+                        != warmups[label]["payload_sha256"]
+                    ):
                         raise RuntimeError(f"Unstable output: {case} {label}")
                 pairs.append(pair)
             if case.removeprefix("api_") not in {"exact", "full"} and (

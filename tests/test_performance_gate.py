@@ -85,7 +85,9 @@ def test_formal_gate_binds_metadata_and_raw_output() -> None:
                 {
                     "pair": index,
                     "order": (
-                        ["baseline", "current"] if index % 2 else ["current", "baseline"]
+                        ["baseline", "current"]
+                        if index % 2
+                        else ["current", "baseline"]
                     ),
                     "baseline": value,
                     "current": value,
