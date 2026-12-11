@@ -74,6 +74,7 @@ Verified 2026-12-11. Minimums follow the compatible stable releases resolved in 
 | ty | 1.4.0 | [Documentation](https://docs.astral.sh/ty/) |
 | pytest | 9.2.0 | [Deprecations](https://docs.pytest.org/en/stable/deprecations.html) |
 | Hypothesis | 6.171.0 | [Documentation](https://hypothesis.readthedocs.io/en/latest/), [changelog](https://hypothesis.readthedocs.io/en/latest/changelog.html) |
+| jsonschema | 4.26.0 | [JSON Schema validation](https://pypi.org/project/jsonschema/4.26.0/) |
 | Memray | 1.21.0 | [Documentation](https://bloomberg.github.io/memray/) |
 | GitHub Actions | checkout 7.0.1, setup-uv 10.4.2, setup-java 6.3.0 | [checkout](https://github.com/actions/checkout/releases/latest), [setup-uv](https://github.com/astral-sh/setup-uv/releases/latest), [setup-java](https://github.com/actions/setup-java/releases/latest) |
 | Java | 27.0.1.1 | [Homebrew](https://formulae.brew.sh/formula/openjdk), [Temurin](https://adoptium.net/support/) |

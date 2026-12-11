@@ -57,6 +57,24 @@
         "META-INF/container.xml": "8bd2e5e88d7c55fa41bde2692c90674bc3f2ae90"
       },
       "local_validation": "unrun"
+    },
+    {
+      "path": "epub3/cnt-xhtml-support.epub",
+      "kind": "conformance-fixture",
+      "opf_version": "3.0",
+      "target_standard": "EPUB 3.3",
+      "source": "https://github.com/w3c/epub-tests/tree/41a08f90ec71ae3d57bce69f1c69949f884bdca5/tests/cnt-xhtml-support",
+      "git_blob": "bf12a38b4cabe57232bb7d070909d1a4d69618b516e08c25530a774700780d39",
+      "license": "W3C Software and Document License (2015); see LICENSE-W3C.md",
+      "packaging": "Repacked from pinned upstream members without changing their bytes.",
+      "members": {
+        "mimetype": "57ef03f24a4351df334da53af3b9161bdeac6b1b",
+        "EPUB/content_001.xhtml": "bdbce08d5f4d77f5395c925490f0efaec090e1f6",
+        "EPUB/nav.xhtml": "6f96a2386ebde66bc8244ab06d8c44950e9c66cc",
+        "EPUB/package.opf": "07f6b020bceccc919c0188f4ac6a8e995943b407",
+        "META-INF/container.xml": "63c04a48f750d96e570bd64ea8d4ca11bf99cf88"
+      },
+      "local_validation": "unrun"
     }
   ]
 }
