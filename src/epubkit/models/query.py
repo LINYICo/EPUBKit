@@ -4,7 +4,13 @@ from pydantic import Field, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
 
-from epubkit.models.base import SHA256, Contract, EPUBError, field_constraints
+from epubkit.models.base import (
+    SHA256,
+    Contract,
+    EPUBError,
+    field_constraints,
+    require_non_null_property,
+)
 from epubkit.models.edit import (
     AssetEdit,
     AttributeEdit,
@@ -663,11 +669,6 @@ def query_schema(kind: str) -> JsonSchemaValue:
             schema["properties"][name] = {"const": default, "default": default}
     for name in QUERY_REQUIRED_FIELDS.get(kind, ()):
         schema["required"].append(name)
-        prop = schema["properties"][name]
-        variants = prop.pop("anyOf")
-        prop.pop("default", None)
-        prop.update(
-            next(variant for variant in variants if variant != {"type": "null"})
-        )
+        require_non_null_property(schema, name)
     schema["allOf"] = schema["allOf"][len(QUERY_FIELDS) + len(QUERY_REQUIRED_FIELDS) :]
     return schema

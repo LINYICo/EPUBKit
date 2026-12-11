@@ -344,26 +344,8 @@ def tool_specs(
             for model in get_args(Operation)
             if any(selected_tag(tag) for tag in operation_tags(model))
         ]
-        if models:
-            selected: dict[str, object] = {
-                "category": category,
-                "operations": [
-                    tag
-                    for model in models
-                    for tag in operation_tags(model)
-                    if selected_tag(tag)
-                ],
-            }
-            if schema:
-                selected["operation_schemas"] = {
-                    model.__name__: operation_schema(model, operation)
-                    for model in models
-                }
-                selected["edit_request_fields"] = EditRequestFields.model_json_schema()[
-                    "properties"
-                ]
-            return selected
-        if category == "query":
+        editing = bool(models)
+        if not editing and category == "query":
             if operation not in (None, "query.batch"):
                 kind = operation.removeprefix("query.")
                 if kind not in get_args(QueryKind):
@@ -390,40 +372,41 @@ def tool_specs(
                     else {}
                 ),
             }
-        if category == "draft":
-            return draft_specs(schema, operation)
-        groups = {
-            "publication": (CreateRequest, ExportRequest),
-            "transaction": (PreviewPrepare, PreviewAction, PreviewRecover),
-        }
-        if category not in groups:
-            raise EPUBError("INVALID_QUERY", "Unknown operation category")
-        group = [
-            model
-            for model in groups[category]
-            if any(selected_tag(tag) for tag in operation_tags(model))
-        ]
-        if not group:
-            raise EPUBError("INVALID_QUERY", "Unknown operation")
-        return {
+        if not editing:
+            if category == "draft":
+                return draft_specs(schema, operation)
+            groups = {
+                "publication": (CreateRequest, ExportRequest),
+                "transaction": (PreviewPrepare, PreviewAction, PreviewRecover),
+            }
+            if category not in groups:
+                raise EPUBError("INVALID_QUERY", "Unknown operation category")
+            models = [
+                model
+                for model in groups[category]
+                if any(selected_tag(tag) for tag in operation_tags(model))
+            ]
+            if not models:
+                raise EPUBError("INVALID_QUERY", "Unknown operation")
+        selected: dict[str, object] = {
             "category": category,
             "operations": [
                 tag
-                for model in group
+                for model in models
                 for tag in operation_tags(model)
                 if selected_tag(tag)
             ],
-            **(
-                {
-                    "operation_schemas": {
-                        model.__name__: operation_schema(model, operation)
-                        for model in group
-                    }
-                }
-                if schema
-                else {}
-            ),
         }
+        if schema:
+            selected["operation_schemas"] = {
+                model.__name__: operation_schema(model, operation)
+                for model in models
+            }
+            if editing:
+                selected["edit_request_fields"] = EditRequestFields.model_json_schema()[
+                    "properties"
+                ]
+        return selected
     result: dict[str, object] = {
         "query_operations": ["query.batch"],
         "query_kinds": list(get_args(QueryKind)),

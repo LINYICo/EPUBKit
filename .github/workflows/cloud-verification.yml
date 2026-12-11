@@ -53,6 +53,55 @@ jobs:
           .venv/bin/ruff format --check || status=1
           .venv/bin/ty check || status=1
           exit "$status"
+      - name: Compare public operation contracts with base
+        if: matrix.task == 'static' && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'preserve-contracts')
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/contract-baseline" "$BASE_SHA"
+          cat > "$RUNNER_TEMP/contract-snapshot.py" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1]).resolve()
+          sys.path.insert(0, str(root))
+          from epubkit import engine
+
+          assert Path(engine.__file__).resolve().is_relative_to(root)
+          full = engine.tool_specs(True)
+          tags = {
+              tag
+              for key in (
+                  "operations", "publication_operations", "transaction_operations",
+                  "query_operations", "draft_operations", "draft_edit_operations",
+              )
+              for tag in full[key]
+          } | {f"query.{kind}" for kind in full["query_kinds"]}
+          print(json.dumps({
+              "full": full,
+              "categories": {
+                  category: engine.tool_specs(True, category=category)
+                  for category in full["categories"]
+              },
+              "operations": {
+                  tag: engine.tool_specs(True, operation=tag)
+                  for tag in sorted(tags)
+              },
+          }, sort_keys=True, ensure_ascii=False))
+          PY
+          for version in baseline current; do
+            if [ "$version" = baseline ]; then
+              source_path="$RUNNER_TEMP/contract-baseline/src"
+            else
+              source_path="$GITHUB_WORKSPACE/src"
+            fi
+            .venv/bin/python "$RUNNER_TEMP/contract-snapshot.py" "$source_path" > "$RUNNER_TEMP/contracts-$version.json"
+            find "$source_path/epubkit" -name '*.py' -type f -print0 | xargs -0 wc -lc | tail -1
+          done
+          cmp "$RUNNER_TEMP/contracts-baseline.json" "$RUNNER_TEMP/contracts-current.json"
+          sha256sum "$RUNNER_TEMP/contracts-baseline.json" "$RUNNER_TEMP/contracts-current.json"
+          .venv/bin/python -c 'import json,sys; d=json.load(open(sys.argv[1])); print("Identical public contracts:", len(d["operations"]), "operations,", len(d["categories"]), "categories")' "$RUNNER_TEMP/contracts-current.json"
       - name: Set up latest stable Java
         if: matrix.task == 'regression' || matrix.task == 'performance' || matrix.task == 'samples'
         uses: actions/setup-java@v6.3.0

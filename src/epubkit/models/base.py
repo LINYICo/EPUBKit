@@ -88,6 +88,13 @@ def operation_tags(model: type[Contract]) -> tuple[str, ...]:
     return get_args(model.model_fields["operation"].annotation)
 
 
+def require_non_null_property(schema: JsonSchemaValue, name: str) -> None:
+    prop = schema["properties"][name]
+    variants = prop.pop("anyOf")
+    prop.pop("default", None)
+    prop.update(next(item for item in variants if item != {"type": "null"}))
+
+
 def operation_schema(
     model: type[Contract], operation: str | None = None
 ) -> JsonSchemaValue:
@@ -103,10 +110,7 @@ def operation_schema(
                 dict.fromkeys(schema["required"] + list(required))
             )
             for name in required:
-                prop = schema["properties"][name]
-                variants = prop.pop("anyOf")
-                prop.pop("default", None)
-                prop.update(next(item for item in variants if item != {"type": "null"}))
+                require_non_null_property(schema, name)
             for name in null_only:
                 prop = schema["properties"][name]
                 schema["properties"][name] = {
