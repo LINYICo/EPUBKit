@@ -139,9 +139,7 @@ def edit_asset(
                 raise EPUBError(
                     "REFERENCED_RESOURCE", "Asset has package ID references"
                 )
-            scan = ReferenceScan(
-                package, reject_external=True, count_targets={resource}
-            )
+            scan = ReferenceScan(package, count_targets={resource})
             scan.run()
             if scan.issues or scan.counts[resource] != 1:
                 raise EPUBError(

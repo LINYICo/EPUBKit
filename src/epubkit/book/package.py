@@ -179,9 +179,9 @@ class Package:
         self.metadata = metadata[0]
         self.archive = archive
         self.dirty = False
-        self.protected = bool(
-            {"META-INF/encryption.xml", "META-INF/signatures.xml"}
-            & set(archive.namelist())
+        self.protected = any(
+            has_member(archive, name)
+            for name in ("META-INF/encryption.xml", "META-INF/signatures.xml")
         )
 
     def manifest_resource(self, item: Any) -> str:

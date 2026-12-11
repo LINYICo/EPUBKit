@@ -910,7 +910,7 @@ def copy_style_between(
             raise EPUBError("INVALID_TARGET", "Undeclared stylesheet dependency")
         return relative_href(destination, target)
 
-    scan = ReferenceScan(package, relocate=relocate, reject_external=True)
+    scan = ReferenceScan(package, relocate=relocate)
     if node.tag == XHTML + "link":
         clone.set("href", scan.uri(source, "href", node.get("href", "")))
     else:

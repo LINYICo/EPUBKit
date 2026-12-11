@@ -313,15 +313,25 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
                 next_offset=end if end < len(value) else None,
             )
             return result
-        sql = (
-            "SELECT chapters.*, sha256, length(data) AS size FROM chapters "
-            "JOIN resources ON resource=path ORDER BY position, id"
+        sql, order = (
+            (
+                "SELECT chapters.*, sha256, length(data) AS size FROM chapters "
+                "JOIN resources ON resource=path",
+                "position, id",
+            )
             if request.kind == "chapters"
-            else "SELECT path, media_type, sha256, length(data) AS size "
-            "FROM resources ORDER BY path"
+            else (
+                "SELECT path, media_type, sha256, length(data) AS size FROM resources",
+                "path",
+            )
         )
+        if request.resource is None:
+            parameters = (request.limit + 1, request.offset)
+        else:
+            sql += " WHERE path=?"
+            parameters = (request.resource, request.limit + 1, request.offset)
         rows = connection.execute(
-            sql + " LIMIT ? OFFSET ?", (request.limit + 1, request.offset)
+            sql + f" ORDER BY {order} LIMIT ? OFFSET ?", parameters
         ).fetchall()
         result[request.kind] = [dict(row) for row in rows[: request.limit]]
         result["next_offset"] = (

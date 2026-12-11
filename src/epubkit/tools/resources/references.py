@@ -157,7 +157,6 @@ class ReferenceScan:
         rename: ResourceRename | None = None,
         request: QueryRequest | None = None,
         collect_text: Callable[[str], None] | None = None,
-        reject_external: bool = True,
         count_targets: set[str] | None = None,
         anchor: AnchorRename | None = None,
         external_selectors: dict[str, str] | None = None,
@@ -187,7 +186,6 @@ class ReferenceScan:
         self.anchor_found = False
         self.request = request
         self.collect_text = collect_text
-        self.reject_external = reject_external
         self.counts = dict.fromkeys(count_targets or (), 0)
         self.scanned_count = 0
         self.matched_count = 0
@@ -250,7 +248,7 @@ class ReferenceScan:
                     and attribute == "href"
                     and is_http_link(parsed)
                 )
-                if self.reject_external and not (static_hyperlink or metadata_link):
+                if not (static_hyperlink or metadata_link):
                     self.issue(source, "External or embedded URI is unsupported")
                 if attribute == "css.import":
                     self.issue(source, "External CSS import")
@@ -887,7 +885,6 @@ def check_references(
     scan = ReferenceScan(
         package,
         request=request,
-        reject_external=True,
         count_targets=count_targets,
         relocate=relocate,
         xml_trees=xml_trees,
@@ -968,7 +965,6 @@ def query_reference_pages(
     scan = ReferenceScan(
         package,
         request=requests[0],
-        reject_external=True,
         external_selectors=selectors,
         page_requests=requests,
     )
@@ -1027,7 +1023,7 @@ def rename_resource(
         )
     if destination != source:
         package.require_available_resource_path(destination, replacing=source)
-    scan = ReferenceScan(package, operation, reject_external=True)
+    scan = ReferenceScan(package, operation)
     scan.run()
     if scan.issues:
         raise EPUBError(
@@ -1095,7 +1091,6 @@ def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
             candidates.append(item)
     scan = ReferenceScan(
         package,
-        reject_external=True,
         count_targets={
             item.resource for item in candidates if item.resource is not None
         },
@@ -1170,7 +1165,6 @@ def rename_anchor(
     scan = ReferenceScan(
         package,
         anchor=operation,
-        reject_external=True,
         external_selectors=selectors,
         shared_ids=shared_ids,
     )

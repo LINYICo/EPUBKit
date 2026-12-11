@@ -82,7 +82,7 @@ def select_resources(package: Package, request: ExportRequest) -> list[str]:
 
 
 def ensure_static(package: Package, resource: str, tree: Any) -> None:
-    scan = ReferenceScan(package, reject_external=True)
+    scan = ReferenceScan(package)
     scan.xml(resource, tree)
     if scan.issues:
         raise EPUBError(

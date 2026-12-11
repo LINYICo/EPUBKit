@@ -161,7 +161,6 @@ def edit_font_sources(
         package,
         count_targets={font_resource},
         relocate=collect,
-        reject_external=True,
     )
     scan.run()
     if scan.issues or scan.counts[font_resource] != seen + 1:

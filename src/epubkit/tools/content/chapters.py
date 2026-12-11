@@ -594,7 +594,6 @@ def rebase_chapter(package: Package, tree: Any, source: str, destination: str) -
 
     scan = ReferenceScan(
         package,
-        reject_external=True,
         relocate=relocate,
         virtual_resources={destination},
     )
@@ -1064,7 +1063,6 @@ def move_between(
         package,
         relocate=relocate,
         xml_trees=trees,
-        reject_external=True,
         relocating_ids=moved,
     )
     scan.run()

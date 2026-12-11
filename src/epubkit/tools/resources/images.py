@@ -111,9 +111,7 @@ def replace_cover(
         tree = parse_xml(data)
         if tree.getroot().tag != "{http://www.w3.org/2000/svg}svg":
             raise EPUBError("INVALID_IMAGE", "Expected SVG cover root")
-        scan = ReferenceScan(
-            package, reject_external=True, virtual_resources={destination}
-        )
+        scan = ReferenceScan(package, virtual_resources={destination})
         scan.xml(destination, tree)
         if scan.issues:
             raise EPUBError(

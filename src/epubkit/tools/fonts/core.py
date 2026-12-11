@@ -460,7 +460,7 @@ def query_font_references(package: Package, request: QueryRequest) -> QueryResul
         if not items:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
     targets = {item.resource for item in items if item.resource is not None}
-    scan = ReferenceScan(package, count_targets=targets, reject_external=True)
+    scan = ReferenceScan(package, count_targets=targets)
     scan.run()
     issues = list(scan.issues)
     if package.protected and len(issues) < 100:
