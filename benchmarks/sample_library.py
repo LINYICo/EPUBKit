@@ -9,6 +9,7 @@ from time import perf_counter
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from benchmarks.external_samples import verified_bytes
 from benchmarks.migration_oracle import verify_migration
 from benchmarks.reference_validation import verify
 from epubkit.book.archive import member_digest
@@ -140,6 +141,7 @@ def main() -> None:
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--reference-jar", type=Path)
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--external-dir", type=Path)
     args = parser.parse_args()
     if args.strict and args.reference_jar is None:
         parser.error("--strict requires --reference-jar for EPUB 3.3 output validation")
@@ -147,16 +149,23 @@ def main() -> None:
     if args.output_dir is not None:
         args.output_dir.mkdir(parents=True, exist_ok=False)
     manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    inputs = [(entry["path"], ROOT / entry["path"]) for entry in manifest["samples"]]
+    if args.external_dir is not None:
+        external = json.loads((ROOT / "external-manifest.json").read_text())
+        for entry in external["samples"]:
+            path = args.external_dir / entry["path"]
+            with path.open("rb") as stream:
+                verified_bytes(stream.read(entry["bytes"] + 1), entry)
+            inputs.append(("external/" + entry["path"], path))
     rows = []
     with (
         TemporaryDirectory()
         if args.output_dir is None
         else nullcontext(args.output_dir)
     ) as temporary:
-        for index, entry in enumerate(manifest["samples"]):
-            path = ROOT / entry["path"]
+        for index, (name, path) in enumerate(inputs):
             output = Path(temporary) / f"{index}.epub"
-            result = {"sample": entry["path"], **exercise(path, output, jar)}
+            result = {"sample": name, **exercise(path, output, jar)}
             rows.append(result)
             print(json.dumps(result, ensure_ascii=False), flush=True)
     if args.strict and any(row["status"] != "strict" for row in rows):

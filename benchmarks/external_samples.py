@@ -8,7 +8,10 @@ from epubkit.samples import sample_root
 
 
 def verified_bytes(data: bytes, entry: dict) -> bytes:
-    if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
+    if (
+        len(data) != entry["bytes"]
+        or hashlib.sha256(data).hexdigest() != entry["sha256"]
+    ):
         raise ValueError(f"Unregistered bytes for {entry['path']}")
     return data
 

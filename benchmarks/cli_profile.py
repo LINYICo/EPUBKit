@@ -384,7 +384,9 @@ def compare(
                 "order": order,
                 "load_average": os.getloadavg(),
                 **{
-                    label: sample(case, root, sources[label], cache_prefix=caches[label])
+                    label: sample(
+                        case, root, sources[label], cache_prefix=caches[label]
+                    )
                     for label in order
                 },
             }
