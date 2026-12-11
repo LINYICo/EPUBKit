@@ -102,6 +102,10 @@ Existing EPUBs use native transactions; new books can use [SQLite drafts](docs/S
 
 The agent handles typography, compatibility adaptations, accessibility evaluation and other editorial decisions. The engine exposes native facts and explicit edits, preserves ordinary external hyperlinks, and never fetches linked content. Incomplete reference coverage, unsupported structures, DRM and signatures may block unsafe edits.
 
+## Reference publications
+
+The [sample library](samples/README.md) provides pinned EPUB 2 and EPUB 3 inputs for inspection, comparison and testing. Copy them before editing.
+
 ## Development
 
 Work directly on `main`. Complete Install first and reuse its project-local environment. In a new shell, restore the environment variables from Install before running uv.

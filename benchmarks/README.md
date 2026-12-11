@@ -12,6 +12,8 @@ Run benchmarks when changing performance-sensitive code or evaluating Agent guid
 | [Agent guidance experiments](agent-ablation.md) | `agent_ablation.py` |
 | [Specialized query experiments](feature-ablation.md) | `feature_ablation.py` |
 
+See [P1–P3 acceptance](p2-acceptance.md) for the bundled reference library, supplemental grading and measurement gates.
+
 ## Running
 
 Use the project-local development environment and a verified EPUBCheck version. Choose fresh profile paths.

@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import os
 import platform
 import resource
@@ -14,7 +15,7 @@ from statistics import median
 from time import perf_counter_ns, process_time_ns
 from typing import Any
 
-REPETITIONS = 20
+REPETITIONS = 30
 CASES = (
     "help",
     "query",
@@ -25,6 +26,7 @@ CASES = (
     "full",
     "api_query",
     "api_batch",
+    "api_inventory",
     "api_draft",
     "api_exact",
     "api_full",
@@ -110,6 +112,17 @@ def prepare(
             "native": {"source": str(draft), **query},
         },
     }
+    page_size = min(100, max(1, (chapter_count + 10) // 10))
+    requests["inventory"] = {
+        "operation": "query.batch",
+        "source": str(book),
+        "source_sha256": path_digest(book),
+        "queries": [
+            {"kind": kind, "offset": offset, "limit": page_size}
+            for kind in ("spine", "resources")
+            for offset in range(0, page_size * 10, page_size)
+        ],
+    }
     for name, request in requests.items():
         (root / f"{name}.json").write_text(json.dumps(request), encoding="utf-8")
     return {str(path): path_digest(path) for path in (book, draft, text)}
@@ -177,7 +190,7 @@ def worker(case: str, root: Path) -> dict[str, Any]:
                 models.QueryRequest.model_validate_json,
                 engine.query_book,
             )
-        elif case == "batch":
+        elif case in {"batch", "inventory"}:
             from epubkit.models.query import BatchQuery
 
             value = query_phases(
@@ -275,7 +288,12 @@ def sample(case: str, root: Path, source: Path) -> dict[str, Any]:
 
 
 def metrics(values: list[int | float]) -> dict[str, int | float]:
-    return {"median": median(values), "min": min(values), "max": max(values)}
+    return {
+        "median": median(values),
+        "min": min(values),
+        "max": max(values),
+        "p95": sorted(values)[math.ceil(len(values) * 0.95) - 1],
+    }
 
 
 def paired_summary(
@@ -302,17 +320,23 @@ def paired_summary(
     }
 
 
-def compare(baseline: Path, current: Path, root: Path) -> None:
+def compare(
+    baseline: Path,
+    current: Path,
+    root: Path,
+    cases: tuple[str, ...] = CASES,
+    chapter_count: int = 50,
+) -> None:
     if sys.platform != "linux":
         raise RuntimeError("Paired CLI profiling requires Linux CPU affinity")
     sources = {"baseline": baseline.resolve(), "current": current.resolve()}
     root = root.resolve()
-    original = prepare(root)
+    original = prepare(root, chapter_count=chapter_count)
     affinity = sorted(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {affinity[0]})
     all_pairs: dict[str, list[dict[str, Any]]] = {}
     summaries: dict[str, object] = {}
-    for case in CASES:
+    for case in cases:
         warmups = {label: sample(case, root, path) for label, path in sources.items()}
         pairs = []
         for index in range(REPETITIONS):
@@ -377,6 +401,7 @@ def compare(baseline: Path, current: Path, root: Path) -> None:
         "selected_cpu": affinity[0],
         "fixture_sha256": original,
         "repetitions": REPETITIONS,
+        "chapter_count": chapter_count,
         "summary": summaries,
         "pairs": all_pairs,
     }
@@ -396,12 +421,22 @@ def main() -> None:
     compare_parser.add_argument("baseline", type=Path)
     compare_parser.add_argument("current", type=Path)
     compare_parser.add_argument("root", type=Path)
+    compare_parser.add_argument("--case", action="append", choices=CASES)
+    compare_parser.add_argument("--chapters", type=int, default=50)
     worker_parser = sub.add_parser("worker")
     worker_parser.add_argument("case")
     worker_parser.add_argument("root", type=Path)
     args = parser.parse_args()
     if args.action == "compare":
-        compare(args.baseline, args.current, args.root)
+        if args.chapters < 1:
+            parser.error("Chapter count must be positive")
+        compare(
+            args.baseline,
+            args.current,
+            args.root,
+            tuple(args.case) if args.case else CASES,
+            args.chapters,
+        )
     else:
         print(json.dumps(worker(args.case, args.root)))
 

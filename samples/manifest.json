@@ -1,0 +1,111 @@
+{
+  "format": 1,
+  "samples": [
+    {
+      "path": "epub2/kb-text-image.epub",
+      "kind": "publication-sample",
+      "title": "When (not) to migrate a PDF to PDF/A",
+      "opf_version": "2.0",
+      "source": "https://github.com/KBNLresearch/epubPolicyTests/blob/85223c7afa75f09ce2f19559ebb2054dd07ce5a8/build/epub20_minimal.epub",
+      "upstream_blob": "bd68fc9a0b5c1f154e343d53547e38582dab41a7",
+      "git_blob": "467eee80670e40329fe920c6893efa063e3ed3f5b7ecdd4040b87c98eec43551",
+      "bytes": 374837,
+      "license": "CC BY-SA 3.0; Johan van der Knijff; KB policy test adaptation",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "upstream_expected": "valid"
+    },
+    {
+      "path": "epub2/ocf-directory-empty-warning.epub",
+      "kind": "conformance-fixture",
+      "opf_version": "2.0",
+      "source": "https://github.com/w3c/epubcheck/blob/v5.4.0/src/test/resources/epub2/files/epub/ocf-directory-empty-warning.epub",
+      "upstream_blob": "95e35cf3c5089ec649f2f1ccf2ff15bd3e7c3ec6",
+      "git_blob": "f8d16d5f5c5bae13e04a96cf89ddb0eb8848f758bf28cfe37cf571016b6f5a2b",
+      "license": "BSD-3-Clause; see LICENSE-EPUBCheck.md",
+      "upstream_expected": "warning",
+      "local_validation": "unrun"
+    },
+    {
+      "path": "epub2/ocf-minimal-valid.epub",
+      "kind": "conformance-fixture",
+      "opf_version": "2.0",
+      "source": "https://github.com/w3c/epubcheck/blob/v5.4.0/src/test/resources/epub2/files/epub/ocf-minimal-valid.epub",
+      "upstream_blob": "00ce0ed26c07e68abee15f45ecb5244a7d4c6ea4",
+      "git_blob": "51e4b90b6e307e42021657526501589eec8e831bb020e429909dae80c2aa3a42",
+      "license": "BSD-3-Clause; see LICENSE-EPUBCheck.md",
+      "upstream_expected": "valid",
+      "local_validation": "unrun"
+    },
+    {
+      "path": "epub3/childrens-literature.epub",
+      "kind": "publication-sample",
+      "title": "Children's Literature",
+      "opf_version": "3.0",
+      "source": "https://github.com/IDPF/epub3-samples/releases/download/20230704/childrens-literature.epub",
+      "downloaded_from": "https://github.com/ProfPowell/epub-reader/blob/69bf46bc3f32b1d2bf3f47da2c186c2be0a98fcf/samples/childrens-literature.epub",
+      "upstream_blob": "ba84a643994dc1ba5c8ba5e6221b78acac8e6add",
+      "git_blob": "a361345aa01a1504d04f23f35c0cfc2e0883bed91522ca7c276d8c39d6ee3ab1",
+      "bytes": 161291,
+      "license": "Public domain in the USA",
+      "upstream_expected": "valid"
+    },
+    {
+      "path": "epub3/cnt-xhtml-support.epub",
+      "kind": "conformance-fixture",
+      "opf_version": "3.0",
+      "target_standard": "EPUB 3.3",
+      "source": "https://github.com/w3c/epub-tests/tree/41a08f90ec71ae3d57bce69f1c69949f884bdca5/tests/cnt-xhtml-support",
+      "git_blob": "bf12a38b4cabe57232bb7d070909d1a4d69618b516e08c25530a774700780d39",
+      "license": "W3C Software and Document License (2015); see LICENSE-W3C.md",
+      "packaging": "Repacked from pinned upstream members without changing their bytes.",
+      "members": {
+        "mimetype": "57ef03f24a4351df334da53af3b9161bdeac6b1b",
+        "EPUB/content_001.xhtml": "bdbce08d5f4d77f5395c925490f0efaec090e1f6",
+        "EPUB/nav.xhtml": "6f96a2386ebde66bc8244ab06d8c44950e9c66cc",
+        "EPUB/package.opf": "07f6b020bceccc919c0188f4ac6a8e995943b407",
+        "META-INF/container.xml": "63c04a48f750d96e570bd64ea8d4ca11bf99cf88"
+      },
+      "local_validation": "unrun",
+      "upstream_expected": "valid"
+    },
+    {
+      "path": "epub3/ocf-zip-valid.epub",
+      "kind": "conformance-fixture",
+      "opf_version": "3.0",
+      "source": "https://github.com/w3c/epubcheck/blob/v5.4.0/src/test/resources/epub3/04-ocf/files/ocf-zip-valid.epub",
+      "upstream_blob": "8bbd95965e1bd3c06de9c238453893e51450ec7c",
+      "git_blob": "ec741d646360b18686b2ea83ff01682a53eb601881f445f4069ff3511bc70bb5",
+      "license": "BSD-3-Clause; see LICENSE-EPUBCheck.md",
+      "upstream_expected": "valid",
+      "local_validation": "unrun"
+    },
+    {
+      "path": "epub3/regime-anticancer-arabic.epub",
+      "kind": "publication-sample",
+      "title": "Le Vrai Régime anti-cancer (Arabic sample)",
+      "opf_version": "3.0",
+      "source": "https://github.com/IDPF/epub3-samples/releases/download/20230704/regime-anticancer-arabic.epub",
+      "downloaded_from": "https://github.com/ProfPowell/epub-reader/blob/69bf46bc3f32b1d2bf3f47da2c186c2be0a98fcf/samples/regime-anticancer-arabic.epub",
+      "upstream_blob": "9bbb527ad8baf038aaa6705daac7661657840e4f",
+      "git_blob": "a11b436a6ed7c69cff1c832106fa819c3345acbe82e9722fd98d61323a3eb4f6",
+      "bytes": 110694,
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "upstream_expected": "valid"
+    },
+    {
+      "path": "epub3/wasteland.epub",
+      "kind": "publication-sample",
+      "title": "The Waste Land",
+      "opf_version": "3.0",
+      "source": "https://github.com/IDPF/epub3-samples/releases/download/20230704/wasteland.epub",
+      "downloaded_from": "https://github.com/ProfPowell/epub-reader/blob/69bf46bc3f32b1d2bf3f47da2c186c2be0a98fcf/samples/wasteland.epub",
+      "upstream_blob": "d34b4283e09c44bcf8acd5e5edb02176e95d2aa8",
+      "git_blob": "a4a609b3762e840f3cd54539d7b4debe06a6cf17bd2316cfb3ff64c2b6748ff4",
+      "bytes": 101904,
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "upstream_expected": "valid"
+    }
+  ]
+}

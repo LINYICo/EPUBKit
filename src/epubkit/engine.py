@@ -32,6 +32,8 @@ from epubkit.models.query import (
     BatchQuery,
     QueryKind,
     QueryOptions,
+    ResourceInfo,
+    SpineEntry,
     query_schema,
     validate_query,
 )
@@ -65,30 +67,40 @@ def query_package(
     package: Package,
     request: QueryRequest,
     reader: Callable[[str], Any] | None = None,
+    *,
+    spine_rows: list[SpineEntry] | None = None,
+    resource_rows: list[ResourceInfo] | None = None,
 ) -> QueryResult:
     if request.kind == "spine":
-        values = package.reading_order()
+        values = package.reading_order() if spine_rows is None else spine_rows
         end = request.offset + request.limit
+        page = values[request.offset : end]
         return QueryResult(
-            spine=values[request.offset : end],
+            spine=(
+                page
+                if spine_rows is None
+                else [row.model_copy(deep=True) for row in page]
+            ),
             next_offset=end if end < len(values) else None,
         )
     if request.kind == "resources":
-        resources = package.resources()
+        resources = package.resources() if resource_rows is None else resource_rows
         if request.resource is not None:
             resources = [
                 item for item in resources if item.resource == request.resource
             ]
         end = request.offset + request.limit
-        page = resources[request.offset : end]
+        resource_page = resources[request.offset : end]
+        if resource_rows is not None:
+            resource_page = [row.model_copy(deep=True) for row in resource_page]
         if request.include_digest:
             from epubkit.book.archive import member_digest
 
-            for item in page:
+            for item in resource_page:
                 if item.resource is not None:
                     item.sha256 = member_digest(package.archive, item.resource)
         return QueryResult(
-            resources=page,
+            resources=resource_page,
             next_offset=end if end < len(resources) else None,
         )
 
@@ -236,6 +248,10 @@ def query_many(
         requests.append(request)
         if request.kind == "references":
             reference_groups.setdefault(request.resource, []).append((index, request))
+    reuse_spine = sum(query.kind == "spine" for query in requests) > 1
+    reuse_resources = sum(query.kind == "resources" for query in requests) > 1
+    spine_rows = None
+    resource_rows = None
     results = []
     reference_results: dict[int, QueryResult] = {}
     size = 0
@@ -256,7 +272,21 @@ def query_many(
                     )
                 result = reference_results.pop(index)
             else:
-                result = query_package(package, query, reader)
+                if query.kind == "spine" and reuse_spine and spine_rows is None:
+                    spine_rows = package.reading_order()
+                if (
+                    query.kind == "resources"
+                    and reuse_resources
+                    and resource_rows is None
+                ):
+                    resource_rows = package.resources()
+                result = query_package(
+                    package,
+                    query,
+                    reader,
+                    spine_rows=spine_rows,
+                    resource_rows=resource_rows,
+                )
             if query.include_digest:
                 result.source_sha256 = sha256
             size += len(result.model_dump_json().encode("utf-8"))

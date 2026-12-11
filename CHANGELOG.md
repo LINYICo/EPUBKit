@@ -61,6 +61,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Changed
 
+- Reuse spine and manifest resource inventories within a single read-only query batch, preserving independent result rows and digest selection.
+
 - Raise the Hypothesis development dependency minimum to 6.171.0; keep optional fuzzing dependencies out of the default environment.
 
 - Validate batch query contracts before scans, reuse grouped requests, use native element iteration for positional lookup and standard-library pairwise error locations. Apply conservative external reference coverage by default.
