@@ -257,15 +257,40 @@ def write_candidate(
 ) -> None:
     from shutil import copyfileobj
 
+    entries = [
+        item
+        for item in (archive.infolist() if archive is not None else ())
+        if item.filename != "mimetype"
+        and (deletions is None or item.filename not in deletions)
+    ]
+    extra = additions or {}
+    names = {"mimetype"}
+    total = len(MIMETYPE)
+    for item in entries:
+        name = renames.get(item.filename, item.filename) if renames else item.filename
+        check_name(name)
+        if name in names:
+            raise EPUBError("OUTPUT_CONFLICT", "Duplicate candidate resource")
+        names.add(name)
+        total += (
+            len(overlay[item.filename]) if item.filename in overlay else item.file_size
+        )
+    for name, data in extra.items():
+        check_name(name)
+        if name in names or name.endswith("/"):
+            raise EPUBError(
+                "OUTPUT_CONFLICT", "New resource collides with archive member"
+            )
+        names.add(name)
+        total += len(data)
+    if len(names) > MAX_ENTRIES or total > MAX_TOTAL_BYTES:
+        raise EPUBError("ARCHIVE_LIMIT", "Candidate archive exceeds resource limits")
+
     with ZipFile(candidate, "w", allowZip64=True) as output:
         output.writestr("mimetype", MIMETYPE, compress_type=ZIP_STORED)
         if archive is not None:
             output.comment = archive.comment
-        for item in archive.infolist() if archive is not None else ():
-            if item.filename == "mimetype" or (
-                deletions is not None and item.filename in deletions
-            ):
-                continue
+        for item in entries:
             name = (
                 renames.get(item.filename, item.filename) if renames else item.filename
             )
@@ -280,12 +305,7 @@ def write_candidate(
                 info.file_size = item.file_size
                 with archive.open(item) as source, output.open(info, "w") as target:
                     copyfileobj(source, target, length=1024 * 1024)
-        for name, data in (additions or {}).items():
-            check_name(name)
-            if has_member(output, name) or name.endswith("/"):
-                raise EPUBError(
-                    "OUTPUT_CONFLICT", "New resource collides with archive member"
-                )
+        for name, data in extra.items():
             output.writestr(name, data, compress_type=ZIP_DEFLATED)
 
 

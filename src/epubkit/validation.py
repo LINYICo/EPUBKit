@@ -9,6 +9,7 @@ from typing import Any
 from zipfile import ZipFile
 
 from epubkit.book.archive import has_member, member_digest, open_regular, read_bounded
+from epubkit.jsonio import load_json
 from epubkit.models import EPUBError
 
 EPUBCHECK_MIN_VERSION = "5.4.0"
@@ -55,7 +56,7 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
                 check=False,
             )
             with open_regular(report_path) as stream:
-                report: Any = json.loads(
+                report: Any = load_json(
                     read_bounded(stream, MAX_REPORT_BYTES, "Validation report")
                 )
         except (EPUBError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
@@ -74,11 +75,18 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
             )
         messages = report["messages"]
         if any(
-            not isinstance(message, dict) or "severity" not in message
+            not isinstance(message, dict) or not isinstance(message.get("severity"), str)
             for message in messages
         ):
             raise EPUBError("VALIDATOR_FAILED", "Malformed EPUBCheck messages")
-        accepted = process.returncode == 0 and not any(
+        counts = (
+            [checker[key] for key in ("nError", "nFatal") if key in checker]
+            if isinstance(checker, dict)
+            else []
+        )
+        if any(type(count) is not int or count < 0 for count in counts):
+            raise EPUBError("VALIDATOR_FAILED", "Malformed EPUBCheck error counts")
+        accepted = process.returncode == 0 and not any(counts) and not any(
             str(message["severity"]).lower() not in {"info", "warning", "usage", "hint"}
             for message in messages
         )

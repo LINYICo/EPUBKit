@@ -14,7 +14,9 @@ from epubkit.book.archive import (
     path_digest,
     read_bounded,
     read_input,
+    write_candidate,
 )
+from epubkit.book.paths import resolve_resource
 from epubkit.cli import app, read_request
 from epubkit.models import EPUBError
 from epubkit.validation import supported_epubcheck, validate
@@ -255,3 +257,66 @@ def test_legacy_mimetype_diagnostic_preserves_rejection(tmp_path: Path) -> None:
     assert details["resource"] == "mimetype"
     assert details["stage"] == "container"
     assert "strict_issue" in details
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b'{"source":"old.epub","source":"new.epub"}',
+        b'{"source":"book.epub","operation":NaN}',
+        b'{"source":"book.epub","limit":1e999}',
+        b'{"source":"\\ud800.epub"}',
+        b'{"source":"book.epub","nested":{"key":1,"key":2}}',
+        b'{"nested":' + b"[" * 2000 + b"0" + b"]" * 2000 + b"}",
+    ],
+)
+def test_ambiguous_json_rejected(tmp_path: Path, data: bytes) -> None:
+    request = tmp_path / "request.json"
+    request.write_bytes(data)
+    result = CliRunner().invoke(app, ["query", str(request)])
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "INVALID_INPUT"
+
+
+@pytest.mark.parametrize(
+    "href", ["%01/../chapter.xhtml", "%7F/../chapter.xhtml", "chapter.xhtml/."]
+)
+def test_invalid_uri_before_normalization(href: str) -> None:
+    with pytest.raises(EPUBError, match="Cannot resolve"):
+        resolve_resource("OPS/book.opf", href)
+
+
+def test_candidate_limits_before_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    candidate = tmp_path / "candidate.epub"
+    monkeypatch.setattr("epubkit.book.archive.MAX_TOTAL_BYTES", 25)
+    with pytest.raises(EPUBError, match="Candidate archive exceeds"):
+        write_candidate(None, candidate, {}, additions={"large.txt": b"x" * 6})
+    assert not candidate.exists()
+    with pytest.raises(EPUBError, match="collides"):
+        write_candidate(None, candidate, {}, additions={"mimetype": b""})
+    assert not candidate.exists()
+
+
+@pytest.mark.parametrize("counts", [{"nError": 1}, {"nFatal": 1}])
+def test_validator_summary_cannot_hide_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, counts: dict
+) -> None:
+    candidate = tmp_path / "candidate.epub"
+    candidate.write_bytes(b"candidate")
+    monkeypatch.setattr(
+        "epubkit.validation.shutil.which", lambda name: "/test/epubcheck"
+    )
+
+    def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
+        Path(args[2]).write_text(
+            json.dumps(
+                {"checker": {"checkerVersion": "5.4.0", **counts}, "messages": []}
+            )
+        )
+        return CompletedProcess(args, 0)
+
+    monkeypatch.setattr("epubkit.validation.subprocess.run", run)
+    accepted, _ = validate(candidate)
+    assert not accepted
