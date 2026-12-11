@@ -6,6 +6,7 @@ from zipfile import ZipFile
 
 from benchmarks.acceptance_guard import require_assertions
 from epubkit.samples import sample_root
+
 require_assertions()
 
 

@@ -76,7 +76,7 @@ def test_formal_gate_binds_metadata_and_raw_output() -> None:
     }
     raw = json.dumps(registration).encode()
     value = {"payload_sha256": "d" * 64, "raw_payload_sha256": "e" * 64}
-    report = {
+    report: dict = {
         **registration,
         "registration_sha256": sha256(raw).hexdigest(),
         "warmups": {"query": {"baseline": value, "current": value}},

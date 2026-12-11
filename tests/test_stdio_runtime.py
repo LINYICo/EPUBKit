@@ -37,7 +37,9 @@ def test_full_query_result_and_workspace_separation(tmp_path: Path) -> None:
     frame = request("read", payload)
     for workspace in (first, second):
         expected = query_book(
-            QueryRequest.model_validate({**payload, "source": str(workspace / "book.epub")})
+            QueryRequest.model_validate(
+                {**payload, "source": str(workspace / "book.epub")}
+            )
         ).model_dump(mode="json")
         result = run(workspace, [frame, frame])
         assert result == [
@@ -71,12 +73,14 @@ def test_metadata_write_and_conflict_keep_original(tmp_path: Path) -> None:
         "source": "book.epub",
         "output": "result.epub",
         "source_sha256": before,
-        "operations": [{
-            "operation": "metadata.replace",
-            "field": "title",
-            "expected": "Sample book",
-            "value": "Reviewed book",
-        }],
+        "operations": [
+            {
+                "operation": "metadata.replace",
+                "field": "title",
+                "expected": "Sample book",
+                "value": "Reviewed book",
+            }
+        ],
     }
     frames = [
         request("edit", plan, "execute"),

@@ -41,7 +41,12 @@ def check_edit(plan: dict) -> None:
 
 
 def validate_frame(frame: dict) -> tuple[str, dict, bool]:
-    if not isinstance(frame, dict) or set(frame) - {"id", "command", "request", "compact"}:
+    if not isinstance(frame, dict) or set(frame) - {
+        "id",
+        "command",
+        "request",
+        "compact",
+    }:
         raise ValueError("Unexpected frame fields")
     identity = frame.get("id")
     command = frame.get("command")
@@ -122,15 +127,22 @@ def serve(workspace: Path, source: BinaryIO, sink: BinaryIO) -> None:
                     raise ValueError("Incomplete or oversized prototype frame")
                 try:
                     frame = json.loads(raw)
-                except (ValueError, UnicodeError):
+                except ValueError, UnicodeError:
                     result = {
                         "id": None,
                         "exit_code": 2,
-                        "result": {"error": {"code": "INVALID_FRAME", "message": "Invalid JSON"}},
+                        "result": {
+                            "error": {
+                                "code": "INVALID_FRAME",
+                                "message": "Invalid JSON",
+                            }
+                        },
                     }
                 else:
                     result = invoke(frame, request_file)
-                sink.write(json.dumps(result, ensure_ascii=False).encode("utf-8") + b"\n")
+                sink.write(
+                    json.dumps(result, ensure_ascii=False).encode("utf-8") + b"\n"
+                )
                 sink.flush()
     finally:
         os.chdir(previous)
