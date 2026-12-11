@@ -399,8 +399,7 @@ def tool_specs(
         }
         if schema:
             selected["operation_schemas"] = {
-                model.__name__: operation_schema(model, operation)
-                for model in models
+                model.__name__: operation_schema(model, operation) for model in models
             }
             if editing:
                 selected["edit_request_fields"] = EditRequestFields.model_json_schema()[
