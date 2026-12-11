@@ -6,7 +6,8 @@ from copy import copy
 from io import BufferedReader, BytesIO
 from pathlib import Path
 from struct import unpack
-from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile, ZipInfo
+from typing import IO
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from epubkit.models import EPUBError
 
@@ -238,7 +239,12 @@ def has_member(archive: ZipFile | ArchiveView, name: str) -> bool:
 
 def member_digest(archive: ZipFile | ArchiveView, name: str) -> str:
     with archive.open(name) as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        if isinstance(stream, BytesIO):
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+        checksum = hashlib.sha256()
+        while chunk := stream.read(1024 * 1024):
+            checksum.update(chunk)
+        return checksum.hexdigest()
 
 
 def write_candidate(
@@ -303,7 +309,7 @@ class ArchiveView:
     def infolist(self) -> list[ZipInfo]:
         return list(self._entries.values())
 
-    def open(self, item: str | ZipInfo) -> BytesIO | ZipExtFile:
+    def open(self, item: str | ZipInfo) -> IO[bytes]:
         name = item if isinstance(item, str) else item.filename
         if name in self.data:
             return BytesIO(self.data[name])
