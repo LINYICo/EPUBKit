@@ -7,6 +7,7 @@ from time import perf_counter
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from epubkit.book.archive import member_digest
 from epubkit.models import EditRequest, EPUBError, MetadataReplace
 from epubkit.transaction import execute
 from epubkit.validation import validate
@@ -28,13 +29,11 @@ def inventory(path: Path) -> tuple[str, dict[str, str], ElementTree.Element]:
         opf = ElementTree.fromstring(archive.read(package))
         infos = archive.infolist()
         assert len(infos) == len({info.filename for info in infos})
-        members = {}
-        for info in infos:
-            if not info.is_dir():
-                with archive.open(info) as stream:
-                    members[info.filename] = hashlib.file_digest(
-                        stream, "sha256"
-                    ).hexdigest()
+        members = {
+            info.filename: member_digest(archive, info.filename)
+            for info in infos
+            if not info.is_dir()
+        }
         return package, members, opf
 
 
@@ -92,11 +91,7 @@ def exercise(path: Path, output: Path) -> dict:
         if version == "3.0":
             assert differences == {package}
         else:
-            assert all(
-                member in candidate
-                for member in original
-                if member != package
-            )
+            assert all(member in candidate for member in original if member != package)
             report["migration_changed_original_members"] = sorted(
                 member
                 for member in original

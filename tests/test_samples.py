@@ -57,7 +57,11 @@ def test_sample_provenance(entry: dict) -> None:
 @pytest.mark.epubcheck
 @pytest.mark.parametrize(
     "entry",
-    [entry for entry in SAMPLES if entry.get("upstream_expected") in {"valid", "warning"}],
+    [
+        entry
+        for entry in SAMPLES
+        if entry.get("upstream_expected") in {"valid", "warning"}
+    ],
     ids=lambda entry: entry["path"],
 )
 def test_official_valid_samples(entry: dict) -> None:

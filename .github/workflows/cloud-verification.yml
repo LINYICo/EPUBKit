@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/epubkit/**'
       - 'benchmarks/**'
+      - 'samples/**'
       - 'tests/**'
       - pyproject.toml
       - .github/python-downloads.json
@@ -82,6 +83,16 @@ jobs:
         run: |
           epubcheck --version
           .venv/bin/pytest -q --require-epubcheck --durations=15
+      - name: Reference corpus EPUB 2 and EPUB 3.3 validation
+        if: always() && matrix.task == 'regression'
+        run: |
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors --max-time 120 https://github.com/w3c/epubcheck/releases/download/v5.3.0/epubcheck-5.3.0.zip -o "$RUNNER_TEMP/epubcheck-5.3.0.zip"
+          echo "6c07e68584b2e2ce2f89fe06e1246dfead3eb36b46b340e7d93524f29dcff6c5  $RUNNER_TEMP/epubcheck-5.3.0.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/epubcheck-5.3.0.zip" -d "$RUNNER_TEMP"
+          .venv/bin/python -m benchmarks.reference_validation "$RUNNER_TEMP/epubcheck-5.3.0/epubcheck.jar"
+      - name: Reference publication exercise
+        if: always() && matrix.task == 'regression'
+        run: .venv/bin/python -m benchmarks.sample_library
       - name: Same-runner baseline comparison
         if: matrix.task == 'performance'
         run: |

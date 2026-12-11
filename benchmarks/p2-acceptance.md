@@ -12,7 +12,7 @@ The [sample library](../samples/README.md) is versioned in the repository. Keep 
 .venv/bin/python -m benchmarks.sample_library --strict
 ```
 
-The last command fails unless every sample publishes strictly, keeps its source unchanged, and passes the independent member and metadata checks. Investigate every blocked case; do not remove a difficult sample to improve the success rate.
+The Linux regression workflow also checks the selected positive inputs against the pinned official EPUBCheck 5.3.0 (EPUB 3.3 rules), independently of the latest stable production validator. The last command fails unless every sample publishes strictly, keeps its source unchanged, and passes the independent member and metadata checks. Investigate every blocked case; do not remove a difficult sample to improve the success rate.
 
 Regrade the original 45 agent runs with the original registered assignments, old scores, workspaces, and unmodified transcripts. The supplemental grader requires the original pass as well as independent output and transcript checks; a supplemental pass is not a substitute for the original grader. A11 additionally requires a human review bound to the transcript SHA-256, confirming no unsupported accessibility certification claim.
 

@@ -168,9 +168,7 @@ def check_revision(calls: list[tuple[dict, dict]]) -> bool:
     return False
 
 
-def complete_pages(
-    calls: list[tuple[dict, dict]], kind: str, count: int
-) -> bool:
+def complete_pages(calls: list[tuple[dict, dict]], kind: str, count: int) -> bool:
     pages = set()
     for item, result in calls:
         plan = request(item)
