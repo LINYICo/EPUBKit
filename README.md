@@ -1,20 +1,20 @@
 # EPUBKit
 
-An agent-first EPUB processing toolkit for macOS. The Agent decides what to change; the Python engine provides precise queries, explicit atomic operations, precondition checks and EPUBCheck validation.
+An agent-first EPUB processing toolkit for macOS. The agent makes editorial decisions, while the Python engine provides structured queries, explicit edit operations, precondition checks, atomic transactions and EPUBCheck validation.
 
 ## Features
 
-- Inspect metadata, reading order, navigation, text, styles, fonts, resources and static references through targeted or batched queries.
-- Edit XHTML, metadata, chapters, navigation, covers, CSS and assets with explicit operations and digest-bound preconditions.
-- Inspect, subset, convert and embed licensed fonts; convert and remove assets explicitly.
-- Create reflowable and fixed-layout EPUBs from TXT, JSON, HTML and XHTML.
-- Maintain persistent SQLite drafts with revision-bound editing, history, checkpoints, backup and recovery.
-- Export text, structured data, HTML, XHTML and native asset bundles.
-- Preview changes, validate publications and publish atomically while preserving originals by default.
+- **Inspection:** Structured queries for metadata, reading order, navigation, content, styles, fonts and resource references.
+- **Editing:** Explicit operations on XHTML, CSS, metadata, chapters, navigation, covers and publication resources.
+- **Resources:** Image transformation, font subsetting, conversion and embedding.
+- **Creation:** Reflowable and fixed-layout EPUB creation from TXT, JSON, HTML and XHTML.
+- **Drafts:** Revision-controlled SQLite workspaces with checkpoints, backup and recovery.
+- **Export:** Text, JSON, HTML, XHTML and EPUB resource bundles.
+- **Publication:** Transaction previews, digest-based preconditions, EPUBCheck validation and atomic output.
 
 ## Install
 
-Requires macOS, Homebrew, Python 3.15.3 or later, uv and the latest stable EPUBCheck (at least 5.4.0).
+Requires macOS, Homebrew, Python 3.15.3 or later, uv 0.13.14 or later, the latest stable OpenJDK and the latest stable EPUBCheck (at least 5.4.0).
 
 ```sh
 git clone https://github.com/LINYICo/EPUBKit.git
@@ -36,13 +36,11 @@ uv sync --python 3.15.3 --no-dev --upgrade
 
 ### Agent
 
-Give a terminal-capable Agent the path to this repository and ask it to load [SKILL.md](SKILL.md). If the Agent supports skills, register the EPUBKit directory as a skill using the Agent's own installation mechanism. Run EPUBKit from its project root with the installed environment, or provide the Agent the absolute path to `.venv/bin/epubkit`.
+Give a terminal-capable agent this repository and load [SKILL.md](SKILL.md) using the agent's skill mechanism or directly as instructions. Run from the project root with the installed environment.
 
-Example request:
+> Use EPUBKit to correct the title and author in book.epub and save a validated copy as corrected.epub. Preserve the original.
 
-> Use EPUBKit to inspect book.epub, correct the title and author, and save a validated copy as corrected.epub. Preserve the original. Show a preview before any high-risk changes.
-
-The Agent discovers current operation schemas, queries the relevant resources, binds the required preconditions and executes the approved edits. It reports the resulting file, validation and any warnings.
+The agent discovers schemas, queries current facts, plans explicit changes and handles editorial decisions, compatibility issues and recovery with the available tools.
 
 ### CLI
 
@@ -98,11 +96,11 @@ Use the live schemas for creation, export, previews and draft operations. The [t
 
 ## How it works
 
-The Agent inspects the publication, determines editorial intent, obtains exact preconditions and constructs an ordered operation plan. The engine checks those preconditions, stages changes to native ZIP, XML and CSS resources, and returns structured results. High-risk changes can be prepared for review before publication.
+The agent inspects the publication, plans edits and binds current preconditions. The engine stages ordered changes to native ZIP, XML and CSS resources, then returns structured results. High-risk changes can be prepared for review.
 
 Existing EPUBs use native transactions; new books can use [SQLite drafts](docs/SQLite.md) with revision-bound edits. Publication requires the official stable EPUBCheck validator, subject to the documented, explicitly approved baseline exception. Source overwrites require explicit authorization and the current source digest.
 
-Static analysis describes authored facts and known references. Reader appearance, computed styles, typography and font licensing require separate judgment. Unsupported structures, incomplete reference coverage, DRM and signatures may block edits.
+The agent handles typography, compatibility adaptations, accessibility evaluation and other editorial decisions. The engine exposes native facts and explicit edits, preserves ordinary external hyperlinks, and never fetches linked content. Incomplete reference coverage, unsupported structures, DRM and signatures may block unsafe edits.
 
 ## Development
 
@@ -125,7 +123,7 @@ pytest -q --require-epubcheck --durations=15
 uv build
 ```
 
-Add regression tests for behavior changes, including invalid input, stale preconditions and rollback when applicable. For performance changes, compare the same workload and dependency versions using Memray. Review the diff before committing. Upgrade dependencies explicitly with `uv sync --python 3.15.3 --upgrade`.
+Add regression tests for behavior changes, including invalid input, stale preconditions and rollback. Run [benchmarks](benchmarks/README.md) when changing performance-sensitive code. Review the diff before committing. Upgrade dependencies explicitly with `uv sync --python 3.15.3 --upgrade`.
 
 ## License
 

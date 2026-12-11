@@ -9,3 +9,5 @@ Draft metadata extra uses additional Dublin Core values; licensed font assets re
 Draft history uses `draft.query` with kind=history. For undo, retain an earlier `draft.backup` checkpoint and submit `draft.undo` with source, expected_revision, checkpoint, checkpoint_revision and checkpoint_sha256. Restoring creates a new revision, preserving prior summaries. See the [SQLite guide](../docs/SQLite.md).
 
 See [transaction recovery hints](transactions.md#recovery-hints) for native edit errors. Bind a new revision only after reviewing the committed state.
+
+Draft metadata `extra` accepts the same explicit accessibility property entries as creation. See [Accessibility](accessibility.md); do not infer compliance from publication validation.

@@ -13,6 +13,7 @@ Run `epubkit tools` to discover categories and operations. Use `epubkit tools --
 | CSS rules, dependencies, authored cascade | [Styles](styles.md) |
 | Font coverage, license and transformations | [Fonts](fonts.md) |
 | Create and export | [Publication](publication.md) |
+| Accessibility facts and metadata | [Accessibility](accessibility.md) |
 | Existing-book edits, previews, validation, recovery | [Transactions](transactions.md) |
 | Revision-bound workspaces | [Drafts](drafts.md) |
 | Official sources and API review | [Standards](standards.md) |
@@ -21,7 +22,7 @@ Run `epubkit tools` to discover categories and operations. Use `epubkit tools --
 
 EPUB queries and edit requests omit a top-level operation tag; tagged request families use their explicit tag. Use `epubkit tools --schema --category query` for query contracts. `query.batch` shares one verified archive and returns its source digest and ordered results. Same-target reference pages share a scan. `query_index` identifies a failed query.
 
-Resource paths are decoded ZIP paths. Use `include_digest=true` for source and applicable member hashes. Read all `next_offset` pages for complete orders and inventories. `count_only=true` returns reference totals without rows; require `coverage_complete=true` before relying on a count. `--compact` omits unrelated top-level defaults, retaining explicit empty results, issues, pagination and nested fields.
+Resource paths are decoded ZIP paths. Use `include_digest=true` for source and applicable member hashes. Read all `next_offset` pages for complete orders and inventories. `count_only=true` returns reference totals without rows; require `coverage_complete=true` before relying on a count. `--compact` omits unrelated top-level defaults, retaining explicit empty results, issues, pagination and nested fields. For `nodes`, `metadata` and `package`, set `include_markup=false` to return node identities and digests without serialized subtrees; default output is unchanged.
 
 Errors return `error.code`, `error.message` and optional details/notes, with nonzero exit. Schema failures include bounded issues and a unique operation/query index when available. See [recovery hints](transactions.md#recovery-hints) for interpreting stale-target feedback.
 

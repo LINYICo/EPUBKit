@@ -22,3 +22,8 @@ Previously verified 2026-12-09/10. Draft/CR documents describe reference semanti
 - [Hypothesis 6.170.37–44](https://github.com/HypothesisWorks/hypothesis/releases/tag/v6.170.44): shrinking, parametrized settings, deterministic generation, database events and NumPy typing updates do not require a change to the existing core strategies and test decorators.
 
 The dependency update at `7fe70c2` passed [macOS checks](https://github.com/LINYICo/EPUBKit/actions/runs/48729620580), [Linux verification](https://github.com/LINYICo/EPUBKit/actions/runs/48729620658) and [real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/runs/48729620507). No production API migration was identified. GitHub's separately generated pip dependency graph failed because the Dependabot Python environment could not satisfy the project's 3.15.3 minimum; retain that minimum.
+
+## Hyperlinks and accessibility (2026-12-11)
+
+- [EPUB 3.3 resource model](https://www.w3.org/TR/epub-33/#sec-resource-locations): external hyperlinked content is distinct from publication resources; preserve ordinary static hyperlinks under a shared creation and edit policy without fetching them.
+- [EPUB Accessibility 1.1](https://www.w3.org/TR/epub-a11y-11/), [techniques](https://www.w3.org/TR/epub-a11y-tech-11/) and [WCAG](https://www.w3.org/WAI/standards-guidelines/wcag/): expose and edit authored facts and discovery metadata using existing contracts. An accessibility conformance claim requires evaluation; EPUBCheck acceptance is not such an evaluation. See [Accessibility](accessibility.md).

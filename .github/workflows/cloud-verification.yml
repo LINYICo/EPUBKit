@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [static, regression, performance, cli-profile]
+        task: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["static","regression","performance","cli-profile"]' || '["static","regression"]') }}
     env:
       UV_PYTHON_INSTALL_DIR: ${{ github.workspace }}/.python
       UV_PYTHON_BIN_DIR: ${{ github.workspace }}/.python-bin

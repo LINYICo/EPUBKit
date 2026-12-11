@@ -24,6 +24,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Added
 
+- Accept explicit W3C accessibility discovery metadata in creation and draft publication; expose optional markup-free node queries and additional stale-target recovery hints.
+
 - Dedicated paired CLI/API regression profiling against the pre-contract-refactor baseline, with phase timings and focused Memray allocation evidence.
 
 - Tag-specific field policies for shared edit models, reflected in exact and family schemas and checked by EPUB and draft transactions (CON-I05).
@@ -50,6 +52,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 - Property, architecture, security and EPUBCheck regression tests; synthetic and public EPUB benchmarks.
 
 ### Changed
+
+- Share the static hyperlink policy across creation, draft publication and existing-book operations; consolidate CSS replacement reference-impact checks. Make performance and real-book workflows optional; retain deterministic regressions and delegate publication-specific adaptations to the agent.
 
 - Review the upgraded toolchain APIs; clarify Agent and CLI usage, local development, architecture, instruction design and SQLite workspace lifecycle. Remove the historical refactor review from the current documentation tree.
 
