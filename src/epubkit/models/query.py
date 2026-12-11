@@ -280,7 +280,9 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
         ]
     if isinstance(operation, (NodeTransfer, NodeMoveBetween)):
         return [
-            QueryOptions(kind="nodes", resource=operation.resource, path=operation.path),
+            QueryOptions(
+                kind="nodes", resource=operation.resource, path=operation.path
+            ),
             QueryOptions(
                 kind="nodes",
                 resource=(
