@@ -7,7 +7,7 @@ import resource
 import subprocess
 import sys
 from collections.abc import Callable
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
@@ -351,6 +351,11 @@ def paired_summary(
     }
 
 
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
 def fixture_hashes(root: Path) -> dict[str, str]:
     names = (
         "book.epub",
@@ -362,7 +367,7 @@ def fixture_hashes(root: Path) -> dict[str, str]:
         "inventory.json",
     )
     return {
-        str(root / name): sha256((root / name).read_bytes()).hexdigest()
+        str(root / name): file_sha256(root / name)
         for name in names
     }
 
@@ -372,6 +377,24 @@ def registration_metadata(
 ) -> dict[str, Any]:
     if sys.platform != "linux":
         raise RuntimeError("Paired CLI profiling requires Linux CPU affinity")
+    if len(set(cases)) != len(cases):
+        raise ValueError("Duplicate registered workload")
+    for path in sources.values():
+        status = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(path.parent),
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--",
+                "src/epubkit",
+            ],
+            text=True,
+        )
+        if status:
+            raise ValueError("Benchmark source tree differs from its registered commit")
     affinity = sorted(os.sched_getaffinity(0))
     return {
         "format": 2,
@@ -510,9 +533,8 @@ def compare(
         summaries[case] = summary
         print(f"CLI_PROFILE_SUMMARY {case} {json.dumps(summary)}", flush=True)
     for path, expected in original.items():
-        with Path(path).open("rb") as stream:
-            if sha256(stream.read()).hexdigest() != expected:
-                raise RuntimeError("Benchmark fixture changed")
+        if file_sha256(Path(path)) != expected:
+            raise RuntimeError("Benchmark fixture changed")
     report = {
         **metadata,
         "registration_sha256": registration_digest,

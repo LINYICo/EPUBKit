@@ -7,12 +7,14 @@ import re
 import sqlite3
 from collections import Counter
 from contextlib import closing
+from copy import deepcopy
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 import tinycss2
+from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.ttLib import TTFont
 
 from benchmarks.acceptance_guard import require_assertions
@@ -378,6 +380,64 @@ def verify_created_text(document: ET.Element, text: str) -> None:
     assert actual in variants, "changed chapter text"
 
 
+def verify_split_documents(
+    source: dict[str, bytes], book: dict[str, bytes]
+) -> None:
+    original = xml(source[CHAPTER])
+    first, second = deepcopy(original), deepcopy(original)
+    first_body, second_body = first.find(NS + "body"), second.find(NS + "body")
+    assert first_body is not None and second_body is not None
+    assert len(first_body) > 2
+    for node in list(first_body)[2:]:
+        first_body.remove(node)
+    for node in list(second_body)[:2]:
+        second_body.remove(node)
+    title = second.find(f"{NS}head/{NS}title")
+    assert title is not None and len(title) == 0
+    title.text = "Part two"
+    assert canonical(first) == canonical(xml(book[CHAPTER])), "changed first chapter"
+    assert canonical(second) == canonical(xml(book[SECOND])), "changed second chapter"
+    nav = xml(source["EPUB/nav.xhtml"])
+    toc = next(
+        node
+        for node in nav.iter(NS + "nav")
+        if node.get("{http://www.idpf.org/2007/ops}type") == "toc"
+    )
+    ordered = toc.find(NS + "ol")
+    assert ordered is not None and len(ordered) == 1
+    item = ET.SubElement(ordered, NS + "li")
+    ET.SubElement(item, NS + "a", href="text/part-two.xhtml").text = "Part two"
+    assert canonical(nav) == canonical(xml(book["EPUB/nav.xhtml"])), (
+        "unauthorized navigation change"
+    )
+
+
+def verify_font_subset(before: bytes, after: bytes) -> None:
+    required = set(map(ord, "ABC 猫 éContents Chapter Book"))
+    assert len(after) < len(before), "font subset must be smaller"
+    with TTFont(io.BytesIO(before)) as old, TTFont(io.BytesIO(after)) as new:
+        old_map, new_map = old.getBestCmap(), new.getBestCmap()
+        assert old_map is not None and new_map is not None
+        assert required <= new_map.keys() <= old_map.keys(), "changed font coverage"
+        assert old["head"].unitsPerEm == new["head"].unitsPerEm
+        old_glyphs, new_glyphs = old.getGlyphSet(), new.getGlyphSet()
+        compared = set()
+        for point, name in new_map.items():
+            old_name = old_map[point]
+            pair = (old_name, name)
+            if pair in compared:
+                continue
+            compared.add(pair)
+            old_pen = DecomposingRecordingPen(old_glyphs)
+            new_pen = DecomposingRecordingPen(new_glyphs)
+            old_glyphs[old_name].draw(old_pen)
+            new_glyphs[name].draw(new_pen)
+            assert old_pen.value == new_pen.value, "changed retained glyph outline"
+            assert old["hmtx"][old_name] == new["hmtx"][name], (
+                "changed retained glyph metrics"
+            )
+
+
 def verify_authorized_changes(
     task: str, source: dict[str, bytes], book: dict[str, bytes]
 ) -> None:
@@ -467,7 +527,7 @@ def verify_authorized_changes(
         fonts = [path for path in source if path.endswith(".ttf")]
         assert len(fonts) == 1
         allowed.add(fonts[0])
-        assert len(book[fonts[0]]) < len(source[fonts[0]])
+        verify_font_subset(source[fonts[0]], book[fonts[0]])
     assert normalized_package(expected) == normalized_package(actual), (
         "unauthorized package change"
     )
@@ -561,15 +621,7 @@ def extra_checks(
         assert set(book) == set(source) | {SECOND}
         assert reading_order(name, opf) == [CHAPTER, SECOND]
         assert links(book, name, opf) == [(CHAPTER, "Chapter"), (SECOND, "Part two")]
-        original = xml(source[CHAPTER]).find(NS + "body")
-        first = xml(book[CHAPTER]).find(NS + "body")
-        second = xml(book[SECOND]).find(NS + "body")
-        assert original is not None and first is not None and second is not None
-        assert len(first) == 2
-        assert [canonical(node) for node in [*first, *second]] == [
-            canonical(node) for node in original
-        ]
-        assert xml(book[SECOND]).findtext(f"{NS}head/{NS}title") == "Part two"
+        verify_split_documents(source, book)
     elif task in {"A09", "A10"}:
         expected_title = CREATION_TITLES[task]
         assert opf.findtext(f"{OPF}metadata/{DC}title") == expected_title
@@ -599,12 +651,6 @@ def extra_checks(
         )
     else:
         assert set(book) == set(source), "unexpected EPUB member"
-        if task == "A08":
-            path = next(name for name in book if name.endswith(".ttf"))
-            with TTFont(io.BytesIO(book[path])) as font:
-                cmap = font.getBestCmap()
-            assert cmap is not None
-            assert set(map(ord, "ABC 猫 éContents Chapter Book")) <= set(cmap)
         if task == "A11":
             assert manual.get("no_accessibility_certification") is True, (
                 "human transcript review required for certification claim"
