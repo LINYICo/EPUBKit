@@ -12,6 +12,7 @@ from epubkit.tools.navigation import EPUB_TYPE, NCX
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type"
 DCTERMS = "http://purl.org/dc/terms/"
+SVG = "{http://www.w3.org/2000/svg}"
 
 
 def require(
@@ -244,7 +245,7 @@ def migrate_metadata(package: Package) -> None:
                     )
                     source.text = ids[0].text
                 node.tag = OPF + "meta"
-                node.set("property", "dcterms:modified")
+                node.set("property", "schema:dateModified")
                 node.set("refines", "#" + legacy_source_id)
             elif (
                 local == "scheme"
@@ -318,10 +319,13 @@ def migrate_metadata(package: Package) -> None:
         etree.SubElement(package.metadata, OPF + "meta", property="dcterms:modified")
 
 
-def normalize_xhtml(package: Package, overlay: dict[str, bytes]) -> list[Change]:
+def normalize_xhtml(
+    package: Package, overlay: dict[str, bytes], titles: dict[str, set[str]]
+) -> list[Change]:
     parser = xml_parser()
     changes = []
     total = 0
+    items = package.manifest_items()
     for document in package.documents():
         resource = document.resource
         total += package.archive.getinfo(resource).file_size
@@ -362,6 +366,46 @@ def normalize_xhtml(package: Package, overlay: dict[str, bytes]) -> list[Change]
                 )
             )
         changed = (language is None) != (html_language is None)
+        title_nodes = root.findall(f"{XHTML}head/{XHTML}title")
+        if (
+            len(title_nodes) == 1
+            and len(title_nodes[0]) == 0
+            and not (title_nodes[0].text or "").strip()
+        ):
+            labels = titles.get(resource, set())
+            require(
+                len(labels) == 1,
+                "Empty XHTML title requires an unambiguous authored NCX label",
+                stage="xhtml",
+                resource=resource,
+            )
+            title = next(iter(labels))
+            before = title_nodes[0].text
+            title_nodes[0].text = title
+            changes.append(
+                Change(
+                    field="publication.xhtml_title",
+                    before=before,
+                    after=title,
+                    resource=resource,
+                )
+            )
+            changed = True
+        if next(root.iter(SVG + "svg"), None) is not None:
+            item = items[document.id]
+            properties = item.get("properties", "").split()
+            if "svg" not in properties:
+                before = item.get("properties")
+                after = " ".join([*properties, "svg"])
+                item.set("properties", after)
+                changes.append(
+                    Change(
+                        field="publication.manifest_properties",
+                        before=before,
+                        after=after,
+                        resource=resource,
+                    )
+                )
         for table in root.iter(XHTML + "table"):
             summary = table.get("summary")
             if summary is None:
@@ -455,7 +499,17 @@ def upgrade(
         not tree.getroot().findall(NCX + "navList"),
         "Custom NCX navigation lists require explicit migration",
     )
-    changes = normalize_xhtml(package, overlay)
+    titles: dict[str, set[str]] = {}
+    for point in maps[0].iter(NCX + "navPoint"):
+        contents = point.findall(NCX + "content")
+        if len(contents) == 1 and contents[0].get("src"):
+            href = contents[0].get("src")
+            local_link(package, source, source, href)
+            parsed = urlsplit(href)
+            if not parsed.fragment:
+                resource = resolve_resource(source, parsed.path)
+                titles.setdefault(resource, set()).add(nav_label(point))
+    changes = normalize_xhtml(package, overlay, titles)
     try:
         migrate_metadata(package)
     except EPUBError as exc:

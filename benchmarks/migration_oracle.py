@@ -9,6 +9,7 @@ XHTML = "{http://www.w3.org/1999/xhtml}"
 NCX = "{http://www.daisy.org/z3986/2005/ncx/}"
 EPUB_TYPE = "{http://www.idpf.org/2007/ops}type"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+SVG = "{http://www.w3.org/2000/svg}"
 
 
 def parse(data: bytes):
@@ -23,7 +24,7 @@ def parse(data: bytes):
     return tree
 
 
-def equivalent_xhtml(before: bytes, after: bytes) -> bool:
+def equivalent_xhtml(before: bytes, after: bytes, title: str | None = None) -> bool:
     original, candidate = parse(before), parse(after)
     root = original.getroot()
     if root.tag != XHTML + "html" or candidate.getroot().tag != root.tag:
@@ -33,6 +34,14 @@ def equivalent_xhtml(before: bytes, after: bytes) -> bool:
         root.set("lang", language)
     elif html_language is not None and language is None:
         root.set(XML_LANG, html_language)
+    titles = root.findall(f"{XHTML}head/{XHTML}title")
+    if (
+        title is not None
+        and len(titles) == 1
+        and len(titles[0]) == 0
+        and not (titles[0].text or "").strip()
+    ):
+        titles[0].text = title
     for table in root.iter(XHTML + "table"):
         summary = table.get("summary")
         if summary is None:
@@ -122,7 +131,13 @@ def verify_migration(source, output, package: str, differences: set[str]) -> Non
             ), "changed manifest resource"
             old_props = set(item.get("properties", "").split())
             new_props = set(replacement.get("properties", "").split())
-            assert old_props <= new_props <= old_props | {"cover-image"}
+            allowed = old_props | {"cover-image"}
+            resource = target(package, item.get("href"))[0]
+            if item.get("media-type") == "application/xhtml+xml" and next(
+                parse(before.read(resource)).getroot().iter(SVG + "svg"), None
+            ) is not None:
+                allowed.add("svg")
+            assert old_props <= new_props <= allowed
         added_ids = new_items.keys() - old_items.keys()
         assert len(added_ids) == 1
         nav = new_items[next(iter(added_ids))]
@@ -131,15 +146,22 @@ def verify_migration(source, output, package: str, differences: set[str]) -> Non
         nav_path = target(package, nav.get("href"))[0]
         assert nav_path not in before.namelist()
         ncx_path = target(package, old_items[old_spine.get("toc")].get("href"))[0]
-        assert navigation_rows(
+        old_navigation = navigation_rows(
             parse(before.read(ncx_path)).getroot(), ncx_path, legacy=True
-        ) == navigation_rows(
+        )
+        assert old_navigation == navigation_rows(
             parse(after.read(nav_path)).getroot(), nav_path, legacy=False
         ), "changed navigation"
+        titles: dict[str, set[str]] = {}
+        for _, label, (resource, fragment) in old_navigation:
+            if not fragment:
+                titles.setdefault(resource, set()).add(label)
         for resource in differences - {package, nav_path}:
             assert old_files.get(resource) == "application/xhtml+xml", (
                 f"unexpected changed resource: {resource}"
             )
-            assert equivalent_xhtml(before.read(resource), after.read(resource)), (
+            labels = titles.get(resource, set())
+            title = next(iter(labels)) if len(labels) == 1 else None
+            assert equivalent_xhtml(before.read(resource), after.read(resource), title), (
                 f"unexpected XHTML change: {resource}"
             )

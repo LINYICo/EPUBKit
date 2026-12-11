@@ -36,3 +36,10 @@ def test_allowed_legacy_normalization() -> None:
 )
 def test_reject_unauthorized_changes(old: bytes, new: bytes) -> None:
     assert not equivalent_xhtml(LEGACY, MODERN.replace(old, new))
+
+
+def test_title_may_only_copy_registered_authored_label() -> None:
+    empty = LEGACY.replace(b"<title>Title</title>", b"<title></title>")
+    assert equivalent_xhtml(empty, MODERN, title="Title")
+    assert not equivalent_xhtml(empty, MODERN)
+    assert not equivalent_xhtml(empty, MODERN, title="Different")

@@ -38,5 +38,6 @@ The dependency update at `7fe70c2` passed [macOS checks](https://github.com/LINY
 
 ## Migration and acceptance review (2026-12-11)
 
-- [EPUB 3.3 last modified date](https://www.w3.org/TR/epub-33/#sec-metadata-last-modified): historical EPUB 2 modification dates describe the source publication via a refined dcterms:modified property. The new package keeps exactly one current unrefined UTC modification timestamp. No invented time of day is added to historical dates.
+- [EPUB 3.3 last modified date](https://www.w3.org/TR/epub-33/#sec-metadata-last-modified): historical EPUB 2 modification dates describe the source publication via a refined [schema:dateModified](https://schema.org/dateModified) property. The validator requires full UTC timestamps even for refined dcterms:modified; the Schema.org property permits dates without an invented time. The new package keeps exactly one current unrefined UTC modification timestamp. No invented time of day is added to historical dates.
 - [DCMI Date Modified](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/terms/modified/): preserve the supplied date and its subject. EPUB 3.3 output conformance is independently tested using the official 5.3.0 validator, in addition to the current stable production validator.
+- [EPUB 3.3 manifest SVG property](https://www.w3.org/TR/epub-33/#sec-svg): declare inline SVG based on the actual document namespace. If a legal legacy XHTML title is empty, only copy a unique document-level NCX label; ambiguous or missing authored labels require review.

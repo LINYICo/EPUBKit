@@ -698,10 +698,10 @@ def test_legacy_modification_date_preserves_source_history(tmp_path: Path) -> No
     assert result.validated and result.published and path_digest(source) == original
     with ZipFile(output) as archive:
         root = etree.fromstring(archive.read("OPS/book.opf"))
-        dates = root.xpath("//*[local-name()='meta'][@property='dcterms:modified']")
-        primary = [node for node in dates if node.get("refines") is None]
-        historical = [node for node in dates if node.get("refines") is not None]
+        primary = root.xpath("//*[local-name()='meta'][@property='dcterms:modified']")
+        historical = root.xpath("//*[local-name()='meta'][@property='schema:dateModified']")
         assert len(primary) == 1 and primary[0].text.endswith("Z")
+        assert primary[0].get("refines") is None
         assert [node.text for node in historical] == ["2015-03-03", "2016-01-02"]
         assert historical[0].get("id") == "historical"
         refines = historical[0].get("refines")
@@ -710,3 +710,40 @@ def test_legacy_modification_date_preserves_source_history(tmp_path: Path) -> No
             "//*[local-name()='source'][@id=$identifier]/text()",
             identifier=refines[1:],
         ) == ["urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13"]
+
+
+@pytest.mark.epubcheck
+def test_legacy_empty_title_and_inline_svg(tmp_path: Path) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    data = XHTML.replace(b"<title>Chapter</title>", b"<title></title>").replace(
+        b"</body>",
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+        b'<title>Square</title><rect width="10" height="10"/></svg></body>',
+    )
+    legacy(source, xhtml=data)
+    original = path_digest(source)
+    result = execute(upgrade_request(source, output))
+    assert result.validated and result.published and path_digest(source) == original
+    with ZipFile(output) as archive:
+        root = etree.fromstring(archive.read("OPS/chapter.xhtml"))
+        assert root.xpath("//*[local-name()='head']/*[local-name()='title']/text()") == [
+            "Chapter"
+        ]
+        package = etree.fromstring(archive.read("OPS/book.opf"))
+        assert package.xpath("//*[local-name()='item'][@id='chapter']/@properties") == [
+            "svg"
+        ]
+        assert root.xpath("//*[local-name()='rect']/@width") == ["10"]
+
+
+def test_ambiguous_legacy_title_requires_review(tmp_path: Path) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(
+        source,
+        xhtml=XHTML.replace(b"<title>Chapter</title>", b"<title></title>"),
+        ncx=NCX.replace(b"chapter.xhtml#section", b"chapter.xhtml"),
+    )
+    original = path_digest(source)
+    with pytest.raises(EPUBError, match="unambiguous authored NCX label"):
+        execute(upgrade_request(source, output))
+    assert not output.exists() and path_digest(source) == original
