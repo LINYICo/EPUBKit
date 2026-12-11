@@ -442,9 +442,15 @@ def test_documented_operation_probe() -> None:
     assert unknown_documented_operations(
         "`query.spine` `query.typo` --operation draft.typo "
         "--operation unknown.typo --operation='query.spine.extra' "
-        '--operation="query.spine" `chapter.filename`',
+        '--operation="query.spine" `error.code` `chapter.filename`',
         tool_specs(False),
-    ) == {"query.typo", "draft.typo", "unknown.typo", "query.spine.extra"}
+    ) == {
+        "query.typo",
+        "draft.typo",
+        "unknown.typo",
+        "query.spine.extra",
+        "chapter.filename",
+    }
 
 
 def test_all_domain_guides_are_indexed() -> None:
