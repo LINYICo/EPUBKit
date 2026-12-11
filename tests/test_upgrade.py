@@ -680,3 +680,33 @@ def test_legacy_xml_diagnostic_identifies_resource(tmp_path: Path) -> None:
     assert details["resource"] == "OPS/chapter.xhtml"
     assert isinstance(details["line"], int)
     assert not output.exists() and path_digest(source) == before
+
+
+@pytest.mark.epubcheck
+def test_legacy_modification_date_preserves_source_history(tmp_path: Path) -> None:
+    source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
+    legacy(
+        source,
+        opf=OPF.replace(
+            b"</metadata>",
+            b'<dc:date id="historical" opf:event="modification">2015-03-03</dc:date>'
+            b'<dc:date opf:event="modification">2016-01-02</dc:date></metadata>',
+        ),
+    )
+    original = path_digest(source)
+    result = execute(upgrade_request(source, output))
+    assert result.validated and result.published and path_digest(source) == original
+    with ZipFile(output) as archive:
+        root = etree.fromstring(archive.read("OPS/book.opf"))
+        dates = root.xpath("//*[local-name()='meta'][@property='dcterms:modified']")
+        primary = [node for node in dates if node.get("refines") is None]
+        historical = [node for node in dates if node.get("refines") is not None]
+        assert len(primary) == 1 and primary[0].text.endswith("Z")
+        assert [node.text for node in historical] == ["2015-03-03", "2016-01-02"]
+        assert historical[0].get("id") == "historical"
+        refines = historical[0].get("refines")
+        assert refines == historical[1].get("refines")
+        assert root.xpath(
+            "//*[local-name()='source'][@id=$identifier]/text()",
+            identifier=refines[1:],
+        ) == ["urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13"]

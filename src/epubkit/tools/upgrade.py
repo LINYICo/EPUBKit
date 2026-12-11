@@ -190,6 +190,7 @@ def migrate_metadata(package: Package) -> None:
                 dict.fromkeys([*item.get("properties", "").split(), "cover-image"])
             ),
         )
+    legacy_source_id = None
     for node in list(package.metadata):
         if not isinstance(node.tag, str) or not node.tag.startswith(DC):
             continue
@@ -229,6 +230,24 @@ def migrate_metadata(package: Package) -> None:
                 )
                 node.tag = OPF + "meta"
                 node.set("property", "dcterms:created")
+            elif (
+                local == "event"
+                and node.tag == DC + "date"
+                and value == "modification"
+            ):
+                require(
+                    bool((node.text or "").strip()) and len(node) == 0,
+                    "Invalid legacy modification date",
+                )
+                if legacy_source_id is None:
+                    legacy_source_id = identifier(package, "legacy-source")
+                    source = etree.SubElement(
+                        package.metadata, DC + "source", id=legacy_source_id
+                    )
+                    source.text = ids[0].text
+                node.tag = OPF + "meta"
+                node.set("property", "dcterms:modified")
+                node.set("refines", "#" + legacy_source_id)
             elif (
                 local == "scheme"
                 and node.tag == DC + "identifier"
