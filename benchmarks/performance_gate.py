@@ -2,6 +2,7 @@ import argparse
 import json
 import math
 import random
+import re
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
@@ -17,6 +18,8 @@ def p95(values: list[float]) -> float:
 def paired_statistics(
     baseline: list[float], candidate: list[float], margin: float = 5.0
 ) -> dict:
+    if not math.isfinite(margin) or margin < 0:
+        raise ValueError("Regression margin must be finite and nonnegative")
     if len(baseline) != len(candidate) or not baseline:
         raise ValueError("Expected nonempty matched samples")
     if not all(math.isfinite(value) and value > 0 for value in baseline + candidate):
@@ -25,12 +28,15 @@ def paired_statistics(
         100 * (after / before - 1)
         for before, after in zip(baseline, candidate, strict=True)
     ]
-    rng = random.Random(20261211)
-    estimates = sorted(
-        median(rng.choices(changes, k=len(changes))) for _ in range(BOOTSTRAP)
-    )
-    lower = estimates[math.floor((BOOTSTRAP - 1) * 0.025)]
-    upper = estimates[math.ceil((BOOTSTRAP - 1) * 0.975)]
+    if len(set(changes)) == 1:
+        lower = upper = changes[0]
+    else:
+        rng = random.Random(20261211)
+        estimates = sorted(
+            median(rng.choices(changes, k=len(changes))) for _ in range(BOOTSTRAP)
+        )
+        lower = estimates[math.floor((BOOTSTRAP - 1) * 0.025)]
+        upper = estimates[math.ceil((BOOTSTRAP - 1) * 0.975)]
     if len(changes) < MIN_PAIRS:
         status = "exploratory"
     elif lower > margin:
@@ -52,6 +58,21 @@ def paired_statistics(
     }
 
 
+def output_status(pairs: list[tuple[dict, dict]]) -> str:
+    hashes = [
+        [side.get("payload_sha256") for side in arm] for arm in zip(*pairs, strict=True)
+    ]
+    if not all(
+        isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+        for arm in hashes
+        for value in arm
+    ):
+        return "unverified"
+    if any(len(set(arm)) != 1 for arm in hashes):
+        return "unstable"
+    return "equal" if hashes[0] == hashes[1] else "changed"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("report", type=Path)
@@ -60,6 +81,8 @@ def main() -> None:
     parser.add_argument("--margin", type=float, default=5.0)
     parser.add_argument("--gate", action="store_true")
     args = parser.parse_args()
+    if args.baseline == args.candidate:
+        parser.error("Baseline and candidate must differ")
     groups: dict[str, list[tuple[dict, dict]]] = defaultdict(list)
     seen = set()
     raw = args.report.read_text(encoding="utf-8")
@@ -68,6 +91,14 @@ def main() -> None:
     except json.JSONDecodeError:
         document = None
     if isinstance(document, dict) and "pairs" in document:
+        expected = set(document["summary"])
+        if set(document["pairs"]) != expected or not expected:
+            raise ValueError("Incomplete workload matrix")
+        for pairs in document["pairs"].values():
+            if {pair["pair"] for pair in pairs} != set(
+                range(1, document["repetitions"] + 1)
+            ):
+                raise ValueError("Incomplete paired repetition sequence")
         rows = [
             {
                 "workload": workload,
@@ -96,14 +127,7 @@ def main() -> None:
             [float(b[key]) for _, b in pairs],
             args.margin,
         )
-        if all("payload_sha256" in a and "payload_sha256" in b for a, b in pairs):
-            output = (
-                "equal"
-                if all(a["payload_sha256"] == b["payload_sha256"] for a, b in pairs)
-                else "changed"
-            )
-        else:
-            output = "unverified"
+        output = output_status(pairs)
         result.update(workload=workload, unit=key, output=output)
         if output != "equal" or result["timing_status"] != "within_margin":
             failed = True

@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, perf_counter_ns, sleep
@@ -26,12 +27,20 @@ def rss_snapshot() -> dict[int, tuple[int, int]]:
 def tree_rss(root: int, rows: dict[int, tuple[int, int]]) -> int:
     if root not in rows:
         return 0
-    members = {root}
-    while True:
-        children = {pid for pid, (parent, _) in rows.items() if parent in members}
-        if children <= members:
-            return sum(rows[pid][1] for pid in members)
-        members.update(children)
+    children: dict[int, list[int]] = defaultdict(list)
+    for pid, (parent, _) in rows.items():
+        children[parent].append(pid)
+    visited = set()
+    pending = [root]
+    total = 0
+    while pending:
+        pid = pending.pop()
+        if pid in visited:
+            continue
+        visited.add(pid)
+        total += rows[pid][1]
+        pending.extend(children[pid])
+    return total
 
 
 def profile_tree(command: list[str], interval: float, timeout: float) -> dict:
@@ -43,12 +52,9 @@ def profile_tree(command: list[str], interval: float, timeout: float) -> dict:
                 now = monotonic()
                 if now - start > timeout:
                     raise TimeoutError("Process tree benchmark timed out")
-                samples.append(
-                    {
-                        "seconds": now - start,
-                        "rss_bytes": tree_rss(process.pid, rss_snapshot()),
-                    }
-                )
+                rss = tree_rss(process.pid, rss_snapshot())
+                if rss:
+                    samples.append({"seconds": now - start, "rss_bytes": rss})
                 sleep(interval)
         except BaseException:
             if process.poll() is None:

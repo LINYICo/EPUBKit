@@ -26,11 +26,15 @@ def inventory(path: Path) -> tuple[str, dict[str, str], ElementTree.Element]:
         assert rootfile is not None
         package = rootfile.attrib["full-path"]
         opf = ElementTree.fromstring(archive.read(package))
-        members = {
-            info.filename: hashlib.sha256(archive.read(info)).hexdigest()
-            for info in archive.infolist()
-            if not info.is_dir()
-        }
+        infos = archive.infolist()
+        assert len(infos) == len({info.filename for info in infos})
+        members = {}
+        for info in infos:
+            if not info.is_dir():
+                with archive.open(info) as stream:
+                    members[info.filename] = hashlib.file_digest(
+                        stream, "sha256"
+                    ).hexdigest()
         return package, members, opf
 
 
@@ -89,9 +93,17 @@ def exercise(path: Path, output: Path) -> dict:
             assert differences == {package}
         else:
             assert all(
-                name in candidate and candidate[name] == old
-                for name, old in original.items()
-                if name != package
+                member in candidate
+                for member in original
+                if member != package
+            )
+            report["migration_changed_original_members"] = sorted(
+                member
+                for member in original
+                if member != package and candidate[member] != original[member]
+            )
+            assert not report["migration_changed_original_members"], (
+                "Legacy migration changed original member bytes; review required"
             )
             assert any(
                 "nav" in item.attrib.get("properties", "").split()

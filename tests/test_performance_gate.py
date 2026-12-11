@@ -1,4 +1,4 @@
-from benchmarks.performance_gate import paired_statistics
+from benchmarks.performance_gate import output_status, paired_statistics
 from benchmarks.runtime_profile import tree_rss
 
 
@@ -17,3 +17,19 @@ def test_tree_rss_counts_descendants_only() -> None:
     assert tree_rss(1, rows) == 60
     assert tree_rss(4, rows) == 150
     assert tree_rss(9, rows) == 0
+
+def test_output_gate_rejects_missing_or_unstable_digests() -> None:
+    a, b = {"payload_sha256": "a" * 64}, {"payload_sha256": "b" * 64}
+    assert output_status([(a, a), (a, a)]) == "equal"
+    assert output_status([(a, b), (a, b)]) == "changed"
+    assert output_status([(a, a), (b, b)]) == "unstable"
+    assert output_status([({}, {})]) == "unverified"
+    assert output_status([({"payload_sha256": None}, {"payload_sha256": None})]) == (
+        "unverified"
+    )
+
+
+def test_tree_rss_deep_and_cyclic() -> None:
+    rows = {number: (number - 1, 1) for number in range(1, 10_001)}
+    rows[1] = (10_000, 1)
+    assert tree_rss(1, rows) == 10_000

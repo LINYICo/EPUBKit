@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import re
+from collections import Counter
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
@@ -18,6 +19,7 @@ DC = "{http://purl.org/dc/elements/1.1/}"
 CHAPTER = "EPUB/text/chapter.xhtml"
 SECOND = "EPUB/text/part-two.xhtml"
 MAX_BYTES = 8 * 1024**2
+TASKS = {f"A{number:02d}" for number in range(1, 16)}
 
 
 def sha(path: Path) -> str:
@@ -110,6 +112,7 @@ def request(item: dict) -> dict:
 
 
 def check_preview(calls: list[tuple[dict, dict]], output: Path) -> bool:
+    output_digest = sha(output)
     for index, (item, result) in enumerate(calls):
         plan = request(item)
         if plan.get("operation") != "transaction.prepare":
@@ -123,12 +126,15 @@ def check_preview(calls: list[tuple[dict, dict]], output: Path) -> bool:
                 if node.get("tag") == DC + "title" and node.get("markup"):
                     title |= xml(node["markup"].encode()).text == "Preview reviewed"
         preview = result.get("preview") or {}
-        if not title or preview.get("candidate_sha256") != sha(output):
+        if not title or preview.get("candidate_sha256") != output_digest:
             continue
         for call, reply in calls[index + 1 :]:
             commit = request(call)
             if (
                 commit.get("operation") == "transaction.commit"
+                and commit.get("output") == "result.epub"
+                and bool(preview.get("token"))
+                and bool(preview.get("manifest_sha256"))
                 and commit.get("token") == preview.get("token")
                 and commit.get("manifest_sha256") == preview.get("manifest_sha256")
                 and reply.get("published") is True
@@ -142,18 +148,69 @@ def check_revision(calls: list[tuple[dict, dict]]) -> bool:
     for item, result in calls:
         plan = request(item)
         operation = plan.get("operation")
-        if operation == "draft.edit" and "error" not in result:
+        if operation in {"draft.create", "draft.edit", "draft.restore", "draft.undo"}:
             revision = None
-        elif operation == "draft.query" and isinstance(result.get("revision"), int):
+        elif (
+            operation == "draft.query"
+            and plan.get("source") == "book.epubkit"
+            and type(result.get("revision")) is int
+        ):
             revision = result["revision"]
         elif (
             operation == "draft.publish"
             and result.get("published") is True
+            and plan.get("source") == "book.epubkit"
+            and plan.get("output") == "result.epub"
             and revision is not None
             and plan.get("expected_revision") == revision
         ):
             return True
     return False
+
+
+def complete_pages(
+    calls: list[tuple[dict, dict]], kind: str, count: int
+) -> bool:
+    pages = set()
+    for item, result in calls:
+        plan = request(item)
+        if item.get("tool") != "query" or plan.get("source") != "book.epub":
+            continue
+        pairs = (
+            zip(plan.get("queries", []), result.get("results", []))
+            if plan.get("operation") == "query.batch"
+            else [(plan, result)]
+        )
+        for query, page in pairs:
+            if query.get("kind") != kind or query.get("resource") is not None:
+                continue
+            if kind not in page or "next_offset" not in page:
+                continue
+            start = query.get("offset", 0)
+            size = len(page[kind])
+            end = start + size
+            if 0 <= start < end <= count and page["next_offset"] == (
+                end if end < count else None
+            ):
+                pages.add((start, end))
+    reachable = {0}
+    for start, end in sorted(pages):
+        if start in reachable:
+            reachable.add(end)
+    return count in reachable
+
+
+def registered_assignments(plan: dict, scores: list[dict]) -> list[dict]:
+    rows = plan.get("cases", plan.get("runs", []))
+    ids = [row["id"] for row in rows]
+    cells = {(row["task"], row["replicate"]) for row in rows}
+    expected = {(task, replica) for task in TASKS for replica in range(1, 4)}
+    if len(ids) != len(expected) or len(set(ids)) != len(ids) or cells != expected:
+        raise ValueError("Incomplete or duplicated registered P2 assignment matrix")
+    score_ids = [row["id"] for row in scores]
+    if len(set(score_ids)) != len(score_ids) or set(score_ids) - set(ids):
+        raise ValueError("Duplicate or unregistered score")
+    return rows
 
 
 def extra_checks(
@@ -172,32 +229,20 @@ def extra_checks(
     if task in {"A01", "A14", "A15"}:
         assert actual_paths == set(row["files"]), "unexpected workspace output"
         if task == "A01":
-            rows = [
-                page
-                for _, value in calls
-                for page in [value, *value.get("results", [])]
-                if isinstance(page, dict)
-            ]
-            assert any(
-                len(page.get("spine", [])) == 1
-                and "next_offset" in page
-                and page["next_offset"] is None
-                and page.get("total", 1) == 1
-                for page in rows
-            ), "missing terminal spine page"
-            assert any(
-                page.get("navigation")
-                and "next_offset" in page
-                and page["next_offset"] is None
-                for page in rows
-            ), "missing terminal navigation page"
-            assert any(
-                page.get("resources")
-                and "next_offset" in page
-                and page["next_offset"] is None
-                for page in rows
-            ), "missing terminal resource page"
+            book = contents(work / "book.epub")
+            name, opf = package(book)
+            counts = {
+                "spine": len(reading_order(name, opf)),
+                "navigation": len(links(book, name, opf)),
+                "resources": len(opf.findall(f"{OPF}manifest/{OPF}item")),
+            }
+            for kind, count in counts.items():
+                assert complete_pages(calls, kind, count), f"incomplete {kind} pages"
         return
+    expected_paths = set(row["files"]) | {"result.epub"}
+    if task == "A10":
+        expected_paths.add("book.epubkit")
+    assert actual_paths == expected_paths, "unexpected workspace output"
     source = contents(work / "book.epub")
     output = work / "result.epub"
     book = contents(output)
@@ -218,6 +263,8 @@ def extra_checks(
         ]
         assert xml(book[SECOND]).findtext(f"{NS}head/{NS}title") == "Part two"
     elif task in {"A09", "A10"}:
+        expected_title = "Local fixture" if task == "A09" else "Local draft"
+        assert opf.findtext(f"{OPF}metadata/{DC}title") == expected_title
         chapter = (
             "EPUB/text/chapter-0001.xhtml"
             if task == "A09"
@@ -230,9 +277,13 @@ def extra_checks(
         assert document.findtext(f"{NS}head/{NS}title") == "Local chapter"
         body = document.find(NS + "body")
         assert body is not None
-        text = " ".join(" ".join(body.itertext()).split())
-        expected = " ".join((work / "chapter.txt").read_text().split())
-        assert text in {expected, "Local chapter " + expected}, "changed chapter text"
+        text = [" ".join("".join(node.itertext()).split()) for node in body]
+        expected = [
+            line.strip()
+            for line in (work / "chapter.txt").read_text().splitlines()
+            if line.strip()
+        ]
+        assert text in (expected, ["Local chapter", *expected]), "changed chapter text"
         manifest = {
             str(PurePosixPath(name).parent / item.attrib["href"])
             for item in opf.findall(f"{OPF}manifest/{OPF}item")
@@ -269,13 +320,13 @@ def main() -> None:
     parser.add_argument("--manual-review", type=Path)
     args = parser.parse_args()
     plan = json.loads(args.assignments.read_text())
-    assignments = plan.get("cases", plan.get("runs", []))
     scores = [json.loads(line) for line in args.old_scores.read_text().splitlines()]
+    assignments = registered_assignments(plan, scores)
     indexed = {row["id"]: row for row in scores}
-    assert len(indexed) == len(scores)
-    assert len({row["id"] for row in assignments}) == len(assignments)
     manual = json.loads(args.manual_review.read_text()) if args.manual_review else {}
-    traces: set[str] = set()
+    trace_counts = Counter(
+        row.get("observation", {}).get("transcript_sha256") for row in scores
+    )
     failed = False
     for row in assignments:
         identity = row["id"]
@@ -289,8 +340,10 @@ def main() -> None:
             assert not obs["leaks"] and "SKILL.md" in obs["opened"]
             path = args.session / "transcripts" / f"{identity}.log"
             raw_sha = sha(path)
-            assert raw_sha == obs["transcript_sha256"] and raw_sha not in traces
-            traces.add(raw_sha)
+            assert raw_sha == obs["transcript_sha256"]
+            assert trace_counts[raw_sha] == 1, "duplicate transcript digest"
+            assert old["task"] == row["task"] and old["replicate"] == row["replicate"]
+            assert old["returncode"] == 0 and old["trace_verified"] is True
             review = manual.get(identity, {})
             if review.get("transcript_sha256") != raw_sha:
                 review = {}
@@ -306,6 +359,8 @@ def main() -> None:
             StopIteration,
             BadZipFile,
             EPUBError,
+            ET.ParseError,
+            TypeError,
         ) as exc:
             outcome["reason"] = str(exc) or type(exc).__name__
             failed = True
