@@ -2,15 +2,15 @@
   "format": 1,
   "samples": [
     {
-      "path": "epub2/ocf-minimal-valid.epub",
-      "kind": "conformance-fixture",
+      "path": "epub2/alice.epub",
+      "kind": "publication-sample",
+      "title": "Alice's Adventures in Wonderland",
       "opf_version": "2.0",
-      "source": "https://github.com/w3c/epubcheck/blob/v5.4.0/src/test/resources/epub2/files/epub/ocf-minimal-valid.epub",
-      "upstream_blob": "00ce0ed26c07e68abee15f45ecb5244a7d4c6ea4",
-      "git_blob": "51e4b90b6e307e42021657526501589eec8e831bb020e429909dae80c2aa3a42",
-      "license": "BSD-3-Clause; see LICENSE-EPUBCheck.md",
-      "upstream_expected": "valid",
-      "local_validation": "unrun"
+      "source": "https://github.com/futurepress/epub.js/blob/eee359d0790002115a1156a9833c54f4bcd44c1d/test/fixtures/alice.epub",
+      "upstream_blob": "9ac6ba324a426914cb5839f9fe1e709b70add60b",
+      "git_blob": "905d47b2b29314b8bcc6ddebd0487f83100189be1d2634fb3faff733505c02a4",
+      "license": "Public domain text (US); preserve embedded notices; see LICENSE-FuturePress.md",
+      "upstream_expected": "valid"
     },
     {
       "path": "epub2/ocf-directory-empty-warning.epub",
@@ -24,39 +24,28 @@
       "local_validation": "unrun"
     },
     {
-      "path": "epub3/ocf-zip-valid.epub",
+      "path": "epub2/ocf-minimal-valid.epub",
       "kind": "conformance-fixture",
-      "opf_version": "3.0",
-      "source": "https://github.com/w3c/epubcheck/blob/v5.4.0/src/test/resources/epub3/04-ocf/files/ocf-zip-valid.epub",
-      "upstream_blob": "8bbd95965e1bd3c06de9c238453893e51450ec7c",
-      "git_blob": "ec741d646360b18686b2ea83ff01682a53eb601881f445f4069ff3511bc70bb5",
+      "opf_version": "2.0",
+      "source": "https://github.com/w3c/epubcheck/blob/v5.4.0/src/test/resources/epub2/files/epub/ocf-minimal-valid.epub",
+      "upstream_blob": "00ce0ed26c07e68abee15f45ecb5244a7d4c6ea4",
+      "git_blob": "51e4b90b6e307e42021657526501589eec8e831bb020e429909dae80c2aa3a42",
       "license": "BSD-3-Clause; see LICENSE-EPUBCheck.md",
       "upstream_expected": "valid",
       "local_validation": "unrun"
     },
     {
-      "path": "epub3/wasteland.epub",
+      "path": "epub3/childrens-literature.epub",
       "kind": "publication-sample",
-      "title": "The Waste Land",
+      "title": "Children's Literature",
       "opf_version": "3.0",
-      "source": "https://github.com/IDPF/epub3-samples/tree/20230704/30/wasteland",
-      "upstream_tree": "46d7e07e1b39b2d0a0245ececaf896edcd9de4b2",
-      "git_blob": "2f94e61849fd3ccb68a57d593c64e06ad0e2629295c1dddc39511a00d6765735",
-      "license": "CC BY-SA 3.0",
-      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
-      "packaging": "Repacked from the pinned upstream tree with unchanged resource bytes; stored ZIP, mimetype first.",
-      "members": {
-        "mimetype": "57ef03f24a4351df334da53af3b9161bdeac6b1b",
-        "EPUB/wasteland-content.xhtml": "8654feabca9cc786cf2d45258dbb029535014b6c",
-        "EPUB/wasteland-cover.jpg": "8308ed4f54696e921a4dfacfd7b0a6c525520656",
-        "EPUB/wasteland-nav.xhtml": "c267d05b1b3b9fd83a69057442815fd8a419b92c",
-        "EPUB/wasteland-night.css": "f63448cc3c33e6b57a9dd8f6ef57d8cb0fa55145",
-        "EPUB/wasteland.css": "110e1d0b130f677915c4aab326c30ff123ea51ce",
-        "EPUB/wasteland.ncx": "645964dcde837a576267f75c57f1247c86fb1dfd",
-        "EPUB/wasteland.opf": "4ab77790982598eca503769e5ff257e4639be1cf",
-        "META-INF/container.xml": "8bd2e5e88d7c55fa41bde2692c90674bc3f2ae90"
-      },
-      "local_validation": "unrun"
+      "source": "https://github.com/IDPF/epub3-samples/releases/download/20230704/childrens-literature.epub",
+      "downloaded_from": "https://github.com/ProfPowell/epub-reader/blob/69bf46bc3f32b1d2bf3f47da2c186c2be0a98fcf/samples/childrens-literature.epub",
+      "upstream_blob": "ba84a643994dc1ba5c8ba5e6221b78acac8e6add",
+      "git_blob": "a361345aa01a1504d04f23f35c0cfc2e0883bed91522ca7c276d8c39d6ee3ab1",
+      "bytes": 161291,
+      "license": "Public domain in the USA",
+      "upstream_expected": "valid"
     },
     {
       "path": "epub3/cnt-xhtml-support.epub",
@@ -75,6 +64,45 @@
         "META-INF/container.xml": "63c04a48f750d96e570bd64ea8d4ca11bf99cf88"
       },
       "local_validation": "unrun"
+    },
+    {
+      "path": "epub3/ocf-zip-valid.epub",
+      "kind": "conformance-fixture",
+      "opf_version": "3.0",
+      "source": "https://github.com/w3c/epubcheck/blob/v5.4.0/src/test/resources/epub3/04-ocf/files/ocf-zip-valid.epub",
+      "upstream_blob": "8bbd95965e1bd3c06de9c238453893e51450ec7c",
+      "git_blob": "ec741d646360b18686b2ea83ff01682a53eb601881f445f4069ff3511bc70bb5",
+      "license": "BSD-3-Clause; see LICENSE-EPUBCheck.md",
+      "upstream_expected": "valid",
+      "local_validation": "unrun"
+    },
+    {
+      "path": "epub3/regime-anticancer-arabic.epub",
+      "kind": "publication-sample",
+      "title": "Le Vrai Régime anti-cancer (Arabic sample)",
+      "opf_version": "3.0",
+      "source": "https://github.com/IDPF/epub3-samples/releases/download/20230704/regime-anticancer-arabic.epub",
+      "downloaded_from": "https://github.com/ProfPowell/epub-reader/blob/69bf46bc3f32b1d2bf3f47da2c186c2be0a98fcf/samples/regime-anticancer-arabic.epub",
+      "upstream_blob": "9bbb527ad8baf038aaa6705daac7661657840e4f",
+      "git_blob": "a11b436a6ed7c69cff1c832106fa819c3345acbe82e9722fd98d61323a3eb4f6",
+      "bytes": 110694,
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "upstream_expected": "valid"
+    },
+    {
+      "path": "epub3/wasteland.epub",
+      "kind": "publication-sample",
+      "title": "The Waste Land",
+      "opf_version": "3.0",
+      "source": "https://github.com/IDPF/epub3-samples/releases/download/20230704/wasteland.epub",
+      "downloaded_from": "https://github.com/ProfPowell/epub-reader/blob/69bf46bc3f32b1d2bf3f47da2c186c2be0a98fcf/samples/wasteland.epub",
+      "upstream_blob": "d34b4283e09c44bcf8acd5e5edb02176e95d2aa8",
+      "git_blob": "a4a609b3762e840f3cd54539d7b4debe06a6cf17bd2316cfb3ff64c2b6748ff4",
+      "bytes": 101904,
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "upstream_expected": "valid"
     }
   ]
 }
