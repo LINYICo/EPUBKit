@@ -47,6 +47,8 @@ Record the initial error, the corrective query, subsequent operation, final arti
 
 The gate accepts the paired CLI JSON report or P2 JSONL rows. Register a 5% median regression margin and at least 30 matched pairs before measurement. Report median, p95, paired percentage change and bootstrap 95% interval. Classify smaller samples as exploratory, intervals crossing the margin as inconclusive, and changed or unverifiable payload hashes as nonpassing. Intentional contract changes require separately reviewed semantic equivalence rather than suppressing hash checks. Run performance comparisons on an unchanged machine, with pinned inputs, dependencies and validator, alternating order and retaining all pairs.
 
+For the inventory optimization, use `--case api_inventory --chapters 250` with the paired CLI profiler. This isolates twenty paginated spine/resource queries in a single read-only batch. Compare exact payload hashes and report timing uncertainty; a reduction in inventory calls is not itself a measured latency improvement.
+
 Warm profiling compares equivalent query results in the same process and fresh child processes, then records repeated-call RSS. Tree profiling sums simultaneously sampled RSS for the root and descendants; shared pages may be counted twice, and peaks between samples can be missed. It is not a measurement of unique physical memory. Separate uninstrumented timing from Memray allocation capture. A persistent MCP service is an architecture experiment only; require measured benefit and isolation, invalidation and recovery tests before adding one.
 
 ## P3: schema and dependency monitoring
