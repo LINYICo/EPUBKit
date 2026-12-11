@@ -49,8 +49,8 @@ Baseline: `de860b8a306d4eac8b90c2dea2b367d1c0590deb2eedfea011c823b9223129ce`. Sc
 
 | File | UTF-8 bytes before | After |
 | --- | ---: | ---: |
-| AGENTS.md | 2251 | 2049 |
-| SKILL.md | 3457 | 2466 |
+| AGENTS.md | 2251 | 2064 |
+| SKILL.md | 3457 | 2480 |
 | references/accessibility.md | 3720 | 3730 |
 | references/content.md | 3217 | 3217 |
 | references/drafts.md | 2205 | 1712 |
@@ -61,10 +61,10 @@ Baseline: `de860b8a306d4eac8b90c2dea2b367d1c0590deb2eedfea011c823b9223129ce`. Sc
 | references/standards.md | 9118 | 9118 |
 | references/structure.md | 2761 | 2761 |
 | references/styles.md | 2939 | 2939 |
-| references/tools.md | 5170 | 4166 |
-| references/transactions.md | 6101 | 5735 |
-| Total | 55659 | 52610 |
+| references/tools.md | 5170 | 4172 |
+| references/transactions.md | 6101 | 5688 |
+| Total | 55659 | 52598 |
 
-Consolidated exact schema constraints, cache implementation details, guide indexing, repeated font binding and Draft checkpoint fields. Kept the discovery selector/request distinction, digest semantics, approval and source protection, preview and recovery workflow, editorial/legal judgment and domain limits. Resource limit values defer to their definitions. Architecture checks cover literal operation references against live discovery, local document links, guide coverage, production prose comments and selected aliased persistence imports; their probes test invalid names, missing links, comments and forbidden imports. These checks are not a general static analyzer or proof of Agent adherence. The broader project comment policy remains because the source check covers production Python only.
+Consolidated exact schema constraints, cache implementation details, guide indexing, repeated font binding and Draft checkpoint fields. Kept the discovery selector/request distinction, digest semantics, approval and source protection, preview and recovery workflow, editorial/legal judgment and domain limits. Operational resource limits remain available to isolated skill users and are checked against code definitions. Architecture checks cover literal operation references against live discovery, local document links and ordinary Markdown heading anchors, exact guide coverage, production prose comments and selected aliased and keyword-form persistence imports; their probes test invalid names, missing links, comments and forbidden imports. These checks are not a general static analyzer or proof of Agent adherence. The broader project comment policy remains because the source check covers production Python only.
 
 The table measures authored bytes, not prompt tokens, and excludes this audit record and supporting docs. No live Agent evaluation was run. Future pruning of uncertain guidance requires blinded ablation; the safety root remains outside pruning.

@@ -1,6 +1,6 @@
 # Tool reference
 
-Discover operations with `epubkit tools`; use `--schema --operation OPERATION` for exact contracts, `--category CATEGORY` for a family, or `--schema` for all contracts. Schemas define request fields and static constraints; runtime guards check source-dependent conditions. `query.KIND` (e.g. `query.fonts`) selects an untagged native query schema. For Draft, discover `draft_edit_operations` and use exact nested schemas in the `draft.edit` envelope; draft-specific tags expose `draft_edit_request_fields`.
+Discover operations with `epubkit tools`; use `--schema --operation OPERATION` for exact contracts, `--category CATEGORY` for a family, or `--schema` for all contracts. Schemas define request fields and static constraints; runtime guards check source-dependent conditions. `query.KIND` (e.g. `query.fonts`) selects an untagged native query schema. For Draft, discover `draft_edit_operations`; use exact native or draft-specific schemas within `draft.edit`. Draft-specific tags expose `draft_edit_request_fields`.
 
 ## Guides
 

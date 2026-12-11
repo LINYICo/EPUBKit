@@ -18,7 +18,7 @@ Prepare returns candidate, candidate_sha256, plan_sha256, token, manifest_sha256
 
 After interruption, check whether output already exists and matches the approved hash; recover verifies/revalidates known output without writing. Successful publication reports published, validated and output_sha256 separately. cleanup_issue or durability_issue does not mean publication failed; inspect the known output before retrying.
 
-Regular input files only; bounded reads reject changed or oversized files. Current limits are defined in [CLI](../src/epubkit/cli.py), [archive](../src/epubkit/book/archive.py) and [reference scanning](../src/epubkit/tools/resources/references.py); operation-specific limits also apply.
+Regular input files only; bounded reads reject changed or oversized files. Request/XML 32 MiB; archive 100,000 entries and 4 GiB expanded; staged 128 MiB; reference scan 128 MiB and 100,000 references. Operation-specific limits also apply.
 
 ## Recovery hints
 

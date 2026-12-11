@@ -10,6 +10,7 @@ from typing import get_args
 import pytest
 
 from epubkit import draft, models
+from epubkit.book import archive
 from epubkit.draft import contracts, native, service, snapshot, store
 from epubkit.engine import tool_specs, validate_query
 from epubkit.models import base, edit, publication, query, results
@@ -157,7 +158,7 @@ def persistence_imports(source: str) -> set[str]:
                 f"{node.module}.{alias.name}" if node.module else alias.name
                 for alias in node.names
             )
-        elif isinstance(node, ast.Call) and node.args:
+        elif isinstance(node, ast.Call):
             function = node.func
             name = (
                 function.id
@@ -166,9 +167,13 @@ def persistence_imports(source: str) -> set[str]:
                 if isinstance(function, ast.Attribute)
                 else ""
             )
-            argument = node.args[0]
+            argument = (
+                node.args[0]
+                if node.args
+                else next((kw.value for kw in node.keywords if kw.arg == "name"), None)
+            )
             if (
-                name in {"import_module", "__import__"}
+                name in loaders
                 and isinstance(argument, ast.Constant)
                 and isinstance(argument.value, str)
             ):
@@ -196,10 +201,24 @@ def persistence_imports(source: str) -> set[str]:
         "from importlib import import_module as load\nload('epubkit.draft.store')",
         "import_module('.draft.store', 'epubkit')",
         "from builtins import __import__ as load\nload('sqlite3')",
+        "from importlib import import_module as load\nload(name='epubkit.draft')",
+        "import importlib as loader\nloader.import_module('sqlite3')",
     ],
 )
 def test_persistence_boundary_detects_violations(source: str) -> None:
     assert persistence_imports(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import pathlib",
+        "from importlib import import_module as load\nload('epubkit.book.archive')",
+        "value = 'sqlite3'",
+    ],
+)
+def test_persistence_boundary_allows_native_imports(source: str) -> None:
+    assert not persistence_imports(source)
 
 
 def test_native_editing_has_no_persistence_dependencies() -> None:
@@ -309,14 +328,37 @@ def agent_documents(root: Path) -> tuple[Path, ...]:
     )
 
 
+def markdown_links(source: str) -> list[str]:
+    return re.findall(r"\]\(([^)]+)\)", source)
+
+
+def heading_anchors(source: str) -> set[str]:
+    anchors: set[str] = set()
+    for heading in re.findall(r"^#{1,6} +(.+)$", source, re.MULTILINE):
+        slug = re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+        anchor = slug
+        index = 1
+        while anchor in anchors:
+            anchor = f"{slug}-{index}"
+            index += 1
+        anchors.add(anchor)
+    return anchors
+
+
 def missing_links(path: Path, source: str) -> list[str]:
-    return [
-        link
-        for link in re.findall(r"\]\(([^)]+)\)", source)
-        if "://" not in link
-        and not link.startswith("#")
-        and not (path.parent / link.split("#", 1)[0]).exists()
-    ]
+    missing = []
+    for link in markdown_links(source):
+        if "://" in link:
+            continue
+        name, _, anchor = link.partition("#")
+        target = path.parent / name if name else path
+        if name and not target.exists():
+            missing.append(link)
+        elif anchor and target.suffix == ".md":
+            content = source if target == path else target.read_text(encoding="utf-8")
+            if anchor not in heading_anchors(content):
+                missing.append(link)
+    return missing
 
 
 def test_agent_reference_links_exist() -> None:
@@ -329,11 +371,13 @@ def test_agent_reference_links_exist() -> None:
 
 def test_missing_link_probe(tmp_path: Path) -> None:
     guide = tmp_path / "guide.md"
-    (tmp_path / "valid.md").touch()
+    (tmp_path / "valid.md").write_text("# Heading\n", encoding="utf-8")
     assert missing_links(
         guide,
-        "[valid](valid.md#heading) [missing](missing.md) [remote](https://example.org)",
-    ) == ["missing.md"]
+        "# Local\n[valid](valid.md#heading) [local](#local) "
+        "[missing](missing.md) [anchor](valid.md#typo) [bad](#typo) "
+        "[remote](https://example.org)",
+    ) == ["missing.md", "valid.md#typo", "#typo"]
 
 
 def documented_operations(source: str, categories: set[str]) -> set[str]:
@@ -342,7 +386,12 @@ def documented_operations(source: str, categories: set[str]) -> set[str]:
         for name in re.findall(r"`([a-z][a-z_]*\.[a-z][a-z_]*)`", source)
         if name.partition(".")[0] in categories
     }
-    names.update(re.findall(r"--operation\s+([a-z][a-z_]*\.[a-z][a-z_]*)\b", source))
+    names.update(
+        re.findall(
+            r"""--operation(?:\s+|=)["']?([a-zA-Z][\w-]*(?:\.[\w-]+)+)""",
+            source,
+        )
+    )
     return names
 
 
@@ -392,18 +441,36 @@ def test_documented_operations_exist() -> None:
 def test_documented_operation_probe() -> None:
     assert unknown_documented_operations(
         "`query.spine` `query.typo` --operation draft.typo "
-        "--operation unknown.typo `chapter.filename`",
+        "--operation unknown.typo --operation='query.spine.extra' "
+        '--operation="query.spine" `chapter.filename`',
         tool_specs(False),
-    ) == {"query.typo", "draft.typo", "unknown.typo"}
+    ) == {"query.typo", "draft.typo", "unknown.typo", "query.spine.extra"}
 
 
 def test_all_domain_guides_are_indexed() -> None:
     root = Path(__file__).resolve().parents[1]
     reference = root / "references" / "tools.md"
     source = reference.read_text(encoding="utf-8")
-    links = set(re.findall(r"\]\(([^)]+)\)", source))
+    guide_section = source.partition("## Guides\n")[2].partition("\n## ")[0]
+    links = markdown_links(guide_section)
     expected = {path.name for path in reference.parent.glob("*.md")} - {reference.name}
-    assert expected <= links, f"Missing task guide links: {sorted(expected - links)}"
+    assert set(links) == expected and len(links) == len(expected), (
+        "Index every domain guide exactly once"
+    )
+
+
+def test_documented_resource_limits_match_code() -> None:
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "references" / "transactions.md").read_text(encoding="utf-8")
+    limits = (
+        f"Request/XML {archive.MAX_XML_BYTES // 1024**2} MiB; "
+        f"archive {archive.MAX_ENTRIES:,} entries and "
+        f"{archive.MAX_TOTAL_BYTES // 1024**3} GiB expanded; "
+        f"staged {archive.MAX_STAGED_BYTES // 1024**2} MiB; "
+        f"reference scan {references.MAX_SCAN_BYTES // 1024**2} MiB and "
+        f"{references.MAX_REFERENCES:,} references."
+    )
+    assert limits in source, "Update operational resource limits from code"
 
 
 def code_comments(source: str) -> list[str]:
