@@ -62,8 +62,24 @@ def main() -> None:
     args = parser.parse_args()
     groups: dict[str, list[tuple[dict, dict]]] = defaultdict(list)
     seen = set()
-    for line in args.report.read_text(encoding="utf-8").splitlines():
-        row = json.loads(line)
+    raw = args.report.read_text(encoding="utf-8")
+    try:
+        document = json.loads(raw)
+    except json.JSONDecodeError:
+        document = None
+    if isinstance(document, dict) and "pairs" in document:
+        rows = [
+            {
+                "workload": workload,
+                "sample": pair["pair"],
+                "metrics": pair,
+            }
+            for workload, pairs in document["pairs"].items()
+            for pair in pairs
+        ]
+    else:
+        rows = [json.loads(line) for line in raw.splitlines() if line.strip()]
+    for row in rows:
         key = (row["workload"], row["sample"])
         if key in seen:
             raise ValueError(f"Duplicate registered sample: {key}")

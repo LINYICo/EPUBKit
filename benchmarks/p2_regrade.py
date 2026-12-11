@@ -295,8 +295,13 @@ def main() -> None:
             )
             outcome["status"] = "supplemental_pass"
         except (
-            AssertionError, OSError, KeyError, ValueError, StopIteration,
-            BadZipFile, EPUBError,
+            AssertionError,
+            OSError,
+            KeyError,
+            ValueError,
+            StopIteration,
+            BadZipFile,
+            EPUBError,
         ) as exc:
             outcome["reason"] = str(exc) or type(exc).__name__
             failed = True

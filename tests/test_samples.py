@@ -42,6 +42,12 @@ def test_sample_provenance(entry: dict) -> None:
         assert package is not None
         opf = ElementTree.fromstring(archive.read(package.attrib["full-path"]))
         assert opf.attrib["version"] == entry["opf_version"]
+        if entry.get("target_standard") == "EPUB 3.3":
+            assert any(
+                node.attrib.get("property") == "schema:version"
+                and (node.text or "").strip() == "3.3"
+                for node in opf.findall(".//{*}meta")
+            )
         if "members" in entry:
             assert set(archive.namelist()) == set(entry["members"])
             for name, digest in entry["members"].items():

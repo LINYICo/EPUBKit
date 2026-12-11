@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import os
 import platform
 import resource
@@ -275,7 +276,12 @@ def sample(case: str, root: Path, source: Path) -> dict[str, Any]:
 
 
 def metrics(values: list[int | float]) -> dict[str, int | float]:
-    return {"median": median(values), "min": min(values), "max": max(values)}
+    return {
+        "median": median(values),
+        "min": min(values),
+        "max": max(values),
+        "p95": sorted(values)[math.ceil(len(values) * 0.95) - 1],
+    }
 
 
 def paired_summary(
