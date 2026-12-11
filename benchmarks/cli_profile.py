@@ -366,10 +366,7 @@ def fixture_hashes(root: Path) -> dict[str, str]:
         "draft.json",
         "inventory.json",
     )
-    return {
-        str(root / name): file_sha256(root / name)
-        for name in names
-    }
+    return {str(root / name): file_sha256(root / name) for name in names}
 
 
 def registration_metadata(

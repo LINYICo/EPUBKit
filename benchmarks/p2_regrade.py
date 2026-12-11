@@ -380,9 +380,7 @@ def verify_created_text(document: ET.Element, text: str) -> None:
     assert actual in variants, "changed chapter text"
 
 
-def verify_split_documents(
-    source: dict[str, bytes], book: dict[str, bytes]
-) -> None:
+def verify_split_documents(source: dict[str, bytes], book: dict[str, bytes]) -> None:
     original = xml(source[CHAPTER])
     first, second = deepcopy(original), deepcopy(original)
     first_body, second_body = first.find(NS + "body"), second.find(NS + "body")
@@ -419,7 +417,7 @@ def verify_font_subset(before: bytes, after: bytes) -> None:
         old_map, new_map = old.getBestCmap(), new.getBestCmap()
         assert old_map is not None and new_map is not None
         assert required <= new_map.keys() <= old_map.keys(), "changed font coverage"
-        assert old["head"].unitsPerEm == new["head"].unitsPerEm
+        assert getattr(old["head"], "unitsPerEm") == getattr(new["head"], "unitsPerEm")
         old_glyphs, new_glyphs = old.getGlyphSet(), new.getGlyphSet()
         compared = set()
         for point, name in new_map.items():
