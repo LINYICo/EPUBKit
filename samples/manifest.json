@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "samples": [
+    {
+      "path": "epub2/ocf-minimal-valid.epub",
+      "kind": "conformance-fixture",
+      "opf_version": "2.0",
+      "source": "https://github.com/w3c/epubcheck/blob/v5.4.0/src/test/resources/epub2/files/epub/ocf-minimal-valid.epub",
+      "upstream_blob": "00ce0ed26c07e68abee15f45ecb5244a7d4c6ea4",
+      "git_blob": "51e4b90b6e307e42021657526501589eec8e831bb020e429909dae80c2aa3a42",
+      "license": "BSD-3-Clause; see LICENSE-EPUBCheck.md",
+      "upstream_expected": "valid",
+      "local_validation": "unrun"
+    },
+    {
+      "path": "epub2/ocf-directory-empty-warning.epub",
+      "kind": "conformance-fixture",
+      "opf_version": "2.0",
+      "source": "https://github.com/w3c/epubcheck/blob/v5.4.0/src/test/resources/epub2/files/epub/ocf-directory-empty-warning.epub",
+      "upstream_blob": "95e35cf3c5089ec649f2f1ccf2ff15bd3e7c3ec6",
+      "git_blob": "f8d16d5f5c5bae13e04a96cf89ddb0eb8848f758bf28cfe37cf571016b6f5a2b",
+      "license": "BSD-3-Clause; see LICENSE-EPUBCheck.md",
+      "upstream_expected": "warning",
+      "local_validation": "unrun"
+    },
+    {
+      "path": "epub3/ocf-zip-valid.epub",
+      "kind": "conformance-fixture",
+      "opf_version": "3.0",
+      "source": "https://github.com/w3c/epubcheck/blob/v5.4.0/src/test/resources/epub3/04-ocf/files/ocf-zip-valid.epub",
+      "upstream_blob": "8bbd95965e1bd3c06de9c238453893e51450ec7c",
+      "git_blob": "ec741d646360b18686b2ea83ff01682a53eb601881f445f4069ff3511bc70bb5",
+      "license": "BSD-3-Clause; see LICENSE-EPUBCheck.md",
+      "upstream_expected": "valid",
+      "local_validation": "unrun"
+    }
+  ]
+}
