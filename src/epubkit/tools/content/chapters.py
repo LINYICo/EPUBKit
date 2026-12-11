@@ -1082,7 +1082,9 @@ def move_between(
         if ncx is not None and ncx in scan.overlay:
             sync_ncx_order(trees[ncx], ncx, package, trees)
             overlay[ncx] = xml_bytes(trees[ncx])
-        overlay.update({key: value for key, value in scan.overlay.items() if key != ncx})
+        overlay.update(
+            {key: value for key, value in scan.overlay.items() if key != ncx}
+        )
         edits.dirty.add(source)
     edits.dirty.add(destination)
     edits.flush(overlay)
