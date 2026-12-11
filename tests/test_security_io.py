@@ -230,9 +230,7 @@ def test_validator_failure_closed(
             Path(args[2]).write_text("{")
         elif failure == "message-shape":
             Path(args[2]).write_text(
-                json.dumps(
-                    {"checker": {"checkerVersion": "5.4.0"}, "messages": [{}]}
-                )
+                json.dumps({"checker": {"checkerVersion": "5.4.0"}, "messages": [{}]})
             )
         elif failure == "report-shape":
             Path(args[2]).write_text(json.dumps({"messages": {}}))
