@@ -138,11 +138,14 @@ def persistence_imports(source: str) -> set[str]:
     nodes = list(ast.walk(ast.parse(source)))
     loaders = {"import_module", "__import__"}
     for node in nodes:
-        if isinstance(node, ast.ImportFrom) and node.module in {"importlib", "builtins"}:
+        if isinstance(node, ast.ImportFrom) and node.module in {
+            "importlib",
+            "builtins",
+        }:
             loaders.update(
                 alias.asname or alias.name
                 for alias in node.names
-                if alias.name in loaders
+                if alias.name in {"import_module", "__import__"}
             )
     for node in nodes:
         if isinstance(node, ast.Import):
@@ -334,9 +337,13 @@ def test_missing_link_probe(tmp_path: Path) -> None:
 
 
 def documented_operations(source: str, categories: set[str]) -> set[str]:
-    names = set(re.findall(r"`([a-z][a-z_]*\.[a-z][a-z_]*)`", source))
+    names = {
+        name
+        for name in re.findall(r"`([a-z][a-z_]*\.[a-z][a-z_]*)`", source)
+        if name.partition(".")[0] in categories
+    }
     names.update(re.findall(r"--operation\s+([a-z][a-z_]*\.[a-z][a-z_]*)\b", source))
-    return {name for name in names if name.partition(".")[0] in categories}
+    return names
 
 
 def discovery_strings(specs: dict[str, object], key: str) -> set[str]:
@@ -346,9 +353,9 @@ def discovery_strings(specs: dict[str, object], key: str) -> set[str]:
     return set(values)
 
 
-def test_documented_operations_exist() -> None:
-    root = Path(__file__).resolve().parents[1]
-    specs = tool_specs(False)
+def unknown_documented_operations(
+    source: str, specs: dict[str, object]
+) -> set[str]:
     categories = discovery_strings(specs, "categories")
     operations = set().union(
         *(
@@ -366,22 +373,32 @@ def test_documented_operations_exist() -> None:
     operations.update(
         f"query.{kind}" for kind in discovery_strings(specs, "query_kinds")
     )
+    return documented_operations(source, categories) - operations
+
+
+def test_documented_operations_exist() -> None:
+    root = Path(__file__).resolve().parents[1]
+    specs = tool_specs(False)
     for path in (
         root / "SKILL.md",
+        root / "README.md",
+        root / "docs" / "SQLite.md",
         *sorted((root / "references").glob("*.md")),
     ):
-        unknown = (
-            documented_operations(path.read_text(encoding="utf-8"), categories)
-            - operations
+        unknown = unknown_documented_operations(
+            path.read_text(encoding="utf-8"), specs
         )
-        assert not unknown, f"{path.name}: discover current operation names: {sorted(unknown)}"
+        assert not unknown, (
+            f"{path.name}: discover current operation names: {sorted(unknown)}"
+        )
 
 
 def test_documented_operation_probe() -> None:
-    assert documented_operations(
-        "`query.spine` `query.typo` --operation draft.typo `chapter.filename`",
-        {"query", "draft"},
-    ) == {"query.spine", "query.typo", "draft.typo"}
+    assert unknown_documented_operations(
+        "`query.spine` `query.typo` --operation draft.typo "
+        "--operation unknown.typo `chapter.filename`",
+        tool_specs(False),
+    ) == {"query.typo", "draft.typo", "unknown.typo"}
 
 
 def test_all_domain_guides_are_indexed() -> None:
@@ -414,9 +431,9 @@ def test_production_source_has_no_prose_comments() -> None:
 
 
 def test_comment_probe() -> None:
-    assert code_comments(
-        'value = "# literal"\n# prose\nvalue = 1  # noqa: F841\n'
-    ) == ["# prose"]
+    assert code_comments('value = "# literal"\n# prose\nvalue = 1  # noqa: F841\n') == [
+        "# prose"
+    ]
 
 
 @pytest.mark.parametrize(

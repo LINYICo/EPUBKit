@@ -2,7 +2,7 @@
 
 ## Existing-book edits
 
-Ordered edit errors identify the zero-based operation_index, tag, target and submitted guards; actual values appear when available. For dependent operations, prepare a prefix with `staged_queries` (query options without source fields) and use the returned `staged_results` to bind the next edits. These queries see the staged native state before automatic modification timestamps; they do not return a source archive digest. A package query with an empty path selects only the OPF root. Prepare the complete revised plan against the original digest and abort the old preview. Staged queries require an EPUB 3 edit preview; creation and migration are excluded. Unmodified members retain their content bytes. No-op EPUB 3 edits return without publishing or validating.
+Ordered edit errors identify the zero-based operation_index, tag, target and submitted guards; actual values appear when available. For dependent operations, prepare a prefix with `staged_queries` (query options without source fields) and use the returned `staged_results` to bind the next edits. These queries see the staged native state before automatic modification timestamps; they do not return a source archive digest. A package query with an empty path selects only the OPF root. Prepare the complete revised plan against the original digest, abort the old preview and approve only the new candidate. Staged queries require an EPUB 3 edit preview; creation and migration are excluded. Unmodified members retain their content bytes. No-op EPUB 3 edits return without publishing or validating.
 
 ## Publication safety
 
