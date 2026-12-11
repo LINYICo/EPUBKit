@@ -72,7 +72,7 @@ def check_member_paths(names: set[str]) -> None:
         path = name.removesuffix("/")
         if name.endswith("/") and path in files:
             raise EPUBError("UNSAFE_PATH", "File and directory member collision")
-        while (path := path.rpartition("/")[0]):
+        while path := path.rpartition("/")[0]:
             if path in files:
                 raise EPUBError("UNSAFE_PATH", "File and directory member collision")
 

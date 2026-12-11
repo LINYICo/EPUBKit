@@ -210,7 +210,9 @@ def verify_lossless_pixels(source: Image.Image, decoded: Image.Image) -> None:
         ImageChops.difference(actual, expected) as difference,
     ):
         if difference.getbbox(alpha_only=False) is not None:
-            raise EPUBError("INVALID_IMAGE", "Lossless transform changed decoded pixels")
+            raise EPUBError(
+                "INVALID_IMAGE", "Lossless transform changed decoded pixels"
+            )
 
 
 def transform_image(

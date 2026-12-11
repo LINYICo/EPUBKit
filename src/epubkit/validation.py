@@ -113,7 +113,9 @@ def existing_error_keys(
             "VALIDATION_FAILED", "Cannot compare nonstandard validator failure"
         )
     checker = payload.get("checker")
-    version = checker.get("checkerVersion") if isinstance(checker, dict) else None
+    if not isinstance(checker, dict):
+        raise EPUBError("VALIDATION_FAILED", "Validator version is unavailable")
+    version = checker.get("checkerVersion")
     if not isinstance(version, str) or not version:
         raise EPUBError("VALIDATION_FAILED", "Validator version is unavailable")
     errors, fatals = diagnostic_counts(checker, "VALIDATION_FAILED")
