@@ -4,8 +4,11 @@ import tarfile
 from pathlib import Path
 from zipfile import ZipFile
 
+from benchmarks.acceptance_guard import require_assertions
 from epubkit.samples import sample_root
 
+
+require_assertions()
 
 def expected_files() -> dict[str, str]:
     root = sample_root()

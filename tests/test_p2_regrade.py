@@ -1,12 +1,18 @@
+import subprocess
+import sys
+
 import pytest
 
 from benchmarks.agent_ablation import members
 from benchmarks.p2_regrade import (
+    CREATION_TITLES,
     TASKS,
     check_revision,
     complete_pages,
     registered_assignments,
     verify_authorized_changes,
+    verify_created_text,
+    xml,
 )
 
 
@@ -101,3 +107,77 @@ def test_revision_requires_a_query_after_last_edit() -> None:
     assert check_revision([query, publish])
     assert not check_revision([query, edit, publish])
     assert not check_revision([query, publish], actual_revision=3)
+
+
+
+def test_original_creation_task_titles() -> None:
+    assert CREATION_TITLES == {"A09": "Local fixture", "A10": "Draft Local"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<h1>Local chapter</h1><p>Known local fixture text.</p><p/>",
+        "<h1>Local chapter</h1><p>Known local fixture text.</p>",
+        "<p>Known local fixture text.</p>",
+    ],
+)
+def test_creation_trailing_newline(body: str) -> None:
+    document = xml(
+        f'<html xmlns="http://www.w3.org/1999/xhtml"><body>{body}</body></html>'.encode()
+    )
+    verify_created_text(document, "Known local fixture text.\n")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<p>one</p><p>two</p>",
+        "<p>one</p><p/><p>extra</p><p>two</p>",
+        "<p>one</p><p/><p>two</p><p/><p/>",
+        "<p>one</p><p/><p>two <a href='https://example.org'>link</a></p>",
+    ],
+)
+def test_creation_rejects_changed_content(body: str) -> None:
+    document = xml(
+        f'<html xmlns="http://www.w3.org/1999/xhtml"><body>{body}</body></html>'.encode()
+    )
+    with pytest.raises(AssertionError):
+        verify_created_text(document, "one\n\ntwo\n")
+
+
+def test_css_color_only() -> None:
+    source = members()
+    css = "EPUB/styles/main.css"
+    source[css] = b"/* preserve */ p { color: black; margin: 0; } h1 {color:red}"
+    book = {**source, css: b"/* preserve */ p {color:#123456;margin:0} h1 {color:red}"}
+    verify_authorized_changes("A05", source, book)
+    for candidate in (
+        b"/* preserve */ p {color:#123456;margin:1px} h1 {color:red}",
+        b"/* preserve */ p {color:#123456;margin:0} h1 {color:blue}",
+        b"/* preserve */ p {color:#123456;margin:0} h1 {color:red} a {color:red}",
+        b"p {color:#123456;margin:0} h1 {color:red}",
+        b"/* preserve */ p {color:#123456!important;margin:0} h1 {color:red}",
+    ):
+        with pytest.raises(AssertionError):
+            verify_authorized_changes("A05", source, {**book, css: candidate})
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "p2_regrade",
+        "migration_oracle",
+        "sample_library",
+        "distribution_samples",
+    ],
+)
+def test_acceptance_modules_reject_optimized_python(module: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-O", "-c", f"import benchmarks.{module}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "Acceptance checks require Python without optimization" in result.stderr

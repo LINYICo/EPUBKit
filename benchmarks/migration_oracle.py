@@ -2,7 +2,10 @@ import posixpath
 from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
+from benchmarks.acceptance_guard import require_assertions
 from epubkit.book.package import etree
+
+require_assertions()
 
 OPF = "{http://www.idpf.org/2007/opf}"
 XHTML = "{http://www.w3.org/1999/xhtml}"

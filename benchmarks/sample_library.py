@@ -9,6 +9,7 @@ from time import perf_counter
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from benchmarks.acceptance_guard import require_assertions
 from benchmarks.external_samples import verified_bytes
 from benchmarks.migration_oracle import verify_migration
 from benchmarks.reference_validation import verify
@@ -18,6 +19,8 @@ from epubkit.models import EditRequest, EPUBError, MetadataReplace
 from epubkit.samples import sample_root
 from epubkit.transaction import execute
 from epubkit.validation import validate
+
+require_assertions()
 
 ROOT = sample_root()
 

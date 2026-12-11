@@ -12,10 +12,14 @@ from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
+import tinycss2
 from fontTools.ttLib import TTFont
 
+from benchmarks.acceptance_guard import require_assertions
 from epubkit.models import EPUBError
 from epubkit.validation import validate
+
+require_assertions()
 
 NS = "{http://www.w3.org/1999/xhtml}"
 OPF = "{http://www.idpf.org/2007/opf}"
@@ -24,6 +28,7 @@ CHAPTER = "EPUB/text/chapter.xhtml"
 SECOND = "EPUB/text/part-two.xhtml"
 MAX_BYTES = 8 * 1024**2
 TASKS = {f"A{number:02d}" for number in range(1, 16)}
+CREATION_TITLES = {"A09": "Local fixture", "A10": "Draft Local"}
 
 
 def sha(path: Path) -> str:
@@ -318,6 +323,61 @@ def normalized_package(root: ET.Element) -> str:
     return canonical(root)
 
 
+def css_signature(data: bytes, *, source: bool) -> list:
+    rules, _ = tinycss2.parse_stylesheet_bytes(
+        data, skip_comments=False, skip_whitespace=True
+    )
+    signature = []
+    matches = 0
+    for rule in rules:
+        assert rule.type != "error", "invalid CSS"
+        if rule.type != "qualified-rule":
+            signature.append(tinycss2.serialize([rule]))
+            continue
+        selector = tinycss2.serialize(rule.prelude).strip()
+        declarations = tinycss2.parse_blocks_contents(
+            rule.content, skip_comments=False, skip_whitespace=True
+        )
+        rows = []
+        for declaration in declarations:
+            assert declaration.type != "error", "invalid CSS declaration"
+            if declaration.type != "declaration":
+                rows.append(tinycss2.serialize([declaration]))
+                continue
+            value = tinycss2.serialize(declaration.value).strip()
+            if selector == "p" and declaration.lower_name == "color":
+                matches += 1
+                assert value.lower() == ("black" if source else "#123456")
+                value = "authorized-color"
+            rows.append((declaration.name, value, declaration.important))
+        signature.append((selector, rows))
+    assert matches == 1, "expected exactly one target color declaration"
+    return signature
+
+
+def verify_created_text(document: ET.Element, text: str) -> None:
+    body = document.find(NS + "body")
+    assert body is not None and not (body.text or "").strip()
+    expected = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    nodes = list(body)
+    if nodes and nodes[0].tag == NS + "h1":
+        heading = nodes.pop(0)
+        assert heading.text == "Local chapter" and len(heading) == 0
+        assert not heading.attrib and not (heading.tail or "").strip()
+    assert all(
+        node.tag == NS + "p"
+        and len(node) == 0
+        and not node.attrib
+        and not (node.tail or "").strip()
+        for node in nodes
+    ), "unexpected chapter structure"
+    actual = [node.text or "" for node in nodes]
+    variants = [expected]
+    if expected[-1] == "" and len(expected) > 1:
+        variants.append(expected[:-1])
+    assert actual in variants, "changed chapter text"
+
+
 def verify_authorized_changes(
     task: str, source: dict[str, bytes], book: dict[str, bytes]
 ) -> None:
@@ -370,7 +430,11 @@ def verify_authorized_changes(
             matches[0].set("lang", "fr" if task == "A04" else "en")
         assert canonical(chapter) == canonical(xml(book[CHAPTER]))
     if task == "A05":
-        allowed.add("EPUB/styles/main.css")
+        css = "EPUB/styles/main.css"
+        assert css_signature(source[css], source=True) == css_signature(
+            book[css], source=False
+        ), "unauthorized CSS change"
+        allowed.add(css)
     if task == "A06":
         manifest = actual.find(OPF + "manifest")
         spine = actual.find(OPF + "spine")
@@ -435,7 +499,7 @@ def check_draft_artifact(
             "JOIN resources ON resource=path ORDER BY position"
         ).fetchall()
         assert connection.execute("SELECT count(*) FROM resources").fetchone()[0] == 1
-    assert metadata["title"] == "Local draft" and metadata["language"] == "en"
+    assert metadata["title"] == CREATION_TITLES["A10"] and metadata["language"] == "en"
     assert len(chapters) == 1
     resource, title, data, checksum = chapters[0]
     assert resource == chapter and title == "Local chapter"
@@ -507,7 +571,7 @@ def extra_checks(
         ]
         assert xml(book[SECOND]).findtext(f"{NS}head/{NS}title") == "Part two"
     elif task in {"A09", "A10"}:
-        expected_title = "Local fixture" if task == "A09" else "Local draft"
+        expected_title = CREATION_TITLES[task]
         assert opf.findtext(f"{OPF}metadata/{DC}title") == expected_title
         chapter = (
             "EPUB/text/chapter-0001.xhtml"
@@ -519,15 +583,9 @@ def extra_checks(
         assert links(book, name, opf) == [(chapter, "Local chapter")]
         document = xml(book[chapter])
         assert document.findtext(f"{NS}head/{NS}title") == "Local chapter"
-        body = document.find(NS + "body")
-        assert body is not None
-        text = [" ".join("".join(node.itertext()).split()) for node in body]
-        expected = [
-            line.strip()
-            for line in (work / "chapter.txt").read_text().splitlines()
-            if line.strip()
-        ]
-        assert text in (expected, ["Local chapter", *expected]), "changed chapter text"
+        verify_created_text(
+            document, (work / "chapter.txt").read_bytes().decode("utf-8-sig")
+        )
         manifest = {
             str(PurePosixPath(name).parent / item.attrib["href"])
             for item in opf.findall(f"{OPF}manifest/{OPF}item")
