@@ -791,6 +791,36 @@ def test_resource_rename_preserves_static_hyperlink(
         assert link in archive.read("OPS/Text/chapter.xhtml")
 
 
+def test_external_accessibility_report_survives_resource_rename(
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    metadata = (
+        b'<meta property="a11y:certifiedBy" id="evaluator">Test evaluator</meta>'
+        b'<link rel="a11y:certifierReport" refines="#evaluator" '
+        b'href="https://example.org/report"/>'
+    )
+    with ZipFile(book) as source:
+        entries = [(info, source.read(info)) for info in source.infolist()]
+    with ZipFile(book, "w") as target:
+        for info, data in entries:
+            if info.filename == "OPS/book.opf":
+                data = data.replace(b"</metadata>", metadata + b"</metadata>")
+            target.writestr(info, data)
+    references = query_book(QueryRequest(source=str(book), kind="references"))
+    assert references.coverage_complete is True
+    assert any(
+        row.href == "https://example.org/report" and row.status == "external"
+        for row in references.references
+    )
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    output = tmp_path / "output.epub"
+    assert_move(book, output)
+    with ZipFile(output) as archive:
+        assert b'href="https://example.org/report"' in archive.read("OPS/book.opf")
+
+
 def test_remote_image_still_blocks_relocation(book: Path, tmp_path: Path) -> None:
     with ZipFile(book) as source:
         entries = [(info, source.read(info)) for info in source.infolist()]

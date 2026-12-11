@@ -220,6 +220,32 @@ def test_create_accessibility_metadata_and_external_link(tmp_path: Path) -> None
         )
 
 
+@pytest.mark.epubcheck
+def test_create_explicit_accessibility_claim(tmp_path: Path) -> None:
+    request = plan(tmp_path)
+    request.metadata = [
+        CreateMetadata(
+            field="dcterms:conformsTo",
+            value="EPUB Accessibility 1.1 - WCAG 2.2 Level AA",
+        ),
+        CreateMetadata(field="a11y:certifiedBy", value="Test evaluator"),
+        CreateMetadata(field="schema:accessMode", value="textual"),
+        CreateMetadata(
+            field="schema:accessibilityFeature", value="structuralNavigation"
+        ),
+        CreateMetadata(field="schema:accessibilityHazard", value="none"),
+    ]
+    result = create(request)
+    assert result.validated
+    with ZipFile(request.output) as archive:
+        root = etree.fromstring(archive.read("EPUB/book.opf"))
+        for entry in request.metadata:
+            assert root.xpath(
+                "//*[local-name()='meta' and @property=$property]/text()",
+                property=entry.field,
+            ) == [entry.value]
+
+
 def test_failed_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     request = plan(tmp_path)
     monkeypatch.setattr(
