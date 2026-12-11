@@ -231,9 +231,7 @@ def migrate_metadata(package: Package) -> None:
                 node.tag = OPF + "meta"
                 node.set("property", "dcterms:created")
             elif (
-                local == "event"
-                and node.tag == DC + "date"
-                and value == "modification"
+                local == "event" and node.tag == DC + "date" and value == "modification"
             ):
                 require(
                     bool((node.text or "").strip()) and len(node) == 0,

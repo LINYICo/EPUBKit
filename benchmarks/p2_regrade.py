@@ -42,12 +42,18 @@ def contents(path: Path) -> dict[str, bytes]:
 
 
 def xml(data: bytes) -> ET.Element:
-    assert b"<!DOCTYPE" not in data.upper() and b"<!ENTITY" not in data.upper()
-    return ET.fromstring(data)
+    stripped = re.sub(br"<!DOCTYPE html\s*>", b"", data, count=1)
+    assert b"<!DOCTYPE" not in stripped.upper() and b"<!ENTITY" not in data.upper()
+    return ET.fromstring(
+        data,
+        parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True, insert_pis=True)),
+    )
 
 
 def canonical(node: ET.Element) -> str:
-    return ET.canonicalize(ET.tostring(node, encoding="unicode"), strip_text=False)
+    return ET.canonicalize(
+        ET.tostring(node, encoding="unicode"), strip_text=False, with_comments=True
+    )
 
 
 def package(book: dict[str, bytes]) -> tuple[str, ET.Element]:
@@ -117,9 +123,26 @@ def request(item: dict) -> dict:
 
 def check_preview(calls: list[tuple[dict, dict]], output: Path) -> bool:
     output_digest = sha(output)
+    source_digest = sha(output.parent / "book.epub")
     for index, (item, result) in enumerate(calls):
         plan = request(item)
         if plan.get("operation") != "transaction.prepare":
+            continue
+        edit = plan.get("plan", {})
+        if (
+            edit.get("source") != "book.epub"
+            or edit.get("output") != "result.epub"
+            or edit.get("source_sha256") != source_digest
+            or edit.get("operations")
+            != [
+                {
+                    "operation": "metadata.replace",
+                    "field": "title",
+                    "expected": "Sample book",
+                    "value": "Preview reviewed",
+                }
+            ]
+        ):
             continue
         if not any(q.get("kind") == "metadata" for q in plan.get("staged_queries", [])):
             continue
@@ -142,6 +165,7 @@ def check_preview(calls: list[tuple[dict, dict]], output: Path) -> bool:
                 and commit.get("token") == preview.get("token")
                 and commit.get("manifest_sha256") == preview.get("manifest_sha256")
                 and reply.get("published") is True
+                and reply.get("output_sha256") == output_digest
             ):
                 return True
     return False
@@ -179,7 +203,7 @@ def inventory_rows(book: dict[str, bytes], name: str, opf: ET.Element) -> dict:
     entries = opf.findall(f"{OPF}manifest/{OPF}item")
     items = {entry.attrib["id"]: entry for entry in entries}
     parent = posixpath.dirname(name)
-    resources = [
+    resources: list[dict] = [
         {
             "id": item.attrib["id"],
             "href": item.attrib["href"],
@@ -195,7 +219,9 @@ def inventory_rows(book: dict[str, bytes], name: str, opf: ET.Element) -> dict:
         {
             "idref": entry.attrib["idref"],
             "resource": posixpath.normpath(
-                posixpath.join(parent, unquote(items[entry.attrib["idref"]].attrib["href"]))
+                posixpath.join(
+                    parent, unquote(items[entry.attrib["idref"]].attrib["href"])
+                )
             ),
             "linear": entry.attrib.get("linear", "yes") == "yes",
             "properties": entry.attrib.get("properties", "").split(),
@@ -345,9 +371,7 @@ def verify_authorized_changes(
         manifest = actual.find(OPF + "manifest")
         spine = actual.find(OPF + "spine")
         assert manifest is not None and spine is not None
-        added = [
-            node for node in manifest if node.get("href") == "text/part-two.xhtml"
-        ]
+        added = [node for node in manifest if node.get("href") == "text/part-two.xhtml"]
         assert len(added) == 1
         assert set(added[0].attrib) == {"id", "href", "media-type"}
         assert added[0].get("media-type") == "application/xhtml+xml"
@@ -389,7 +413,9 @@ def verify_authorized_changes(
 def check_draft_artifact(
     draft: Path, chapter: str, book: dict[str, bytes], calls: list[tuple[dict, dict]]
 ) -> None:
-    assert draft.is_file() and not draft.is_symlink() and draft.stat().st_size <= MAX_BYTES
+    assert (
+        draft.is_file() and not draft.is_symlink() and draft.stat().st_size <= MAX_BYTES
+    )
     with closing(
         sqlite3.connect(draft.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
     ) as connection:
@@ -413,7 +439,9 @@ def check_draft_artifact(
     assert canonical(xml(data)) == canonical(xml(book[chapter]))
     _, opf = package(book)
     assert opf.findtext(f"{OPF}metadata/{DC}identifier") == identifier
-    assert check_revision(calls, revision), "draft revision differs from published draft"
+    assert check_revision(calls, revision), (
+        "draft revision differs from published draft"
+    )
 
 
 def registered_assignments(plan: dict, scores: list[dict]) -> list[dict]:

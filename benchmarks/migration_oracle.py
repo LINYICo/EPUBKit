@@ -2,7 +2,7 @@ import posixpath
 from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
-from lxml import etree
+from epubkit.book.package import etree
 
 OPF = "{http://www.idpf.org/2007/opf}"
 XHTML = "{http://www.w3.org/1999/xhtml}"
@@ -67,10 +67,7 @@ def target(resource: str, href: str) -> tuple[str, str]:
 
 
 def manifest(root) -> dict:
-    return {
-        item.get("id"): item
-        for item in root.findall(f"{OPF}manifest/{OPF}item")
-    }
+    return {item.get("id"): item for item in root.findall(f"{OPF}manifest/{OPF}item")}
 
 
 def navigation_rows(root, resource: str, *, legacy: bool) -> list:
@@ -92,7 +89,11 @@ def navigation_rows(root, resource: str, *, legacy: bool) -> list:
         for anchor in toc[0].iter(XHTML + "a"):
             depth = sum(1 for _ in anchor.iterancestors(XHTML + "li")) - 1
             rows.append(
-                (depth, "".join(anchor.itertext()), target(resource, anchor.get("href")))
+                (
+                    depth,
+                    "".join(anchor.itertext()),
+                    target(resource, anchor.get("href")),
+                )
             )
     return rows
 

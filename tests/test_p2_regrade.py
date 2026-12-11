@@ -23,7 +23,10 @@ def page(offset: int, ids: list[str], next_offset: int | None) -> tuple[dict, di
                 }
             },
         },
-        {"resources": [{"id": identity} for identity in ids], "next_offset": next_offset},
+        {
+            "resources": [{"id": identity} for identity in ids],
+            "next_offset": next_offset,
+        },
     )
 
 

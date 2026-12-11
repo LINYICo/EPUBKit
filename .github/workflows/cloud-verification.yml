@@ -93,15 +93,16 @@ jobs:
           echo "6c07e68584b2e2ce2f89fe06e1246dfead3eb36b46b340e7d93524f29dcff6c5  $RUNNER_TEMP/epubcheck-5.3.0.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/epubcheck-5.3.0.zip" -d "$RUNNER_TEMP"
           .venv/bin/python -m benchmarks.reference_validation "$RUNNER_TEMP/epubcheck-5.3.0/epubcheck.jar"
-      - name: Reference publication exercise
+      - name: Strict reference publication acceptance (both validators)
         if: matrix.task == 'samples'
-        run: .venv/bin/python -m benchmarks.sample_library
+        run: .venv/bin/python -m benchmarks.sample_library --strict --reference-jar "$RUNNER_TEMP/epubcheck-5.3.0/epubcheck.jar" --output-dir "$RUNNER_TEMP/sample-outputs"
       - name: Focused paginated inventory profile
         if: matrix.task == 'samples'
         run: |
           git worktree add --detach "$RUNNER_TEMP/inventory-baseline" e58ca882281a40c9a568bdad9bd2d1e629af89e7750b665d782e6ed3cfc22ee6
+          printf '%s\n' '{"workloads":{"api_inventory":30}}' > "$RUNNER_TEMP/inventory-registration.json"
           .venv/bin/python -m benchmarks.cli_profile compare "$RUNNER_TEMP/inventory-baseline/src" "$GITHUB_WORKSPACE/src" "$RUNNER_TEMP/inventory-profile" --case api_inventory --chapters 250
-          .venv/bin/python -m benchmarks.performance_gate "$RUNNER_TEMP/inventory-profile/report.json" --baseline baseline --candidate current
+          .venv/bin/python -m benchmarks.performance_gate "$RUNNER_TEMP/inventory-profile/report.json" --baseline baseline --candidate current --registration "$RUNNER_TEMP/inventory-registration.json" --gate
       - name: Same-runner baseline comparison
         if: matrix.task == 'performance'
         run: |

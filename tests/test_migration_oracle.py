@@ -12,11 +12,11 @@ LEGACY = (
 )
 MODERN = (
     b'<?xml version="1.0"?>'
-    b'<!DOCTYPE html>'
+    b"<!DOCTYPE html>"
     b'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">'
     b'<head><title>Title</title></head><body><p id="one">Text</p>'
     b'<table aria-description="Description"><tr><td>Cell</td></tr></table>'
-    b'</body></html>'
+    b"</body></html>"
 )
 
 

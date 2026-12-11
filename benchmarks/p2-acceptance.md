@@ -40,12 +40,12 @@ Record the initial error, the corrective query, subsequent operation, final arti
 
 ```sh
 .venv/bin/python -m benchmarks.cli_profile compare BASELINE_SRC CURRENT_SRC OUTPUT_DIR
-.venv/bin/python -m benchmarks.performance_gate OUTPUT_DIR/report.json --baseline baseline --candidate current --gate
+.venv/bin/python -m benchmarks.performance_gate OUTPUT_DIR/report.json --baseline baseline --candidate current --registration REGISTERED_WORKLOADS.json --gate
 .venv/bin/python -m benchmarks.runtime_profile warm
 .venv/bin/python -m benchmarks.runtime_profile tree -- .venv/bin/python -m benchmarks.profile
 ```
 
-The gate accepts the paired CLI JSON report or P2 JSONL rows. Register a 5% median regression margin and at least 30 matched pairs before measurement. Report median, p95, paired percentage change and bootstrap 95% interval. Classify smaller samples as exploratory, intervals crossing the margin as inconclusive, and changed or unverifiable payload hashes as nonpassing. Intentional contract changes require separately reviewed semantic equivalence rather than suppressing hash checks. Run performance comparisons on an unchanged machine, with pinned inputs, dependencies and validator, alternating order and retaining all pairs.
+The gate accepts the paired CLI JSON report or P2 JSONL rows. A formal gate requires an independent preregistered JSON file with a workloads object mapping each workload to its expected number of paired samples (at least 30). Keep the registration outside the measured report. The profiler retains warmups, normalized payload digests, and raw payload digests separately. Register a 5% median regression margin and at least 30 matched pairs before measurement. Report median, p95, paired percentage change and bootstrap 95% interval. Classify smaller samples as exploratory, intervals crossing the margin as inconclusive, and changed or unverifiable payload hashes as nonpassing. Intentional contract changes require separately reviewed semantic equivalence rather than suppressing hash checks. Run performance comparisons on an unchanged machine, with pinned inputs, dependencies and validator, alternating order and retaining all pairs.
 
 For the inventory optimization, use `--case api_inventory --chapters 250` with the paired CLI profiler. This isolates twenty paginated spine/resource queries in a single read-only batch. Compare exact payload hashes and report timing uncertainty; a reduction in inventory calls is not itself a measured latency improvement.
 

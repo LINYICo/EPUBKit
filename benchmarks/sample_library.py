@@ -2,18 +2,17 @@ import argparse
 import hashlib
 import json
 import subprocess
-from pathlib import Path
 from contextlib import nullcontext
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
-from lxml import etree
-
 from benchmarks.migration_oracle import verify_migration
 from benchmarks.reference_validation import verify
 from epubkit.book.archive import member_digest
+from epubkit.book.package import etree
 from epubkit.models import EditRequest, EPUBError, MetadataReplace
 from epubkit.transaction import execute
 from epubkit.validation import validate
@@ -149,7 +148,9 @@ def main() -> None:
     manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
     rows = []
     with (
-        TemporaryDirectory() if args.output_dir is None else nullcontext(args.output_dir)
+        TemporaryDirectory()
+        if args.output_dir is None
+        else nullcontext(args.output_dir)
     ) as temporary:
         for index, entry in enumerate(manifest["samples"]):
             path = ROOT / entry["path"]
