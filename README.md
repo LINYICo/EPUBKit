@@ -1,30 +1,44 @@
 # EPUBKit
 
-Agent-first EPUB editing and creation for macOS. EPUBKit provides deterministic native operations, strict JSON contracts, and validated publication. The agent makes editorial decisions.
-
-[![Checks](https://github.com/LINYICo/EPUBKit/actions/workflows/check.yml/badge.svg)](https://github.com/LINYICo/EPUBKit/actions/workflows/check.yml) [![Cloud verification](https://github.com/LINYICo/EPUBKit/actions/workflows/cloud-verification.yml/badge.svg)](https://github.com/LINYICo/EPUBKit/actions/workflows/cloud-verification.yml) [![Real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/workflows/real-books.yml/badge.svg)](https://github.com/LINYICo/EPUBKit/actions/workflows/real-books.yml)
+An agent-first EPUB processing toolkit for macOS. The Agent decides what to change; the Python engine provides precise queries, explicit atomic operations, precondition checks and EPUBCheck validation.
 
 ## Features
 
-| Area | Capabilities |
-| --- | --- |
-| Inspect | Batch queries, metadata, cover, reading order, navigation, resources, static references |
-| Edit | Guarded XHTML text and node edits, OPF metadata, manifest, spine, cover, chapters and navigation |
-| Style | External, embedded and inline CSS edits; static selector and authored style diagnostics |
-| Optimize | Licensed font inspection, subset, conversion and embedding; explicit asset conversion and removal |
-| Create | Reflowable or fixed-layout EPUB from TXT, JSON, HTML and XHTML |
-| Draft | Revision-bound SQLite workspaces, native editing, history, checkpoint undo, backup, recovery and publication |
-| Export | TXT, JSON, HTML, XHTML and full native asset ZIP bundles |
-| Publish | Ordered transactions, previews, digest checks, EPUBCheck and atomic output |
+- Inspect metadata, reading order, navigation, text, styles, fonts, resources and static references through targeted or batched queries.
+- Edit XHTML, metadata, chapters, navigation, covers, CSS and assets with explicit operations and digest-bound preconditions.
+- Inspect, subset, convert and embed licensed fonts; convert and remove assets explicitly.
+- Create reflowable and fixed-layout EPUBs from TXT, JSON, HTML and XHTML.
+- Maintain persistent SQLite drafts with revision-bound editing, history, checkpoints, backup and recovery.
+- Export text, structured data, HTML, XHTML and native asset bundles.
+- Preview changes, validate publications and publish atomically while preserving originals by default.
 
-EPUB 3.3 is the only write target (OPF version 3.0). EPUB 2 is supported as migration input.
+EPUB 3.3 is the write target. Supported EPUB 2 inputs can be migrated.
 
-## Getting started
+## Install
 
-Follow the [environment guide](references/environment.md) to configure project-local uv, Python and the latest stable EPUBCheck validator (minimum 5.4.0).
+Requires macOS, Homebrew, Python 3.15.3 or later, uv and the latest stable EPUBCheck (at least 5.4.0).
 
 ```sh
+git clone https://github.com/LINYICo/EPUBKit.git
+cd EPUBKit
+brew install uv openjdk epubcheck
+export PATH="$(brew --prefix openjdk)/bin:$PATH"
+
+export UV_PYTHON_INSTALL_DIR="$PWD/.python"
+export UV_PYTHON_BIN_DIR="$PWD/.python-bin"
+export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
+export UV_CACHE_DIR="$PWD/.uv-cache"
+
+uv python install 3.15.3 || UV_PYTHON_DOWNLOADS_JSON_URL="$PWD/.github/python-downloads.json" uv python install 3.15.3
+uv sync --python 3.15.3 --no-dev --upgrade
 .venv/bin/epubkit doctor --smoke
+```
+
+See the [environment guide](references/environment.md) for toolchain requirements and updates.
+
+## Usage
+
+```sh
 .venv/bin/epubkit tools
 .venv/bin/epubkit tools --schema --operation content.replace_text
 .venv/bin/epubkit inspect book.epub --digest
@@ -33,28 +47,34 @@ Follow the [environment guide](references/environment.md) to configure project-l
 .venv/bin/epubkit validate output.epub
 ```
 
-Use the current JSON schemas to construct requests. See the [agent workflow](SKILL.md) and [tool reference](references/tools.md) for on-demand domain semantics and safety boundaries.
+Give your Agent [SKILL.md](SKILL.md) as its workflow guide. Discover current operation schemas before constructing JSON requests and consult the [tool reference](references/tools.md) for shared conventions.
 
-Existing books use native ZIP/XML/CSS transactions. New books can use a persistent `.epubkit` draft; see the [workspace guide](docs/SQLite.md).
+## How it works
 
-## Safety and limits
+The Agent inspects the publication, determines editorial intent, obtains exact preconditions and constructs an ordered operation plan. The engine checks those preconditions, stages changes to native ZIP, XML and CSS resources, and returns structured results. High-risk changes can be prepared for review before publication.
 
-Original files are preserved by default. Overwriting the source requires explicit authorization and its current SHA-256. Prepared candidates remain unpublished and unvalidated until approved. Modified publications must pass the current stable validator, except for explicitly authorized, narrowly matched existing errors in eligible EPUB 3 inputs.
+Existing EPUBs use native transactions; new books can use [SQLite drafts](docs/SQLite.md) with revision-bound edits. Publication requires the official stable EPUBCheck validator, subject to the documented, explicitly approved baseline exception. Source overwrites require explicit authorization and the current source digest.
 
-EPUBCheck may accept newer-standard features; successful validation alone does not establish strict EPUB 3.3 conformance. Static analysis does not establish computed styles, font shaping, reader appearance or complete dynamic references. Unsupported structures, uncertain reference coverage, DRM and signatures can block edits. No automatic typography or content cleanup is applied.
+Static analysis describes authored facts and known references. Reader appearance, computed styles, typography and font licensing require separate judgment. Unsupported structures, incomplete reference coverage, DRM and signatures may block edits.
 
-## Documentation
+See the [architecture](docs/ARCHITECTURE.md) and [transaction guide](references/transactions.md) for implementation details.
 
-| Document | Purpose |
-| --- | --- |
-| [SKILL.md](SKILL.md) | Agent workflow |
-| [Tool reference](references/tools.md) | Commands, contracts and safety boundaries |
-| [Environment](references/environment.md) | Setup and verification |
-| [Architecture](docs/ARCHITECTURE.md) | Code structure and data flow |
-| [SQLite workspace](docs/SQLite.md) | Draft persistence and recovery |
-| [Benchmarks](benchmarks/README.md) | Measurements and evidence |
-| [AGENTS.md](AGENTS.md) | Development rules |
-| [Changelog](CHANGELOG.md) | Development history |
+## Development
+
+Develop directly on `main`. In the project-local environment, install development dependencies and run:
+
+```sh
+uv sync --python 3.15.3 --upgrade
+uv build
+.venv/bin/ruff format --check
+.venv/bin/ruff check
+.venv/bin/ty check
+.venv/bin/pytest -q --require-epubcheck --durations=15
+```
+
+GitHub Actions runs [macOS checks](https://github.com/LINYICo/EPUBKit/actions/workflows/check.yml), [Linux verification](https://github.com/LINYICo/EPUBKit/actions/workflows/cloud-verification.yml) and [real EPUB benchmarks](https://github.com/LINYICo/EPUBKit/actions/workflows/real-books.yml).
+
+See [development rules](AGENTS.md), [benchmarks](benchmarks/README.md) and the [changelog](CHANGELOG.md).
 
 ## License
 

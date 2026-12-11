@@ -7,13 +7,13 @@ macOS is the primary target; Linux is also covered by CI. Reuse a verified envir
 | Tool | Policy |
 | --- | --- |
 | Homebrew | System tool manager |
-| uv | >= 0.13.13; latest compatible stable release |
+| uv | >= 0.13.14; latest compatible stable release |
 | CPython | >= 3.15.3; project-local managed interpreter |
 | OpenJDK | Latest stable Java (27.0.1.1 at review) |
 | EPUBCheck | Latest official stable release (minimum 5.4.0) |
 | Python packages | See [pyproject.toml](../pyproject.toml); latest compatible stable releases above the reviewed minimums |
 
-Homebrew manages EPUBCheck on macOS. Linux CI downloads the latest non-prerelease release from W3C's repository and verifies its published SHA-256. The runtime accepts stable versions from 5.4.0, reports the installed version and checks the report schema; it does not query the network or automatically upgrade tools.
+Homebrew manages EPUBCheck on macOS. Linux CI authenticates the official W3C release metadata request, retries downloads and verifies the published SHA-256 of the latest stable EPUBCheck release. The runtime accepts stable versions from 5.4.0, reports the installed version and checks the report schema; it does not query the network or automatically upgrade tools.
 
 ## Setup
 
@@ -35,7 +35,7 @@ uv sync --python 3.15.3 --no-dev --upgrade
 .venv/bin/epubkit doctor --smoke
 ```
 
-The temporary `.github/python-downloads.json` override contains only official Astral 20261208 CPython 3.15.3 downloads for macOS and glibc Linux on ARM64/x86-64, checked against release asset SHA-256 values. uv 0.13.13 predates this interpreter; remove the fallback after stable uv ships the updated catalog. Do not use a prerelease uv or an unverified Python archive.
+The temporary `.github/python-downloads.json` override contains only official Astral 20261208 CPython 3.15.3 downloads for macOS and glibc Linux on ARM64/x86-64, checked against release asset SHA-256 values. uv 0.13.14 predates this interpreter; remove the fallback after stable uv ships the updated catalog. Do not use a prerelease uv or an unverified Python archive.
 
 Doctor reports runtime paths, installed versions, imports, isolation and readiness. Smoke additionally builds and validates a temporary EPUB and tests Unicode search. It does not install dependencies or query latest releases. Failure returns `ENV_NOT_READY`. The EPUBCheck probe preserves command output and detects one unambiguous supported stable version line; JVM startup diagnostics do not change the version policy.
 
@@ -56,12 +56,12 @@ Run the suite locally and use GitHub CI to verify both supported platforms. See 
 
 ## Reviewed toolchain
 
-Verified 2026-12-10. Minimums follow the current stable releases resolved in [Linux CI](https://github.com/LINYICo/EPUBKit/actions/runs/48468708519); future compatible updates remain enabled.
+Verified 2026-12-11. Minimums follow the compatible stable releases resolved in [Linux CI](https://github.com/LINYICo/EPUBKit/actions/runs/48728124077) and [macOS CI](https://github.com/LINYICo/EPUBKit/actions/runs/48728124064); future compatible updates remain enabled. The uv_build version follows the matching [PyPI release](https://pypi.org/project/uv-build/0.13.14/).
 
 | Component | Version | Official documentation |
 | --- | --- | --- |
 | CPython | 3.15.3 | [Release](https://www.python.org/downloads/release/python-3153/), [library](https://docs.python.org/3.15/) |
-| uv / uv_build | 0.13.13 | [Release](https://github.com/astral-sh/uv/releases/tag/0.13.13), [build backend](https://docs.astral.sh/uv/concepts/build-backend/) |
+| uv / uv_build | 0.13.14 | [Release](https://github.com/astral-sh/uv/releases/tag/0.13.14), [build backend](https://docs.astral.sh/uv/concepts/build-backend/) |
 | Pydantic | 2.14.4 | [API / migration](https://docs.pydantic.dev/latest/migration/) |
 | Typer | 0.29.3 | [Release notes](https://typer.tiangolo.com/release-notes/) |
 | lxml | 6.2.1 | [API](https://lxml.de/api.html) |
@@ -70,10 +70,10 @@ Verified 2026-12-10. Minimums follow the current stable releases resolved in [Li
 | FontTools | 4.69.1 | [API](https://fonttools.readthedocs.io/en/stable/) |
 | Brotli | 1.2.1 | [Upstream](https://github.com/google/brotli) |
 | Pillow | 13.0.0 | [Deprecations](https://pillow.readthedocs.io/en/stable/deprecations.html) |
-| Ruff | 0.17.6 | [Rules](https://docs.astral.sh/ruff/rules/) |
-| ty | 1.3.0 | [Documentation](https://docs.astral.sh/ty/) |
+| Ruff | 0.17.7 | [Rules](https://docs.astral.sh/ruff/rules/) |
+| ty | 1.4.0 | [Documentation](https://docs.astral.sh/ty/) |
 | pytest | 9.2.0 | [Deprecations](https://docs.pytest.org/en/stable/deprecations.html) |
-| Hypothesis | 6.170.36 | [Documentation](https://hypothesis.readthedocs.io/en/latest/) |
+| Hypothesis | 6.170.44 | [Documentation](https://hypothesis.readthedocs.io/en/latest/) |
 | Memray | 1.21.0 | [Documentation](https://bloomberg.github.io/memray/) |
 | GitHub Actions | checkout 7.0.1, setup-uv 10.4.2, setup-java 6.3.0 | [checkout](https://github.com/actions/checkout/releases/latest), [setup-uv](https://github.com/astral-sh/setup-uv/releases/latest), [setup-java](https://github.com/actions/setup-java/releases/latest) |
 | Java | 27.0.1.1 | [Homebrew](https://formulae.brew.sh/formula/openjdk), [Temurin](https://adoptium.net/support/) |

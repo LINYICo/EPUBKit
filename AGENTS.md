@@ -1,5 +1,6 @@
 # Development rules
 
+- Develop directly on `main`; commit verified changes there. Merge completed pull requests into `main` once checks pass.
 - Follow explicit user instructions within safety and tool invariants. Keep one implementation per responsibility; prefer existing dependencies and the standard library. Do not write comments in project code.
 - Agent owns editorial judgment, semantic analysis, typography and cleanup; Python supplies facts, explicit operations, guards and validation. Use Pydantic contracts and native resource objects. Add capabilities only for demonstrated needs; preserve unsupported legal resources. Avoid speculative formats, font engineering, computed CSS, reader simulation, default typography, persistent indexes and concurrency frameworks.
 - Preserve sources; use previews for high-risk edits and requested review. Target EPUB 3.3 exclusively, with latest stable official EPUBCheck before atomic publication and only the documented baseline exception. Do not adopt draft-standard authoring features without approval.

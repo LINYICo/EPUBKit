@@ -13,6 +13,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Fixed
 
+- Authenticate Linux EPUBCheck release metadata requests and retry release downloads while retaining SHA-256 verification.
+
 - Unify external input digest comparisons with source guards, retaining input and target diagnostics and operation-specific error codes (RET-Q-I01).
 
 - Accept full Git SHA-1 and SHA-256 commit IDs in ablation plans, validate generated plans, reject dirty scoring checkouts and duplicate verified transcript evidence (AGT-01).
@@ -48,6 +50,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 - Property, architecture, security and EPUBCheck regression tests; synthetic and public EPUB benchmarks.
 
 ### Changed
+
+- Refresh the reviewed stable toolchain to uv/uv_build 0.13.14, Ruff 0.17.7, ty 1.4.0 and Hypothesis 6.170.44; retain the verified Python download fallback. Rewrite the README and develop directly on main.
 
 - Route Agent reference loading by task, with operation fields sourced from the live schema and authorization policies retained in the core workflow.
 
