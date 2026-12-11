@@ -228,7 +228,11 @@ def edit_structure(
                 "Draft split and merge require reflowable chapters with a flat TOC and no cover",
             )
         if operation.expected_order != [row["id"] for row in rows]:
-            raise EPUBError("STALE_TARGET", "Draft chapter order differs")
+            raise EPUBError(
+                "STALE_TARGET",
+                "Draft chapter order differs",
+                {"actual": {"expected_order": [row["id"] for row in rows]}},
+            )
         if isinstance(operation, ChapterMerge):
             if operation.following not in by_path:
                 raise EPUBError("INVALID_TARGET", "Expected a following draft chapter")

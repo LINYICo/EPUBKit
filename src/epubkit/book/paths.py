@@ -1,9 +1,21 @@
 import posixpath
 import re
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import SplitResult, quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name
 from epubkit.models import EPUBError
+
+
+def is_http_link(uri: SplitResult) -> bool:
+    try:
+        return (
+            uri.scheme in {"http", "https"}
+            and bool(uri.hostname)
+            and "\\" not in uri.netloc
+            and (uri.port is None or 0 <= uri.port <= 65535)
+        )
+    except ValueError:
+        return False
 
 
 def decode_fragment(fragment: str) -> str:

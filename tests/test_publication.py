@@ -156,6 +156,8 @@ def test_stale_source(tmp_path: Path) -> None:
         '<img src="https://example.com/image.png" alt="Remote"/>',
         '<a href="javascript:alert(1)">Active link</a>',
         '<a href="file:///etc/passwd">Local file</a>',
+        '<a href="https://:443">Missing host</a>',
+        '<a href="https://example.com:bad">Invalid port</a>',
     ],
 )
 def test_unsafe_import(tmp_path: Path, markup: str) -> None:

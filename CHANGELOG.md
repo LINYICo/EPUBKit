@@ -13,6 +13,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Fixed
 
+- Align reference query coverage with structural edit guards; preserve valid external OPF metadata links and reject malformed HTTP destinations. Return actual draft digests and recovery queries for stale chapter and resource operations.
+
 - Authenticate Linux EPUBCheck release metadata requests and retry release downloads while retaining SHA-256 verification.
 
 - Unify external input digest comparisons with source guards, retaining input and target diagnostics and operation-specific error codes (RET-Q-I01).

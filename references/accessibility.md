@@ -1,6 +1,6 @@
 # Accessibility
 
-Follow [EPUB Accessibility 1.1](https://www.w3.org/TR/epub-a11y-11/), [EPUB Accessibility Techniques 1.1](https://www.w3.org/TR/epub-a11y-tech-11/) and the applicable [WCAG](https://www.w3.org/WAI/standards-guidelines/wcag/) requirements. The agent evaluates the publication against the user's accessibility objective and actual content. EPUBCheck verifies EPUB structure and constraints, not accessibility conformance or assistive-technology behavior.
+Follow the [EPUB Accessibility 1.1 Recommendation](https://www.w3.org/TR/epub-a11y-11/) and applicable [WCAG](https://www.w3.org/WAI/standards-guidelines/wcag/) requirements; consult the informative [EPUB Accessibility Techniques 1.1 Group Note](https://www.w3.org/TR/epub-a11y-tech-11/). The agent evaluates the publication against the user's accessibility objective and actual content. EPUBCheck verifies EPUB structure and constraints, not accessibility conformance or assistive-technology behavior.
 
 ## Discovery metadata
 
@@ -26,8 +26,8 @@ Use `query.spine` and `query.navigation` for order and navigation. Use `query.no
 | --- | --- |
 | Images without an alt attribute | `//h:img[not(@alt)]` |
 | Images with explicitly empty alt | `//h:img[@alt='']` |
-| Heading elements | `//h:h1|//h:h2|//h:h3|//h:h4|//h:h5|//h:h6` |
-| Tables and header associations | `//h:table|//h:th|//h:td[@headers]` |
+| Heading elements | `//h:h1\|//h:h2\|//h:h3\|//h:h4\|//h:h5\|//h:h6` |
+| Tables and header associations | `//h:table\|//h:th\|//h:td[@headers]` |
 | Semantic roles and language changes | `//*[@role or @lang or @xml:lang]` |
 | Links and link text | `//h:a[@href]` |
 

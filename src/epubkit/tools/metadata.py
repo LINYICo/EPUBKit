@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 
 from epubkit.book.archive import has_member
 from epubkit.book.package import DC, OPF, Package, detach_node, parse_xml
-from epubkit.book.paths import resolve_resource
+from epubkit.book.paths import is_http_link, resolve_resource
 from epubkit.models import (
     Change,
     EPUBError,
@@ -97,7 +97,7 @@ def fragment(package: Package, markup: str) -> Any:
         except ValueError as exc:
             raise EPUBError("INVALID_METADATA", "Invalid metadata link URI") from exc
         if parsed.scheme or parsed.netloc:
-            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            if not is_http_link(parsed):
                 raise EPUBError("INVALID_METADATA", "Unsupported metadata link URI")
         elif not has_member(package.archive, resolve_resource(package.path, href)):
             raise EPUBError("INVALID_METADATA", "Metadata link target is missing")

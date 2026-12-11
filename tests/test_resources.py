@@ -801,6 +801,9 @@ def test_remote_image_still_blocks_relocation(book: Path, tmp_path: Path) -> Non
                     b"</body>", b'<img src="https://example.org/a.png"/></body>'
                 )
             target.writestr(info, data)
+    references = query_book(QueryRequest(source=str(book), kind="references"))
+    assert references.coverage_complete is False
+    assert any(row.status == "external" for row in references.references)
     output = tmp_path / "output.epub"
     before = path_digest(book)
     with pytest.raises(EPUBError, match="unresolved reference coverage"):

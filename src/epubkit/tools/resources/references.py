@@ -7,7 +7,12 @@ from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name, has_member, member_digest, read_xml
 from epubkit.book.package import FONT_MEDIA, Package, parse_xml, xml_bytes, xml_parser
-from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
+from epubkit.book.paths import (
+    decode_fragment,
+    is_http_link,
+    relative_href,
+    resolve_resource,
+)
 from epubkit.models import (
     AnchorRename,
     Change,
@@ -229,7 +234,7 @@ class ReferenceScan:
                     and origin.tag == f"{{{XHTML}}}a"
                     and attribute == "href"
                     and (
-                        (parsed.scheme in {"http", "https"} and bool(parsed.netloc))
+                        is_http_link(parsed)
                         or (
                             parsed.scheme in {"mailto", "tel"}
                             and bool(parsed.path)
@@ -237,7 +242,15 @@ class ReferenceScan:
                         )
                     )
                 )
-                if self.reject_external and not static_hyperlink:
+                metadata_link = (
+                    source == self.package.path
+                    and origin is not None
+                    and origin.tag == "{http://www.idpf.org/2007/opf}link"
+                    and origin.getparent() is self.package.metadata
+                    and attribute == "href"
+                    and is_http_link(parsed)
+                )
+                if self.reject_external and not (static_hyperlink or metadata_link):
                     self.issue(source, "External or embedded URI is unsupported")
                 if attribute == "css.import":
                     self.issue(source, "External CSS import")
@@ -955,6 +968,7 @@ def query_reference_pages(
     scan = ReferenceScan(
         package,
         request=requests[0],
+        reject_external=True,
         external_selectors=selectors,
         page_requests=requests,
     )

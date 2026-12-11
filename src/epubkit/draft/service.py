@@ -137,7 +137,20 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                         (operation.id,),
                     ).fetchone()
                     if row is None or row["sha256"] != operation.expected_sha256:
-                        raise EPUBError("STALE_TARGET", "Chapter digest differs")
+                        raise EPUBError(
+                            "STALE_TARGET",
+                            "Chapter digest differs",
+                            {
+                                "actual": {
+                                    "resource": (
+                                        row["resource"] if row is not None else None
+                                    ),
+                                    "expected_sha256": (
+                                        row["sha256"] if row is not None else None
+                                    ),
+                                }
+                            },
+                        )
                     connection.execute(
                         "DELETE FROM chapters WHERE id=?", (operation.id,)
                     )
@@ -168,6 +181,32 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                 check_limits(connection)
             except EPUBError as exc:
                 operation_error(exc, index, operation, draft=True)
+                if exc.code == "STALE_TARGET" and isinstance(
+                    operation,
+                    (
+                        DraftChapterPut,
+                        DraftChapterRemove,
+                        DraftAssetPut,
+                        DraftAssetRemove,
+                        ChapterSplit,
+                        ChapterMerge,
+                    ),
+                ):
+                    exc.details = {
+                        **(exc.details or {}),
+                        "recovery": {
+                            "action": "review_and_requery",
+                            "source_kind": "draft",
+                            "prefix_count": index,
+                            "query": {
+                                "kind": "resources"
+                                if isinstance(
+                                    operation, (DraftAssetPut, DraftAssetRemove)
+                                )
+                                else "chapters"
+                            },
+                        },
+                    }
                 raise
         revision = request.expected_revision + 1
         connection.execute("UPDATE book SET revision=? WHERE id=1", (revision,))

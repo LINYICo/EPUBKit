@@ -57,10 +57,21 @@ def put_chapter(
         )
     path = "EPUB/text/" + chapter.filename
     row = connection.execute(
-        "SELECT resource FROM chapters WHERE id=?", (operation.id,)
+        "SELECT resource, sha256 FROM chapters JOIN resources "
+        "ON resource=path WHERE chapters.id=?",
+        (operation.id,),
     ).fetchone()
     if (row is None) != (operation.expected_sha256 is None):
-        raise EPUBError("STALE_TARGET", "Chapter existence differs from expectation")
+        raise EPUBError(
+            "STALE_TARGET",
+            "Chapter existence differs from expectation",
+            {
+                "actual": {
+                    "resource": row["resource"] if row is not None else None,
+                    "expected_sha256": row["sha256"] if row is not None else None,
+                }
+            },
+        )
     if row is not None and row["resource"] != path:
         raise EPUBError("INVALID_TARGET", "Chapter replacement must preserve its path")
     _, raw = read_input(chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter")

@@ -11,7 +11,7 @@
 
 ## Editing
 
-Reference scanning covers declared XML/CSS, manifest links, recognized URI/IDREF attributes and supported CSS selectors/imports. No external fetching occurs. `local` status establishes path resolution, not fragment validity. Unscanned members, unsupported syntax, external/dynamic references and unresolved paths can prevent complete coverage.
+Reference scanning covers declared XML/CSS, manifest links, recognized URI/IDREF attributes and supported CSS selectors/imports. No external fetching occurs. Reference queries use the same conservative external-resource policy as structural edits: ordinary static links and HTTP/HTTPS OPF metadata links are permitted, while unsupported external resource loads make coverage incomplete. `local` status establishes path resolution, not fragment validity. Unscanned members, unsupported syntax, external/dynamic references and unresolved paths can prevent complete coverage.
 
 Rename supports uniquely declared raster, font, XHTML, SVG, NCX and CSS with unchanged extension; it rebases outgoing relative URIs and updates supported incoming paths/fragments. Count all incoming references including manifest and self references. Reject casefold/file-directory collisions; safe case-only renames are permitted. Anchor rename counts matching incoming fragments, recognized IDREF tokens and local ID selectors. External CSS can be rewritten only with proven direct/imported ownership and no conflicting old/new IDs in other owners. Uncertain fragments, malformed percent encoding and invalid UTF-8 fail safely.
 

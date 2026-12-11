@@ -303,6 +303,48 @@ def test_draft_accessibility_metadata_and_external_link(tmp_path: Path) -> None:
         assert b'href="https://example.com"' in archive.read("EPUB/text/first.xhtml")
 
 
+def test_stale_chapter_recovery_reports_committed_digest(tmp_path: Path) -> None:
+    path = new_draft(tmp_path)
+    first = chapter(tmp_path, "first")
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(path),
+            expected_revision=0,
+            operations=[first],
+        )
+    )
+    chapters = query_draft(
+        DraftQuery(operation="draft.query", source=str(path), kind="chapters")
+    )
+    rows = chapters["chapters"]
+    assert isinstance(rows, list)
+    before = path_digest(path)
+    with pytest.raises(EPUBError) as error:
+        edit_draft(
+            DraftEdit(
+                operation="draft.edit",
+                source=str(path),
+                expected_revision=1,
+                operations=[first],
+            )
+        )
+    assert error.value.code == "STALE_TARGET"
+    details = error.value.details
+    assert details is not None
+    assert details["actual"] == {
+        "resource": "EPUB/text/first.xhtml",
+        "expected_sha256": rows[0]["sha256"],
+    }
+    assert details["recovery"] == {
+        "action": "review_and_requery",
+        "source_kind": "draft",
+        "prefix_count": 0,
+        "query": {"kind": "chapters"},
+    }
+    assert path_digest(path) == before
+
+
 def test_empty_draft_cannot_publish(tmp_path: Path) -> None:
     path = new_draft(tmp_path)
     output = tmp_path / "empty.epub"
