@@ -223,6 +223,7 @@ def worker(case: str, root: Path) -> dict[str, Any]:
         "source_module": models.__file__,
         "stages": stages,
         "payload_bytes": len(data),
+        "raw_payload_sha256": sha256(data).hexdigest(),
         "payload_sha256": payload_digest(case, data),
         "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
     }
@@ -281,6 +282,7 @@ def sample(case: str, root: Path, source: Path) -> dict[str, Any]:
     return {
         **result,
         "payload_bytes": len(process.stdout),
+        "raw_payload_sha256": sha256(process.stdout).hexdigest(),
         "payload_sha256": payload_digest(
             "query" if case == "compact" else case, process.stdout
         ),
@@ -336,8 +338,10 @@ def compare(
     os.sched_setaffinity(0, {affinity[0]})
     all_pairs: dict[str, list[dict[str, Any]]] = {}
     summaries: dict[str, object] = {}
+    warmup_records: dict[str, dict[str, Any]] = {}
     for case in cases:
         warmups = {label: sample(case, root, path) for label, path in sources.items()}
+        warmup_records[case] = warmups
         pairs = []
         for index in range(REPETITIONS):
             order = (
@@ -403,6 +407,7 @@ def compare(
         "repetitions": REPETITIONS,
         "chapter_count": chapter_count,
         "summary": summaries,
+        "warmups": warmup_records,
         "pairs": all_pairs,
     }
     (root / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
