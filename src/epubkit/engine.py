@@ -109,20 +109,20 @@ def query_package(
 
         return query_content(package, request, reader)
 
-    if request.kind == "styles":
-        from epubkit.tools.css.styles import query_styles
+    if request.kind in {"styles", "selector", "style_inventory", "rules"}:
+        from epubkit.tools.css.styles import (
+            query_rules,
+            query_selector,
+            query_style_inventory,
+            query_styles,
+        )
 
-        return query_styles(package, request)
-
-    if request.kind == "selector":
-        from epubkit.tools.css.styles import query_selector
-
-        return query_selector(package, request)
-
-    if request.kind == "style_inventory":
-        from epubkit.tools.css.styles import query_style_inventory
-
-        return query_style_inventory(package, request)
+        return {
+            "styles": query_styles,
+            "selector": query_selector,
+            "style_inventory": query_style_inventory,
+            "rules": query_rules,
+        }[request.kind](package, request)
 
     if request.kind == "style_dependencies":
         from epubkit.tools.css.dependencies import query_dependencies
@@ -159,30 +159,17 @@ def query_package(
 
         return query_nodes(package, request, reader)
 
-    if request.kind == "rules":
-        from epubkit.tools.css.styles import query_rules
+    if request.kind in {"font_references", "fonts"}:
+        from epubkit.tools.fonts.core import query_font_references, query_fonts
 
-        return query_rules(package, request)
+        handler = query_fonts if request.kind == "fonts" else query_font_references
+        return handler(package, request)
 
-    if request.kind == "font_references":
-        from epubkit.tools.fonts.core import query_font_references
+    if request.kind in {"unused", "references"}:
+        from epubkit.tools.resources.references import query_references, query_unused
 
-        return query_font_references(package, request)
-
-    if request.kind == "fonts":
-        from epubkit.tools.fonts.core import query_fonts
-
-        return query_fonts(package, request)
-
-    if request.kind == "unused":
-        from epubkit.tools.resources.references import query_unused
-
-        return query_unused(package, request)
-
-    if request.kind == "references":
-        from epubkit.tools.resources.references import query_references
-
-        return query_references(package, request)
+        handler = query_unused if request.kind == "unused" else query_references
+        return handler(package, request)
 
     if request.kind == "navigation":
         from epubkit.tools.navigation import query_navigation

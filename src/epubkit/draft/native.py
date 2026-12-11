@@ -21,7 +21,7 @@ from epubkit.models import (
     TextReplace,
 )
 from epubkit.models.query import validate_query
-from epubkit.publication.build import IMAGE_TYPES, add_viewport, import_chapter
+from epubkit.publication.build import add_viewport, asset_media, import_chapter
 from epubkit.tools.content.document import (
     DocumentEdits,
     node_sha256,
@@ -41,8 +41,6 @@ from epubkit.tools.css.styles import (
     query_rule_rows,
     query_style_rows,
 )
-from epubkit.tools.css.syntax import validate_stylesheet
-from epubkit.tools.resources.images import verify_image
 
 
 def put_chapter(
@@ -102,21 +100,13 @@ def put_chapter(
 def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
     asset = operation.asset
     _, data = read_input(asset.source, asset.sha256, MAX_XML_BYTES, "Draft asset")
-    if isinstance(asset, CreateImage):
-        media = IMAGE_TYPES[Path(asset.filename).suffix]
-        verify_image(data, media)
-        path = "EPUB/images/" + asset.filename
-    elif isinstance(asset, CreateFont):
-        from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA, verify_embedding_font
-
-        format = Path(asset.filename).suffix[1:]
-        verify_embedding_font(data, format)
-        media = FONT_FORMAT_MEDIA[format]
-        path = "EPUB/fonts/" + asset.filename
-    else:
-        media = "text/css"
-        validate_stylesheet(data)
-        path = "EPUB/styles/" + asset.filename
+    folder = (
+        "images"
+        if isinstance(asset, CreateImage)
+        else "fonts" if isinstance(asset, CreateFont) else "styles"
+    )
+    media = asset_media(asset, data)
+    path = f"EPUB/{folder}/{asset.filename}"
     put_resource(connection, path, media, data, operation.expected_sha256)
 
 
