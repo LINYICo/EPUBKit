@@ -320,3 +320,22 @@ def test_validator_summary_cannot_hide_errors(
     monkeypatch.setattr("epubkit.validation.subprocess.run", run)
     accepted, _ = validate(candidate)
     assert not accepted
+
+
+@pytest.mark.parametrize("offset", [14, 18, 22])
+def test_mimetype_local_fields_must_match(tmp_path: Path, offset: int) -> None:
+    path = tmp_path / "book.epub"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
+    data = bytearray(path.read_bytes())
+    data[offset] ^= 1
+    path.write_bytes(data)
+    with ZipFile(path) as archive, pytest.raises(EPUBError, match="local mimetype"):
+        check_archive(archive)
+
+
+def test_candidate_path_conflict_before_writing(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate.epub"
+    with pytest.raises(EPUBError, match="File and directory"):
+        write_candidate(None, candidate, {}, additions={"a": b"x", "a/b": b"y"})
+    assert not candidate.exists()

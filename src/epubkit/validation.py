@@ -75,7 +75,8 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
             )
         messages = report["messages"]
         if any(
-            not isinstance(message, dict) or not isinstance(message.get("severity"), str)
+            not isinstance(message, dict)
+            or not isinstance(message.get("severity"), str)
             for message in messages
         ):
             raise EPUBError("VALIDATOR_FAILED", "Malformed EPUBCheck messages")
@@ -86,9 +87,13 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
         )
         if any(type(count) is not int or count < 0 for count in counts):
             raise EPUBError("VALIDATOR_FAILED", "Malformed EPUBCheck error counts")
-        accepted = process.returncode == 0 and not any(counts) and not any(
-            str(message["severity"]).lower() not in {"info", "warning", "usage", "hint"}
-            for message in messages
+        accepted = (
+            process.returncode == 0
+            and not any(counts)
+            and not any(
+                message["severity"].lower() not in {"info", "warning", "usage", "hint"}
+                for message in messages
+            )
         )
         return accepted, {"exit_code": process.returncode, "report": report}
 

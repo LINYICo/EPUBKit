@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -1218,3 +1219,32 @@ def test_draft_reference_empty_contract(tmp_path: Path, populated: bool) -> None
     assert result["coverage_complete"] is populated
     assert result["revision"] == int(populated)
     assert path_digest(source) == before
+
+
+def test_backup_digest_binds_published_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = new_draft(tmp_path)
+    output = tmp_path / "backup.epubkit"
+    original_link = os.link
+    checksums = []
+
+    def link(source: Path, destination: Path, *, follow_symlinks: bool) -> None:
+        checksums.append(path_digest(source))
+        original_link(source, destination, follow_symlinks=follow_symlinks)
+        if destination == output:
+            replacement = tmp_path / "replacement"
+            replacement.write_bytes(b"concurrent replacement")
+            replacement.replace(output)
+
+    monkeypatch.setattr("epubkit.draft.store.os.link", link)
+    result = backup_draft(
+        DraftBackup(
+            operation="draft.backup",
+            source=str(path),
+            output=str(output),
+            expected_revision=0,
+        )
+    )
+    assert result["sha256"] == checksums[0]
+    assert result["sha256"] != path_digest(output)

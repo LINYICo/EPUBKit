@@ -286,21 +286,21 @@ def transform_image(
             media = MEDIA_TYPES[operation.format.upper()]
             verify_image(result, media)
             if not lossy:
-                with Image.open(BytesIO(result)) as decoded:
-                    if (
-                        decoded.size != source.size
-                        or ImageChops.difference(
-                            decoded.convert("RGBA"), source.convert("RGBA")
-                        )
-                        .convert("RGB")
-                        .getbbox()
-                        is not None
-                        or decoded.convert("RGBA").getchannel("A").tobytes()
-                        != source.convert("RGBA").getchannel("A").tobytes()
-                    ):
+                with (
+                    Image.open(BytesIO(result)) as decoded,
+                    decoded.convert("RGBA") as actual,
+                    source.convert("RGBA") as expected,
+                ):
+                    if actual.size != expected.size:
                         raise EPUBError(
-                            "INVALID_IMAGE", "Lossless transform changed decoded pixels"
+                            "INVALID_IMAGE", "Lossless transform changed dimensions"
                         )
+                    with ImageChops.difference(actual, expected) as difference:
+                        if difference.getbbox(alpha_only=False) is not None:
+                            raise EPUBError(
+                                "INVALID_IMAGE",
+                                "Lossless transform changed decoded pixels",
+                            )
     except (OSError, ValueError, UnidentifiedImageError) as exc:
         raise EPUBError("INVALID_IMAGE", "Image transform failed") from exc
     package.add_manifest_resource(operation.destination, operation.id, media)
