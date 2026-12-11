@@ -1,9 +1,14 @@
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
 
 from epubkit.book.archive import MAX_XML_BYTES, read_input
 from epubkit.book.package import xml_bytes
-from epubkit.draft.contracts import DraftAssetPut, DraftChapterPut
+from epubkit.draft.contracts import (
+    DRAFT_NATIVE_QUERY_KINDS,
+    DraftAssetPut,
+    DraftChapterPut,
+)
 from epubkit.draft.store import metadata_for, put_resource, resource_for
 from epubkit.models import (
     CreateFont,
@@ -107,21 +112,29 @@ def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
 NativeEdit = DocumentOperation | StyleReplace
 
 
+@dataclass(slots=True)
+class DraftTextEdits:
+    resource: str
+    digest: str
+    document: DocumentEdits
+
+
 def edit_native(
     connection: sqlite3.Connection,
     operation: NativeEdit,
     staged: TextBindings | None = None,
     index: int = 0,
-) -> None:
+    previous: DraftTextEdits | None = None,
+) -> DraftTextEdits | None:
     resource = (
         operation.target.resource
         if isinstance(operation, TextReplace)
         else operation.resource
     )
-    row = resource_for(connection, resource)
     if isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)) and (
         isinstance(operation, StyleReplace) or operation.path is None
     ):
+        row = resource_for(connection, resource)
         if row["media_type"] != "text/css":
             raise EPUBError("INVALID_TARGET", "Expected a draft stylesheet")
         sheet = StylesheetData(resource, row["data"])
@@ -134,30 +147,41 @@ def edit_native(
             put_resource(
                 connection, resource, "text/css", sheet.serialize(), row["sha256"]
             )
-        return
-    if row["media_type"] != "application/xhtml+xml":
-        raise EPUBError("INVALID_TARGET", "Expected a draft XHTML document")
-    edits = DocumentEdits({resource}, lambda _: row["data"])
-    assert not isinstance(operation, StyleReplace)
-    apply_document_edit(edits, operation, staged, index)
-    overlay: dict[str, bytes] = {}
-    edits.flush(overlay)
-    if resource in overlay:
-        put_resource(
-            connection, resource, row["media_type"], overlay[resource], row["sha256"]
+        return None
+    if (
+        isinstance(operation, TextReplace)
+        and previous is not None
+        and previous.resource == resource
+    ):
+        edits = previous
+    else:
+        row = resource_for(connection, resource)
+        if row["media_type"] != "application/xhtml+xml":
+            raise EPUBError("INVALID_TARGET", "Expected a draft XHTML document")
+        edits = DraftTextEdits(
+            resource, row["sha256"], DocumentEdits({resource}, lambda _: row["data"])
         )
+    assert not isinstance(operation, StyleReplace)
+    apply_document_edit(edits.document, operation, staged, index)
+    overlay: dict[str, bytes] = {}
+    edits.document.flush(overlay)
+    if edits.resource in overlay:
+        edits.digest = put_resource(
+            connection,
+            edits.resource,
+            "application/xhtml+xml",
+            overlay[edits.resource],
+            edits.digest,
+        )
+        edits.document.dirty.clear()
+    return edits if isinstance(operation, TextReplace) else None
 
 
 def query_native(
     connection: sqlite3.Connection, request: QueryRequest
 ) -> dict[str, object]:
     validate_query(request)
-    if request.resource is None or request.kind not in {
-        "content",
-        "nodes",
-        "rules",
-        "styles",
-    }:
+    if request.resource is None or request.kind not in DRAFT_NATIVE_QUERY_KINDS:
         raise EPUBError(
             "INVALID_QUERY", "Native draft query requires a supported resource"
         )

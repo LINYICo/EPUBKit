@@ -26,6 +26,8 @@ No public operation or safety guard may be removed without explicit developer ap
 
 All 36 isolated trials completed with provider token telemetry. Every source hash was preserved and every produced artifact matched the intended edit, preserved unrelated resources and passed EPUBCheck 5.4.0. The requested structured facts passed in 23 of 36 trials. Each cell had three trials. No candidate met the promotion criteria on both fixtures.
 
+All 13 answers outside the original exact-match count also contained the expected labels alongside extra text. For new registrations, use the `FeatureAnswer` schema and `score_answer` in `benchmarks.feature_ablation`. Register the label vocabulary in advance. Score expected and conflicting labels independently of schema and format compliance, and record both outcomes alongside artifact safety. Put the delivery summary in its own field.
+
 | Query | Fixture | Control successes | Restricted successes | Control median tokens | Restricted median tokens |
 | --- | --- | ---: | ---: | ---: | ---: |
 | `style_cascade` | Simple | 1 | 2 | 299,371 | 265,786 |

@@ -55,6 +55,7 @@ from epubkit.models import (
 )
 from epubkit.preview import action
 from epubkit.publication.build import publication_resources
+from epubkit.tools.content import document
 
 
 def new_draft(tmp_path: Path, fixed: bool = False) -> Path:
@@ -261,7 +262,7 @@ def test_empty_draft_cannot_publish(tmp_path: Path) -> None:
     assert not output.exists() and path_digest(path) == before
 
 
-def test_native_draft_edits(tmp_path: Path) -> None:
+def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = new_draft(tmp_path)
     css = tmp_path / "style.css"
     css.write_text("p { color: red; }", encoding="utf-8")
@@ -381,6 +382,14 @@ def test_native_draft_edits(tmp_path: Path) -> None:
             css="p { color: blue; }",
         ),
     ]
+    parse = document.parse_document
+    parsed = []
+
+    def record_parse(data: bytes, parser: object = None) -> object:
+        parsed.append(data)
+        return parse(data, parser)
+
+    monkeypatch.setattr(document, "parse_document", record_parse)
     edit_draft(
         DraftEdit(
             operation="draft.edit",
@@ -389,6 +398,7 @@ def test_native_draft_edits(tmp_path: Path) -> None:
             operations=operations,
         )
     )
+    assert len(parsed) == 1
     assert "Edited Again" in str(
         query_draft(
             DraftQuery(

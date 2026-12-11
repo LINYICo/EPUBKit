@@ -231,7 +231,7 @@ def put_resource(
     media: str,
     data: bytes,
     expected: str | None,
-) -> None:
+) -> str:
     row = connection.execute(
         "SELECT path, media_type, sha256 FROM resources WHERE path_key=?",
         (path.casefold(),),
@@ -239,19 +239,22 @@ def put_resource(
     if row is None:
         if expected is not None:
             raise EPUBError("STALE_TARGET", "Draft resource is missing")
+        digest = checksum(data)
         connection.execute(
             "INSERT INTO resources VALUES (?, ?, ?, ?, ?)",
-            (path, path.casefold(), media, data, checksum(data)),
+            (path, path.casefold(), media, data, digest),
         )
     else:
         if row["path"] != path or row["media_type"] != media:
             raise EPUBError("OUTPUT_CONFLICT", "Draft resource path conflicts")
         if expected != row["sha256"]:
             raise EPUBError("STALE_TARGET", "Draft resource digest differs")
+        digest = checksum(data)
         connection.execute(
             "UPDATE resources SET data=?, sha256=? WHERE path=?",
-            (data, checksum(data), path),
+            (data, digest, path),
         )
+    return digest
 
 
 def resource_for(connection: sqlite3.Connection, resource: str) -> sqlite3.Row:

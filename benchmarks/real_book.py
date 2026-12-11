@@ -1,25 +1,34 @@
+import argparse
 import json
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from resource import RUSAGE_SELF, getrusage
 from statistics import median, quantiles
 from tempfile import TemporaryDirectory
 from time import perf_counter
 from zipfile import BadZipFile, ZipFile
 
-from epubkit.book.archive import check_archive, path_digest
+from epubkit.book.archive import check_archive, member_digest, path_digest
 from epubkit.book.package import Package
 from epubkit.engine import inspect_book, query_batch, query_book, tool_specs
 from epubkit.models import (
     EditRequest,
+    EditResult,
     EPUBError,
     MediaContext,
     MetadataReplace,
     QueryRequest,
+    ResourceRename,
 )
 from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.transaction import execute
 from epubkit.validation import validate
+
+REFERENCE_EDITS = {
+    "bible": ("OEBPS/pgepub.css", False),
+    "japanese-vertical": ("OPS/css/vertical.css", True),
+    "mathml": ("EPUB/css/commonltr.css", True),
+}
 
 
 def failure(exc: Exception) -> dict[str, object]:
@@ -94,7 +103,119 @@ def agent_queries(book: Path, digest: str) -> dict[str, object]:
     }
 
 
-def profile(book: Path) -> dict[str, object]:
+def edit_outcome(result: EditResult, seconds: float) -> dict[str, object]:
+    baseline = bool((result.validation or {}).get("baseline_errors_preserved"))
+    return {
+        "ok": result.published,
+        "validated": result.validated,
+        "baseline_exception": baseline,
+        "status": (
+            "strict"
+            if result.published and result.validated
+            else "baseline_exception"
+            if result.published and baseline
+            else "failed"
+        ),
+        "seconds": seconds,
+    }
+
+
+def reference_edit(
+    book: Path, digest: str, resource: str, reject: bool, allow_existing_errors: bool
+) -> dict[str, object]:
+    reference = QueryRequest(
+        source=str(book), kind="references", resource=resource, limit=100
+    )
+    before = query_book(reference)
+    if not before.total:
+        raise RuntimeError("Reference fixture has no references to the stylesheet")
+    resource_path = PurePosixPath(resource)
+    destination = str(resource_path.with_stem(resource_path.stem + "-benchmark"))
+    with ZipFile(book) as original:
+        expected_sha256 = member_digest(original, resource)
+        with TemporaryDirectory() as temporary:
+            output = Path(temporary) / "renamed.epub"
+            start = perf_counter()
+            try:
+                result = execute(
+                    EditRequest(
+                        source=str(book),
+                        output=str(output),
+                        source_sha256=digest,
+                        allow_existing_errors=allow_existing_errors,
+                        operations=[
+                            ResourceRename(
+                                operation="resource.rename",
+                                resource=resource,
+                                destination=destination,
+                                expected_sha256=expected_sha256,
+                                expected_references=before.total,
+                            ),
+                        ],
+                    )
+                )
+            except EPUBError as exc:
+                if (
+                    reject
+                    and exc.code == "INCOMPLETE_REFERENCES"
+                    and not output.exists()
+                ):
+                    issues = (exc.details or {}).get("issues")
+                    return {
+                        "status": "safe_reject",
+                        "code": exc.code,
+                        "issues": issues,
+                        "resource": resource,
+                    }
+                raise
+            outcome = edit_outcome(result, perf_counter() - start)
+            if reject or not result.published or before.next_offset is not None:
+                raise RuntimeError("Unexpected resource relocation outcome")
+            after = query_book(
+                reference.model_copy(
+                    update={"source": str(output), "resource": destination}
+                )
+            )
+            old_target = query_book(
+                reference.model_copy(update={"source": str(output)})
+            )
+            if (
+                not after.coverage_complete
+                or after.total != before.total
+                or old_target.total != 0
+                or [
+                    (row.source, row.attribute, row.fragment)
+                    for row in after.references
+                ]
+                != [
+                    (row.source, row.attribute, row.fragment)
+                    for row in before.references
+                ]
+            ):
+                raise RuntimeError("Stylesheet references changed during relocation")
+            with ZipFile(output) as edited:
+                unaffected = set(original.namelist()) - {
+                    resource,
+                    *(row.source for row in before.references),
+                }
+                if (
+                    set(edited.namelist())
+                    != (set(original.namelist()) - {resource}) | {destination}
+                    or member_digest(edited, destination) != expected_sha256
+                    or any(
+                        original.read(name) != edited.read(name) for name in unaffected
+                    )
+                ):
+                    raise RuntimeError("Stylesheet relocation changed unrelated bytes")
+            return {
+                **outcome,
+                "resource": resource,
+                "destination": destination,
+                "reference_count": after.total,
+            }
+
+
+def profile(book: Path, sample_id: str | None = None) -> dict[str, object]:
     digest = path_digest(book)
     report: dict[str, object] = {
         "sample": book.name,
@@ -362,18 +483,40 @@ def profile(book: Path) -> dict[str, object]:
                         and inspection.version == "3.0",
                     )
                 )
-                report["edit"] = {
-                    "ok": edited.published,
-                    "validated": edited.validated,
-                    "baseline_exception": bool(
-                        (edited.validation or {}).get("baseline_errors_preserved")
-                    ),
-                    "seconds": perf_counter() - start,
-                }
+                report["edit"] = edit_outcome(edited, perf_counter() - start)
         else:
-            report["edit"] = {"skipped": "Protected publication or ambiguous title"}
+            report["edit"] = {
+                "status": "skipped",
+                "skipped": (
+                    "Protected publication"
+                    if inspection.protected
+                    else "No title"
+                    if not titles
+                    else "Multiple titles"
+                ),
+                "title_count": len(titles),
+            }
+        if sample_id in REFERENCE_EDITS:
+            resource, reject = REFERENCE_EDITS[sample_id]
+            try:
+                report["reference_edit"] = reference_edit(
+                    book,
+                    digest,
+                    resource,
+                    reject,
+                    not accepted and inspection.version == "3.0",
+                )
+            except (
+                EPUBError,
+                OSError,
+                ValueError,
+                KeyError,
+                BadZipFile,
+                RuntimeError,
+            ) as exc:
+                report["reference_edit"] = {"status": "failed", **failure(exc)}
     except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
-        report["edit"] = failure(exc)
+        report["edit"] = {"status": "failed", **failure(exc)}
     report["source_unchanged"] = path_digest(book) == digest
     if not report["source_unchanged"]:
         raise RuntimeError("Benchmark source changed")
@@ -383,9 +526,13 @@ def profile(book: Path) -> dict[str, object]:
 
 
 def main() -> None:
-    book = Path(sys.argv[1])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("book", type=Path)
+    parser.add_argument("--sample-id")
+    args = parser.parse_args()
+    book = args.book
     try:
-        result = profile(book)
+        result = profile(book, args.sample_id)
     except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
         print(
             json.dumps(
@@ -394,6 +541,10 @@ def main() -> None:
         )
         raise SystemExit(1) from exc
     print(json.dumps(result, ensure_ascii=False))
+    for section in ("edit", "reference_edit"):
+        outcome = result.get(section)
+        if isinstance(outcome, dict) and outcome.get("status") == "failed":
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":
