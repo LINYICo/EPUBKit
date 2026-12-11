@@ -7,13 +7,13 @@ macOS is the primary target; Linux is also covered by CI. Reuse a verified envir
 | Tool | Policy |
 | --- | --- |
 | Homebrew | System tool manager |
-| uv | >= 0.13.14; latest compatible stable release |
-| CPython | >= 3.15.3; project-local managed interpreter |
+| uv | Latest compatible stable; see [project minimum](../pyproject.toml) |
+| CPython | Project-local managed interpreter; see [project minimum](../pyproject.toml) |
 | OpenJDK | Latest stable Java (27.0.1.1 at review) |
 | EPUBCheck | Latest official stable release (minimum 5.4.0) |
 | Python packages | See [pyproject.toml](../pyproject.toml); latest compatible stable releases above the reviewed minimums |
 
-Homebrew manages EPUBCheck on macOS. Linux CI authenticates the official W3C release metadata request, retries downloads and verifies the published SHA-256 of the latest stable EPUBCheck release. The runtime accepts stable versions from 5.4.0, reports the installed version and checks the report schema; it does not query the network or automatically upgrade tools.
+Homebrew manages EPUBCheck on macOS. Linux CI authenticates the official W3C release metadata request, retries downloads and verifies the published SHA-256 of the latest stable EPUBCheck release. The runtime reports the installed version and checks the report; it does not query the network or automatically upgrade tools.
 
 ## Setup
 
@@ -52,7 +52,7 @@ Use the same project-local environment with dev dependencies (`uv sync --python 
 .venv/bin/pytest -q --require-epubcheck --durations=15
 ```
 
-Run the suite locally and use GitHub CI to verify both supported platforms. See [benchmarks](../benchmarks/README.md) for profiling and [architecture](../docs/ARCHITECTURE.md) for the CI structure.
+GitHub Actions is the development verification environment for both platforms; the commands above also support authorized local reproduction. See [benchmarks](../benchmarks/README.md) for profiling and [architecture](../docs/ARCHITECTURE.md) for the CI structure.
 
 ## Reviewed toolchain
 

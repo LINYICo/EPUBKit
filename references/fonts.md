@@ -16,6 +16,4 @@ Subset retains publication text/attributes, CSS tokens, ASCII, normalization/cas
 
 Replace preserves path, format and original best Unicode cmap; metrics/rendering equivalence is not guaranteed. Embed appends an explicit @font-face without applying it. Convert creates a separate TTF/OTF/WOFF/WOFF2 resource of the supported outline type; original remains. With `migrate_references=true`, conversion updates supported local font-face sources and format hints. Subset `synchronize_unicode_range=true` intersects supported single-source face ranges with retained cmap. Both opt-ins require `expected_references` from `font_references[].reference_count` (non-manifest references), not generic reference count.
 
-IDPF obfuscation can be inspected in memory; query hashes cover stored bytes. Deobfuscation must be first in the transaction, bind the complete font set and encryption manifest digest, and strictly validate. Signed books, unknown encryption and unsupported manifests remain blocked. No DRM removal, re-obfuscation, font instancing or font production.
-
-`font.deobfuscate` binds the complete resource-to-digest map and the encryption manifest digest.
+IDPF obfuscation can be inspected in memory; query hashes cover stored bytes. `font.deobfuscate` must be first in the transaction, bind the complete resource-to-digest map and encryption manifest digest, and strictly validate. Signed books, unknown encryption and unsupported manifests remain blocked. No DRM removal, re-obfuscation, font instancing or font production.
