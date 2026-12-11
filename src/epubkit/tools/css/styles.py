@@ -25,6 +25,7 @@ from epubkit.tools.content.document import (
     element_path,
     locate_element,
     node_sha256,
+    query_documents,
     read_document,
     scoped_node,
     slot_digest,
@@ -206,32 +207,28 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
     rules, parents = nested_rules(top, operation.parent_path)
     if isinstance(operation, RuleEdit):
         index = operation.index
-        if operation.operation == "style.rule_add":
+        adding = operation.operation == "style.rule_add"
+        if adding:
             if index > len(rules) or operation.css is None:
                 raise EPUBError("INVALID_CSS", "Invalid rule insertion")
+        elif index >= len(rules) or not valid_rule(rules[index]):
+            raise EPUBError("INVALID_CSS", "Expected supported existing rule")
+        if operation.operation == "style.rule_remove":
+            if operation.css is not None:
+                raise EPUBError("INVALID_CSS", "Removal cannot supply CSS")
+            rules.pop(index)
+        else:
+            if operation.css is None:
+                raise EPUBError("INVALID_CSS", "Replacement requires CSS")
             new = css.parse_one_rule(operation.css)
             if not valid_rule(new):
                 raise EPUBError(
                     "UNSUPPORTED_CSS",
                     "Expected supported declaration or grouping rule",
                 )
-            rules.insert(index, new)
-        else:
-            if index >= len(rules) or not valid_rule(rules[index]):
-                raise EPUBError("INVALID_CSS", "Expected supported existing rule")
-            if operation.operation == "style.rule_remove":
-                if operation.css is not None:
-                    raise EPUBError("INVALID_CSS", "Removal cannot supply CSS")
-                rules.pop(index)
+            if adding:
+                rules.insert(index, new)
             else:
-                if operation.css is None:
-                    raise EPUBError("INVALID_CSS", "Replacement requires CSS")
-                new = css.parse_one_rule(operation.css)
-                if not valid_rule(new):
-                    raise EPUBError(
-                        "UNSUPPORTED_CSS",
-                        "Expected supported declaration or grouping rule",
-                    )
                 rules[index] = new
     else:
         if operation.rule >= len(rules) or not declaration_rule(rules[operation.rule]):
@@ -506,13 +503,7 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
         raise EPUBError(
             "UNSUPPORTED_SELECTOR", "Pseudo-elements are not actual DOM elements"
         )
-    documents = package.documents()
-    if request.resource is not None:
-        documents = [doc for doc in documents if doc.resource == request.resource]
-        if not documents:
-            raise EPUBError(
-                "INVALID_TARGET", "Resource is not a declared XHTML document"
-            )
+    documents = query_documents(package, request.resource)
     matches = []
     skipped = 0
     for doc in documents:

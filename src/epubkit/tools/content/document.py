@@ -17,6 +17,7 @@ from epubkit.book.package import (
 from epubkit.models import (
     AttributeEdit,
     Change,
+    DocumentInfo,
     EPUBError,
     NodeEdit,
     NodeInfo,
@@ -457,18 +458,23 @@ def parse_fragment(markup: str) -> Any:
     return root
 
 
+def query_documents(package: Package, resource: str | None) -> list[DocumentInfo]:
+    documents = package.documents()
+    if resource is not None:
+        documents = [doc for doc in documents if doc.resource == resource]
+        if not documents:
+            raise EPUBError(
+                "INVALID_TARGET", "Resource is not a declared XHTML document"
+            )
+    return documents
+
+
 def query_content(
     package: Package,
     request: QueryRequest,
     reader: Callable[[str], Any] | None = None,
 ) -> QueryResult:
-    documents = package.documents()
-    if request.resource is not None:
-        documents = [doc for doc in documents if doc.resource == request.resource]
-        if not documents:
-            raise EPUBError(
-                "INVALID_TARGET", "Resource is not a declared XHTML document"
-            )
+    documents = query_documents(package, request.resource)
     if request.text is None:
         end = request.offset + request.limit
         return QueryResult(

@@ -388,9 +388,7 @@ def draft_specs(schema: bool, operation: str | None = None) -> dict[str, object]
     result: dict[str, object] = {
         "draft_operations": [tag for model in models for tag in operation_tags(model)],
         "draft_edit_operations": [
-            tag
-            for model in edit_models
-            for tag in operation_tags(model)
+            tag for model in edit_models for tag in operation_tags(model)
         ],
     }
     if schema:

@@ -1075,23 +1075,16 @@ def move_between(
     if copying:
         node = deepcopy(node)
         node.tail = None
-        parent.insert(operation.position, node)
-        edits.dirty.add(destination)
-        edits.flush(overlay)
-        return Change(
-            field=operation.operation,
-            before=operation.expected_sha256,
-            after=node_sha256(node),
-            resource=destination,
-            path=element_path(node),
-        )
-    detach_node(node)
+    else:
+        detach_node(node)
     parent.insert(operation.position, node)
-    if ncx is not None and ncx in scan.overlay:
-        sync_ncx_order(trees[ncx], ncx, package, trees)
-        overlay[ncx] = xml_bytes(trees[ncx])
-    overlay.update({key: value for key, value in scan.overlay.items() if key != ncx})
-    edits.dirty.update({source, destination})
+    if not copying:
+        if ncx is not None and ncx in scan.overlay:
+            sync_ncx_order(trees[ncx], ncx, package, trees)
+            overlay[ncx] = xml_bytes(trees[ncx])
+        overlay.update({key: value for key, value in scan.overlay.items() if key != ncx})
+        edits.dirty.add(source)
+    edits.dirty.add(destination)
     edits.flush(overlay)
     return Change(
         field=operation.operation,
