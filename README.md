@@ -104,7 +104,7 @@ The agent handles typography, compatibility adaptations, accessibility evaluatio
 
 ## Reference publications
 
-The [sample library](samples/README.md) provides pinned EPUB 2 and EPUB 3 inputs for inspection, comparison and testing. Copy them before editing.
+The [sample library](src/epubkit/samples/README.md) provides pinned EPUB 2 and EPUB 3 inputs for inspection, comparison and testing in both source and installed distributions. Locate it with `python -c 'from epubkit.samples import sample_root; print(sample_root())'`. Copy them before editing.
 
 ## Development
 

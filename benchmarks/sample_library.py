@@ -14,10 +14,11 @@ from benchmarks.reference_validation import verify
 from epubkit.book.archive import member_digest
 from epubkit.book.package import etree
 from epubkit.models import EditRequest, EPUBError, MetadataReplace
+from epubkit.samples import sample_root
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
-ROOT = Path(__file__).resolve().parents[1] / "samples"
+ROOT = sample_root()
 
 
 def digest(path: Path) -> str:

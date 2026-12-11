@@ -4,7 +4,7 @@ This protocol follows the December 11, 2026 P2 review. Implementation and accept
 
 ## P1: reference books and agent correctness
 
-The [sample library](../samples/README.md) is versioned in the repository. Keep sources immutable and write only to temporary outputs. Use the official EPUBCheck required by the project. EPUB 2 fixtures test legacy input; publication samples and explicit EPUB 3.3 fixtures have different provenance and purposes.
+The [sample library](../src/epubkit/samples/README.md) is versioned in the repository. Keep sources immutable and write only to temporary outputs. Use the official EPUBCheck required by the project. EPUB 2 fixtures test legacy input; publication samples and explicit EPUB 3.3 fixtures have different provenance and purposes.
 
 ```sh
 .venv/bin/pytest -q tests/test_samples.py

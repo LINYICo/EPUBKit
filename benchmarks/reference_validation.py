@@ -5,7 +5,9 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parents[1] / "samples"
+from epubkit.samples import sample_root
+
+ROOT = sample_root()
 VERSION = "5.3.0"
 
 

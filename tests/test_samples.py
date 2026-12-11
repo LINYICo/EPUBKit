@@ -1,14 +1,14 @@
 import hashlib
 import json
-from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
 
+from epubkit.samples import sample_root
 from epubkit.validation import validate
 
-ROOT = Path(__file__).resolve().parents[1] / "samples"
+ROOT = sample_root()
 MANIFEST = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
 SAMPLES = MANIFEST["samples"]
 
