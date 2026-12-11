@@ -141,3 +141,31 @@ def test_truncated_diagnostics(books: tuple[Path, Path]) -> None:
     payload["messages"][0]["additionalLocations"] = 1
     with pytest.raises(EPUBError, match="cannot be safely matched"):
         compare_existing_errors(*books, report(), candidate)
+
+
+@pytest.mark.parametrize("counts", [{"nError": 2}, {"nFatal": 1}, {"nError": True}])
+def test_inconsistent_baseline_error_summary(
+    books: tuple[Path, Path], counts: dict
+) -> None:
+    candidate = report()
+    payload = candidate["report"]
+    assert isinstance(payload, dict)
+    payload["checker"].update(counts)
+    with pytest.raises(EPUBError) as error:
+        compare_existing_errors(*books, report(), candidate)
+    assert error.value.code == "VALIDATION_FAILED"
+
+
+def test_baseline_error_counts_with_multiple_locations(
+    books: tuple[Path, Path],
+) -> None:
+    original = report()
+    payload = original["report"]
+    assert isinstance(payload, dict)
+    payload["checker"].update(nError=2, nFatal=0)
+    payload["messages"][0]["locations"].append(
+        {"path": "EPUB/chapter.xhtml", "line": 2, "column": 1}
+    )
+    assert compare_existing_errors(*books, original, original)[
+        "baseline_errors_preserved"
+    ]

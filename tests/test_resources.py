@@ -19,6 +19,7 @@ from epubkit.models import (
 )
 from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.tools.resources.references import ReferenceScan, check_references
+from epubkit.tools.resources.images import verify_lossless_pixels
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -884,3 +885,14 @@ def test_reference_batch_reuses_scan(
     )
     assert result["results"] == expected
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("pixel", [(1, 2, 4, 0), (1, 2, 3, 1)])
+def test_lossless_pixels_include_transparent_color_and_alpha(
+    pixel: tuple[int, int, int, int],
+) -> None:
+    with Image.new("RGBA", (1, 1), (1, 2, 3, 0)) as original:
+        with original.copy() as identical, Image.new("RGBA", (1, 1), pixel) as changed:
+            verify_lossless_pixels(original, identical)
+            with pytest.raises(EPUBError, match="changed decoded pixels"):
+                verify_lossless_pixels(original, changed)

@@ -330,8 +330,9 @@ def test_mimetype_local_fields_must_match(tmp_path: Path, offset: int) -> None:
     data = bytearray(path.read_bytes())
     data[offset] ^= 1
     path.write_bytes(data)
-    with ZipFile(path) as archive, pytest.raises(EPUBError, match="local mimetype"):
-        check_archive(archive)
+    for repairable in (False, True):
+        with ZipFile(path) as archive, pytest.raises(EPUBError, match="local mimetype"):
+            check_archive(archive, repairable=repairable)
 
 
 def test_candidate_path_conflict_before_writing(tmp_path: Path) -> None:

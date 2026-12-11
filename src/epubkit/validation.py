@@ -39,6 +39,18 @@ def detected_epubcheck_version(output: str) -> str | None:
     return None
 
 
+def diagnostic_counts(
+    checker: dict[str, Any], code: str
+) -> tuple[int | None, int | None]:
+    counts: list[int | None] = []
+    for key in ("nError", "nFatal"):
+        count = checker.get(key)
+        if key in checker and (type(count) is not int or count < 0):
+            raise EPUBError(code, "Malformed EPUBCheck error counts")
+        counts.append(count)
+    return counts[0], counts[1]
+
+
 def validate(path: Path) -> tuple[bool, dict[str, object]]:
     with open_regular(path):
         pass
@@ -80,13 +92,7 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
             for message in messages
         ):
             raise EPUBError("VALIDATOR_FAILED", "Malformed EPUBCheck messages")
-        counts = (
-            [checker[key] for key in ("nError", "nFatal") if key in checker]
-            if isinstance(checker, dict)
-            else []
-        )
-        if any(type(count) is not int or count < 0 for count in counts):
-            raise EPUBError("VALIDATOR_FAILED", "Malformed EPUBCheck error counts")
+        counts = diagnostic_counts(checker, "VALIDATOR_FAILED")
         accepted = (
             process.returncode == 0
             and not any(counts)
@@ -110,11 +116,15 @@ def existing_error_keys(
     version = checker.get("checkerVersion") if isinstance(checker, dict) else None
     if not isinstance(version, str) or not version:
         raise EPUBError("VALIDATION_FAILED", "Validator version is unavailable")
+    errors, fatals = diagnostic_counts(checker, "VALIDATION_FAILED")
+    if fatals:
+        raise EPUBError("VALIDATION_FAILED", "Fatal diagnostics cannot be preserved")
     messages = payload.get("messages")
     if not isinstance(messages, list):
         raise EPUBError("VALIDATION_FAILED", "Cannot compare validator diagnostics")
     keys: Counter[str] = Counter()
     paths: set[str] = set()
+    occurrences = 0
     for message in messages:
         if not isinstance(message, dict):
             raise EPUBError("VALIDATION_FAILED", "Malformed diagnostic")
@@ -139,8 +149,8 @@ def existing_error_keys(
                 not isinstance(location, dict)
                 or not isinstance(location.get("path"), str)
                 or not location["path"]
-                or not isinstance(location.get("line"), int)
-                or not isinstance(location.get("column"), int)
+                or type(location.get("line")) is not int
+                or type(location.get("column")) is not int
                 or location["line"] < 1
                 or location["column"] < 1
             ):
@@ -148,7 +158,10 @@ def existing_error_keys(
                     "VALIDATION_FAILED", "Diagnostic location cannot be matched"
                 )
             paths.add(location["path"])
+        occurrences += len(locations)
         keys[json.dumps(message, sort_keys=True, ensure_ascii=False)] += 1
+    if errors is not None and not sum(keys.values()) <= errors <= occurrences:
+        raise EPUBError("VALIDATION_FAILED", "Error summary differs from diagnostics")
     if not keys:
         raise EPUBError("VALIDATION_FAILED", "No comparable error diagnostics")
     return version, keys, paths

@@ -69,11 +69,12 @@ def check_name(name: str) -> None:
 def check_member_paths(names: set[str]) -> None:
     files = {name for name in names if not name.endswith("/")}
     for name in names:
-        parts = name.removesuffix("/").split("/")
-        if (name.endswith("/") and name[:-1] in files) or any(
-            "/".join(parts[:index]) in files for index in range(1, len(parts))
-        ):
+        path = name.removesuffix("/")
+        if name.endswith("/") and path in files:
             raise EPUBError("UNSAFE_PATH", "File and directory member collision")
+        while (path := path.rpartition("/")[0]):
+            if path in files:
+                raise EPUBError("UNSAFE_PATH", "File and directory member collision")
 
 
 def check_archive(archive: ZipFile, *, repairable: bool = False) -> str | None:
@@ -185,6 +186,14 @@ def check_repairable_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
         if len(header) != 30 or header[:4] != b"PK\x03\x04":
             raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype header")
         flags, compression = unpack("<HH", header[6:10])
+        if not flags & 8 and unpack("<III", header[14:26]) != (
+            mime.CRC,
+            mime.compress_size,
+            mime.file_size,
+        ):
+            raise EPUBError(
+                "INVALID_MIMETYPE", "Inconsistent local mimetype sizes or CRC"
+            )
         name_length, extra_length = unpack("<HH", header[26:30])
         if (
             flags != mime.flag_bits
