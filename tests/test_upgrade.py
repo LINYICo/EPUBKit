@@ -91,19 +91,10 @@ def assert_upgrade(tmp_path: Path, bad_mime: bool = False) -> None:
     ] == [("Chapter", 0), ("Section", 1)]
 
 
-@pytest.mark.parametrize("bad_mime", [False, True])
-def test_upgrade(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad_mime: bool
-) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_upgrade(tmp_path, bad_mime)
-
-
 @pytest.mark.epubcheck
-def test_upgrade_with_real_epubcheck(tmp_path: Path) -> None:
-    assert_upgrade(tmp_path, True)
+@pytest.mark.parametrize("bad_mime", [False, True])
+def test_upgrade_with_real_epubcheck(tmp_path: Path, bad_mime: bool) -> None:
+    assert_upgrade(tmp_path, bad_mime)
 
 
 def test_missing_identifier(tmp_path: Path) -> None:
@@ -232,13 +223,6 @@ def exercise_metadata(tmp_path: Path) -> None:
         )
         assert new_uid.encode() in after.read("OPS/toc.ncx")
         assert b">trl</" not in after.read("OPS/book.opf")
-
-
-def test_metadata_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    exercise_metadata(tmp_path)
 
 
 @pytest.mark.epubcheck

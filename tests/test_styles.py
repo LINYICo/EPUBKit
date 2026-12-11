@@ -181,15 +181,6 @@ def assert_edit(book: Path, output: Path) -> None:
         assert archive.read(CHAPTER) == XHTML.encode()
 
 
-def test_batch_styles(
-    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_edit(book, tmp_path / "output.epub")
-
-
 @pytest.mark.epubcheck
 def test_styles_with_epubcheck(book: Path, tmp_path: Path) -> None:
     accepted, report = validate(book)

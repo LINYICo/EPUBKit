@@ -2,8 +2,6 @@ import random
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
-from typing import cast
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
@@ -17,16 +15,16 @@ from epubkit.book.archive import (
     check_name,
     has_member,
 )
-from epubkit.book.package import Package, etree, parse_xml, xml_parser
+from epubkit.book.package import etree, parse_xml, xml_parser
 from epubkit.book.paths import relative_href, resolve_resource
-from epubkit.models import EPUBError, StyleReplace, TextLocation, TextReplace
+from epubkit.models import DeclarationEdit, EPUBError, StyleReplace, TextLocation, TextReplace
 from epubkit.tools.content.document import (
     DocumentEdits,
     element_path,
     locate_element,
     slot_digest,
 )
-from epubkit.tools.css.styles import Stylesheet, StylesheetData
+from epubkit.tools.css.styles import StylesheetData
 
 segment = st.text("abcXYZ019-_.~ %é中猫", min_size=1, max_size=12).filter(
     lambda s: s not in {".", ".."}
@@ -152,35 +150,43 @@ def test_property_css_positional_update(
     sheet_bytes = "".join(
         f".c{i}{{margin:{v}px;}}" for i, v in enumerate(values)
     ).encode()
-    original_zip = BytesIO()
-    with ZipFile(original_zip, "w") as archive:
-        archive.writestr(resource, sheet_bytes)
-    with ZipFile(original_zip) as archive:
-        package = cast(Package, SimpleNamespace(archive=archive))
-        sheet = Stylesheet(package, resource)
-        old_rows = list(sheet.rows())
-        row = old_rows[index]
-        change = sheet.replace(
-            StyleReplace(
-                operation="style.replace",
-                resource=resource,
-                rule=row.rule,
-                selector=row.selector,
-                declaration=row.declaration,
-                property=row.property,
-                expected=row.value,
-                expected_important=row.important,
-                value=f"{new_value}px",
-                important=False,
-            )
+    sheet = StylesheetData(resource, sheet_bytes)
+    canonical = StylesheetData(resource, sheet_bytes)
+    old_rows = list(sheet.rows())
+    row = old_rows[index]
+    change = sheet.replace(
+        StyleReplace(
+            operation="style.replace",
+            resource=resource,
+            rule=row.rule,
+            selector=row.selector,
+            declaration=row.declaration,
+            property=row.property,
+            expected=row.value,
+            expected_important=row.important,
+            value=f"{new_value}px",
+            important=False,
         )
-        assert change is not None
-        new_rows = list(sheet.rows())
-        assert [x.value for x in new_rows] == [
-            f"{new_value if i == index else v}px" for i, v in enumerate(values)
-        ]
-        assert [x.selector for x in new_rows] == [x.selector for x in old_rows]
-        stable = sheet.serialize()
+    )
+    assert change is not None
+    assert canonical.edit(
+        DeclarationEdit(
+            operation="style.declaration_replace",
+            resource=resource,
+            expected_sha256=canonical.snapshot(),
+            rule=row.rule,
+            index=row.declaration,
+            css=f"margin:{new_value}px",
+        )
+    ) is not None
+    new_rows = list(sheet.rows())
+    assert new_rows == list(canonical.rows())
+    assert [x.value for x in new_rows] == [
+        f"{new_value if i == index else v}px" for i, v in enumerate(values)
+    ]
+    assert [x.selector for x in new_rows] == [x.selector for x in old_rows]
+    for edited in (sheet, canonical):
+        stable = edited.serialize()
         reparsed = StylesheetData(resource, stable)
         assert list(reparsed.rows()) == new_rows
         assert reparsed.serialize() == stable

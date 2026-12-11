@@ -178,19 +178,10 @@ def assert_publication(tmp_path: Path, fixed: bool = False) -> None:
         assert (b"pre-paginated" in opf) == fixed
 
 
-@pytest.mark.parametrize("fixed", [False, True])
-def test_draft_roundtrip(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixed: bool
-) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_publication(tmp_path, fixed)
-
-
 @pytest.mark.epubcheck
-def test_draft_roundtrip_with_epubcheck(tmp_path: Path) -> None:
-    assert_publication(tmp_path)
+@pytest.mark.parametrize("fixed", [False, True])
+def test_draft_roundtrip_with_epubcheck(tmp_path: Path, fixed: bool) -> None:
+    assert_publication(tmp_path, fixed)
 
 
 def test_draft_rollback_and_revision(tmp_path: Path) -> None:

@@ -44,8 +44,13 @@ def test_ablation_artifact_probes(tmp_path: Path, task: str) -> None:
 
 
 @pytest.mark.epubcheck
-def test_ablation_fixture_and_expected_artifacts_validate(tmp_path: Path) -> None:
+def test_ablation_fixture_and_expected_artifacts_validate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     harness = runpy.run_path(str(HARNESS))
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
     source = tmp_path / "book.epub"
     harness["write_book"](source, harness["members"]())
     assert harness["validate"](source)[0]
@@ -213,7 +218,6 @@ def test_ablation_xml_probe_preserves_comments(tmp_path: Path) -> None:
     assert not harness["artifact_matches"](result, "text-style")
 
 
-@pytest.mark.epubcheck
 @pytest.mark.parametrize("object_format", ["sha1", "sha256"])
 def test_prepare_score_git_object_formats(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, object_format: str
@@ -244,6 +248,17 @@ def test_prepare_score_git_object_formats(
     harness = runpy.run_path(str(HARNESS))
     prepare = harness["prepare"]
     monkeypatch.setitem(prepare.__globals__, "ROOT", repo)
+    validations = []
+
+    def validate_fixture(path: Path) -> tuple[bool, dict[str, object]]:
+        assert path.is_file()
+        validations.append(path_digest(path))
+        return True, {
+            "checkerVersion": "5.4.0",
+            "report": {"checker": {"checkerVersion": "5.4.0"}, "messages": []},
+        }
+
+    monkeypatch.setitem(prepare.__globals__, "validate", validate_fixture)
     session = tmp_path / "session"
     prepare(session, "framework-only", "HEAD", "HEAD")
     plan = harness["Plan"].model_validate_json(
@@ -276,6 +291,7 @@ def test_prepare_score_git_object_formats(
     assert all(row["evidence"]["transcript_verified"] for row in duplicates)
     assert all(not row["evidence"]["transcript_unique"] for row in duplicates)
     assert all(not row["clean"] for row in duplicates)
+    assert validations == [path_digest(session / "original.epub")] * 3
     (repo / "SKILL.md").write_text("Changed", encoding="utf-8")
     with pytest.raises(RuntimeError, match="clean committed runtime"):
         harness["score"](session)

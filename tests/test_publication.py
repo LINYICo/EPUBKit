@@ -96,13 +96,6 @@ def assert_creation(request: CreateRequest) -> None:
     )
 
 
-def test_create(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_creation(plan(tmp_path))
-
-
 @pytest.mark.epubcheck
 def test_create_with_epubcheck(tmp_path: Path) -> None:
     assert_creation(plan(tmp_path))
@@ -338,13 +331,6 @@ def assert_illustrated(request: CreateRequest) -> None:
         assert not any(name.endswith(".css") for name in archive.namelist())
 
 
-def test_illustrated_creation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_illustrated(illustrated_plan(tmp_path))
-
-
 @pytest.mark.epubcheck
 def test_illustrated_with_epubcheck(tmp_path: Path) -> None:
     assert_illustrated(illustrated_plan(tmp_path))
@@ -439,13 +425,6 @@ def assert_styled(request: CreateRequest) -> None:
     assert any(ref.source == "EPUB/styles/main.css" for ref in references.references)
 
 
-def test_stylesheet_import(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_styled(styled_plan(tmp_path))
-
-
 @pytest.mark.epubcheck
 def test_stylesheet_import_with_epubcheck(tmp_path: Path) -> None:
     assert_styled(styled_plan(tmp_path))
@@ -499,13 +478,6 @@ def exercise_fixed_json(tmp_path: Path) -> None:
         assert b"width=800, height=1200" in archive.read("EPUB/text/first.xhtml")
         assert "猫 &amp; dog" in archive.read("EPUB/text/first.xhtml").decode()
         assert b"width=900, height=1200" in archive.read("EPUB/text/chapter-0002.xhtml")
-
-
-def test_fixed_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    exercise_fixed_json(tmp_path)
 
 
 @pytest.mark.epubcheck

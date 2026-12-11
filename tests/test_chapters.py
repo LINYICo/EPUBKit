@@ -182,13 +182,6 @@ def assert_roundtrip(tmp_path: Path) -> None:
         assert "New text 猫" in changed.read(THIRD).decode()
 
 
-def test_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_roundtrip(tmp_path)
-
-
 @pytest.mark.epubcheck
 def test_roundtrip_with_epubcheck(tmp_path: Path) -> None:
     assert_roundtrip(tmp_path)
@@ -346,13 +339,6 @@ def assert_split_merge(tmp_path: Path) -> None:
         assert before.read(IMAGE) == after.read(IMAGE)
 
 
-def test_split_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_split_merge(tmp_path)
-
-
 @pytest.mark.epubcheck
 def test_split_merge_with_epubcheck(tmp_path: Path) -> None:
     assert_split_merge(tmp_path)
@@ -497,13 +483,6 @@ def assert_unused_removal(tmp_path: Path) -> None:
         for resource in [FIRST, SECOND, IMAGE]:
             assert before.read(resource) == after.read(resource)
     assert not query_book(QueryRequest(source=str(output), kind="unused")).resources
-
-
-def test_unused_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_unused_removal(tmp_path)
 
 
 @pytest.mark.epubcheck

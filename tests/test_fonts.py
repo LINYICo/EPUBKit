@@ -174,13 +174,6 @@ def assert_subset(book: Path, output: Path) -> None:
         assert archive.read("OPS/style.css") == CSS.encode()
 
 
-def test_subset(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_subset(book, tmp_path / "output.epub")
-
-
 @pytest.mark.epubcheck
 def test_subset_with_epubcheck(book: Path, tmp_path: Path) -> None:
     accepted, report = validate(book)
@@ -372,13 +365,6 @@ def assert_embed(book: Path, tmp_path: Path) -> None:
         assert data.startswith(CSS.encode())
         assert b'url("fonts/new%20font.woff2")' in data
         assert b'font-family: "New Family"' in data
-
-
-def test_embed(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_embed(book, tmp_path)
 
 
 @pytest.mark.epubcheck

@@ -218,13 +218,6 @@ def assert_crud(tmp_path: Path) -> None:
     assert path_digest(book) == original
 
 
-def test_crud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_crud(tmp_path)
-
-
 @pytest.mark.epubcheck
 def test_crud_with_epubcheck(tmp_path: Path) -> None:
     assert_crud(tmp_path)
@@ -576,13 +569,6 @@ def assert_staged_relocation(tmp_path: Path) -> None:
         assert after.read(first) == image.read_bytes()
         assert before.read(CHAPTER) == after.read(CHAPTER)
         assert before.read(CSS) == after.read(CSS)
-
-
-def test_staged_relocation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_staged_relocation(tmp_path)
 
 
 @pytest.mark.epubcheck

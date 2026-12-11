@@ -144,13 +144,6 @@ def assert_move(book: Path, output: Path) -> None:
     assert not refs.issues and len(refs.references) == 4
 
 
-def test_move(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
-    )
-    assert_move(book, tmp_path / "output.epub")
-
-
 @pytest.mark.epubcheck
 def test_move_with_epubcheck(book: Path, tmp_path: Path) -> None:
     accepted, report = validate(book)

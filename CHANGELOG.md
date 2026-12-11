@@ -55,6 +55,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Changed
 
+- Consolidate duplicate mocked and real publication tests, exercise both layout and legacy repair variants with EPUBCheck, isolate benchmark framework checks from the JVM, and compare canonical and compatibility CSS edits with property tests.
+
 - Share the static hyperlink policy across creation, draft publication and existing-book operations; consolidate CSS replacement reference-impact checks. Make performance and real-book workflows optional; retain deterministic regressions and delegate publication-specific adaptations to the agent.
 
 - Review the upgraded toolchain APIs; clarify Agent and CLI usage, local development, architecture, instruction design and SQLite workspace lifecycle. Remove the historical refactor review from the current documentation tree.

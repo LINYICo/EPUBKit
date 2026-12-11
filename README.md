@@ -123,7 +123,7 @@ pytest -q --require-epubcheck --durations=15
 uv build
 ```
 
-Add regression tests for behavior changes, including invalid input, stale preconditions and rollback. Run [benchmarks](benchmarks/README.md) when changing performance-sensitive code. Review the diff before committing. Upgrade dependencies explicitly with `uv sync --python 3.15.3 --upgrade`.
+For a quick run without the external validator, use `pytest -q -m 'not epubcheck'`. The full suite with `--require-epubcheck` is the development acceptance check. Add regression tests for behavior changes, including invalid input, stale preconditions and rollback. Run [benchmarks](benchmarks/README.md) when changing performance-sensitive code. Review the diff before committing. Upgrade dependencies explicitly with `uv sync --python 3.15.3 --upgrade`.
 
 ## License
 
