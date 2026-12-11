@@ -7,7 +7,9 @@ def test_performance_gate_distinguishes_regression_and_small_sample() -> None:
     assert paired_statistics([100.0] * 30, [102.0] * 30)["timing_status"] == (
         "within_margin"
     )
-    assert paired_statistics([100.0] * 30, [110.0] * 30)["timing_status"] == "regression"
+    assert (
+        paired_statistics([100.0] * 30, [110.0] * 30)["timing_status"] == "regression"
+    )
 
 
 def test_tree_rss_counts_descendants_only() -> None:

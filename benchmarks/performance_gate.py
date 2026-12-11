@@ -85,9 +85,7 @@ def main() -> None:
             raise ValueError(f"Duplicate registered sample: {key}")
         seen.add(key)
         values = row["metrics"]
-        groups[row["workload"]].append(
-            (values[args.baseline], values[args.candidate])
-        )
+        groups[row["workload"]].append((values[args.baseline], values[args.candidate]))
     if not groups:
         raise ValueError("No paired workloads")
     failed = False

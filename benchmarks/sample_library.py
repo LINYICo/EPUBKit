@@ -104,7 +104,13 @@ def exercise(path: Path, output: Path) -> dict:
         )
     except EPUBError as exc:
         report.update(status="blocked", code=exc.code, details=exc.details)
-    except (AssertionError, OSError, ValueError, BadZipFile, ElementTree.ParseError) as exc:
+    except (
+        AssertionError,
+        OSError,
+        ValueError,
+        BadZipFile,
+        ElementTree.ParseError,
+    ) as exc:
         report.update(status="failed", message=str(exc))
     finally:
         report["source_unchanged"] = digest(path) == before

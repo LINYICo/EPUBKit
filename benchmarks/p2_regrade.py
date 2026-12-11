@@ -98,7 +98,7 @@ def transcript(path: Path) -> list[tuple[dict, dict]]:
         for part in response.get("content", []):
             try:
                 value = json.loads(part.get("text", ""))
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 continue
             if isinstance(value, dict):
                 result.append((item, value))
@@ -146,9 +146,13 @@ def check_revision(calls: list[tuple[dict, dict]]) -> bool:
             revision = None
         elif operation == "draft.query" and isinstance(result.get("revision"), int):
             revision = result["revision"]
-        elif operation == "draft.publish" and result.get("published") is True:
-            if revision is not None and plan.get("expected_revision") == revision:
-                return True
+        elif (
+            operation == "draft.publish"
+            and result.get("published") is True
+            and revision is not None
+            and plan.get("expected_revision") == revision
+        ):
+            return True
     return False
 
 

@@ -39,6 +39,7 @@ required-version = ">=0.13.14"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "--strict-markers -ra"
 markers = [
     "epubcheck: requires the official EPUBCheck executable",
