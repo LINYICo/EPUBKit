@@ -86,6 +86,7 @@ class CreateMetadata(Contract):
         "schema:accessibilityHazard",
         "schema:accessibilitySummary",
         "dcterms:conformsTo",
+        "a11y:certifiedBy",
     ]
     value: Annotated[str, Field(min_length=1, max_length=100_000)]
 

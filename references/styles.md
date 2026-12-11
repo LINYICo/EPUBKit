@@ -13,6 +13,8 @@
 
 ## Editing
 
+Prefer exact rule and declaration operations for new plans; use `style_inventory` and `rules` to obtain the authored facts and snapshot digests. The older `styles` / `style.replace` pair remains supported for value-guarded top-level replacements.
+
 Rule/declaration operations accept `parent_path` for supported nested rule lists and optional XHTML `path` for a static childless head style element. Query `rules` with `rule_parent` for raw indices. Inline operations edit one declaration using node hash and raw token index. All edit values are explicit; CSS syntax checking does not validate complete property grammar.
 
 Copy between attaches a selected static stylesheet link or head style element to another document, rebasing local references and reusing assets. It rejects duplicates and uncertain dependencies. The agent reviews scope and precedence.

@@ -14,8 +14,9 @@ EPUB Accessibility 1.1 requires access mode, accessibility feature and hazard me
 | `schema:accessibilityHazard` | Known hazards or applicable vocabulary value |
 | `schema:accessibilitySummary` | Human-readable additional information and known deficiencies |
 | `dcterms:conformsTo` | Explicit conformance claim only after evaluation |
+| `a11y:certifiedBy` | Actual party responsible for the evaluation |
 
-For creation use `publication.create.metadata` entries such as `{"field":"schema:accessMode","value":"textual"}`. Draft creation or metadata updates use `metadata.extra` with the same contract. Repeated entries express multiple values. Existing EPUBs use `query.metadata` and guarded `metadata.node_add`, `metadata.node_replace` or `metadata.node_remove` on OPF metadata nodes. A missing claim must remain missing unless supported by evaluation. Do not invent access modes, features, hazards, alternative descriptions or certification.
+For creation use `publication.create.metadata` entries such as `{"field":"schema:accessMode","value":"textual"}`. Draft creation or metadata updates use `metadata.extra` with the same contract. Repeated entries express multiple values. Existing EPUBs use `query.metadata` and guarded `metadata.node_add`, `metadata.node_replace` or `metadata.node_remove` on OPF metadata nodes. A missing claim must remain missing unless supported by evaluation. For an EPUB Accessibility conformance claim, follow section 3.5 of the W3C specification: use the exact conformance string and name the actual evaluator. Associate claims, evaluators, evaluation dates, credentials and reports with IDs and refinements using guarded OPF metadata operations when needed. Review existing claims after substantive edits. Do not invent access modes, features, hazards, alternative descriptions or certification.
 
 ## Content inspection and editing
 

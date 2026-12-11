@@ -18,6 +18,10 @@ Run `epubkit tools` to discover categories and operations. Use `epubkit tools --
 | Revision-bound workspaces | [Drafts](drafts.md) |
 | Official sources and API review | [Standards](standards.md) |
 
+## Preferred operations
+
+For new plans prefer `style.declaration_replace` with the current rules snapshot over the older `style.replace` value interface. Prefer `resource.remove` for explicit asset removal after inspecting resources and references. Keep `style.replace`, `resource.remove_unused`, `styles` and `unused` available for existing requests; their distinct guards and result semantics still apply. Do not substitute the agent's judgment for complete reference checks.
+
 ## Queries and errors
 
 EPUB queries and edit requests omit a top-level operation tag; tagged request families use their explicit tag. Use `epubkit tools --schema --category query` for query contracts. `query.batch` shares one verified archive and returns its source digest and ordered results. Same-target reference pages share a scan. `query_index` identifies a failed query.
