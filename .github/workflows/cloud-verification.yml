@@ -8,7 +8,6 @@ on:
       - 'benchmarks/**'
       - 'tests/**'
       - pyproject.toml
-      - uv.lock
       - .github/python-downloads.json
       - .github/workflows/cloud-verification.yml
   pull_request:

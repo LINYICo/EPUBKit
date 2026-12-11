@@ -8,7 +8,6 @@ on:
       - 'benchmarks/**'
       - 'tests/**'
       - pyproject.toml
-      - uv.lock
       - .github/python-downloads.json
       - .github/workflows/real-books.yml
   workflow_dispatch:

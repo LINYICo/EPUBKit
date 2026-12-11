@@ -43,7 +43,7 @@ For an authorized refresh, use `brew update`, `brew upgrade uv openjdk epubcheck
 
 ## Development verification
 
-Use the same environment with dev dependencies (`uv sync --python 3.15 --upgrade`).
+Use the same project-local environment with dev dependencies (`uv sync --python 3.15.3 --upgrade`).
 
 ```sh
 .venv/bin/ruff check
@@ -52,7 +52,7 @@ Use the same environment with dev dependencies (`uv sync --python 3.15 --upgrade
 .venv/bin/pytest -q --require-epubcheck --durations=15
 ```
 
-Local development tests are currently deferred; GitHub CI runs the verification suite. See [benchmarks](../benchmarks/README.md) for profiling and [architecture](../docs/ARCHITECTURE.md) for CI structure.
+Run the suite locally and use GitHub CI to verify both supported platforms. See [benchmarks](../benchmarks/README.md) for profiling and [architecture](../docs/ARCHITECTURE.md) for the CI structure.
 
 ## Reviewed toolchain
 
