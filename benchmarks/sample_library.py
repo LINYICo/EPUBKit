@@ -1,0 +1,135 @@
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import perf_counter
+from xml.etree import ElementTree
+from zipfile import ZipFile
+
+from epubkit.models import EditRequest, EPUBError, MetadataReplace
+from epubkit.transaction import execute
+from epubkit.validation import validate
+
+ROOT = Path(__file__).resolve().parents[1] / "samples"
+
+
+def digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def inventory(path: Path) -> tuple[str, dict[str, str], ElementTree.Element]:
+    with ZipFile(path) as archive:
+        container = ElementTree.fromstring(archive.read("META-INF/container.xml"))
+        rootfile = container.find(".//{*}rootfile")
+        assert rootfile is not None
+        package = rootfile.attrib["full-path"]
+        opf = ElementTree.fromstring(archive.read(package))
+        members = {
+            info.filename: hashlib.sha256(archive.read(info)).hexdigest()
+            for info in archive.infolist()
+            if not info.is_dir()
+        }
+        return package, members, opf
+
+
+def exercise(path: Path, output: Path) -> dict:
+    before = digest(path)
+    report: dict = {"source_sha256": before, "status": "unrun"}
+    start = perf_counter()
+    try:
+        accepted, validation = validate(path)
+        report.update(input_valid=accepted, input_validation=validation)
+        package, original, opf = inventory(path)
+        version = opf.attrib["version"]
+        title = opf.findtext(".//{http://purl.org/dc/elements/1.1/}title")
+        assert title
+        if not accepted:
+            report["status"] = "input_invalid"
+            return report
+        operations = (
+            []
+            if version == "2.0"
+            else [
+                MetadataReplace(
+                    operation="metadata.replace",
+                    field="title",
+                    expected=title,
+                    value=title + " (acceptance copy)",
+                )
+            ]
+        )
+        result = execute(
+            EditRequest(
+                source=str(path),
+                output=str(output),
+                source_sha256=before,
+                operations=operations,
+            )
+        )
+        assert result.published and result.validated and result.version == "3.0"
+        assert result.target_standard == "EPUB 3.3"
+        assert not (result.validation or {}).get("baseline_errors_preserved")
+        output_valid, output_validation = validate(output)
+        assert output_valid, output_validation
+        candidate_package, candidate, changed = inventory(output)
+        assert changed.attrib["version"] == "3.0"
+        assert changed.findtext(".//{http://purl.org/dc/elements/1.1/}title") == (
+            title if version == "2.0" else title + " (acceptance copy)"
+        )
+        assert candidate_package == package
+        differences = {
+            name
+            for name in original.keys() | candidate.keys()
+            if original.get(name) != candidate.get(name)
+        }
+        report["changed_members"] = sorted(differences)
+        if version == "3.0":
+            assert differences == {package}
+        else:
+            assert all(
+                name in candidate and candidate[name] == old
+                for name, old in original.items()
+                if name != package
+            )
+            assert any(
+                "nav" in item.attrib.get("properties", "").split()
+                for item in changed.findall(".//{*}manifest/{*}item")
+            )
+        report.update(
+            status="strict",
+            output_sha256=digest(output),
+            output_validation=output_validation,
+        )
+    except EPUBError as exc:
+        report.update(status="blocked", code=exc.code, details=exc.details)
+    except (AssertionError, OSError, ValueError) as exc:
+        report.update(status="failed", message=str(exc))
+    finally:
+        report["source_unchanged"] = digest(path) == before
+        report["seconds"] = perf_counter() - start
+        if not report["source_unchanged"]:
+            report["status"] = "failed"
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--strict", action="store_true")
+    args = parser.parse_args()
+    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    rows = []
+    with TemporaryDirectory() as temporary:
+        for index, entry in enumerate(manifest["samples"]):
+            path = ROOT / entry["path"]
+            output = Path(temporary) / f"{index}.epub"
+            result = {"sample": entry["path"], **exercise(path, output)}
+            rows.append(result)
+            print(json.dumps(result, ensure_ascii=False), flush=True)
+    if args.strict and any(row["status"] != "strict" for row in rows):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
