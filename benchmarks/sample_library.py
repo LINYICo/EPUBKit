@@ -106,7 +106,9 @@ def exercise(path: Path, output: Path, reference_jar: Path | None = None) -> dic
         if version == "3.0":
             assert differences == {package}
             with ZipFile(path) as old_archive, ZipFile(output) as new_archive:
-
+                verify_epub3_metadata(
+                    old_archive.read(package), new_archive.read(package), title
+                )
         else:
             assert all(member in candidate for member in original if member != package)
             report["migration_changed_original_members"] = sorted(

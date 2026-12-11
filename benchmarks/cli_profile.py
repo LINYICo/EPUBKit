@@ -353,8 +353,13 @@ def paired_summary(
 
 def fixture_hashes(root: Path) -> dict[str, str]:
     names = (
-        "book.epub", "book.epubkit", "chapter.txt",
-        "query.json", "batch.json", "draft.json", "inventory.json",
+        "book.epub",
+        "book.epubkit",
+        "chapter.txt",
+        "query.json",
+        "batch.json",
+        "draft.json",
+        "inventory.json",
     )
     return {
         str(root / name): sha256((root / name).read_bytes()).hexdigest()
@@ -383,8 +388,15 @@ def registration_metadata(
         "dependencies": {
             name: version(name)
             for name in (
-                "pydantic", "typer", "lxml", "tinycss2",
-                "cssselect2", "fonttools", "brotli", "pillow", "memray",
+                "pydantic",
+                "typer",
+                "lxml",
+                "tinycss2",
+                "cssselect2",
+                "fonttools",
+                "brotli",
+                "pillow",
+                "memray",
             )
         },
         "original_affinity": affinity,
@@ -397,8 +409,12 @@ def registration_metadata(
 
 
 def register(
-    baseline: Path, current: Path, root: Path, cases: tuple[str, ...],
-    chapter_count: int, registration: Path
+    baseline: Path,
+    current: Path,
+    root: Path,
+    cases: tuple[str, ...],
+    chapter_count: int,
+    registration: Path,
 ) -> None:
     root = root.resolve()
     if registration.resolve().is_relative_to(root):
@@ -408,7 +424,9 @@ def register(
     prepare(root, chapter_count=chapter_count)
     record = registration_metadata(
         {"baseline": baseline.resolve(), "current": current.resolve()},
-        root, cases, chapter_count
+        root,
+        cases,
+        chapter_count,
     )
     with registration.open("x", encoding="utf-8") as stream:
         json.dump(record, stream, indent=2)
@@ -434,7 +452,9 @@ def compare(
         registration_digest = sha256(raw).hexdigest()
         if registration.resolve().is_relative_to(root):
             raise ValueError("Registration must be outside the measured directory")
-        if json.loads(raw) != registration_metadata(sources, root, cases, chapter_count):
+        if json.loads(raw) != registration_metadata(
+            sources, root, cases, chapter_count
+        ):
             raise ValueError("Prepared workload differs from registration")
         if (root / "report.json").exists() or (root / "pycache").exists():
             raise ValueError("Registered measurement directory has already been used")
@@ -519,7 +539,9 @@ def main() -> None:
         command_parser.add_argument("root", type=Path)
         command_parser.add_argument("--case", action="append", choices=CASES)
         command_parser.add_argument("--chapters", type=int, default=50)
-        command_parser.add_argument("--registration", type=Path, required=action == "register")
+        command_parser.add_argument(
+            "--registration", type=Path, required=action == "register"
+        )
     worker_parser = sub.add_parser("worker")
     worker_parser.add_argument("case")
     worker_parser.add_argument("root", type=Path)

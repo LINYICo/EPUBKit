@@ -80,9 +80,16 @@ def test_formal_gate_binds_metadata_and_raw_output() -> None:
         **registration,
         "registration_sha256": sha256(raw).hexdigest(),
         "warmups": {"query": {"baseline": value, "current": value}},
-        "pairs": {"query": [
-            {"pair": 1, "order": ["baseline", "current"], "baseline": value, "current": value}
-        ]},
+        "pairs": {
+            "query": [
+                {
+                    "pair": 1,
+                    "order": ["baseline", "current"],
+                    "baseline": value,
+                    "current": value,
+                }
+            ]
+        },
     }
     verify_bound_report(report, raw, 5.0, "baseline", "current")
     for key, wrong in (

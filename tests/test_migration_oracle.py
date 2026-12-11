@@ -3,7 +3,11 @@ from zipfile import ZipFile
 
 import pytest
 
-
+from benchmarks.migration_oracle import (
+    equivalent_xhtml,
+    verify_epub3_metadata,
+    verify_migration,
+)
 from epubkit.book.archive import path_digest
 from epubkit.book.package import etree
 from epubkit.models import EditRequest
@@ -53,26 +57,46 @@ def test_title_may_only_copy_registered_authored_label() -> None:
     assert not equivalent_xhtml(empty, MODERN, title="Different")
 
 
-
-
+def test_actual_kb_migration_oracle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(
         "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
     )
     source = sample_root() / "epub2/kb-text-image.epub"
     output = tmp_path / "result.epub"
-
+    execute(
+        EditRequest(
+            source=str(source),
+            output=str(output),
+            source_sha256=path_digest(source),
+            operations=[],
+        )
+    )
     package = "OEBPS/content.opf"
     nav = "OEBPS/epubkit-nav.xhtml"
     with ZipFile(source) as archive:
-
+        original = {
+            info.filename: archive.read(info)
+            for info in archive.infolist()
+            if not info.is_dir()
+        }
     with ZipFile(output) as archive:
-
+        candidate = {
+            info.filename: archive.read(info)
+            for info in archive.infolist()
+            if not info.is_dir()
+        }
 
     def check(entries: dict[str, bytes]) -> None:
         with ZipFile(output, "w") as archive:
             for name, data in entries.items():
                 archive.writestr(name, data)
-
+        differences = {
+            name
+            for name in original.keys() | entries.keys()
+            if original.get(name) != entries.get(name)
+        }
         verify_migration(source, output, package, differences)
 
     check(candidate)
