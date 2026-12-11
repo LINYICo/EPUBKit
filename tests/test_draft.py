@@ -294,6 +294,40 @@ def test_draft_accessibility_metadata_and_external_link(tmp_path: Path) -> None:
         assert b'href="https://example.com"' in archive.read("EPUB/text/first.xhtml")
 
 
+@pytest.mark.parametrize("kind", ["chapters", "resources"])
+def test_draft_inventory_resource_filter(tmp_path: Path, kind: str) -> None:
+    path = new_draft(tmp_path)
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(path),
+            expected_revision=0,
+            operations=[chapter(tmp_path, "first"), chapter(tmp_path, "second")],
+        )
+    )
+    request = DraftQuery.model_validate(
+        {
+            "operation": "draft.query",
+            "source": str(path),
+            "kind": kind,
+            "resource": "EPUB/text/second.xhtml",
+            "limit": 1,
+        }
+    )
+    original = path_digest(path)
+    result = query_draft(request)
+    rows = result[kind]
+    assert isinstance(rows, list) and len(rows) == 1
+    assert rows[0]["resource" if kind == "chapters" else "path"] == (
+        "EPUB/text/second.xhtml"
+    )
+    assert result["revision"] == 1 and result["next_offset"] is None
+    for update in ({"resource": "absent.xhtml"}, {"offset": 1}):
+        empty = query_draft(request.model_copy(update=update))
+        assert empty[kind] == [] and empty["next_offset"] is None
+    assert path_digest(path) == original
+
+
 def test_stale_chapter_recovery_reports_committed_digest(tmp_path: Path) -> None:
     path = new_draft(tmp_path)
     first = chapter(tmp_path, "first")

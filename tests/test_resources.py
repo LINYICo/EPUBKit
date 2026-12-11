@@ -827,6 +827,10 @@ def test_remote_image_still_blocks_relocation(book: Path, tmp_path: Path) -> Non
     references = query_book(QueryRequest(source=str(book), kind="references"))
     assert references.coverage_complete is False
     assert any(row.status == "external" for row in references.references)
+    with ZipFile(book) as archive:
+        scan = ReferenceScan(Package(archive))
+        scan.run()
+        assert scan.issues == references.issues
     output = tmp_path / "output.epub"
     before = path_digest(book)
     with pytest.raises(EPUBError, match="unresolved reference coverage"):

@@ -1,3 +1,4 @@
+import hashlib
 import random
 from io import BytesIO
 from pathlib import Path
@@ -14,6 +15,7 @@ from epubkit.book.archive import (
     check_archive,
     check_name,
     has_member,
+    member_digest,
 )
 from epubkit.book.package import etree, parse_xml, xml_parser
 from epubkit.book.paths import relative_href, resolve_resource
@@ -119,6 +121,10 @@ def test_property_archive_staging_model(ops: list[tuple[str, int, bytes]]) -> No
                 assert {
                     name: resulting.read(name) for name in resulting.namelist()
                 } == model
+                for name, data in model.items():
+                    expected = hashlib.sha256(data).hexdigest()
+                    assert member_digest(view, name) == expected
+                    assert member_digest(resulting, name) == expected
         assert {name: incoming.read(name) for name in incoming.namelist()} == original
 
 
@@ -145,6 +151,14 @@ def test_property_xhtml_element_positions(widths: list[int], seed: int) -> None:
     for node, path in expected:
         assert element_path(node) == path
         assert locate_element(tree, path) is node
+
+
+@pytest.mark.parametrize("path", [[0], [-1], [2], [1, 2], [2**100]])
+def test_invalid_element_positions(path: list[int]) -> None:
+    root = etree.fromstring(b"<root><child><leaf/></child><!-- comment --></root>")
+    with pytest.raises(EPUBError) as failure:
+        locate_element(root.getroottree(), path)
+    assert failure.value.code == "STALE_TARGET"
 
 
 @bounded

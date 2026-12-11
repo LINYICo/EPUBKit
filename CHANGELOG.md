@@ -13,6 +13,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Fixed
 
+- Apply exact Draft resource filters before pagination and retain indexed lookup; report oversized element paths as stale targets. Remove the remaining permissive reference scan mode and reuse the standard file digest API for archive members.
+
 - Verify validator exit status independently of diagnostic severity, reject malformed report shapes, and check generated element paths and final text against independent expected values. Extend documentation link checks.
 
 - Align reference query coverage with structural edit guards; preserve valid external OPF metadata links and reject malformed HTTP destinations. Return actual draft digests and recovery queries for stale chapter and resource operations.
