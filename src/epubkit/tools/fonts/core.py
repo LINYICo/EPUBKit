@@ -525,9 +525,7 @@ def retain_characters(package: Package, extra: str) -> set[int]:
     return result
 
 
-def guarded_font(
-    package: Package, resource: str, expected: str
-) -> tuple[bytes, str]:
+def guarded_font(package: Package, resource: str, expected: str) -> tuple[bytes, str]:
     items = [item for item in package.resources() if item.resource == resource]
     if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
         raise EPUBError("INVALID_TARGET", "Expected one declared font resource")
@@ -547,9 +545,7 @@ def subset_font(
         raise EPUBError(
             "INVALID_TARGET", "Range synchronization requires reference count"
         )
-    data, before = guarded_font(
-        package, operation.resource, operation.expected_sha256
-    )
+    data, before = guarded_font(package, operation.resource, operation.expected_sha256)
     try:
         with open_font(data) as font:
             if not subset_allowed(font):
@@ -693,7 +689,6 @@ def replace_font(
         package,
         operation.resource,
         operation.expected_sha256,
-        message="Expected one declared font resource",
     )
     data = external_font(operation.font, operation.font_sha256)
     try:

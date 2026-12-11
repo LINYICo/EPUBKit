@@ -10,9 +10,12 @@ from epubkit.models.base import (
     MetadataField,
 )
 
-
-ElementPath = Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)]
-XMLIdentifier = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+ElementPath = Annotated[
+    list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+]
+XMLIdentifier = Annotated[
+    str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)
+]
 NonemptyText = Annotated[str, Field(min_length=1, max_length=100_000)]
 BoundedText = Annotated[str, Field(max_length=100_000)]
 Nonnegative = Annotated[int, Field(ge=0)]
