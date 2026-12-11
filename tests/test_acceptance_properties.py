@@ -17,7 +17,13 @@ from epubkit.book.archive import (
 )
 from epubkit.book.package import etree, parse_xml, xml_parser
 from epubkit.book.paths import relative_href, resolve_resource
-from epubkit.models import DeclarationEdit, EPUBError, StyleReplace, TextLocation, TextReplace
+from epubkit.models import (
+    DeclarationEdit,
+    EPUBError,
+    StyleReplace,
+    TextLocation,
+    TextReplace,
+)
 from epubkit.tools.content.document import (
     DocumentEdits,
     element_path,
@@ -169,7 +175,7 @@ def test_property_css_positional_update(
         )
     )
     assert change is not None
-    assert canonical.edit(
+    change = canonical.edit(
         DeclarationEdit(
             operation="style.declaration_replace",
             resource=resource,
@@ -178,7 +184,8 @@ def test_property_css_positional_update(
             index=row.declaration,
             css=f"margin:{new_value}px",
         )
-    ) is not None
+    )
+    assert change is not None
     new_rows = list(sheet.rows())
     assert new_rows == list(canonical.rows())
     assert [x.value for x in new_rows] == [
