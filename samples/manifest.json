@@ -33,6 +33,30 @@
       "license": "BSD-3-Clause; see LICENSE-EPUBCheck.md",
       "upstream_expected": "valid",
       "local_validation": "unrun"
+    },
+    {
+      "path": "epub3/wasteland.epub",
+      "kind": "publication-sample",
+      "title": "The Waste Land",
+      "opf_version": "3.0",
+      "source": "https://github.com/IDPF/epub3-samples/tree/20230704/30/wasteland",
+      "upstream_tree": "46d7e07e1b39b2d0a0245ececaf896edcd9de4b2",
+      "git_blob": "2f94e61849fd3ccb68a57d593c64e06ad0e2629295c1dddc39511a00d6765735",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "packaging": "Repacked from the pinned upstream tree with unchanged resource bytes; stored ZIP, mimetype first.",
+      "members": {
+        "mimetype": "57ef03f24a4351df334da53af3b9161bdeac6b1b",
+        "EPUB/wasteland-content.xhtml": "8654feabca9cc786cf2d45258dbb029535014b6c",
+        "EPUB/wasteland-cover.jpg": "8308ed4f54696e921a4dfacfd7b0a6c525520656",
+        "EPUB/wasteland-nav.xhtml": "c267d05b1b3b9fd83a69057442815fd8a419b92c",
+        "EPUB/wasteland-night.css": "f63448cc3c33e6b57a9dd8f6ef57d8cb0fa55145",
+        "EPUB/wasteland.css": "110e1d0b130f677915c4aab326c30ff123ea51ce",
+        "EPUB/wasteland.ncx": "645964dcde837a576267f75c57f1247c86fb1dfd",
+        "EPUB/wasteland.opf": "4ab77790982598eca503769e5ff257e4639be1cf",
+        "META-INF/container.xml": "8bd2e5e88d7c55fa41bde2692c90674bc3f2ae90"
+      },
+      "local_validation": "unrun"
     }
   ]
 }
