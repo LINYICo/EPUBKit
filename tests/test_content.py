@@ -7,9 +7,9 @@ import pytest
 from typer.testing import CliRunner
 
 from epubkit.book.archive import path_digest
-from epubkit.book.package import etree
+from epubkit.book.package import Package, etree
 from epubkit.cli import app
-from epubkit.engine import query_batch, query_book
+from epubkit.engine import query_batch, query_book, query_many
 from epubkit.models import (
     EditRequest,
     EPUBError,
@@ -625,3 +625,49 @@ def test_compact_query_batch_reuses_multiple_documents(
     assert all(set(row) == {"matches", "issues", "next_offset"} for row in rows)
     assert rows[2]["matches"] == []
     assert len(rows[0]["matches"]) == 4
+
+
+def test_batch_inventory_reuses_rows_without_leaking_digests(
+    publication: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queries = [
+        QueryOptions(kind="spine", limit=1),
+        QueryOptions(kind="spine", offset=1, limit=1),
+        QueryOptions(kind="spine", limit=1),
+        QueryOptions(kind="resources", limit=1, include_digest=True),
+        QueryOptions(kind="resources", limit=1),
+        QueryOptions(kind="resources", resource=RESOURCE, include_digest=True),
+    ]
+    expected = [
+        query_book(QueryRequest(source=str(publication), **query.model_dump()))
+        for query in queries
+    ]
+    calls = {"spine": 0, "resources": 0}
+    original_spine = Package.reading_order
+    original_resources = Package.resources
+
+    def spine(package: Package) -> Any:
+        calls["spine"] += 1
+        return original_spine(package)
+
+    def resources(package: Package) -> Any:
+        calls["resources"] += 1
+        return original_resources(package)
+
+    monkeypatch.setattr(Package, "reading_order", spine)
+    monkeypatch.setattr(Package, "resources", resources)
+    with ZipFile(publication) as archive:
+        actual = query_many(
+            Package(archive),
+            queries,
+            source=str(publication),
+            sha256=path_digest(publication),
+        )
+    assert calls == {"spine": 1, "resources": 1}
+    assert actual == expected
+    actual[0].spine[0].properties.append("mutated")
+    assert "mutated" not in actual[2].spine[0].properties
+    actual[3].resources[0].properties.append("mutated")
+    assert "mutated" not in actual[4].resources[0].properties
+    assert actual[3].resources[0].sha256 is not None
+    assert actual[4].resources[0].sha256 is None

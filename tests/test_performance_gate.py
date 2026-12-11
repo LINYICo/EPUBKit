@@ -18,6 +18,7 @@ def test_tree_rss_counts_descendants_only() -> None:
     assert tree_rss(4, rows) == 150
     assert tree_rss(9, rows) == 0
 
+
 def test_output_gate_rejects_missing_or_unstable_digests() -> None:
     a, b = {"payload_sha256": "a" * 64}, {"payload_sha256": "b" * 64}
     assert output_status([(a, a), (a, a)]) == "equal"
