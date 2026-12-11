@@ -10,6 +10,7 @@ from typing import BinaryIO
 import typer
 
 from epubkit import cli
+from epubkit.jsonio import load_json
 
 MAX_FRAME = 1024**2
 MAX_PREVIEWS = 128
@@ -140,19 +141,6 @@ def invoke(
     return {"id": frame["id"], "exit_code": exit_code, "result": result}
 
 
-def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("Duplicate JSON field")
-        result[key] = value
-    return result
-
-
-def invalid_constant(value: str) -> None:
-    raise ValueError(f"Invalid JSON constant: {value}")
-
-
 def serve(workspace: Path, source: BinaryIO, sink: BinaryIO) -> None:
     root = workspace.resolve(strict=True)
     if not root.is_dir():
@@ -167,12 +155,8 @@ def serve(workspace: Path, source: BinaryIO, sink: BinaryIO) -> None:
                 if len(raw) > MAX_FRAME or not raw.endswith(b"\n"):
                     raise ValueError("Incomplete or oversized prototype frame")
                 try:
-                    frame = json.loads(
-                        raw,
-                        object_pairs_hook=unique_object,
-                        parse_constant=invalid_constant,
-                    )
-                except ValueError, UnicodeError:
+                    frame = load_json(raw)
+                except ValueError:
                     result = {
                         "id": None,
                         "exit_code": 2,

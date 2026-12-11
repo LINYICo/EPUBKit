@@ -8,6 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from epubkit.book.archive import (
     check_archive,
+    check_member_paths,
     digest,
     open_regular,
     path_digest,
@@ -176,8 +177,10 @@ def write_bundle(archive: ZipFile, package: Package, candidate: Path) -> list[st
     if sum(info.file_size for info in entries) > MAX_EXPORT_BYTES:
         raise EPUBError("RESOURCE_LIMIT", "Export bundle exceeds byte limit")
     resources = [info.filename for info in entries]
-    if len({name.casefold() for name in resources}) != len(resources):
+    folded = {name.casefold() for name in resources}
+    if len(folded) != len(resources):
         raise EPUBError("UNSAFE_PATH", "Bundle has case-insensitive path collisions")
+    check_member_paths(folded)
     with ZipFile(candidate, "w", compression=ZIP_DEFLATED) as output:
         for info in entries:
             with (

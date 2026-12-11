@@ -120,9 +120,10 @@ def read_request(path: Path) -> bytes:
 
 
 def request_object(path: Path) -> dict[str, object]:
+    from epubkit.jsonio import load_json
     from epubkit.models import EPUBError
 
-    payload = json.loads(read_request(path))
+    payload = load_json(read_request(path))
     if not isinstance(payload, dict):
         raise EPUBError("INVALID_INPUT", "Expected a JSON request object")
     return payload

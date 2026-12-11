@@ -41,3 +41,8 @@ The dependency update at `7fe70c2` passed [macOS checks](https://github.com/LINY
 - [EPUB 3.3 last modified date](https://www.w3.org/TR/epub-33/#sec-metadata-last-modified): historical EPUB 2 modification dates describe the source publication via a refined [schema:dateModified](https://schema.org/dateModified) property. The validator requires full UTC timestamps even for refined dcterms:modified; the Schema.org property permits dates without an invented time. The new package keeps exactly one current unrefined UTC modification timestamp. No invented time of day is added to historical dates.
 - [DCMI Date Modified](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/terms/modified/): preserve the supplied date and its subject. EPUB 3.3 output conformance is independently tested using the official 5.3.0 validator, in addition to the current stable production validator.
 - [EPUB 3.3 manifest SVG property](https://www.w3.org/TR/epub-33/#sec-svg): declare inline SVG based on the actual document namespace. If a legal legacy XHTML title is empty, only copy a unique document-level NCX label; ambiguous or missing authored labels require review.
+
+## JSON and URI input review (2026-12-12)
+
+- [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html), sections 4, 6, 8 and 9: reject duplicate object fields, nonfinite numbers, unpaired surrogate strings and excessive nesting at request and validator-report boundaries.
+- [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986.html), section 5.2: validate decoded resource path segments before normalization; a final dot segment denotes a directory rather than a file. Local EPUB resources retain the existing archive-relative safety restrictions.

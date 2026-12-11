@@ -41,7 +41,12 @@ def resolve_resource(base: str, href: str) -> str:
         ):
             raise ValueError("Unsupported local resource URI")
         path = unquote(uri.path, errors="strict")
-        if path.startswith("/") or "\\" in path or "\x00" in path:
+        if (
+            path.startswith("/")
+            or "\\" in path
+            or any(ord(char) < 32 or ord(char) == 127 for char in path)
+            or path.rsplit("/", 1)[-1] in {".", ".."}
+        ):
             raise ValueError("Unsafe local path")
         result = posixpath.normpath(posixpath.join(posixpath.dirname(base), path))
         check_name(result)

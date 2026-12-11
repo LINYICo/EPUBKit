@@ -400,6 +400,7 @@ def backup_draft(request: DraftBackup) -> dict[str, object]:
             candidate.chmod(0o600)
             with candidate.open("rb") as stream:
                 os.fsync(stream.fileno())
+            backup_sha256 = path_digest(candidate)
             try:
                 os.link(candidate, output, follow_symlinks=False)
             except FileExistsError as exc:
@@ -411,7 +412,7 @@ def backup_draft(request: DraftBackup) -> dict[str, object]:
     result: dict[str, object] = {
         "path": str(output),
         "revision": request.expected_revision,
-        "sha256": path_digest(output),
+        "sha256": backup_sha256,
     }
     try:
         sync_directory(output.parent)

@@ -66,6 +66,17 @@ def check_name(name: str) -> None:
         raise EPUBError("UNSAFE_PATH", f"Unsafe ZIP member: {name}")
 
 
+def check_member_paths(names: set[str]) -> None:
+    files = {name for name in names if not name.endswith("/")}
+    for name in names:
+        path = name.removesuffix("/")
+        if name.endswith("/") and path in files:
+            raise EPUBError("UNSAFE_PATH", "File and directory member collision")
+        while path := path.rpartition("/")[0]:
+            if path in files:
+                raise EPUBError("UNSAFE_PATH", "File and directory member collision")
+
+
 def check_archive(archive: ZipFile, *, repairable: bool = False) -> str | None:
     infos = archive.infolist()
     if not infos or len(infos) > MAX_ENTRIES:
@@ -89,13 +100,7 @@ def check_archive(archive: ZipFile, *, repairable: bool = False) -> str | None:
             raise EPUBError("UNSUPPORTED_ARCHIVE", "Encrypted or special ZIP member")
         if info.compress_type not in (ZIP_STORED, ZIP_DEFLATED):
             raise EPUBError("UNSUPPORTED_ARCHIVE", "Unsupported compression")
-    files = {info.filename for info in infos if not info.is_dir()}
-    for name in names:
-        parts = name.removesuffix("/").split("/")
-        if (name.endswith("/") and name[:-1] in files) or any(
-            "/".join(parts[:index]) in files for index in range(1, len(parts))
-        ):
-            raise EPUBError("UNSAFE_PATH", "File and directory member collision")
+    check_member_paths(names)
     try:
         check_mimetype(archive, infos)
     except EPUBError as exc:
@@ -142,6 +147,15 @@ def check_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
             raise EPUBError(
                 "INVALID_MIMETYPE", "Invalid local mimetype flags or compression"
             )
+        crc, compressed, expanded = unpack("<III", header[14:26])
+        if (crc, compressed, expanded) != (
+            first.CRC,
+            first.compress_size,
+            first.file_size,
+        ):
+            raise EPUBError(
+                "INVALID_MIMETYPE", "Inconsistent local mimetype sizes or CRC"
+            )
         name_length, extra_length = unpack("<HH", header[26:30])
         if name_length != 8 or extra_length or stream.read(name_length) != b"mimetype":
             raise EPUBError(
@@ -172,6 +186,14 @@ def check_repairable_mimetype(archive: ZipFile, infos: list[ZipInfo]) -> None:
         if len(header) != 30 or header[:4] != b"PK\x03\x04":
             raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype header")
         flags, compression = unpack("<HH", header[6:10])
+        if not flags & 8 and unpack("<III", header[14:26]) != (
+            mime.CRC,
+            mime.compress_size,
+            mime.file_size,
+        ):
+            raise EPUBError(
+                "INVALID_MIMETYPE", "Inconsistent local mimetype sizes or CRC"
+            )
         name_length, extra_length = unpack("<HH", header[26:30])
         if (
             flags != mime.flag_bits
@@ -257,15 +279,41 @@ def write_candidate(
 ) -> None:
     from shutil import copyfileobj
 
+    entries = [
+        item
+        for item in (archive.infolist() if archive is not None else ())
+        if item.filename != "mimetype"
+        and (deletions is None or item.filename not in deletions)
+    ]
+    extra = additions or {}
+    names = {"mimetype"}
+    total = len(MIMETYPE)
+    for item in entries:
+        name = renames.get(item.filename, item.filename) if renames else item.filename
+        check_name(name)
+        if name in names:
+            raise EPUBError("OUTPUT_CONFLICT", "Duplicate candidate resource")
+        names.add(name)
+        total += (
+            len(overlay[item.filename]) if item.filename in overlay else item.file_size
+        )
+    for name, data in extra.items():
+        check_name(name)
+        if name in names or name.endswith("/"):
+            raise EPUBError(
+                "OUTPUT_CONFLICT", "New resource collides with archive member"
+            )
+        names.add(name)
+        total += len(data)
+    if len(names) > MAX_ENTRIES or total > MAX_TOTAL_BYTES:
+        raise EPUBError("ARCHIVE_LIMIT", "Candidate archive exceeds resource limits")
+    check_member_paths(names)
+
     with ZipFile(candidate, "w", allowZip64=True) as output:
         output.writestr("mimetype", MIMETYPE, compress_type=ZIP_STORED)
         if archive is not None:
             output.comment = archive.comment
-        for item in archive.infolist() if archive is not None else ():
-            if item.filename == "mimetype" or (
-                deletions is not None and item.filename in deletions
-            ):
-                continue
+        for item in entries:
             name = (
                 renames.get(item.filename, item.filename) if renames else item.filename
             )
@@ -280,12 +328,7 @@ def write_candidate(
                 info.file_size = item.file_size
                 with archive.open(item) as source, output.open(info, "w") as target:
                     copyfileobj(source, target, length=1024 * 1024)
-        for name, data in (additions or {}).items():
-            check_name(name)
-            if has_member(output, name) or name.endswith("/"):
-                raise EPUBError(
-                    "OUTPUT_CONFLICT", "New resource collides with archive member"
-                )
+        for name, data in extra.items():
             output.writestr(name, data, compress_type=ZIP_DEFLATED)
 
 
