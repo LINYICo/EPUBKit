@@ -2,14 +2,16 @@
   "format": 1,
   "samples": [
     {
-      "path": "epub2/alice.epub",
+      "path": "epub2/kb-text-image.epub",
       "kind": "publication-sample",
-      "title": "Alice's Adventures in Wonderland",
+      "title": "When (not) to migrate a PDF to PDF/A",
       "opf_version": "2.0",
-      "source": "https://github.com/futurepress/epub.js/blob/eee359d0790002115a1156a9833c54f4bcd44c1d/test/fixtures/alice.epub",
-      "upstream_blob": "9ac6ba324a426914cb5839f9fe1e709b70add60b",
-      "git_blob": "905d47b2b29314b8bcc6ddebd0487f83100189be1d2634fb3faff733505c02a4",
-      "license": "Public domain text (US); preserve embedded notices; see LICENSE-FuturePress.md",
+      "source": "https://github.com/KBNLresearch/epubPolicyTests/blob/85223c7afa75f09ce2f19559ebb2054dd07ce5a8/build/epub20_minimal.epub",
+      "upstream_blob": "bd68fc9a0b5c1f154e343d53547e38582dab41a7",
+      "git_blob": "467eee80670e40329fe920c6893efa063e3ed3f5b7ecdd4040b87c98eec43551",
+      "bytes": 374837,
+      "license": "CC BY-SA 3.0; Johan van der Knijff; KB policy test adaptation",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
       "upstream_expected": "valid"
     },
     {
@@ -63,7 +65,8 @@
         "EPUB/package.opf": "07f6b020bceccc919c0188f4ac6a8e995943b407",
         "META-INF/container.xml": "63c04a48f750d96e570bd64ea8d4ca11bf99cf88"
       },
-      "local_validation": "unrun"
+      "local_validation": "unrun",
+      "upstream_expected": "valid"
     },
     {
       "path": "epub3/ocf-zip-valid.epub",
