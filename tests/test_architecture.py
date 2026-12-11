@@ -1,6 +1,8 @@
 import ast
 import re
+import tokenize
 from inspect import getsource
+from io import StringIO
 from pathlib import Path
 from types import ModuleType
 from typing import get_args
@@ -133,7 +135,16 @@ def test_exact_operation_discovery() -> None:
 
 def persistence_imports(source: str) -> set[str]:
     names = set()
-    for node in ast.walk(ast.parse(source)):
+    nodes = list(ast.walk(ast.parse(source)))
+    loaders = {"import_module", "__import__"}
+    for node in nodes:
+        if isinstance(node, ast.ImportFrom) and node.module in {"importlib", "builtins"}:
+            loaders.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name in loaders
+            )
+    for node in nodes:
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -158,7 +169,7 @@ def persistence_imports(source: str) -> set[str]:
                 and isinstance(argument, ast.Constant)
                 and isinstance(argument.value, str)
             ):
-                names.add(argument.value)
+                names.add(argument.value.lstrip("."))
     return {
         name
         for name in names
@@ -179,6 +190,9 @@ def persistence_imports(source: str) -> set[str]:
         "from . import draft",
         "import_module('epubkit.draft.native')",
         "__import__('sqlite3')",
+        "from importlib import import_module as load\nload('epubkit.draft.store')",
+        "import_module('.draft.store', 'epubkit')",
+        "from builtins import __import__ as load\nload('sqlite3')",
     ],
 )
 def test_persistence_boundary_detects_violations(source: str) -> None:
@@ -279,21 +293,130 @@ def test_node_query_markup_selection() -> None:
         )
 
 
-def test_agent_reference_links_exist() -> None:
-    root = Path(__file__).resolve().parents[1]
-    for path in (
+def agent_documents(root: Path) -> tuple[Path, ...]:
+    return (
         root / "AGENTS.md",
         root / "SKILL.md",
         root / "README.md",
-        root / "benchmarks" / "README.md",
+        *sorted((root / "benchmarks").glob("*.md")),
         *sorted((root / "docs").glob("*.md")),
         *sorted((root / "references").glob("*.md")),
+        root / "samples" / "README.md",
+        root / "src" / "epubkit" / "samples" / "README.md",
+    )
+
+
+def missing_links(path: Path, source: str) -> list[str]:
+    return [
+        link
+        for link in re.findall(r"\]\(([^)]+)\)", source)
+        if "://" not in link
+        and not link.startswith("#")
+        and not (path.parent / link.split("#", 1)[0]).exists()
+    ]
+
+
+def test_agent_reference_links_exist() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path in agent_documents(root):
+        assert not (missing := missing_links(path, path.read_text(encoding="utf-8"))), (
+            f"{path.relative_to(root)}: missing local links {missing}"
+        )
+
+
+def test_missing_link_probe(tmp_path: Path) -> None:
+    guide = tmp_path / "guide.md"
+    (tmp_path / "valid.md").touch()
+    assert missing_links(
+        guide,
+        "[valid](valid.md#heading) [missing](missing.md) [remote](https://example.org)",
+    ) == ["missing.md"]
+
+
+def documented_operations(source: str, categories: set[str]) -> set[str]:
+    names = set(re.findall(r"`([a-z][a-z_]*\.[a-z][a-z_]*)`", source))
+    names.update(re.findall(r"--operation\s+([a-z][a-z_]*\.[a-z][a-z_]*)\b", source))
+    return {name for name in names if name.partition(".")[0] in categories}
+
+
+def discovery_strings(specs: dict[str, object], key: str) -> set[str]:
+    values = specs[key]
+    assert isinstance(values, list)
+    assert all(isinstance(value, str) for value in values)
+    return set(values)
+
+
+def test_documented_operations_exist() -> None:
+    root = Path(__file__).resolve().parents[1]
+    specs = tool_specs(False)
+    categories = discovery_strings(specs, "categories")
+    operations = set().union(
+        *(
+            discovery_strings(specs, name)
+            for name in (
+                "operations",
+                "query_operations",
+                "publication_operations",
+                "transaction_operations",
+                "draft_operations",
+                "draft_edit_operations",
+            )
+        )
+    )
+    operations.update(
+        f"query.{kind}" for kind in discovery_strings(specs, "query_kinds")
+    )
+    for path in (
+        root / "SKILL.md",
+        *sorted((root / "references").glob("*.md")),
     ):
-        for link in re.findall(r"\]\(([^)]+)\)", path.read_text(encoding="utf-8")):
-            if "://" in link or link.startswith("#"):
-                continue
-            target = link.split("#", 1)[0]
-            assert (path.parent / target).exists(), f"{path.name}: missing {link}"
+        unknown = (
+            documented_operations(path.read_text(encoding="utf-8"), categories)
+            - operations
+        )
+        assert not unknown, f"{path.name}: discover current operation names: {sorted(unknown)}"
+
+
+def test_documented_operation_probe() -> None:
+    assert documented_operations(
+        "`query.spine` `query.typo` --operation draft.typo `chapter.filename`",
+        {"query", "draft"},
+    ) == {"query.spine", "query.typo", "draft.typo"}
+
+
+def test_all_domain_guides_are_indexed() -> None:
+    root = Path(__file__).resolve().parents[1]
+    reference = root / "references" / "tools.md"
+    source = reference.read_text(encoding="utf-8")
+    links = set(re.findall(r"\]\(([^)]+)\)", source))
+    expected = {path.name for path in reference.parent.glob("*.md")} - {reference.name}
+    assert expected <= links, f"Missing task guide links: {sorted(expected - links)}"
+
+
+def code_comments(source: str) -> list[str]:
+    return [
+        token.string
+        for token in tokenize.generate_tokens(StringIO(source).readline)
+        if token.type == tokenize.COMMENT
+        and not re.fullmatch(
+            r"# (?:noqa: [A-Z]+\d+(?:, [A-Z]+\d+)*|type: ignore\[[a-z-]+(?:, [a-z-]+)*\])",
+            token.string,
+        )
+    ]
+
+
+def test_production_source_has_no_prose_comments() -> None:
+    root = Path(__file__).resolve().parents[1] / "src" / "epubkit"
+    for path in root.rglob("*.py"):
+        assert not (comments := code_comments(path.read_text(encoding="utf-8"))), (
+            f"{path.relative_to(root)}: express the rule in code or a test: {comments}"
+        )
+
+
+def test_comment_probe() -> None:
+    assert code_comments(
+        'value = "# literal"\n# prose\nvalue = 1  # noqa: F841\n'
+    ) == ["# prose"]
 
 
 @pytest.mark.parametrize(

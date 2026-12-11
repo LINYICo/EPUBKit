@@ -1,6 +1,6 @@
 # Benchmarks
 
-Run benchmarks when changing performance-sensitive code or evaluating Agent guidance. Normal development runs the deterministic regression suite, not every profile or external sample. Real-book compatibility is evaluated by the user and agent against their actual publications.
+Run benchmarks when changing performance-sensitive code. Live Agent guidance, token and ablation experiments are paused until the user explicitly resumes them in an authorized local environment. Normal development runs the deterministic regression suite, not every profile or external sample. Real-book compatibility is evaluated by the user and agent against their actual publications.
 
 | Workload | Script |
 | --- | --- |
