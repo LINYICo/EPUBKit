@@ -5,10 +5,11 @@ import json
 import re
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree as ET
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from fontTools.ttLib import TTFont
 
+from epubkit.models import EPUBError
 from epubkit.validation import validate
 
 NS = "{http://www.w3.org/1999/xhtml}"
@@ -293,7 +294,10 @@ def main() -> None:
                 row, args.session / "projects" / identity, transcript(path), review
             )
             outcome["status"] = "supplemental_pass"
-        except (AssertionError, OSError, KeyError, ValueError, StopIteration) as exc:
+        except (
+            AssertionError, OSError, KeyError, ValueError, StopIteration,
+            BadZipFile, EPUBError,
+        ) as exc:
             outcome["reason"] = str(exc) or type(exc).__name__
             failed = True
         print(json.dumps(outcome, ensure_ascii=False), flush=True)

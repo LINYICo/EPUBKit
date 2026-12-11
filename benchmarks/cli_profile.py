@@ -14,7 +14,7 @@ from statistics import median
 from time import perf_counter_ns, process_time_ns
 from typing import Any
 
-REPETITIONS = 20
+REPETITIONS = 30
 CASES = (
     "help",
     "query",

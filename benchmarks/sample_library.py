@@ -65,7 +65,7 @@ def exercise(path: Path, output: Path) -> dict:
                 source=str(path),
                 output=str(output),
                 source_sha256=before,
-                operations=operations,
+                operations=list(operations),
             )
         )
         assert result.published and result.validated and result.version == "3.0"
