@@ -162,7 +162,6 @@ class ReferenceScan:
         virtual_resources: set[str] | None = None,
         collect_document_ids: bool = False,
         relocating_ids: set[str] | None = None,
-        allow_static_hyperlinks: bool = True,
         page_requests: list[QueryRequest] | None = None,
     ):
         self.package = package
@@ -184,7 +183,6 @@ class ReferenceScan:
         self.request = request
         self.collect_text = collect_text
         self.reject_external = reject_external
-        self.allow_static_hyperlinks = allow_static_hyperlinks
         self.counts = dict.fromkeys(count_targets or (), 0)
         self.scanned_count = 0
         self.matched_count = 0
@@ -227,8 +225,7 @@ class ReferenceScan:
             if parsed.scheme or parsed.netloc:
                 status = "external"
                 static_hyperlink = (
-                    self.allow_static_hyperlinks
-                    and origin is not None
+                    origin is not None
                     and origin.tag == f"{{{XHTML}}}a"
                     and attribute == "href"
                     and (

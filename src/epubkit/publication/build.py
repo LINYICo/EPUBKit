@@ -327,7 +327,10 @@ def publication_resources(
     for field in request.metadata:
         if not field.value.strip():
             raise EPUBError("INVALID_METADATA", "Metadata value must not be blank")
-        element(metadata, DC + field.field, field.value)
+        if ":" in field.field:
+            element(metadata, OPF + "meta", field.value, property=field.field)
+        else:
+            element(metadata, DC + field.field, field.value)
     element(
         metadata,
         OPF + "meta",
@@ -523,9 +526,7 @@ def create(
         inputs = build_publication(request, candidate)
         with ZipFile(candidate) as archive:
             check_archive(archive)
-            scan = ReferenceScan(
-                Package(archive), reject_external=True, allow_static_hyperlinks=False
-            )
+            scan = ReferenceScan(Package(archive), reject_external=True)
             scan.run()
             if scan.issues:
                 raise EPUBError(

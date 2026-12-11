@@ -80,6 +80,12 @@ class CreateMetadata(Contract):
         "source",
         "relation",
         "coverage",
+        "schema:accessMode",
+        "schema:accessModeSufficient",
+        "schema:accessibilityFeature",
+        "schema:accessibilityHazard",
+        "schema:accessibilitySummary",
+        "dcterms:conformsTo",
     ]
     value: Annotated[str, Field(min_length=1, max_length=100_000)]
 

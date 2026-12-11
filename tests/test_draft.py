@@ -42,6 +42,7 @@ from epubkit.models import (
     CreateChapter,
     CreateCover,
     CreateImage,
+    CreateMetadata,
     CreateRequest,
     CreateStylesheet,
     EPUBError,
@@ -244,6 +245,62 @@ def test_draft_rollback_and_revision(tmp_path: Path) -> None:
         query_draft(DraftQuery(operation="draft.query", source=str(path)))["revision"]
         == 1
     )
+
+
+@pytest.mark.epubcheck
+def test_draft_accessibility_metadata_and_external_link(tmp_path: Path) -> None:
+    path = new_draft(tmp_path)
+    first = chapter(tmp_path, "first")
+    source = Path(first.chapter.source)
+    source.write_text(
+        '<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">'
+        '<head><title>First</title></head><body><p><a href="https://example.com">'
+        "Link</a></p></body></html>",
+        encoding="utf-8",
+    )
+    first.chapter.format = "xhtml"
+    first.chapter.sha256 = path_digest(source)
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(path),
+            expected_revision=0,
+            operations=[
+                first,
+                DraftMetadataSet(
+                    operation="draft.metadata_set",
+                    metadata=DraftMetadata(
+                        title="Book",
+                        language="en",
+                        extra=[
+                            CreateMetadata(field="schema:accessMode", value="textual"),
+                            CreateMetadata(
+                                field="schema:accessibilityFeature",
+                                value="structuralNavigation",
+                            ),
+                            CreateMetadata(
+                                field="schema:accessibilityHazard", value="none"
+                            ),
+                        ],
+                    ),
+                ),
+            ],
+        )
+    )
+    before = path_digest(path)
+    output = tmp_path / "book.epub"
+    result = publish_draft(
+        DraftPublish(
+            operation="draft.publish",
+            source=str(path),
+            expected_revision=1,
+            output=str(output),
+        )
+    )
+    assert result.validated and path_digest(path) == before
+    with ZipFile(output) as archive:
+        assert b'schema:accessMode">textual' in archive.read("EPUB/book.opf")
+        assert b'href="https://example.com"' in archive.read("EPUB/text/first.xhtml")
 
 
 def test_empty_draft_cannot_publish(tmp_path: Path) -> None:

@@ -394,7 +394,8 @@ def query_node_rows(
                 sha256=slot_digest(markup),
                 children=len(node),
                 markup=markup
-                if len(markup) <= min(100_000, remaining_markup)
+                if request.include_markup
+                and len(markup) <= min(100_000, remaining_markup)
                 else None,
             )
         )

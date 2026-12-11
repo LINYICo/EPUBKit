@@ -15,6 +15,7 @@ from epubkit.models import (
     CreateChapter,
     CreateCover,
     CreateImage,
+    CreateMetadata,
     CreateRequest,
     CreateStylesheet,
     EPUBError,
@@ -152,7 +153,9 @@ def test_stale_source(tmp_path: Path) -> None:
     [
         '<img src="missing.png" alt="missing"/>',
         "<script>1</script>",
-        '<a href="https://example.com">External</a>',
+        '<img src="https://example.com/image.png" alt="Remote"/>',
+        '<a href="javascript:alert(1)">Active link</a>',
+        '<a href="file:///etc/passwd">Local file</a>',
     ],
 )
 def test_unsafe_import(tmp_path: Path, markup: str) -> None:
@@ -160,6 +163,59 @@ def test_unsafe_import(tmp_path: Path, markup: str) -> None:
     with pytest.raises(EPUBError, match="unresolved references"):
         create(request)
     assert not Path(request.output).exists()
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "https://example.com/page#note",
+        "http://example.com",
+        "mailto:a@example.com",
+        "tel:123",
+    ],
+)
+def test_create_preserves_external_hyperlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, href: str
+) -> None:
+    request = plan(
+        tmp_path, XHTML.replace("</body>", f'<a href="{href}">Link</a></body>')
+    )
+    monkeypatch.setattr(
+        "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
+    )
+    result = create(request)
+    assert result.validated
+    with ZipFile(request.output) as archive:
+        assert f'href="{href}"'.encode() in archive.read("EPUB/text/chapter-0002.xhtml")
+
+
+@pytest.mark.epubcheck
+def test_create_accessibility_metadata_and_external_link(tmp_path: Path) -> None:
+    request = plan(
+        tmp_path,
+        XHTML.replace("</body>", '<a href="https://example.com">Link</a></body>'),
+    )
+    request.metadata = [
+        CreateMetadata(field="schema:accessMode", value="textual"),
+        CreateMetadata(field="schema:accessModeSufficient", value="textual"),
+        CreateMetadata(
+            field="schema:accessibilityFeature", value="structuralNavigation"
+        ),
+        CreateMetadata(field="schema:accessibilityHazard", value="none"),
+        CreateMetadata(field="schema:accessibilitySummary", value="Text publication."),
+    ]
+    result = create(request)
+    assert result.validated
+    with ZipFile(request.output) as archive:
+        root = etree.fromstring(archive.read("EPUB/book.opf"))
+        for entry in request.metadata:
+            assert root.xpath(
+                "//*[local-name()='meta' and @property=$property]/text()",
+                property=entry.field,
+            ) == [entry.value]
+        assert not root.xpath(
+            "//*[local-name()='meta' and @property='dcterms:conformsTo']"
+        )
 
 
 def test_failed_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -6,12 +6,23 @@ from pydantic_core import CoreSchema
 
 from epubkit.models.base import SHA256, Contract, EPUBError, field_constraints
 from epubkit.models.edit import (
+    AssetEdit,
     AttributeEdit,
     DeclarationEdit,
+    IdentifierReplace,
     InlineDeclarationEdit,
+    MetadataAdd,
     MetadataNodeEdit,
+    MetadataRemove,
+    MetadataReplace,
+    NavigationRename,
+    NavigationTreeEdit,
     NodeEdit,
+    NodeMoveBetween,
+    NodeTransfer,
     PackageAttribute,
+    ResourceRemove,
+    ResourceRename,
     RuleEdit,
     RulePath,
     SpineReorder,
@@ -92,6 +103,12 @@ QUERY_FIELDS = (
     ("byte_limit", ("bytes",), 65536, "Byte ranges are only supported by byte queries"),
     ("xpath", ("nodes",), None, "XPath requires a node query without path"),
     (
+        "include_markup",
+        ("nodes", "metadata", "package"),
+        True,
+        "Markup selection requires a node, metadata or package query",
+    ),
+    (
         "path",
         (
             "nodes",
@@ -160,6 +177,9 @@ class QueryOptions(Contract):
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     include_digest: bool = False
+    include_markup: bool = Field(
+        default=True, description="Include bounded serialized node markup."
+    )
     count_only: bool = Field(
         default=False,
         description="Reference count without rows; usable only with complete coverage.",
@@ -258,6 +278,19 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
                 ),
             )
         ]
+    if isinstance(operation, (NodeTransfer, NodeMoveBetween)):
+        return [
+            QueryOptions(kind="nodes", resource=operation.resource, path=operation.path),
+            QueryOptions(
+                kind="nodes",
+                resource=(
+                    operation.destination
+                    if isinstance(operation, NodeMoveBetween)
+                    else operation.resource
+                ),
+                path=operation.parent_path,
+            ),
+        ]
     if isinstance(operation, (RuleEdit, DeclarationEdit)):
         return [
             QueryOptions(
@@ -279,6 +312,25 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
         ]
     if isinstance(operation, MetadataNodeEdit):
         return [QueryOptions(kind="metadata", path=operation.path)]
+    if isinstance(
+        operation, (MetadataAdd, MetadataRemove, MetadataReplace, IdentifierReplace)
+    ):
+        return [QueryOptions(kind="metadata")]
+    if isinstance(operation, (NavigationRename, NavigationTreeEdit)):
+        return [
+            QueryOptions(
+                kind="navigation",
+                resource=operation.resource,
+                navigation_section=operation.section,
+            )
+        ]
+    if isinstance(operation, (AssetEdit, ResourceRemove, ResourceRename)):
+        return [
+            QueryOptions(
+                kind="resources", resource=operation.resource, include_digest=True
+            ),
+            QueryOptions(kind="references", resource=operation.resource),
+        ]
     if isinstance(operation, PackageAttribute):
         return [QueryOptions(kind="package", path=operation.path)]
     if isinstance(operation, SpineReorder):

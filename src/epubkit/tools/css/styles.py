@@ -178,6 +178,14 @@ def scalar_value(tokens: list[Any], *, color: bool, depth: int = 0) -> bool:
     )
 
 
+def reference_free_replacement(previous: Any, replacement: Any) -> bool:
+    return (
+        previous.lower_name == replacement.lower_name
+        and scalar_declaration(previous)
+        and scalar_declaration(replacement)
+    )
+
+
 def single_declaration(source: str, *, inline: bool = False) -> Any:
     parsed = parse_declarations(source, skip_whitespace=True, skip_comments=True)
     if (
@@ -256,11 +264,7 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
                 ):
                     raise EPUBError("INVALID_CSS", "Expected existing declaration")
                 previous = declarations[operation.index]
-                reference_free = (
-                    previous.lower_name == declaration.lower_name
-                    and scalar_declaration(previous)
-                    and scalar_declaration(declaration)
-                )
+                reference_free = reference_free_replacement(previous, declaration)
                 declarations[operation.index] = declaration
         rule.content = css.parse_component_value_list(css.serialize(declarations))
     for parent, children in reversed(parents):
@@ -356,7 +360,7 @@ class StylesheetData:
             raise EPUBError("INVALID_CSS", "Replacement must be one declaration value")
         if not valid_tokens(new[0].value):
             raise EPUBError("INVALID_CSS", "Replacement contains a CSS parse error")
-        self.reference_free = scalar_declaration(target) and scalar_declaration(new[0])
+        self.reference_free = reference_free_replacement(target, new[0])
         target.value = new[0].value
         target.important = operation.important
         self.dirty.add(operation.rule)

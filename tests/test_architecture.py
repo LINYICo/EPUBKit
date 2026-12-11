@@ -240,6 +240,39 @@ def test_recovery_queries_are_valid_contracts() -> None:
     assert blocked.details is not None and "recovery" not in blocked.details
 
 
+def test_extended_recovery_queries_and_markup_selection() -> None:
+    operation = edit.ResourceRename(
+        operation="resource.rename",
+        resource="images/old.png",
+        expected_sha256="0" * 64,
+        destination="images/new.png",
+        expected_references=1,
+    )
+    hints = query.recovery_queries(operation)
+    assert [hint.kind for hint in hints] == ["resources", "references"]
+    assert hints[0].include_digest
+    for hint in hints:
+        validate_query(query.QueryRequest(source="book.epub", **hint.model_dump()))
+    tree = document.parse_document(
+        b'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head>'
+        b"<body><p>Text</p></body></html>"
+    )
+    request = query.QueryRequest(
+        source="book.epub", kind="nodes", resource="chapter.xhtml", xpath="//h:p"
+    )
+    full = document.query_document_nodes(tree, request)
+    compact = document.query_document_nodes(
+        tree, request.model_copy(update={"include_markup": False})
+    )
+    assert full.nodes[0].markup is not None
+    assert compact.nodes[0].markup is None
+    assert full.nodes[0].sha256 == compact.nodes[0].sha256
+    with pytest.raises(base.EPUBError, match="Markup selection"):
+        validate_query(
+            query.QueryRequest(source="book.epub", kind="spine", include_markup=False)
+        )
+
+
 def test_agent_reference_links_exist() -> None:
     root = Path(__file__).resolve().parents[1]
     for path in (
