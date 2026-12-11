@@ -1,18 +1,25 @@
 import argparse
 import hashlib
 import json
+import subprocess
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from benchmarks.external_samples import verified_bytes
+from benchmarks.migration_oracle import verify_migration
+from benchmarks.reference_validation import verify
 from epubkit.book.archive import member_digest
+from epubkit.book.package import etree
 from epubkit.models import EditRequest, EPUBError, MetadataReplace
+from epubkit.samples import sample_root
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
-ROOT = Path(__file__).resolve().parents[1] / "samples"
+ROOT = sample_root()
 
 
 def digest(path: Path) -> str:
@@ -37,20 +44,20 @@ def inventory(path: Path) -> tuple[str, dict[str, str], ElementTree.Element]:
         return package, members, opf
 
 
-def exercise(path: Path, output: Path) -> dict:
+def exercise(path: Path, output: Path, reference_jar: Path | None = None) -> dict:
     before = digest(path)
     report: dict = {"source_sha256": before, "status": "unrun"}
     start = perf_counter()
     try:
         accepted, validation = validate(path)
         report.update(input_valid=accepted, input_validation=validation)
+        if not accepted:
+            report["status"] = "input_invalid"
+            return report
         package, original, opf = inventory(path)
         version = opf.attrib["version"]
         title = opf.findtext(".//{http://purl.org/dc/elements/1.1/}title")
         assert title
-        if not accepted:
-            report["status"] = "input_invalid"
-            return report
         operations = (
             []
             if version == "2.0"
@@ -75,7 +82,12 @@ def exercise(path: Path, output: Path) -> dict:
         assert result.target_standard == "EPUB 3.3"
         assert not (result.validation or {}).get("baseline_errors_preserved")
         output_valid, output_validation = validate(output)
+        report.update(output_sha256=digest(output), output_validation=output_validation)
         assert output_valid, output_validation
+        if reference_jar is not None:
+            reference = verify(reference_jar, output)
+            report["reference_output_validation"] = reference
+            assert reference["accepted"], reference
         candidate_package, candidate, changed = inventory(output)
         assert changed.attrib["version"] == "3.0"
         assert changed.findtext(".//{http://purl.org/dc/elements/1.1/}title") == (
@@ -97,18 +109,12 @@ def exercise(path: Path, output: Path) -> dict:
                 for member in original
                 if member != package and candidate[member] != original[member]
             )
-            assert not report["migration_changed_original_members"], (
-                "Legacy migration changed original member bytes; review required"
-            )
+            verify_migration(path, output, package, differences)
             assert any(
                 "nav" in item.attrib.get("properties", "").split()
                 for item in changed.findall(".//{*}manifest/{*}item")
             )
-        report.update(
-            status="strict",
-            output_sha256=digest(output),
-            output_validation=output_validation,
-        )
+        report["status"] = "strict"
     except EPUBError as exc:
         report.update(status="blocked", code=exc.code, details=exc.details)
     except (
@@ -117,6 +123,9 @@ def exercise(path: Path, output: Path) -> dict:
         ValueError,
         BadZipFile,
         ElementTree.ParseError,
+        etree.XMLSyntaxError,
+        KeyError,
+        subprocess.TimeoutExpired,
     ) as exc:
         report.update(status="failed", message=str(exc))
     finally:
@@ -130,14 +139,33 @@ def exercise(path: Path, output: Path) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--reference-jar", type=Path)
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--external-dir", type=Path)
     args = parser.parse_args()
+    if args.strict and args.reference_jar is None:
+        parser.error("--strict requires --reference-jar for EPUB 3.3 output validation")
+    jar = args.reference_jar.resolve(strict=True) if args.reference_jar else None
+    if args.output_dir is not None:
+        args.output_dir.mkdir(parents=True, exist_ok=False)
     manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    inputs = [(entry["path"], ROOT / entry["path"]) for entry in manifest["samples"]]
+    if args.external_dir is not None:
+        external = json.loads((ROOT / "external-manifest.json").read_text())
+        for entry in external["samples"]:
+            path = args.external_dir / entry["path"]
+            with path.open("rb") as stream:
+                verified_bytes(stream.read(entry["bytes"] + 1), entry)
+            inputs.append(("external/" + entry["path"], path))
     rows = []
-    with TemporaryDirectory() as temporary:
-        for index, entry in enumerate(manifest["samples"]):
-            path = ROOT / entry["path"]
+    with (
+        TemporaryDirectory()
+        if args.output_dir is None
+        else nullcontext(args.output_dir)
+    ) as temporary:
+        for index, (name, path) in enumerate(inputs):
             output = Path(temporary) / f"{index}.epub"
-            result = {"sample": entry["path"], **exercise(path, output)}
+            result = {"sample": name, **exercise(path, output, jar)}
             rows.append(result)
             print(json.dumps(result, ensure_ascii=False), flush=True)
     if args.strict and any(row["status"] != "strict" for row in rows):

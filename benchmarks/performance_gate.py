@@ -73,6 +73,21 @@ def output_status(pairs: list[tuple[dict, dict]]) -> str:
     return "equal" if hashes[0] == hashes[1] else "changed"
 
 
+def verify_registration(seen: set[tuple[str, int]], registration: dict) -> None:
+    workloads = registration["workloads"]
+    if not isinstance(workloads, dict) or not workloads:
+        raise ValueError("Missing registered workload matrix")
+    if any(type(n) is not int or n < MIN_PAIRS for n in workloads.values()):
+        raise ValueError("Registered workloads require at least 30 pairs")
+    expected = {
+        (workload, index)
+        for workload, repetitions in workloads.items()
+        for index in range(1, repetitions + 1)
+    }
+    if seen != expected:
+        raise ValueError("Observed workloads or repetitions differ from registration")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("report", type=Path)
@@ -80,7 +95,10 @@ def main() -> None:
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--margin", type=float, default=5.0)
     parser.add_argument("--gate", action="store_true")
+    parser.add_argument("--registration", type=Path)
     args = parser.parse_args()
+    if args.gate and args.registration is None:
+        parser.error("--gate requires an independent --registration JSON file")
     if args.baseline == args.candidate:
         parser.error("Baseline and candidate must differ")
     groups: dict[str, list[tuple[dict, dict]]] = defaultdict(list)
@@ -119,6 +137,8 @@ def main() -> None:
         groups[row["workload"]].append((values[args.baseline], values[args.candidate]))
     if not groups:
         raise ValueError("No paired workloads")
+    if args.registration is not None:
+        verify_registration(seen, json.loads(args.registration.read_text()))
     failed = False
     for workload, pairs in sorted(groups.items()):
         key = "wall_ns" if "wall_ns" in pairs[0][0] else "total_seconds"

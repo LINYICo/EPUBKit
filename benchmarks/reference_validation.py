@@ -5,7 +5,9 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parents[1] / "samples"
+from epubkit.samples import sample_root
+
+ROOT = sample_root()
 VERSION = "5.3.0"
 
 
@@ -36,7 +38,11 @@ def verify(jar: Path, source: Path) -> dict[str, object]:
     )
     unchanged = digest(source) == before
     return {
-        "path": source.relative_to(ROOT).as_posix(),
+        "path": (
+            source.relative_to(ROOT).as_posix()
+            if source.is_relative_to(ROOT)
+            else source.name
+        ),
         "sha256": before,
         "validator": actual,
         "exit_code": process.returncode,

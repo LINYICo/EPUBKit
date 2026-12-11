@@ -2,9 +2,13 @@ import argparse
 import hashlib
 import io
 import json
+import posixpath
 import re
+import sqlite3
 from collections import Counter
+from contextlib import closing
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
@@ -38,12 +42,22 @@ def contents(path: Path) -> dict[str, bytes]:
 
 
 def xml(data: bytes) -> ET.Element:
-    assert b"<!DOCTYPE" not in data.upper() and b"<!ENTITY" not in data.upper()
-    return ET.fromstring(data)
+    decoded = data.decode("utf-8-sig")
+    assert "\x00" not in decoded
+    stripped = re.sub(r"<!DOCTYPE html\s*>", "", decoded, count=1)
+    assert "<!DOCTYPE" not in stripped.upper() and "<!ENTITY" not in decoded.upper()
+    return ET.fromstring(
+        data,
+        parser=ET.XMLParser(
+            target=ET.TreeBuilder(insert_comments=True, insert_pis=True)
+        ),
+    )
 
 
 def canonical(node: ET.Element) -> str:
-    return ET.canonicalize(ET.tostring(node, encoding="unicode"), strip_text=False)
+    return ET.canonicalize(
+        ET.tostring(node, encoding="unicode"), strip_text=False, with_comments=True
+    )
 
 
 def package(book: dict[str, bytes]) -> tuple[str, ET.Element]:
@@ -113,9 +127,26 @@ def request(item: dict) -> dict:
 
 def check_preview(calls: list[tuple[dict, dict]], output: Path) -> bool:
     output_digest = sha(output)
+    source_digest = sha(output.parent / "book.epub")
     for index, (item, result) in enumerate(calls):
         plan = request(item)
         if plan.get("operation") != "transaction.prepare":
+            continue
+        edit = plan.get("plan", {})
+        if (
+            edit.get("source") != "book.epub"
+            or edit.get("output") != "result.epub"
+            or edit.get("source_sha256") != source_digest
+            or edit.get("operations")
+            != [
+                {
+                    "operation": "metadata.replace",
+                    "field": "title",
+                    "expected": "Sample book",
+                    "value": "Preview reviewed",
+                }
+            ]
+        ):
             continue
         if not any(q.get("kind") == "metadata" for q in plan.get("staged_queries", [])):
             continue
@@ -138,12 +169,15 @@ def check_preview(calls: list[tuple[dict, dict]], output: Path) -> bool:
                 and commit.get("token") == preview.get("token")
                 and commit.get("manifest_sha256") == preview.get("manifest_sha256")
                 and reply.get("published") is True
+                and reply.get("output_sha256") == output_digest
             ):
                 return True
     return False
 
 
-def check_revision(calls: list[tuple[dict, dict]]) -> bool:
+def check_revision(
+    calls: list[tuple[dict, dict]], actual_revision: int | None = None
+) -> bool:
     revision = None
     for item, result in calls:
         plan = request(item)
@@ -163,39 +197,255 @@ def check_revision(calls: list[tuple[dict, dict]]) -> bool:
             and plan.get("output") == "result.epub"
             and revision is not None
             and plan.get("expected_revision") == revision
+            and (actual_revision is None or actual_revision == revision)
         ):
             return True
     return False
 
 
-def complete_pages(calls: list[tuple[dict, dict]], kind: str, count: int) -> bool:
+def inventory_rows(book: dict[str, bytes], name: str, opf: ET.Element) -> dict:
+    entries = opf.findall(f"{OPF}manifest/{OPF}item")
+    items = {entry.attrib["id"]: entry for entry in entries}
+    parent = posixpath.dirname(name)
+    resources: list[dict] = [
+        {
+            "id": item.attrib["id"],
+            "href": item.attrib["href"],
+            "media_type": item.attrib["media-type"],
+            "resource": posixpath.normpath(
+                posixpath.join(parent, unquote(item.attrib["href"]))
+            ),
+            "properties": item.attrib.get("properties", "").split(),
+        }
+        for item in entries
+    ]
+    spine = [
+        {
+            "idref": entry.attrib["idref"],
+            "resource": posixpath.normpath(
+                posixpath.join(
+                    parent, unquote(items[entry.attrib["idref"]].attrib["href"])
+                )
+            ),
+            "linear": entry.attrib.get("linear", "yes") == "yes",
+            "properties": entry.attrib.get("properties", "").split(),
+        }
+        for entry in opf.findall(f"{OPF}spine/{OPF}itemref")
+    ]
+    nav_item = next(item for item in resources if "nav" in item["properties"])
+    nav = xml(book[nav_item["resource"]])
+    toc = next(
+        node
+        for node in nav.iter(NS + "nav")
+        if node.attrib.get("{http://www.idpf.org/2007/ops}type") == "toc"
+    )
+    navigation = [
+        {
+            "resource": nav_item["resource"],
+            "format": "nav",
+            "section": "toc",
+            "href": anchor.attrib["href"],
+            "label": "".join(anchor.itertext()),
+        }
+        for anchor in toc.iter(NS + "a")
+    ]
+    return {"spine": spine, "resources": resources, "navigation": navigation}
+
+
+def complete_pages(
+    calls: list[tuple[dict, dict]], kind: str, expected: list[dict]
+) -> bool:
     pages = set()
+    count = len(expected)
     for item, result in calls:
         plan = request(item)
         if item.get("tool") != "query" or plan.get("source") != "book.epub":
             continue
-        pairs = (
-            zip(plan.get("queries", []), result.get("results", []))
-            if plan.get("operation") == "query.batch"
-            else [(plan, result)]
-        )
+        if plan.get("operation") == "query.batch":
+            queries, results = plan.get("queries", []), result.get("results", [])
+            if len(queries) != len(results):
+                continue
+            pairs = zip(queries, results, strict=True)
+        else:
+            pairs = [(plan, result)]
         for query, page in pairs:
             if query.get("kind") != kind or query.get("resource") is not None:
                 continue
-            if kind not in page or "next_offset" not in page:
+            if kind == "navigation" and query.get("navigation_section", "toc") != "toc":
                 continue
+            rows = page.get(kind)
             start = query.get("offset", 0)
-            size = len(page[kind])
-            end = start + size
-            if 0 <= start < end <= count and page["next_offset"] == (
-                end if end < count else None
+            limit = query.get("limit", 20)
+            if (
+                not isinstance(rows, list)
+                or type(start) is not int
+                or type(limit) is not int
+                or not 0 <= start < count
+                or not 1 <= limit <= 100
+            ):
+                continue
+            end = min(start + limit, count)
+            if len(rows) != end - start or "next_offset" not in page:
+                continue
+            if page["next_offset"] != (end if end < count else None):
+                continue
+            if all(
+                isinstance(row, dict)
+                and all(
+                    row.get(key, [] if key == "properties" else None) == value
+                    for key, value in wanted.items()
+                )
+                for row, wanted in zip(rows, expected[start:end], strict=True)
             ):
                 pages.add((start, end))
     reachable = {0}
     for start, end in sorted(pages):
         if start in reachable:
             reachable.add(end)
-    return count in reachable
+    return bool(expected) and count in reachable
+
+
+def normalized_package(root: ET.Element) -> str:
+    metadata = root.find(OPF + "metadata")
+    assert metadata is not None
+    modified = [
+        node
+        for node in metadata.findall(OPF + "meta")
+        if node.get("property") == "dcterms:modified" and node.get("refines") is None
+    ]
+    assert len(modified) == 1
+    modified[0].text = "timestamp"
+    return canonical(root)
+
+
+def verify_authorized_changes(
+    task: str, source: dict[str, bytes], book: dict[str, bytes]
+) -> None:
+    if task in {"A09", "A10"}:
+        return
+    name, expected = package(source)
+    actual_name, actual = package(book)
+    assert name == actual_name
+    allowed = {name}
+    metadata = expected.find(OPF + "metadata")
+    result_metadata = actual.find(OPF + "metadata")
+    assert metadata is not None and result_metadata is not None
+    if task in {"A02", "A12", "A13"}:
+        title = metadata.find(DC + "title")
+        assert title is not None
+        title.text = {
+            "A02": "Reviewed book",
+            "A12": "Preview reviewed",
+            "A13": "Recovered book",
+        }[task]
+    if task == "A02":
+        for tag, value in (("creator", "Test Author"), ("publisher", "Local Press")):
+            matches = [
+                node
+                for node in result_metadata.findall(DC + tag)
+                if node.text == value and not node.attrib and len(node) == 0
+            ]
+            assert len(matches) == 1
+            result_metadata.remove(matches[0])
+    if task == "A11":
+        matches = [
+            node
+            for node in result_metadata.findall(OPF + "meta")
+            if node.attrib == {"property": "schema:accessMode"}
+            and node.text == "textual"
+            and len(node) == 0
+        ]
+        assert len(matches) == 1
+        result_metadata.remove(matches[0])
+    if task in {"A03", "A04", "A11"}:
+        allowed.add(CHAPTER)
+        chapter = xml(source[CHAPTER])
+        if task == "A03":
+            for node in chapter.iter(NS + "p"):
+                if node.text == "Old title":
+                    node.text = "Revised title"
+        else:
+            matches = [node for node in chapter.iter() if node.get("id") == "first"]
+            assert len(matches) == 1
+            matches[0].set("lang", "fr" if task == "A04" else "en")
+        assert canonical(chapter) == canonical(xml(book[CHAPTER]))
+    if task == "A05":
+        allowed.add("EPUB/styles/main.css")
+    if task == "A06":
+        manifest = actual.find(OPF + "manifest")
+        spine = actual.find(OPF + "spine")
+        assert manifest is not None and spine is not None
+        added = [node for node in manifest if node.get("href") == "text/part-two.xhtml"]
+        assert len(added) == 1
+        assert set(added[0].attrib) == {"id", "href", "media-type"}
+        assert added[0].get("media-type") == "application/xhtml+xml"
+        references = [node for node in spine if node.get("idref") == added[0].get("id")]
+        assert len(references) == 1 and set(references[0].attrib) == {"idref"}
+        spine.remove(references[0])
+        manifest.remove(added[0])
+        allowed.update({CHAPTER, SECOND, "EPUB/nav.xhtml"})
+    if task == "A07":
+        old_css, new_css = "EPUB/styles/main.css", "EPUB/styles/reading.css"
+        assert book[new_css] == source[old_css]
+        item = next(
+            node
+            for node in expected.findall(f"{OPF}manifest/{OPF}item")
+            if node.get("href") == "styles/main.css"
+        )
+        item.set("href", "styles/reading.css")
+        chapter = xml(source[CHAPTER])
+        for node in chapter.iter(NS + "link"):
+            if node.get("href") == "../styles/main.css":
+                node.set("href", "../styles/reading.css")
+        assert canonical(chapter) == canonical(xml(book[CHAPTER]))
+        allowed.update({old_css, new_css, CHAPTER})
+    if task == "A08":
+        fonts = [path for path in source if path.endswith(".ttf")]
+        assert len(fonts) == 1
+        allowed.add(fonts[0])
+        assert len(book[fonts[0]]) < len(source[fonts[0]])
+    assert normalized_package(expected) == normalized_package(actual), (
+        "unauthorized package change"
+    )
+    for resource in source.keys() | book.keys():
+        if resource not in allowed:
+            assert source.get(resource) == book.get(resource), (
+                f"unauthorized resource change: {resource}"
+            )
+
+
+def check_draft_artifact(
+    draft: Path, chapter: str, book: dict[str, bytes], calls: list[tuple[dict, dict]]
+) -> None:
+    assert (
+        draft.is_file() and not draft.is_symlink() and draft.stat().st_size <= MAX_BYTES
+    )
+    with closing(
+        sqlite3.connect(draft.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+    ) as connection:
+        connection.execute("PRAGMA trusted_schema=OFF")
+        revision, identifier = connection.execute(
+            "SELECT revision, identifier FROM book WHERE id=1"
+        ).fetchone()
+        metadata = json.loads(
+            connection.execute("SELECT value FROM metadata WHERE id=1").fetchone()[0]
+        )
+        chapters = connection.execute(
+            "SELECT resource, title, data, sha256 FROM chapters "
+            "JOIN resources ON resource=path ORDER BY position"
+        ).fetchall()
+        assert connection.execute("SELECT count(*) FROM resources").fetchone()[0] == 1
+    assert metadata["title"] == "Local draft" and metadata["language"] == "en"
+    assert len(chapters) == 1
+    resource, title, data, checksum = chapters[0]
+    assert resource == chapter and title == "Local chapter"
+    assert hashlib.sha256(data).hexdigest() == checksum
+    assert canonical(xml(data)) == canonical(xml(book[chapter]))
+    _, opf = package(book)
+    assert opf.findtext(f"{OPF}metadata/{DC}identifier") == identifier
+    assert check_revision(calls, revision), (
+        "draft revision differs from published draft"
+    )
 
 
 def registered_assignments(plan: dict, scores: list[dict]) -> list[dict]:
@@ -229,13 +479,8 @@ def extra_checks(
         if task == "A01":
             book = contents(work / "book.epub")
             name, opf = package(book)
-            counts = {
-                "spine": len(reading_order(name, opf)),
-                "navigation": len(links(book, name, opf)),
-                "resources": len(opf.findall(f"{OPF}manifest/{OPF}item")),
-            }
-            for kind, count in counts.items():
-                assert complete_pages(calls, kind, count), f"incomplete {kind} pages"
+            for kind, expected in inventory_rows(book, name, opf).items():
+                assert complete_pages(calls, kind, expected), f"incomplete {kind} pages"
         return
     expected_paths = set(row["files"]) | {"result.epub"}
     if task == "A10":
@@ -247,6 +492,7 @@ def extra_checks(
     accepted, report = validate(output)
     assert accepted, report
     name, opf = package(book)
+    verify_authorized_changes(task, source, book)
     if task == "A06":
         assert set(book) == set(source) | {SECOND}
         assert reading_order(name, opf) == [CHAPTER, SECOND]
@@ -288,8 +534,7 @@ def extra_checks(
         }
         assert set(book) == manifest | {name, "mimetype", "META-INF/container.xml"}
         if task == "A10":
-            assert (work / "book.epubkit").is_file()
-            assert check_revision(calls), "revision not re-queried before publish"
+            check_draft_artifact(work / "book.epubkit", chapter, book, calls)
     elif task == "A07":
         assert set(book) == (
             set(source) - {"EPUB/styles/main.css"} | {"EPUB/styles/reading.css"}
@@ -358,6 +603,7 @@ def main() -> None:
             BadZipFile,
             EPUBError,
             ET.ParseError,
+            sqlite3.Error,
             TypeError,
         ) as exc:
             outcome["reason"] = str(exc) or type(exc).__name__

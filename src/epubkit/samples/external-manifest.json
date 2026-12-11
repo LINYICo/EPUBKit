@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "license": "Project Gutenberg US public domain; distribution subject to trademark terms and local law",
+  "license_url": "https://www.gutenberg.org/policy/license.html",
+  "samples": [
+    {
+      "path": "pride-and-prejudice.epub",
+      "title": "Pride and Prejudice",
+      "url": "https://www.gutenberg.org/cache/epub/1342/pg1342.epub",
+      "source": "https://www.gutenberg.org/ebooks/1342",
+      "sha256": "cb0d439ee71c4a14f18249759ad5bf1f753b201a298ccb0b10b53536bf5818b6",
+      "bytes": 609131,
+      "opf_version": "2.0"
+    },
+    {
+      "path": "moby-dick.epub",
+      "title": "Moby Dick; Or, The Whale",
+      "url": "https://www.gutenberg.org/cache/epub/2701/pg2701.epub",
+      "source": "https://www.gutenberg.org/ebooks/2701",
+      "sha256": "7d985ed9126b58766bbf1f43816a4ef79e65f80b815384020e153f1995d47074",
+      "bytes": 722877,
+      "opf_version": "2.0"
+    }
+  ]
+}

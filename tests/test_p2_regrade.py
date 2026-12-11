@@ -1,14 +1,16 @@
 import pytest
 
+from benchmarks.agent_ablation import members
 from benchmarks.p2_regrade import (
     TASKS,
     check_revision,
     complete_pages,
     registered_assignments,
+    verify_authorized_changes,
 )
 
 
-def page(offset: int, size: int, next_offset: int | None) -> tuple[dict, dict]:
+def page(offset: int, ids: list[str], next_offset: int | None) -> tuple[dict, dict]:
     return (
         {
             "tool": "query",
@@ -17,19 +19,45 @@ def page(offset: int, size: int, next_offset: int | None) -> tuple[dict, dict]:
                     "source": "book.epub",
                     "kind": "resources",
                     "offset": offset,
+                    "limit": len(ids),
                 }
             },
         },
-        {"resources": [{}] * size, "next_offset": next_offset},
+        {
+            "resources": [{"id": identity} for identity in ids],
+            "next_offset": next_offset,
+        },
     )
 
 
-def test_pagination_requires_contiguous_coverage() -> None:
-    first, second = page(0, 2, 2), page(2, 1, None)
-    assert complete_pages([second, first], "resources", 3)
-    assert not complete_pages([second], "resources", 3)
-    assert not complete_pages([page(0, 1, None)], "resources", 3)
-    assert not complete_pages([page(0, 2, 2), page(1, 2, None)], "resources", 3)
+def test_pagination_requires_contiguous_correct_rows() -> None:
+    expected = [{"id": identity} for identity in ("a", "b", "c")]
+    first, second = page(0, ["a", "b"], 2), page(2, ["c"], None)
+    assert complete_pages([second, first], "resources", expected)
+    assert not complete_pages([second], "resources", expected)
+    assert not complete_pages([page(0, ["a"], None)], "resources", expected)
+    assert not complete_pages(
+        [page(0, ["a", "b"], 2), page(1, ["b", "c"], None)], "resources", expected
+    )
+    for rows in (["b", "a"], ["a", "a"], ["a", "wrong"]):
+        assert not complete_pages([page(0, rows, 2), second], "resources", expected)
+    first[1]["resources"] = [{}, {}]
+    assert not complete_pages([first, second], "resources", expected)
+
+
+def test_unauthorized_metadata_and_resource_mutation() -> None:
+    original = members()
+    output = dict(original)
+    package = "EPUB/book.opf"
+    output[package] = original[package].replace(b"Sample book", b"Preview reviewed")
+    verify_authorized_changes("A12", original, output)
+    output[package] = output[package].replace(b">en</", b">fr</")
+    with pytest.raises(AssertionError, match="unauthorized package"):
+        verify_authorized_changes("A12", original, output)
+    output[package] = original[package].replace(b"Sample book", b"Preview reviewed")
+    output["EPUB/styles/main.css"] += b"p { color: red; }"
+    with pytest.raises(AssertionError, match="unauthorized resource"):
+        verify_authorized_changes("A12", original, output)
 
 
 def test_assignment_matrix_fails_closed() -> None:
@@ -72,3 +100,4 @@ def test_revision_requires_a_query_after_last_edit() -> None:
     )
     assert check_revision([query, publish])
     assert not check_revision([query, edit, publish])
+    assert not check_revision([query, publish], actual_revision=3)
