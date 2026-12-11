@@ -271,19 +271,21 @@ def add_viewport(data: bytes, viewport: Viewport) -> bytes:
     return xml_bytes(tree)
 
 
-def asset_media(asset: CreateImage | CreateStylesheet | CreateFont, data: bytes) -> str:
+def asset_details(
+    asset: CreateImage | CreateStylesheet | CreateFont, data: bytes
+) -> tuple[str, str]:
     if isinstance(asset, CreateImage):
         media = IMAGE_TYPES[Path(asset.filename).suffix]
         verify_image(data, media)
-        return media
+        return "images", media
     if isinstance(asset, CreateFont):
         from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA, verify_embedding_font
 
         format = Path(asset.filename).suffix[1:]
         verify_embedding_font(data, format)
-        return FONT_FORMAT_MEDIA[format]
+        return "fonts", FONT_FORMAT_MEDIA[format]
     validate_stylesheet(data)
-    return "text/css"
+    return "styles", "text/css"
 
 
 def publication_resources(
@@ -384,19 +386,21 @@ def publication_resources(
         inputs.append((source, sha256))
 
     image_names: dict[str, str] = {}
-    for label, folder, assets, limit in (
-        ("Image", "images", request.images, MAX_IMAGE_BYTES),
-        ("Stylesheet", "styles", request.stylesheets, MAX_XML_BYTES),
-        ("Font", "fonts", request.fonts, MAX_XML_BYTES),
+    for label, assets, limit in (
+        ("Image", request.images, MAX_IMAGE_BYTES),
+        ("Stylesheet", request.stylesheets, MAX_XML_BYTES),
+        ("Font", request.fonts, MAX_XML_BYTES),
     ):
         names: dict[str, str] = {}
         for index, asset in enumerate(assets, 1):
             key = asset.filename.casefold()
             if key in names:
-                raise EPUBError("OUTPUT_CONFLICT", f"Duplicate {label.lower()} filename")
+                raise EPUBError(
+                    "OUTPUT_CONFLICT", f"Duplicate {label.lower()} filename"
+                )
             names[key] = asset.filename
             source, data = reader(asset.source, asset.sha256, limit, label)
-            media = asset_media(asset, data)
+            folder, media = asset_details(asset, data)
             account(data, source, asset.sha256)
             href = f"{folder}/{asset.filename}"
             properties = (

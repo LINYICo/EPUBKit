@@ -9,6 +9,7 @@ from epubkit.models.edit import (
     AssetEdit,
     AttributeEdit,
     DeclarationEdit,
+    ElementPath,
     IdentifierReplace,
     InlineDeclarationEdit,
     MetadataAdd,
@@ -550,12 +551,7 @@ class NodeInfo(Contract):
 
 class RuleInfo(Contract):
     resource: str
-    path: (
-        Annotated[
-            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-        ]
-        | None
-    ) = None
+    path: ElementPath | None = None
     parent_path: RulePath = Field(default_factory=list)
     index: int
     type: str

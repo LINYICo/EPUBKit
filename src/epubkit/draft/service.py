@@ -221,6 +221,14 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
     with workspace(request.source) as connection:
         book = book_for(connection)
         result: dict[str, object] = {"revision": book["revision"]}
+
+        def page(count: int, values: list[object]) -> dict[str, object]:
+            result[request.kind] = values
+            result["next_offset"] = (
+                request.offset + request.limit if count > request.limit else None
+            )
+            return result
+
         if request.kind == "native":
             if request.native is None or request.native.source != request.source:
                 raise EPUBError(
@@ -238,17 +246,16 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
                 "ORDER BY revision DESC LIMIT ? OFFSET ?",
                 (request.limit + 1, request.offset),
             ).fetchall()
-            result["history"] = [
-                {
-                    "revision": row["revision"],
-                    "operations": json.loads(row["operations"]),
-                }
-                for row in rows[: request.limit]
-            ]
-            result["next_offset"] = (
-                request.offset + request.limit if len(rows) > request.limit else None
+            return page(
+                len(rows),
+                [
+                    {
+                        "revision": row["revision"],
+                        "operations": json.loads(row["operations"]),
+                    }
+                    for row in rows[: request.limit]
+                ],
             )
-            return result
         if request.kind == "integrity":
             check_integrity(connection, book)
             result["accepted"] = True
@@ -264,7 +271,7 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
                 "AND (? IS NULL OR path=?) ORDER BY path LIMIT ? OFFSET ?",
                 (request.resource, request.resource, request.limit + 1, request.offset),
             ).fetchall()
-            result["fonts"] = [
+            return page(rows, [
                 inspect_font(
                     row["path"],
                     row["media_type"],
@@ -330,11 +337,7 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
         rows = connection.execute(
             sql + f" ORDER BY {order} LIMIT ? OFFSET ?", parameters
         ).fetchall()
-        result[request.kind] = [dict(row) for row in rows[: request.limit]]
-        result["next_offset"] = (
-            request.offset + request.limit if len(rows) > request.limit else None
-        )
-        return result
+        return page(rows, [dict(row) for row in rows[: request.limit]])
 
 
 def execute_draft(request: DraftRequest) -> object:

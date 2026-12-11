@@ -1,6 +1,5 @@
 import sqlite3
 from dataclasses import dataclass
-from pathlib import Path
 
 from epubkit.book.archive import MAX_XML_BYTES, read_input
 from epubkit.book.package import xml_bytes
@@ -11,8 +10,6 @@ from epubkit.draft.contracts import (
 )
 from epubkit.draft.store import metadata_for, put_resource, resource_for
 from epubkit.models import (
-    CreateFont,
-    CreateImage,
     DeclarationEdit,
     EPUBError,
     QueryRequest,
@@ -21,7 +18,7 @@ from epubkit.models import (
     TextReplace,
 )
 from epubkit.models.query import validate_query
-from epubkit.publication.build import add_viewport, asset_media, import_chapter
+from epubkit.publication.build import add_viewport, asset_details, import_chapter
 from epubkit.tools.content.document import (
     DocumentEdits,
     node_sha256,
@@ -100,12 +97,7 @@ def put_chapter(
 def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
     asset = operation.asset
     _, data = read_input(asset.source, asset.sha256, MAX_XML_BYTES, "Draft asset")
-    folder = (
-        "images"
-        if isinstance(asset, CreateImage)
-        else "fonts" if isinstance(asset, CreateFont) else "styles"
-    )
-    media = asset_media(asset, data)
+    folder, media = asset_details(asset, data)
     path = f"EPUB/{folder}/{asset.filename}"
     put_resource(connection, path, media, data, operation.expected_sha256)
 
