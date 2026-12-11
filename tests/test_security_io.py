@@ -89,19 +89,26 @@ def test_mimetype_local_compression(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("severity", "accepted"),
+    ("severity", "returncode", "accepted"),
     [
-        ("WARNING", True),
-        ("INFO", True),
-        ("ERROR", False),
-        ("FATAL", False),
-        ("UNKNOWN", False),
+        ("WARNING", 0, True),
+        ("INFO", 0, True),
+        ("USAGE", 0, True),
+        ("HINT", 0, True),
+        ("ERROR", 0, False),
+        ("FATAL", 0, False),
+        ("UNKNOWN", 0, False),
+        ("WARNING", 1, False),
+        ("INFO", -9, False),
+        (None, 0, True),
+        (None, 1, False),
     ],
 )
 def test_validator_severity(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    severity: str,
+    severity: str | None,
+    returncode: int,
     accepted: bool,
 ) -> None:
     candidate = tmp_path / "candidate.epub"
@@ -115,15 +122,16 @@ def test_validator_severity(
             json.dumps(
                 {
                     "checker": {"checkerVersion": "5.4.0"},
-                    "messages": [{"severity": severity}],
+                    "messages": [] if severity is None else [{"severity": severity}],
                 }
             )
         )
-        return CompletedProcess(args, 0)
+        return CompletedProcess(args, returncode)
 
     monkeypatch.setattr("epubkit.validation.subprocess.run", run)
-    actual, _ = validate(candidate)
+    actual, report = validate(candidate)
     assert actual is accepted
+    assert report["exit_code"] == returncode
 
 
 @pytest.mark.parametrize(
@@ -202,7 +210,9 @@ def test_schema_failure_reports_index_without_echoing_payload(tmp_path: Path) ->
     assert payload["details"]["issues"][0]["loc"][-1] == "value"
 
 
-@pytest.mark.parametrize("failure", ["timeout", "missing", "malformed"])
+@pytest.mark.parametrize(
+    "failure", ["timeout", "missing", "malformed", "message-shape", "report-shape"]
+)
 def test_validator_failure_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
@@ -218,6 +228,14 @@ def test_validator_failure_closed(
             raise TimeoutExpired(args, 180)
         if failure == "malformed":
             Path(args[2]).write_text("{")
+        elif failure == "message-shape":
+            Path(args[2]).write_text(
+                json.dumps(
+                    {"checker": {"checkerVersion": "5.4.0"}, "messages": [{}]}
+                )
+            )
+        elif failure == "report-shape":
+            Path(args[2]).write_text(json.dumps({"messages": {}}))
         return CompletedProcess(args, -9)
 
     monkeypatch.setattr("epubkit.validation.subprocess.run", run)

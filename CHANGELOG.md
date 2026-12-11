@@ -13,6 +13,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Fixed
 
+- Verify validator exit status independently of diagnostic severity, reject malformed report shapes, and check generated element paths and final text against independent expected values. Extend documentation link checks.
+
 - Align reference query coverage with structural edit guards; preserve valid external OPF metadata links and reject malformed HTTP destinations. Return actual draft digests and recovery queries for stale chapter and resource operations.
 
 - Authenticate Linux EPUBCheck release metadata requests and retry release downloads while retaining SHA-256 verification.

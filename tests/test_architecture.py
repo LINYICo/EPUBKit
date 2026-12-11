@@ -284,13 +284,16 @@ def test_agent_reference_links_exist() -> None:
     for path in (
         root / "AGENTS.md",
         root / "SKILL.md",
+        root / "README.md",
+        root / "benchmarks" / "README.md",
+        *sorted((root / "docs").glob("*.md")),
         *sorted((root / "references").glob("*.md")),
     ):
         for link in re.findall(r"\]\(([^)]+)\)", path.read_text(encoding="utf-8")):
             if "://" in link or link.startswith("#"):
                 continue
             target = link.split("#", 1)[0]
-            assert (path.parent / target).is_file(), f"{path.name}: missing {link}"
+            assert (path.parent / target).exists(), f"{path.name}: missing {link}"
 
 
 @pytest.mark.parametrize(

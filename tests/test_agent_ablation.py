@@ -88,7 +88,8 @@ def test_ablation_fixture_and_expected_artifacts_validate(
             ],
         )
     )
-    assert edited.validated
+    assert edited.published
+    assert path_digest(source) == original
     assert all(harness["probes"](tmp_path, "text-style", original).values())
     result.unlink()
     resource = query_book(
@@ -119,7 +120,8 @@ def test_ablation_fixture_and_expected_artifacts_validate(
             ],
         )
     )
-    assert edited.validated
+    assert edited.published
+    assert path_digest(source) == original
     assert all(harness["probes"](tmp_path, "resource-move", original).values())
 
 
@@ -254,7 +256,7 @@ def test_prepare_score_git_object_formats(
         assert path.is_file()
         validations.append(path_digest(path))
         return True, {
-            "checkerVersion": "5.4.0",
+            "exit_code": 0,
             "report": {"checker": {"checkerVersion": "5.4.0"}, "messages": []},
         }
 

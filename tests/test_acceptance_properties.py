@@ -128,18 +128,23 @@ def test_property_xhtml_element_positions(widths: list[int], seed: int) -> None:
     rng = random.Random(seed)
     root = etree.Element("{http://www.w3.org/1999/xhtml}html")
     parent = etree.SubElement(root, "{http://www.w3.org/1999/xhtml}body")
+    parent_path = [1]
+    expected = [(parent, parent_path)]
     for width in widths:
         children = []
-        for _ in range(width):
+        for position in range(1, width + 1):
             if rng.randrange(2):
                 parent.append(etree.Comment("ordinary comment"))
-            children.append(
-                etree.SubElement(parent, "{http://www.w3.org/1999/xhtml}div")
-            )
-        parent = children[rng.randrange(width)]
+            child = etree.SubElement(parent, "{http://www.w3.org/1999/xhtml}div")
+            children.append(child)
+            expected.append((child, [*parent_path, position]))
+        selected = rng.randrange(width)
+        parent = children[selected]
+        parent_path = [*parent_path, selected + 1]
     tree = root.getroottree()
-    for node in root.iter(etree.Element):
-        assert locate_element(tree, element_path(node)) is node
+    for node, path in expected:
+        assert element_path(node) == path
+        assert locate_element(tree, path) is node
 
 
 @bounded
@@ -251,4 +256,7 @@ def test_property_staged_text_digest_matches_literal(values: list[str]) -> None:
     literal.flush(expected)
     staged.flush(actual)
     assert actual == expected
+    root = etree.fromstring(actual.get(resource, raw))
+    assert root.findtext(".//{http://www.w3.org/1999/xhtml}p") == values[-1]
+    assert root.findtext(".//{http://www.w3.org/1999/xhtml}title") == "Book"
     assert digests[len(values) - 1] == (location, slot_digest(values[-1]))
