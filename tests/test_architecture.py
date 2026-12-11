@@ -318,6 +318,21 @@ def test_exact_schema_exposes_only_requested_tag(tag: str, model: str) -> None:
         assert "draft_edit_request_fields" in specs
 
 
+def test_draft_chapter_filename_schema() -> None:
+    specs = tool_specs(True, operation="draft.chapter_put")
+    schemas = specs["operation_schemas"]
+    assert isinstance(schemas, dict)
+    exact = schemas["DraftChapterPut"]
+    nested = contracts.DraftEdit.model_json_schema()["$defs"]["DraftChapterPut"]
+    for schema in (exact, nested):
+        chapter = schema["properties"]["chapter"]
+        assert chapter["required"] == ["filename"]
+        assert chapter["properties"]["filename"] == {"type": "string"}
+    shared = publication.CreateChapter.model_json_schema()
+    assert "filename" not in shared["required"]
+    assert {"type": "null"} in shared["properties"]["filename"]["anyOf"]
+
+
 def test_draft_discovery_lists_nested_operations() -> None:
     specs = tool_specs(False)
     assert specs["draft_edit_operations"] == [

@@ -13,6 +13,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 
 ### Fixed
 
+- Require an explicit chapter filename in Draft input validation and discovery schemas while retaining automatic filenames for direct EPUB creation.
+
 - Apply exact Draft resource filters before pagination and retain indexed lookup; report oversized element paths as stale targets. Remove the remaining permissive reference scan mode and reuse the standard file digest API for staged in-memory members.
 
 - Verify validator exit status independently of diagnostic severity, reject malformed report shapes, and check generated element paths and final text against independent expected values. Extend documentation link checks.
@@ -58,6 +60,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 - Property, architecture, security and EPUBCheck regression tests; synthetic and public EPUB benchmarks.
 
 ### Changed
+
+- Raise the Hypothesis development dependency minimum to 6.171.0; keep optional fuzzing dependencies out of the default environment.
 
 - Validate batch query contracts before scans, reuse grouped requests, use native element iteration for positional lookup and standard-library pairwise error locations. Apply conservative external reference coverage by default.
 

@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator
 
 from epubkit.models import (
     SHA256,
@@ -53,8 +53,20 @@ class DraftCreate(Contract):
 class DraftChapterPut(Contract):
     operation: Literal["draft.chapter_put"]
     id: ChapterID
-    chapter: CreateChapter
+    chapter: CreateChapter = Field(
+        json_schema_extra={
+            "required": ["filename"],
+            "properties": {"filename": {"type": "string"}},
+        }
+    )
     expected_sha256: SHA256 | None = None
+
+    @field_validator("chapter")
+    @classmethod
+    def require_filename(cls, chapter: CreateChapter) -> CreateChapter:
+        if chapter.filename is None:
+            raise ValueError("Draft chapter requires an explicit filename")
+        return chapter
 
 
 class DraftChapterRemove(Contract):

@@ -328,6 +328,37 @@ def test_draft_inventory_resource_filter(tmp_path: Path, kind: str) -> None:
     assert path_digest(path) == original
 
 
+@pytest.mark.parametrize("missing", [True, False])
+def test_draft_chapter_filename_required_before_edit(
+    tmp_path: Path, missing: bool
+) -> None:
+    path = new_draft(tmp_path)
+    operation = chapter(tmp_path, "first")
+    data = operation.model_dump()
+    if missing:
+        del data["chapter"]["filename"]
+    else:
+        data["chapter"]["filename"] = None
+    payload = {
+        "operation": "draft.edit",
+        "source": str(path),
+        "expected_revision": 0,
+        "operations": [data],
+    }
+    request_file = tmp_path / "edit.json"
+    request_file.write_text(json.dumps(payload), encoding="utf-8")
+    before = path_digest(path)
+    response = CliRunner().invoke(app, ["execute", str(request_file)])
+    assert response.exit_code == 1
+    error = json.loads(response.stdout)
+    assert error["error"]["code"] == "INVALID_INPUT"
+    assert error["details"]["operation_index"] == 0
+    assert path_digest(path) == before
+    payload["operations"] = [operation.model_dump()]
+    result = edit_draft(DraftEdit.model_validate(payload))
+    assert result["revision"] == 1
+
+
 def test_stale_chapter_recovery_reports_committed_digest(tmp_path: Path) -> None:
     path = new_draft(tmp_path)
     first = chapter(tmp_path, "first")
