@@ -1,6 +1,6 @@
 # Tool reference
 
-Run `epubkit tools` to discover categories and operations. Use `epubkit tools --schema --operation OPERATION` for an exact contract, including `query.KIND` for a native query (for example `query.fonts`), `--category CATEGORY` for a family, or `--schema` alone for all contracts. The schemas are the authority for operation names, fields, types, defaults and static constraints. Native queries retain their existing untagged request format; `query.KIND` is a discovery selector, not a request operation. Runtime validation also checks source-dependent conditions. `draft_edit_operations` lists the nested draft edit subset. For draft-specific nested tags, exact discovery returns `draft_edit_request_fields`; for shared native tags, use their native operation schema inside the `draft.edit` envelope. Read the relevant guide for semantics. Conditional edit schemas require non-null fields for the selected tag and restrict unused fields to null (or omission); the executor checks the same policies before editing.
+Discover operations with `epubkit tools`; use `--schema --operation OPERATION` for exact contracts, `--category CATEGORY` for a family, or `--schema` for all contracts. Schemas define request fields and static constraints; runtime guards check source-dependent conditions. `query.KIND` (e.g. `query.fonts`) selects an untagged native query schema. For Draft, discover `draft_edit_operations`; use exact native or draft-specific schemas within `draft.edit`. Draft-specific tags expose `draft_edit_request_fields`.
 
 ## Guides
 
@@ -20,11 +20,11 @@ Run `epubkit tools` to discover categories and operations. Use `epubkit tools --
 
 ## Preferred operations
 
-For new plans prefer `style.declaration_replace` with the current rules snapshot over the older `style.replace` value interface. Prefer `resource.remove` for explicit asset removal after inspecting resources and references. Keep `style.replace`, `resource.remove_unused`, `styles` and `unused` available for existing requests; their distinct guards and result semantics still apply. Do not substitute the agent's judgment for complete reference checks.
+Prefer exact `style.declaration_replace` with a rules snapshot and `resource.remove` after resource/reference inspection. The older `style.replace`, `resource.remove_unused`, `styles` and `unused` remain supported with distinct guards. Require complete reference checks.
 
 ## Queries and errors
 
-EPUB queries and edit requests omit a top-level operation tag; tagged request families use their explicit tag. Use `epubkit tools --schema --category query` for query contracts. `query.batch` shares one verified archive and returns its source digest and ordered results. Same-target reference pages share a scan. Required fields and query options are checked before executing any batch query. `query_index` identifies a failed query.
+Native EPUB queries and edit requests omit a top-level operation tag; other request families use their explicit tag. `query.batch` returns one verified source digest and ordered results; `query_index` identifies a failed query.
 
 Resource paths are decoded ZIP paths. Use `include_digest=true` for source and applicable member hashes. Read all `next_offset` pages for complete orders and inventories. `count_only=true` returns reference totals without rows; require `coverage_complete=true` before relying on a count. `--compact` omits unrelated top-level defaults, retaining explicit empty results, issues, pagination and nested fields. For `nodes`, `metadata` and `package`, set `include_markup=false` to return node identities and digests without serialized subtrees; default output is unchanged.
 
@@ -44,4 +44,4 @@ Errors return `error.code`, `error.message` and optional details/notes, with non
 | `expected_references` | Count from the complete matching reference query |
 | `expected_revision` | Current committed draft revision |
 
-Element paths are one-based element-child positions with root implicit. Node insertion positions and CSS token-list indices are zero-based and include comments; CSS indices also include whitespace. Text offsets are Python Unicode code points. Re-query or bind the actual staged precondition after preceding edits. For consecutive `content.replace_text` operations (including draft edits), `slot_sha256` may be an object such as `{"operation_index": 0}` referencing the zero-based index of an earlier successful text edit in the same uninterrupted text-edit sequence. The referenced operation must have the exact same resource, element path and slot. The engine binds its resulting digest and still checks the explicit current offset and expected text. Other operation types invalidate these bindings. Literal digests retain their original behavior.
+Element paths are one-based element-child positions with root implicit. Node insertion positions and CSS token-list indices are zero-based and include comments; CSS indices also include whitespace. Text offsets are Python Unicode code points. Re-query or bind the actual staged precondition after preceding edits. For consecutive `content.replace_text` operations (including draft edits), `slot_sha256` may be an object such as `{"operation_index": 0}` referencing the zero-based index of an earlier successful text edit in the same uninterrupted text-edit sequence. The referenced operation must have the exact same resource, element path and slot. Other operation types invalidate bindings; current offset and expected text still apply.
