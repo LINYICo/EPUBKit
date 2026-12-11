@@ -75,7 +75,7 @@ def test_formal_gate_binds_metadata_and_raw_output() -> None:
         "cache_policy": "isolated",
     }
     raw = json.dumps(registration).encode()
-    value = {"payload_sha256": "d" * 64, "raw_payload_sha256": "e" * 64}
+    value = {"payload_sha256": "d" * 64, "raw_payload_sha256": "e" * 64, "wall_ns": 100}
     report: dict = {
         **registration,
         "registration_sha256": sha256(raw).hexdigest(),
@@ -83,11 +83,14 @@ def test_formal_gate_binds_metadata_and_raw_output() -> None:
         "pairs": {
             "query": [
                 {
-                    "pair": 1,
-                    "order": ["baseline", "current"],
+                    "pair": index,
+                    "order": (
+                        ["baseline", "current"] if index % 2 else ["current", "baseline"]
+                    ),
                     "baseline": value,
                     "current": value,
                 }
+                for index in range(1, 31)
             ]
         },
     }
@@ -104,6 +107,21 @@ def test_formal_gate_binds_metadata_and_raw_output() -> None:
     with pytest.raises(ValueError, match="margin"):
         verify_bound_report(report, raw, 10.0, "baseline", "current")
     damaged = deepcopy(report)
-    damaged["pairs"]["query"][0]["baseline"] = {"payload_sha256": "d" * 64}
+    damaged["pairs"]["query"][0]["baseline"] = {
+        "payload_sha256": "d" * 64,
+        "wall_ns": 100,
+    }
     with pytest.raises(ValueError, match="Output digest"):
         verify_bound_report(damaged, raw, 5.0, "baseline", "current")
+    missing = deepcopy(report)
+    missing["pairs"]["query"].pop()
+    with pytest.raises(ValueError, match="differ from registration"):
+        verify_bound_report(missing, raw, 5.0, "baseline", "current")
+    duplicate = deepcopy(report)
+    duplicate["pairs"]["query"].append(duplicate["pairs"]["query"][0])
+    with pytest.raises(ValueError, match="duplicate paired repetition"):
+        verify_bound_report(duplicate, raw, 5.0, "baseline", "current")
+    invalid = deepcopy(report)
+    invalid["pairs"]["query"][0]["baseline"]["wall_ns"] = True
+    with pytest.raises(ValueError, match="positive integer"):
+        verify_bound_report(invalid, raw, 5.0, "baseline", "current")

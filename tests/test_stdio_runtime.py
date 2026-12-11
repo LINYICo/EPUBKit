@@ -5,10 +5,12 @@ from pathlib import Path
 import pytest
 
 from benchmarks.agent_ablation import members, write_book
-from benchmarks.stdio_runtime import serve
+from benchmarks.stdio_runtime import invoke, serve
 from epubkit.book.archive import path_digest
 from epubkit.engine import query_book
-from epubkit.models import QueryRequest
+from epubkit.models import EditRequest, PreviewAction, QueryRequest
+from epubkit.preview import action
+from epubkit.transaction import execute
 
 
 def request(identity: str, payload: dict, command: str = "query") -> dict:
@@ -93,3 +95,79 @@ def test_metadata_write_and_conflict_keep_original(tmp_path: Path) -> None:
     assert read["exit_code"] == 0
     assert "Reviewed book" in json.dumps(read["result"])
     assert path_digest(source) == before
+
+
+def test_invalid_json_does_not_interrupt_session(tmp_path: Path) -> None:
+    write_book(tmp_path / "book.epub", members())
+    source = io.BytesIO(
+        b'{"id":"a","id":"b"}\n'
+        b'{"id":"b","command":"query","request":{"source":NaN}}\n'
+        b'{"id":"c","command":"query","request":{"source":"\\ud800.epub","kind":"spine"}}\n'
+        + json.dumps(
+            request("good", {"source": "book.epub", "kind": "spine"})
+        ).encode()
+        + b"\n"
+    )
+    sink = io.BytesIO()
+    serve(tmp_path, source, sink)
+    replies = [json.loads(line) for line in sink.getvalue().splitlines()]
+    assert [row["exit_code"] for row in replies] == [2, 2, 2, 0]
+
+
+def test_preview_approval_is_bound_to_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    source = Path("book.epub")
+    write_book(source, members())
+    plan = {
+        "source": str(source),
+        "output": "result.epub",
+        "source_sha256": path_digest(source),
+        "operations": [
+            {
+                "operation": "metadata.replace",
+                "field": "title",
+                "expected": "Sample book",
+                "value": "Reviewed book",
+            }
+        ],
+    }
+    external = execute(EditRequest.model_validate(plan), prepare=True).preview
+    assert external is not None
+    approval = {
+        "operation": "transaction.abort",
+        "output": "result.epub",
+        "token": external.token,
+        "manifest_sha256": external.manifest_sha256,
+    }
+    frames = {}
+    request_file = tmp_path / "request.json"
+    denied = invoke(request("external", approval, "execute"), request_file, frames)
+    assert denied["exit_code"] == 2 and Path(external.candidate).is_file()
+    action(PreviewAction.model_validate(approval))
+    prepared = invoke(
+        request(
+            "prepare", {"operation": "transaction.prepare", "plan": plan}, "execute"
+        ),
+        request_file,
+        frames,
+    )
+    assert prepared["exit_code"] == 0
+    preview = prepared["result"]["preview"]
+    approval.update(token=preview["token"], manifest_sha256=preview["manifest_sha256"])
+    invalid = {**approval, "manifest_sha256": "0" * 64}
+    assert (
+        invoke(request("wrong", invalid, "execute"), request_file, frames)["exit_code"]
+        == 2
+    )
+    assert (
+        invoke(request("restart", approval, "execute"), request_file, {})["exit_code"]
+        == 2
+    )
+    assert (
+        invoke(request("abort", approval, "execute"), request_file, frames)["exit_code"]
+        == 0
+    )
+    assert not frames and not Path(preview["candidate"]).exists()
+    assert not Path("result.epub").exists()

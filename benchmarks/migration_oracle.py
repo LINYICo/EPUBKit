@@ -101,7 +101,10 @@ def target(resource: str, href: str) -> tuple[str, str]:
 
 
 def manifest(root) -> dict:
-    return {item.get("id"): item for item in root.findall(f"{OPF}manifest/{OPF}item")}
+    entries = root.findall(f"{OPF}manifest/{OPF}item")
+    result = {item.get("id"): item for item in entries}
+    assert None not in result and len(result) == len(entries), "duplicate manifest ID"
+    return result
 
 
 def navigation_rows(root, resource: str, *, legacy: bool) -> list:
@@ -360,6 +363,9 @@ def verify_migration(source, output, package: str, differences: set[str]) -> Non
             if node.tag not in {OPF + "metadata", OPF + "manifest"}
         ], "changed package structure"
         old_items, new_items = manifest(old), manifest(new)
+        assert [key for key in new_items if key in old_items] == list(old_items), (
+            "changed manifest order"
+        )
         cover = old.find(f"{OPF}metadata/{OPF}meta[@name='cover']")
         cover_id = cover.get("content") if cover is not None else None
         old_spine, new_spine = old.find(OPF + "spine"), new.find(OPF + "spine")
@@ -396,18 +402,29 @@ def verify_migration(source, output, package: str, differences: set[str]) -> Non
         assert nav.get("properties") == "nav"
         assert nav.get("media-type") == "application/xhtml+xml"
         nav_path = target(package, nav.get("href"))[0]
-        assert nav_path not in before.namelist()
-        ncx_path = target(package, old_items[old_spine.get("toc")].get("href"))[0]
-        old_navigation = navigation_rows(
-            parse(before.read(ncx_path)).getroot(), ncx_path, legacy=True
+        original_members = [
+            info.filename for info in before.infolist() if not info.is_dir()
+        ]
+        candidate_members = [
+            info.filename for info in after.infolist() if not info.is_dir()
+        ]
+        assert len(original_members) == len(set(original_members))
+        assert len(candidate_members) == len(set(candidate_members))
+        assert nav_path not in original_members
+        assert set(candidate_members) == set(original_members) | {nav_path}, (
+            "unexpected missing or added publication member"
         )
-        assert old_navigation == navigation_rows(
-            parse(after.read(nav_path)).getroot(), nav_path, legacy=False
-        ), "changed navigation"
+        ncx_path = target(package, old_items[old_spine.get("toc")].get("href"))[0]
+        ncx_root = parse(before.read(ncx_path)).getroot()
+        nav_root = parse(after.read(nav_path)).getroot()
+        old_navigation = navigation_rows(ncx_root, ncx_path, legacy=True)
+        assert old_navigation == navigation_rows(nav_root, nav_path, legacy=False), (
+            "changed navigation"
+        )
         verify_auxiliary_navigation(
             old,
-            parse(before.read(ncx_path)).getroot(),
-            parse(after.read(nav_path)).getroot(),
+            ncx_root,
+            nav_root,
             package,
             ncx_path,
             nav_path,

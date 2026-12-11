@@ -482,56 +482,59 @@ def compare(
     original = metadata["fixture_sha256"]
     affinity = metadata["original_affinity"]
     os.sched_setaffinity(0, {affinity[0]})
-    all_pairs: dict[str, list[dict[str, Any]]] = {}
-    summaries: dict[str, object] = {}
-    warmup_records: dict[str, dict[str, Any]] = {}
-    caches = {label: root / "pycache" / label for label in sources}
-    for case in cases:
-        warmups = {
-            label: sample(case, root, path, cache_prefix=caches[label], warmup=True)
-            for label, path in sources.items()
-        }
-        warmup_records[case] = warmups
-        pairs = []
-        for index in range(REPETITIONS):
-            order = (
-                ("baseline", "current") if index % 2 == 0 else ("current", "baseline")
-            )
-            pair: dict[str, Any] = {
-                "pair": index + 1,
-                "order": order,
-                "load_average": os.getloadavg(),
-                **{
-                    label: sample(
-                        case, root, sources[label], cache_prefix=caches[label]
-                    )
-                    for label in order
-                },
+    try:
+        all_pairs: dict[str, list[dict[str, Any]]] = {}
+        summaries: dict[str, object] = {}
+        warmup_records: dict[str, dict[str, Any]] = {}
+        caches = {label: root / "pycache" / label for label in sources}
+        for case in cases:
+            warmups = {
+                label: sample(case, root, path, cache_prefix=caches[label], warmup=True)
+                for label, path in sources.items()
             }
-            for label in order:
-                if pair[label]["payload_sha256"] != warmups[label]["payload_sha256"]:
-                    raise RuntimeError(f"Unstable output: {case} {label}")
-            pairs.append(pair)
-        if case.removeprefix("api_") not in {"exact", "full"} and (
-            warmups["baseline"]["payload_sha256"]
-            != warmups["current"]["payload_sha256"]
-        ):
-            raise RuntimeError(f"Query or help output differs: {case}")
-        all_pairs[case] = pairs
-        summary = {
-            key: paired_summary(pairs, key)
-            for key in ("wall_ns", "cpu_ns", "payload_bytes")
-        }
-        if case.startswith("api_"):
-            summary["peak_rss_kib"] = paired_summary(pairs, "peak_rss_kib")
-            for stage in warmups["baseline"]["stages"]:
-                for key in ("wall_ns", "cpu_ns"):
-                    summary[f"{stage}.{key}"] = paired_summary(pairs, key, stage)
-        summaries[case] = summary
-        print(f"CLI_PROFILE_SUMMARY {case} {json.dumps(summary)}", flush=True)
-    for path, expected in original.items():
-        if file_sha256(Path(path)) != expected:
-            raise RuntimeError("Benchmark fixture changed")
+            warmup_records[case] = warmups
+            pairs = []
+            for index in range(REPETITIONS):
+                order = (
+                    ("baseline", "current") if index % 2 == 0 else ("current", "baseline")
+                )
+                pair: dict[str, Any] = {
+                    "pair": index + 1,
+                    "order": order,
+                    "load_average": os.getloadavg(),
+                    **{
+                        label: sample(
+                            case, root, sources[label], cache_prefix=caches[label]
+                        )
+                        for label in order
+                    },
+                }
+                for label in order:
+                    if pair[label]["payload_sha256"] != warmups[label]["payload_sha256"]:
+                        raise RuntimeError(f"Unstable output: {case} {label}")
+                pairs.append(pair)
+            if case.removeprefix("api_") not in {"exact", "full"} and (
+                warmups["baseline"]["payload_sha256"]
+                != warmups["current"]["payload_sha256"]
+            ):
+                raise RuntimeError(f"Query or help output differs: {case}")
+            all_pairs[case] = pairs
+            summary = {
+                key: paired_summary(pairs, key)
+                for key in ("wall_ns", "cpu_ns", "payload_bytes")
+            }
+            if case.startswith("api_"):
+                summary["peak_rss_kib"] = paired_summary(pairs, "peak_rss_kib")
+                for stage in warmups["baseline"]["stages"]:
+                    for key in ("wall_ns", "cpu_ns"):
+                        summary[f"{stage}.{key}"] = paired_summary(pairs, key, stage)
+            summaries[case] = summary
+            print(f"CLI_PROFILE_SUMMARY {case} {json.dumps(summary)}", flush=True)
+        for path, expected in original.items():
+            if file_sha256(Path(path)) != expected:
+                raise RuntimeError("Benchmark fixture changed")
+    finally:
+        os.sched_setaffinity(0, set(affinity))
     report = {
         **metadata,
         "registration_sha256": registration_digest,

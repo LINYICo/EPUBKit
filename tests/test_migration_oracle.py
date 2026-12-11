@@ -100,6 +100,8 @@ def test_actual_kb_migration_oracle(
         verify_migration(source, output, package, differences)
 
     check(candidate)
+    with pytest.raises(AssertionError, match="unexpected missing or added"):
+        check({**candidate, "unregistered.txt": b"extra"})
     for name, xpath in (
         (package, "//*[local-name()='meta'][@property='schema:dateModified']"),
         (package, "//*[local-name()='creator']"),
@@ -111,6 +113,12 @@ def test_actual_kb_migration_oracle(
         nodes[0].getparent().remove(nodes[0])
         with pytest.raises(AssertionError):
             check({**candidate, name: etree.tostring(root)})
+    root = etree.fromstring(candidate[package])
+    manifest = root.find(".//{*}manifest")
+    item = manifest[0]
+    manifest.append(etree.fromstring(etree.tostring(item)))
+    with pytest.raises(AssertionError, match="duplicate manifest ID"):
+        check({**candidate, package: etree.tostring(root)})
     for property_name in ("svg", "cover-image"):
         root = etree.fromstring(candidate[package])
         node = root.xpath(f"//*[local-name()='item'][@properties='{property_name}']")[0]

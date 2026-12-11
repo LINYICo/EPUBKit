@@ -139,15 +139,28 @@ def verify_bound_report(
         re.fullmatch(r"[0-9a-f]{64}", value) for value in fixtures.values()
     ):
         raise ValueError("Invalid registered fixture digests")
+    pairs_by_workload = document["pairs"]
+    seen: set[tuple[str, int]] = set()
+    for workload, pairs in pairs_by_workload.items():
+        for pair in pairs:
+            index = pair["pair"]
+            key = (workload, index)
+            if type(index) is not int or key in seen:
+                raise ValueError("Invalid or duplicate paired repetition")
+            seen.add(key)
+    verify_registration(seen, registration)
     if set(document["warmups"]) != set(registration["workloads"]):
         raise ValueError("Missing registered warmups")
-    for workload, pairs in document["pairs"].items():
+    for workload, pairs in pairs_by_workload.items():
         warmups = document["warmups"][workload]
         for pair in pairs:
             order = [baseline, candidate] if pair["pair"] % 2 else [candidate, baseline]
             if pair["order"] != order:
                 raise ValueError("Pair order differs from alternating registration")
             for label in order:
+                wall = pair[label].get("wall_ns")
+                if type(wall) is not int or wall <= 0:
+                    raise ValueError("Formal timing must be a positive integer in ns")
                 for key in ("payload_sha256", "raw_payload_sha256"):
                     value = pair[label].get(key)
                     if (
