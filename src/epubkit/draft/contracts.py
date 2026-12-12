@@ -25,21 +25,21 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
+from epubkit.models.base import NonNegativeInt, ShortText, TitleText
 
-Revision = Annotated[int, Field(ge=0)]
+Revision = NonNegativeInt
 ChapterID = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")]
 
 
 class DraftMetadata(Contract):
-    title: Annotated[str, Field(min_length=1, max_length=1000)]
-    language: Annotated[str, Field(min_length=1, max_length=128)]
+    title: TitleText
+    language: ShortText
     extra: Annotated[list[CreateMetadata], Field(max_length=1000)] = Field(
         default_factory=list
     )
-    creators: Annotated[
-        list[Annotated[str, Field(min_length=1, max_length=1000)]],
-        Field(max_length=100),
-    ] = Field(default_factory=list)
+    creators: Annotated[list[TitleText], Field(max_length=100)] = Field(
+        default_factory=list
+    )
 
 
 class DraftCreate(Contract):
@@ -47,7 +47,7 @@ class DraftCreate(Contract):
     output: str
     metadata: DraftMetadata
     layout: Literal["reflowable", "pre-paginated"] = "reflowable"
-    identifier: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
+    identifier: TitleText | None = None
 
 
 class DraftChapterPut(Contract):
@@ -194,9 +194,9 @@ class DraftQuery(Contract):
     characters: Annotated[str, Field(max_length=10_000)] | None = None
     native: QueryRequest | None = None
     resource: str | None = None
-    offset: Annotated[int, Field(ge=0)] = 0
+    offset: NonNegativeInt = 0
     limit: Annotated[int, Field(ge=1, le=100)] = 20
-    text_offset: Annotated[int, Field(ge=0)] = 0
+    text_offset: NonNegativeInt = 0
     text_limit: Annotated[int, Field(ge=1, le=100_000)] = 10_000
 
 

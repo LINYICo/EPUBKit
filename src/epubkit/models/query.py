@@ -4,7 +4,17 @@ from pydantic import Field, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
 
-from epubkit.models.base import SHA256, Contract, EPUBError, field_constraints
+from epubkit.models.base import (
+    SHA256,
+    Contract,
+    EPUBError,
+    NavigationPath,
+    NonNegativeInt,
+    ShortText,
+    TitleText,
+    field_constraints,
+    require_schema_fields,
+)
 from epubkit.models.edit import (
     AssetEdit,
     AttributeEdit,
@@ -163,18 +173,16 @@ class QueryOptions(Contract):
     kind: QueryKind = "content"
     resource: str | None = None
     rule_parent: RulePath = Field(default_factory=list)
-    style_property: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    style_property: ShortText | None = None
     media_context: MediaContext | None = None
     node_scope: Literal["body", "head"] = "body"
     navigation_section: Literal["toc", "landmarks", "page-list", "all"] = "toc"
-    selector: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
+    selector: TitleText | None = None
     xpath: Annotated[str, Field(min_length=1, max_length=512)] | None = None
-    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)] | None = (
-        None
-    )
+    path: NavigationPath | None = None
     characters: Annotated[str, Field(max_length=10_000)] | None = None
-    text: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
-    offset: Annotated[int, Field(ge=0)] = 0
+    text: TitleText | None = None
+    offset: NonNegativeInt = 0
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     include_digest: bool = False
     include_markup: bool = Field(
@@ -184,7 +192,7 @@ class QueryOptions(Contract):
         default=False,
         description="Reference count without rows; usable only with complete coverage.",
     )
-    byte_offset: Annotated[int, Field(ge=0)] = 0
+    byte_offset: NonNegativeInt = 0
     byte_limit: Annotated[int, Field(ge=1, le=65536)] = 65536
 
     @classmethod
@@ -665,13 +673,6 @@ def query_schema(kind: str) -> JsonSchemaValue:
     for name, kinds, default, _ in QUERY_FIELDS:
         if kind not in kinds:
             schema["properties"][name] = {"const": default, "default": default}
-    for name in QUERY_REQUIRED_FIELDS.get(kind, ()):
-        schema["required"].append(name)
-        prop = schema["properties"][name]
-        variants = prop.pop("anyOf")
-        prop.pop("default", None)
-        prop.update(
-            next(variant for variant in variants if variant != {"type": "null"})
-        )
+    require_schema_fields(schema, QUERY_REQUIRED_FIELDS.get(kind, ()))
     schema["allOf"] = schema["allOf"][len(QUERY_FIELDS) + len(QUERY_REQUIRED_FIELDS) :]
     return schema

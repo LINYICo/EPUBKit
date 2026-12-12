@@ -4,25 +4,25 @@ from pydantic import ConfigDict, Field
 
 from epubkit.models.base import (
     SHA256,
+    BoundedText,
     ConditionalOperation,
     Contract,
     FieldPolicy,
     MetadataField,
+    NavigationPath,
+    NonEmptyText,
+    NonNegativeInt,
+    ShortText,
+    TitleText,
+    conditional_integer,
 )
 
-
-NonNegativeInt = Annotated[int, Field(ge=0)]
-NonEmptyText = Annotated[str, Field(min_length=1, max_length=100_000)]
-BoundedText = Annotated[str, Field(max_length=100_000)]
-ShortText = Annotated[str, Field(min_length=1, max_length=128)]
-TitleText = Annotated[str, Field(min_length=1, max_length=1000)]
 XMLID = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
 NonEmptyOrder = Annotated[list[str], Field(min_length=1, max_length=100_000)]
 ReferenceCount = Annotated[int, Field(ge=0, le=100_000)]
 ElementPath = Annotated[
     list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
 ]
-NavigationPath = Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)]
 
 
 class MetadataReplace(Contract):
@@ -175,17 +175,9 @@ class StyleReplace(Contract):
 
 class FontSubset(Contract):
     model_config = ConfigDict(
-        json_schema_extra={
-            "if": {
-                "properties": {"synchronize_unicode_range": {"const": True}},
-                "required": ["synchronize_unicode_range"],
-            },
-            "then": {
-                "required": ["expected_references"],
-                "properties": {"expected_references": {"type": "integer"}},
-            },
-            "else": {"properties": {"expected_references": {"type": "null"}}},
-        }
+        json_schema_extra=conditional_integer(
+            "synchronize_unicode_range", {"const": True}, "expected_references"
+        )
     )
     operation: Literal["font.subset"]
     synchronize_unicode_range: bool = False
@@ -198,17 +190,7 @@ class FontSubset(Contract):
 
 class ImageTransform(Contract):
     model_config = ConfigDict(
-        json_schema_extra={
-            "if": {
-                "properties": {"width": {"type": "integer"}},
-                "required": ["width"],
-            },
-            "then": {
-                "required": ["height"],
-                "properties": {"height": {"type": "integer"}},
-            },
-            "else": {"properties": {"height": {"type": "null"}}},
-        }
+        json_schema_extra=conditional_integer("width", {"type": "integer"}, "height")
     )
     operation: Literal["image.transform"]
     resource: str
@@ -225,17 +207,9 @@ class ImageTransform(Contract):
 
 class FontConvert(Contract):
     model_config = ConfigDict(
-        json_schema_extra={
-            "if": {
-                "properties": {"migrate_references": {"const": True}},
-                "required": ["migrate_references"],
-            },
-            "then": {
-                "required": ["expected_references"],
-                "properties": {"expected_references": {"type": "integer"}},
-            },
-            "else": {"properties": {"expected_references": {"type": "null"}}},
-        }
+        json_schema_extra=conditional_integer(
+            "migrate_references", {"const": True}, "expected_references"
+        )
     )
     operation: Literal["font.convert"]
     migrate_references: bool = False

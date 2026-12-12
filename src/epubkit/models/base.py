@@ -26,6 +26,12 @@ MetadataField = Literal[
     "coverage",
 ]
 SHA256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+NonNegativeInt = Annotated[int, Field(ge=0)]
+NonEmptyText = Annotated[str, Field(min_length=1, max_length=100_000)]
+BoundedText = Annotated[str, Field(max_length=100_000)]
+ShortText = Annotated[str, Field(min_length=1, max_length=128)]
+TitleText = Annotated[str, Field(min_length=1, max_length=1000)]
+NavigationPath = Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)]
 
 
 class EPUBError(Exception):
@@ -38,6 +44,19 @@ class EPUBError(Exception):
 
 
 FieldPolicy = tuple[tuple[str, ...], tuple[str, ...]]
+
+
+def conditional_integer(
+    flag: str, condition: JsonSchemaValue, field: str
+) -> JsonSchemaValue:
+    return {
+        "if": {"properties": {flag: condition}, "required": [flag]},
+        "then": {
+            "required": [field],
+            "properties": {field: {"type": "integer"}},
+        },
+        "else": {"properties": {field: {"type": "null"}}},
+    }
 
 
 def field_constraints(policy: FieldPolicy) -> JsonSchemaValue:
@@ -88,6 +107,15 @@ def operation_tags(model: type[Contract]) -> tuple[str, ...]:
     return get_args(model.model_fields["operation"].annotation)
 
 
+def require_schema_fields(schema: JsonSchemaValue, required: tuple[str, ...]) -> None:
+    schema["required"] = list(dict.fromkeys(schema["required"] + list(required)))
+    for name in required:
+        prop = schema["properties"][name]
+        variants = prop.pop("anyOf")
+        prop.pop("default", None)
+        prop.update(next(item for item in variants if item != {"type": "null"}))
+
+
 def operation_schema(
     model: type[Contract], operation: str | None = None
 ) -> JsonSchemaValue:
@@ -99,14 +127,7 @@ def operation_schema(
         if issubclass(model, ConditionalOperation):
             required, null_only = model.field_policies[operation]
             schema.pop("allOf", None)
-            schema["required"] = list(
-                dict.fromkeys(schema["required"] + list(required))
-            )
-            for name in required:
-                prop = schema["properties"][name]
-                variants = prop.pop("anyOf")
-                prop.pop("default", None)
-                prop.update(next(item for item in variants if item != {"type": "null"}))
+            require_schema_fields(schema, required)
             for name in null_only:
                 prop = schema["properties"][name]
                 schema["properties"][name] = {
