@@ -639,7 +639,6 @@ def test_all_native_query_serialization_paths(book: Path) -> None:
         ({"kind": "navigation"}, "navigation"),
         ({"kind": "resources"}, "resources"),
         ({"kind": "references", "resource": FONT}, "references"),
-        ({"kind": "styles", "resource": css}, "styles"),
         ({"kind": "style_inventory", "resource": css}, "style_inventory"),
         ({"kind": "style_dependencies", "resource": css}, "style_dependencies"),
         (

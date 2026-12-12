@@ -8,6 +8,7 @@ from PIL import Image
 from epubkit.book.archive import path_digest, write_candidate
 from epubkit.engine import query_book
 from epubkit.models import (
+    AssetEdit,
     ChapterAdd,
     ChapterMerge,
     ChapterRemove,
@@ -22,7 +23,6 @@ from epubkit.models import (
     NodeMoveBetween,
     PackageAttribute,
     QueryRequest,
-    ResourceRemove,
     ResourceRename,
     SpineItemEdit,
     TextLocation,
@@ -469,8 +469,8 @@ def assert_unused_removal(tmp_path: Path) -> None:
             output=str(output),
             source_sha256=original,
             operations=[
-                ResourceRemove(
-                    operation="resource.remove_unused",
+                AssetEdit(
+                    operation="resource.remove",
                     resource=candidate.resource,
                     expected_sha256=candidate.sha256,
                 )
@@ -498,15 +498,15 @@ def test_used_image_removal_rejected(
     )
     book = publication(tmp_path)
     output = tmp_path / "cleaned.epub"
-    with pytest.raises(EPUBError, match="eligible unused raster image"):
+    with pytest.raises(EPUBError, match="references or incomplete coverage"):
         execute(
             EditRequest(
                 source=str(book),
                 output=str(output),
                 source_sha256=path_digest(book),
                 operations=[
-                    ResourceRemove(
-                        operation="resource.remove_unused",
+                    AssetEdit(
+                        operation="resource.remove",
                         resource=IMAGE,
                         expected_sha256=resource_digest(book, IMAGE),
                     )

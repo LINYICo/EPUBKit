@@ -1,6 +1,5 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
 from zipfile import ZipFile
 
 from epubkit.book.archive import (
@@ -42,13 +41,11 @@ from epubkit.models import (
     NodeMoveBetween,
     NodeTransfer,
     PackageAttribute,
-    ResourceRemove,
     ResourceRename,
     RuleEdit,
     SpineItemEdit,
     SpineReorder,
     StyleCopyBetween,
-    StyleReplace,
     TextReplace,
 )
 from epubkit.models.base import ConditionalOperation
@@ -56,9 +53,15 @@ from epubkit.models.query import QueryOptions, operation_error
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import ContentEdits
 from epubkit.tools.content.editing import DocumentOperation, apply_document_edit, text_bindings
-
-if TYPE_CHECKING:
-    from epubkit.tools.css.styles import StyleEdits
+lazy from epubkit import engine, preview
+lazy from epubkit.tools import metadata, navigation
+lazy from epubkit.tools.content import chapters
+lazy from epubkit.tools.css import styles as stylesheets
+lazy from epubkit.tools.fonts import core as fonts
+lazy from epubkit.tools.package_edit import edit_package
+lazy from epubkit.tools.resources import images, references
+lazy from epubkit.tools.resources.assets import edit_asset
+lazy from epubkit.tools.upgrade import upgrade
 
 
 def execute(
@@ -111,222 +114,10 @@ def execute(
                         after="Canonical stored first member",
                     )
                 )
-            overlay: dict[str, bytes] = {}
-            content: ContentEdits | None = None
-            renames: dict[str, str] = {}
-            additions: dict[str, bytes] = {}
-            deletions: set[str] = set()
-            styles: StyleEdits | None = None
-
-            def document_edits() -> ContentEdits:
-                nonlocal content
-                if content is None:
-                    content = ContentEdits(package)
-                return content
-
-            def flush() -> None:
-                nonlocal content, styles
-                if content is not None:
-                    content.flush(overlay, release=True)
-                    content = None
-                if styles is not None:
-                    styles.flush(overlay, release=True)
-                    styles = None
-                view.apply(overlay, renames, additions, deletions)
-                overlay.clear()
-                renames.clear()
-                additions.clear()
-                deletions.clear()
-
-            structural = False
-            text_digests = text_bindings(request.operations)
-            for index, operation in enumerate(request.operations):
-                try:
-                    if isinstance(operation, ConditionalOperation):
-                        operation.check_fields()
-                    if text_digests is not None and not isinstance(operation, TextReplace):
-                        text_digests.clear()
-                    structural_resource = isinstance(
-                        operation,
-                        (
-                            FontDeobfuscate,
-                            ChapterAdd,
-                            ChapterRemove,
-                            ChapterSplit,
-                            ChapterMerge,
-                            AssetEdit,
-                            ResourceRemove,
-                            AnchorRename,
-                            NodeMoveBetween,
-                            StyleCopyBetween,
-                            ResourceRename,
-                            ImageTransform,
-                        ),
-                    )
-                    resource_operation = structural_resource or isinstance(
-                        operation, (CoverReplace, CoverSet, FontEmbed, FontReplace)
-                    )
-                    structural = (
-                        structural
-                        or structural_resource
-                        or isinstance(
-                            operation,
-                            (
-                                RuleEdit,
-                                InlineDeclarationEdit,
-                                AttributeEdit,
-                                NodeTransfer,
-                                NodeEdit,
-                                NavigationTreeEdit,
-                            ),
-                        )
-                        or (isinstance(operation, DeclarationEdit) and operation.path is not None)
-                        or (
-                            isinstance(operation, CoverReplace)
-                            and operation.destination is not None
-                        )
-                    )
-                    if resource_operation:
-                        flush()
-                    if isinstance(operation, FontDeobfuscate):
-                        from epubkit.tools.fonts.core import remove_obfuscation
-
-                        if index != 0 or request.allow_existing_errors:
-                            raise EPUBError(
-                                "PROTECTED_BOOK",
-                                "Obfuscation removal must be first and strictly validated",
-                            )
-                        changes.extend(remove_obfuscation(package, operation, overlay, deletions))
-                        flush()
-                        package.protected = False
-                        continue
-                    if isinstance(operation, MetadataAdd):
-                        change = package.add(operation)
-                    elif isinstance(operation, MetadataRemove):
-                        change = package.remove(operation)
-                    elif isinstance(operation, MetadataNodeEdit):
-                        from epubkit.tools.metadata import edit_metadata
-
-                        change = edit_metadata(package, operation)
-                    elif isinstance(operation, IdentifierReplace):
-                        from epubkit.tools.metadata import replace_identifier
-
-                        change = replace_identifier(document_edits(), operation)
-                    elif isinstance(operation, CoverSet):
-                        from epubkit.tools.resources.images import set_cover
-
-                        change = set_cover(package, operation)
-                    elif isinstance(operation, CoverReplace):
-                        from epubkit.tools.resources.images import replace_cover
-
-                        change = replace_cover(package, overlay, operation, additions)
-                        inputs.append((Path(operation.image).absolute(), operation.image_sha256))
-                    elif isinstance(
-                        operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)
-                    ):
-                        from epubkit.tools.content.chapters import (
-                            add_chapter,
-                            merge_chapters,
-                            remove_chapter,
-                            split_chapter,
-                        )
-
-                        if isinstance(operation, ChapterAdd):
-                            change = add_chapter(package, operation, overlay, additions, inputs)
-                        elif isinstance(operation, ChapterSplit):
-                            change = split_chapter(package, operation, overlay, additions)
-                        elif isinstance(operation, ChapterMerge):
-                            change = merge_chapters(package, operation, overlay, deletions)
-                        else:
-                            change = remove_chapter(package, operation, overlay, deletions)
-                    elif isinstance(operation, AssetEdit):
-                        from epubkit.tools.resources.assets import edit_asset
-
-                        change = edit_asset(
-                            package, operation, overlay, additions, deletions, inputs
-                        )
-                    elif isinstance(operation, ResourceRemove):
-                        from epubkit.tools.resources.references import remove_unused
-
-                        change = remove_unused(package, operation, deletions)
-                    elif isinstance(operation, AnchorRename):
-                        from epubkit.tools.resources.references import rename_anchor
-
-                        change = rename_anchor(package, operation, overlay)
-                    elif isinstance(operation, NodeMoveBetween):
-                        from epubkit.tools.content.chapters import move_between
-
-                        change = move_between(package, operation, overlay)
-                    elif isinstance(operation, StyleCopyBetween):
-                        from epubkit.tools.css.styles import copy_style_between
-
-                        change = copy_style_between(package, operation, overlay)
-                    elif isinstance(operation, ResourceRename):
-                        from epubkit.tools.resources.references import rename_resource
-
-                        change = rename_resource(package, operation, overlay, renames)
-                    elif isinstance(operation, (FontEmbed, FontReplace)):
-                        from epubkit.tools.fonts.core import embed_font, replace_font
-
-                        if isinstance(operation, FontEmbed):
-                            change = embed_font(package, operation, overlay, additions)
-                        else:
-                            change = replace_font(package, operation, overlay)
-                        inputs.append((Path(operation.font).absolute(), operation.font_sha256))
-                    elif isinstance(operation, ImageTransform):
-                        from epubkit.tools.resources.images import transform_image
-
-                        change = transform_image(package, operation, additions)
-                    elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)) and (
-                        isinstance(operation, StyleReplace) or operation.path is None
-                    ):
-                        if styles is None:
-                            from epubkit.tools.css.styles import StyleEdits
-
-                            styles = StyleEdits(package)
-                        assert styles is not None
-                        change = styles.replace(operation)
-                        if not styles.reference_free:
-                            structural = True
-                    elif isinstance(operation, (PackageAttribute, SpineItemEdit)):
-                        from epubkit.tools.package_edit import edit_package
-
-                        change = edit_package(package, operation)
-                    elif isinstance(operation, SpineReorder):
-                        change = package.reorder(operation)
-                    elif isinstance(operation, (NavigationTreeEdit, NavigationRename)):
-                        from epubkit.tools.navigation import edit_tree, rename
-
-                        change = (
-                            edit_tree(document_edits(), operation)
-                            if isinstance(operation, NavigationTreeEdit)
-                            else rename(document_edits(), operation)
-                        )
-                    elif isinstance(operation, DocumentOperation):
-                        change = apply_document_edit(
-                            document_edits(), operation, text_digests, index
-                        )
-                    else:
-                        change = package.replace(operation)
-                    if change is not None:
-                        changes.append(change)
-                    if resource_operation:
-                        flush()
-                except EPUBError as exc:
-                    operation_error(exc, index, operation)
-                    raise
-            if upgrading:
-                from epubkit.tools.upgrade import upgrade
-
-                flush()
-                changes.extend(upgrade(package, additions, overlay))
-                flush()
+            structural = stage_edits(request, package, view, changes, inputs)
             staged_results = None
             if staged_queries:
-                from epubkit.engine import query_many
-
-                flush()
-                staged_results = query_many(package, staged_queries, source=request.source)
+                staged_results = engine.query_many(package, staged_queries, source=request.source)
             if not changes:
                 verify_source()
                 return EditResult(
@@ -338,22 +129,18 @@ def execute(
                     staged_results=staged_results,
                 )
 
-            flush()
             if package.dirty or package.version == "3.0":
                 data, modified = package.serialize_changed()
-                overlay[package.path] = data
+                view.apply({package.path: data}, {}, {}, set())
                 if modified is not None:
                     changes.append(modified)
-            flush()
             with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
                 candidate = Path(temporary) / "candidate.epub"
                 view.write(candidate)
                 with ZipFile(candidate) as changed_archive:
                     check_archive(changed_archive)
                     if structural:
-                        from epubkit.tools.resources.references import check_references
-
-                        check_references(Package(changed_archive))
+                        references.check_references(Package(changed_archive))
                 result = EditResult(
                     path=str(output),
                     version=package.version,
@@ -363,10 +150,8 @@ def execute(
                     staged_results=staged_results,
                 )
                 if prepare:
-                    from epubkit.preview import store_preview
-
                     verify_source()
-                    return store_preview(
+                    return preview.store_preview(
                         candidate, result, request, [(source, request.source_sha256), *inputs]
                     )
                 report = validate_and_publish(
@@ -377,3 +162,158 @@ def execute(
                     baseline_source=source if request.allow_existing_errors else None,
                 )
                 return mark_published(result, report)
+
+
+StructuralResource = (
+    FontDeobfuscate
+    | ChapterAdd
+    | ChapterRemove
+    | ChapterSplit
+    | ChapterMerge
+    | AssetEdit
+    | AnchorRename
+    | NodeMoveBetween
+    | StyleCopyBetween
+    | ResourceRename
+    | ImageTransform
+)
+StructuralDocument = (
+    RuleEdit | InlineDeclarationEdit | AttributeEdit | NodeTransfer | NodeEdit | NavigationTreeEdit
+)
+
+
+def stage_edits(
+    request: EditRequest,
+    package: Package,
+    view: ArchiveView,
+    changes: list[Change],
+    inputs: list[tuple[Path, str]],
+) -> bool:
+    overlay: dict[str, bytes] = {}
+    content: ContentEdits | None = None
+    renames: dict[str, str] = {}
+    additions: dict[str, bytes] = {}
+    deletions: set[str] = set()
+    styles: stylesheets.StyleEdits | None = None
+
+    def document_edits() -> ContentEdits:
+        nonlocal content
+        if content is None:
+            content = ContentEdits(package)
+        return content
+
+    def flush() -> None:
+        nonlocal content, styles
+        if content is not None:
+            content.flush(overlay, release=True)
+            content = None
+        if styles is not None:
+            styles.flush(overlay)
+            styles = None
+        view.apply(overlay, renames, additions, deletions)
+        overlay.clear()
+        renames.clear()
+        additions.clear()
+        deletions.clear()
+
+    structural = False
+    text_digests = text_bindings(request.operations)
+    for index, operation in enumerate(request.operations):
+        try:
+            if isinstance(operation, ConditionalOperation):
+                operation.check_fields()
+            if text_digests is not None and not isinstance(operation, TextReplace):
+                text_digests.clear()
+            structural_resource = isinstance(operation, StructuralResource)
+            resource_operation = structural_resource or isinstance(
+                operation, (CoverReplace, CoverSet, FontEmbed, FontReplace)
+            )
+            structural = (
+                structural
+                or structural_resource
+                or isinstance(operation, StructuralDocument)
+                or (isinstance(operation, DeclarationEdit) and operation.path is not None)
+                or (isinstance(operation, CoverReplace) and operation.destination is not None)
+            )
+            if resource_operation:
+                flush()
+            if isinstance(operation, FontDeobfuscate):
+                if index != 0 or request.allow_existing_errors:
+                    raise EPUBError(
+                        "PROTECTED_BOOK", "Obfuscation removal must be first and strictly validated"
+                    )
+                changes.extend(fonts.remove_obfuscation(package, operation, overlay, deletions))
+                flush()
+                package.protected = False
+                continue
+            if isinstance(operation, MetadataAdd):
+                change = package.add(operation)
+            elif isinstance(operation, MetadataRemove):
+                change = package.remove(operation)
+            elif isinstance(operation, MetadataNodeEdit):
+                change = metadata.edit_metadata(package, operation)
+            elif isinstance(operation, IdentifierReplace):
+                change = metadata.replace_identifier(document_edits(), operation)
+            elif isinstance(operation, CoverSet):
+                change = images.set_cover(package, operation)
+            elif isinstance(operation, CoverReplace):
+                change = images.replace_cover(package, overlay, operation, additions)
+                inputs.append((Path(operation.image).absolute(), operation.image_sha256))
+            elif isinstance(operation, ChapterAdd):
+                change = chapters.add_chapter(package, operation, overlay, additions, inputs)
+            elif isinstance(operation, ChapterSplit):
+                change = chapters.split_chapter(package, operation, overlay, additions)
+            elif isinstance(operation, ChapterMerge):
+                change = chapters.merge_chapters(package, operation, overlay, deletions)
+            elif isinstance(operation, ChapterRemove):
+                change = chapters.remove_chapter(package, operation, overlay, deletions)
+            elif isinstance(operation, AssetEdit):
+                change = edit_asset(package, operation, overlay, additions, deletions, inputs)
+            elif isinstance(operation, AnchorRename):
+                change = references.rename_anchor(package, operation, overlay)
+            elif isinstance(operation, NodeMoveBetween):
+                change = chapters.move_between(package, operation, overlay)
+            elif isinstance(operation, StyleCopyBetween):
+                change = stylesheets.copy_style_between(package, operation, overlay)
+            elif isinstance(operation, ResourceRename):
+                change = references.rename_resource(package, operation, overlay, renames)
+            elif isinstance(operation, (FontEmbed, FontReplace)):
+                if isinstance(operation, FontEmbed):
+                    change = fonts.embed_font(package, operation, overlay, additions)
+                else:
+                    change = fonts.replace_font(package, operation, overlay)
+                inputs.append((Path(operation.font).absolute(), operation.font_sha256))
+            elif isinstance(operation, ImageTransform):
+                change = images.transform_image(package, operation, additions)
+            elif isinstance(operation, (RuleEdit, DeclarationEdit)) and operation.path is None:
+                if styles is None:
+                    styles = stylesheets.StyleEdits(package)
+                assert styles is not None
+                change, reference_free = styles.replace(operation)
+                structural = structural or not reference_free
+            elif isinstance(operation, (PackageAttribute, SpineItemEdit)):
+                change = edit_package(package, operation)
+            elif isinstance(operation, SpineReorder):
+                change = package.reorder(operation)
+            elif isinstance(operation, (NavigationTreeEdit, NavigationRename)):
+                change = (
+                    navigation.edit_tree(document_edits(), operation)
+                    if isinstance(operation, NavigationTreeEdit)
+                    else navigation.rename(document_edits(), operation)
+                )
+            elif isinstance(operation, DocumentOperation):
+                change = apply_document_edit(document_edits(), operation, text_digests, index)
+            else:
+                change = package.replace(operation)
+            if change is not None:
+                changes.append(change)
+            if resource_operation:
+                flush()
+        except EPUBError as exc:
+            operation_error(exc, index, operation)
+            raise
+    flush()
+    if package.version == "2.0":
+        changes.extend(upgrade(package, additions, overlay))
+        flush()
+    return structural

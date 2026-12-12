@@ -4,7 +4,6 @@
 
 | Kind | Selection and result |
 | --- | --- |
-| `styles` | External top-level declarations, optional resource and exact selector |
 | `rules` | Resource, optional head style path and `rule_parent`; raw CSS tokens and snapshot |
 | `selector` | Static CSS selector and optional XHTML resource |
 | `style_inventory` | External, embedded and inline declarations with conditions and locations |
@@ -12,7 +11,7 @@
 
 ## Editing
 
-Prefer exact rule and declaration operations for new plans; use `style_inventory` and `rules` to obtain the authored facts and snapshot digests. The older `styles` / `style.replace` pair remains supported for value-guarded top-level replacements.
+Use `style_inventory` to locate a declaration. For external and embedded rules, pass the last `rule_path` component as `rule`, the preceding components as `parent_path`, and copy `resource`, `path`, `index` and `expected_sha256`. Supply a complete declaration such as `color: blue !important` to `style.declaration_replace`. Use the current snapshot after each edit to the same stylesheet. For inline declarations use `style.inline_replace` with the owning node path and digest.
 
 Rule/declaration operations accept `parent_path` for supported nested rule lists and optional XHTML `path` for a static childless head style element. Query `rules` with `rule_parent` for raw indices. Inline operations edit one declaration using node hash and raw token index. All edit values are explicit; CSS syntax checking does not validate complete property grammar.
 
@@ -20,6 +19,6 @@ Copy between attaches a selected static stylesheet link or head style element to
 
 Static dependency analysis reports matched/unmatched/partial/unlinked, owner documents, conditions, rule locations and bounded examples. Unmatched does not imply safe deletion.
 
-Ordinary recognized attribute selectors and safe presence-only URI/IDREF selectors can be scanned; value-dependent URI/IDREF selectors and uncertain namespaces can block migration. Both value and declaration replacement use reference-impact checks; a same-property reference-free scalar replacement can avoid unrelated whole-book reference scanning. For color and background-color, this includes RGB, HSL and color-only var() expressions with reference-free arguments. Reference-sensitive edits, including URLs in function arguments, require complete static reference coverage before publication.
+Ordinary recognized attribute selectors and safe presence-only URI/IDREF selectors can be scanned; value-dependent URI/IDREF selectors and uncertain namespaces can block migration. Declaration replacement checks reference impact. A same-property reference-free scalar replacement can avoid unrelated whole-book reference scanning. For color and background-color, this includes RGB, HSL and color-only var() expressions with reference-free arguments. Reference-sensitive edits, including URLs in function arguments, require complete static reference coverage before publication.
 
 Selector matching is static, not rendering or dynamic state evaluation.

@@ -282,7 +282,13 @@ def normalize_xhtml(
     package: Package, overlay: dict[str, bytes], titles: dict[str, set[str]]
 ) -> list[Change]:
     parser = xml_parser()
-    changes = []
+    changes: list[Change] = []
+
+    def record(field: str, before: str | None, after: str | None) -> None:
+        changes.append(
+            Change(field="publication." + field, before=before, after=after, resource=resource)
+        )
+
     total = 0
     items = package.manifest_items()
     for document in package.documents():
@@ -306,21 +312,10 @@ def normalize_xhtml(
         legacy_doctype = bool(info.public_id or info.system_url)
         if language is not None and html_language is None:
             root.set("lang", language)
-            changes.append(
-                Change(
-                    field="publication.xhtml_lang", before=None, after=language, resource=resource
-                )
-            )
+            record("xhtml_lang", None, language)
         elif html_language is not None and language is None:
             root.set(XML_LANG, html_language)
-            changes.append(
-                Change(
-                    field="publication.xhtml_xml_lang",
-                    before=None,
-                    after=html_language,
-                    resource=resource,
-                )
-            )
+            record("xhtml_xml_lang", None, html_language)
         changed = (language is None) != (html_language is None)
         title_nodes = root.findall(f"{XHTML}head/{XHTML}title")
         if (
@@ -338,11 +333,7 @@ def normalize_xhtml(
             title = next(iter(labels))
             before = title_nodes[0].text
             title_nodes[0].text = title
-            changes.append(
-                Change(
-                    field="publication.xhtml_title", before=before, after=title, resource=resource
-                )
-            )
+            record("xhtml_title", before, title)
             changed = True
         if next(root.iter(SVG + "svg"), None) is not None:
             item = items[document.id]
@@ -351,14 +342,7 @@ def normalize_xhtml(
                 before = item.get("properties")
                 after = " ".join([*properties, "svg"])
                 item.set("properties", after)
-                changes.append(
-                    Change(
-                        field="publication.manifest_properties",
-                        before=before,
-                        after=after,
-                        resource=resource,
-                    )
-                )
+                record("manifest_properties", before, after)
         for table in root.iter(XHTML + "table"):
             summary = table.get("summary")
             if summary is None:
@@ -371,27 +355,13 @@ def normalize_xhtml(
             if summary.strip():
                 table.set("aria-description", summary)
             del table.attrib["summary"]
-            changes.append(
-                Change(
-                    field="publication.table_summary",
-                    before=summary,
-                    after=summary if summary.strip() else None,
-                    resource=resource,
-                )
-            )
+            record("table_summary", summary, summary if summary.strip() else None)
             changed = True
         if not changed and not legacy_doctype:
             continue
         if legacy_doctype:
             info.clear()
-            changes.append(
-                Change(
-                    field="publication.xhtml_doctype",
-                    before=old_doctype,
-                    after="<!DOCTYPE html>",
-                    resource=resource,
-                )
-            )
+            record("xhtml_doctype", old_doctype, "<!DOCTYPE html>")
         data = etree.tostring(
             tree,
             encoding="UTF-8",

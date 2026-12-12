@@ -167,8 +167,12 @@ def assert_crud(tmp_path: Path) -> None:
             css="font-size: 1em",
         ),
     )
-    result = query_book(QueryRequest(source=str(declared), kind="styles", resource=CSS))
-    inserted = next(row for row in result.styles if row.property == "font-size")
+    result = query_book(
+        QueryRequest(source=str(declared), kind="style_inventory", resource=CSS)
+    )
+    inserted = next(
+        row for row in result.style_inventory if row.property == "font-size"
+    )
     removed_decl = apply(
         declared,
         tmp_path / "decl-removed.epub",
@@ -176,8 +180,8 @@ def assert_crud(tmp_path: Path) -> None:
             operation="style.declaration_remove",
             resource=CSS,
             expected_sha256=snapshot(declared),
-            rule=inserted.rule,
-            index=inserted.declaration,
+            rule=inserted.rule_path[-1],
+            index=inserted.index,
         ),
     )
     rules = query_book(
@@ -210,10 +214,10 @@ def assert_crud(tmp_path: Path) -> None:
         for row in query_book(
             QueryRequest(
                 source=str(final),
-                kind="styles",
+                kind="style_inventory",
                 resource=CSS,
             )
-        ).styles
+        ).style_inventory
     ] == ["color"]
     assert path_digest(book) == original
 

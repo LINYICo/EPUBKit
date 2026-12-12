@@ -22,7 +22,6 @@ from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     DeclarationEdit,
     EPUBError,
-    StyleReplace,
     TextLocation,
     TextReplace,
 )
@@ -176,46 +175,26 @@ def test_property_css_positional_update(
         f".c{i}{{margin:{v}px;}}" for i, v in enumerate(values)
     ).encode()
     sheet = StylesheetData(resource, sheet_bytes)
-    canonical = StylesheetData(resource, sheet_bytes)
-    old_rows = list(sheet.rows())
-    row = old_rows[index]
-    change = sheet.replace(
-        StyleReplace(
-            operation="style.replace",
-            resource=resource,
-            rule=row.rule,
-            selector=row.selector,
-            declaration=row.declaration,
-            property=row.property,
-            expected=row.value,
-            expected_important=row.important,
-            value=f"{new_value}px",
-            important=False,
-        )
-    )
-    assert change is not None
-    change = canonical.edit(
+    row = list(sheet.inventory([]))[index]
+    change = sheet.edit(
         DeclarationEdit(
             operation="style.declaration_replace",
             resource=resource,
-            expected_sha256=canonical.snapshot(),
-            rule=row.rule,
-            index=row.declaration,
+            expected_sha256=row.expected_sha256,
+            rule=row.rule_path[-1],
+            index=row.index,
             css=f"margin:{new_value}px",
         )
     )
     assert change is not None
-    new_rows = list(sheet.rows())
-    assert new_rows == list(canonical.rows())
-    assert [x.value for x in new_rows] == [
-        f"{new_value if i == index else v}px" for i, v in enumerate(values)
-    ]
-    assert [x.selector for x in new_rows] == [x.selector for x in old_rows]
-    for edited in (sheet, canonical):
-        stable = edited.serialize()
-        reparsed = StylesheetData(resource, stable)
-        assert list(reparsed.rows()) == new_rows
-        assert reparsed.serialize() == stable
+    expected = "".join(
+        f".c{i}{{margin:{new_value if i == index else v}px;}}"
+        for i, v in enumerate(values)
+    ).encode()
+    assert sheet.serialize() == expected
+    reparsed = StylesheetData(resource, expected)
+    assert list(reparsed.inventory([])) == list(sheet.inventory([]))
+    assert reparsed.serialize() == expected
 
 
 def test_reused_parser_preserves_security_settings() -> None:

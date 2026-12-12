@@ -20,7 +20,7 @@ Discover operations with `epubkit tools`; use `--schema --operation OPERATION` f
 
 ## Preferred operations
 
-Prefer exact `style.declaration_replace` with a rules snapshot and `resource.remove` after resource/reference inspection. The older `style.replace`, `resource.remove_unused`, `styles` and `unused` remain supported with distinct guards. Require complete reference checks.
+Use `style.declaration_replace` with the current stylesheet snapshot. Before `resource.remove`, inspect the resource and require complete reference coverage.
 
 ## Queries and errors
 

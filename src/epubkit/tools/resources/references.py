@@ -25,10 +25,8 @@ from epubkit.models import (
     QueryResult,
     ReferenceInfo,
     ResourceInfo,
-    ResourceRemove,
     ResourceRename,
 )
-from epubkit.models.query import page_slice
 from epubkit.tools.css.syntax import (
     REFERENCE_GROUPS,
     css,
@@ -935,12 +933,6 @@ def rename_resource(
     )
 
 
-def remove_manifest_asset(package: Package, resource: str, node: Any, deletions: set[str]) -> None:
-    node.getparent().remove(node)
-    package.dirty = True
-    deletions.add(resource)
-
-
 def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
     if package.protected:
         return [], ["Signed or encrypted publication"]
@@ -966,40 +958,6 @@ def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
     return [
         item for item in candidates if item.resource is not None and scan.counts[item.resource] == 1
     ], []
-
-
-def query_unused(package: Package, request: QueryRequest) -> QueryResult:
-    items, issues = unused_images(package)
-    if request.resource is not None:
-        items = [item for item in items if item.resource == request.resource]
-    page, next_offset = page_slice(items, request)
-    if request.include_digest:
-        for item in page:
-            if item.resource is not None:
-                item.sha256 = member_digest(package.archive, item.resource)
-    return QueryResult(resources=page, issues=issues, next_offset=next_offset)
-
-
-def remove_unused(package: Package, operation: ResourceRemove, deletions: set[str]) -> Change:
-    items, issues = unused_images(package)
-    if issues:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES", "Cannot establish unused resource coverage", {"issues": issues}
-        )
-    matches = [item for item in items if item.resource == operation.resource]
-    if len(matches) != 1:
-        raise EPUBError("REFERENCED_RESOURCE", "Resource is not an eligible unused raster image")
-    if member_digest(package.archive, operation.resource) != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
-    node = package.manifest_items()[matches[0].id]
-    remove_manifest_asset(package, operation.resource, node, deletions)
-    return Change(
-        field="resource.remove_unused",
-        before=operation.expected_sha256,
-        after=None,
-        resource=operation.resource,
-        before_bytes=package.archive.getinfo(operation.resource).file_size,
-    )
 
 
 def rename_anchor(

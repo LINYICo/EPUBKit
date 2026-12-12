@@ -494,14 +494,14 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     styles = native(
         QueryRequest(
             source=str(path),
-            kind="styles",
+            kind="style_inventory",
             resource="EPUB/styles/style.css",
             selector="h6",
         )
     )
     assert styles == {
         "revision": 1,
-        "styles": [],
+        "style_inventory": [],
         "issues": [],
         "next_offset": None,
     }
@@ -513,6 +513,24 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         {"stylesheet_sha256": rules["stylesheet_sha256"]}
     ).stylesheet_sha256
     assert checksum is not None
+    inventory = native(
+        QueryRequest(
+            source=str(path),
+            kind="style_inventory",
+            resource="EPUB/styles/style.css",
+            selector="p",
+        )
+    )
+    row = QueryResult.model_validate(
+        {"style_inventory": inventory["style_inventory"]}
+    ).style_inventory[0]
+    assert (row.rule_path, row.index, row.property, row.value, row.expected_sha256) == (
+        [0],
+        1,
+        "color",
+        "red",
+        checksum,
+    )
     operations: list[DraftOperation] = [
         TextReplace(
             operation="content.replace_text",

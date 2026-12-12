@@ -48,7 +48,7 @@ Inspection and queries are read-only. Batches share one verified archive, reuse 
 
 ### Existing EPUB transactions
 
-An archive overlay represents additions, renames and deletions. Operations execute in order and see preceding staged changes. Dirty XML/CSS is flushed before dependent operations; parsed resources are released at existing flush boundaries. The archive byte limit does not bound total process memory.
+The transaction stages edits in an archive overlay before querying the staged book or building a publication candidate. Operations execute in order and see preceding staged changes. Each flush writes changed XML and CSS into the overlay and releases parsed resources. The archive byte limit does not bound total process memory.
 
 Consecutive text edits can bind a previous digest for the same resource, element path and slot. Native EPUB and Draft share document dispatch and digest-binding initialization. Unchanged EPUB 3 edits return without publishing or validating. Supported EPUB 2 migration runs after source-located edits. Changed candidates are materialized once per publication attempt.
 

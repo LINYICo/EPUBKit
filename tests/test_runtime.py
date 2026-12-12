@@ -1,4 +1,6 @@
 import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -66,3 +68,15 @@ def test_epubcheck_probe_with_jvm_options(monkeypatch: pytest.MonkeyPatch) -> No
     assert detected_epubcheck_version(str(probe["version"])) is not None
     report = doctor()
     assert report["epubcheck_supported"]
+
+
+def test_exact_schema_does_not_load_editors_or_drafts() -> None:
+    probe = """
+import sys
+from epubkit.engine import tool_specs
+
+assert tool_specs(True, operation="style.declaration_replace")["operation_schemas"]
+assert "epubkit.draft" not in sys.modules
+assert "epubkit.tools.css.styles" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", probe], check=True)

@@ -2,13 +2,14 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, get_args
+from typing import Any, get_args
 from zipfile import ZipFile
 
 from epubkit.book.archive import (
     MAX_XML_BYTES,
     check_archive,
     digest,
+    member_digest,
     open_regular,
     path_digest,
     require_source_digest,
@@ -40,9 +41,16 @@ from epubkit.models.query import (
     validate_query,
 )
 from epubkit.models.results import PREVIEW_MODELS, PUBLICATION_MODELS
-
-if TYPE_CHECKING:
-    from epubkit.book.package import Package
+lazy from epubkit import draft
+lazy from epubkit.book.package import Package
+lazy from epubkit.tools import metadata, navigation
+lazy from epubkit.tools.content import document
+lazy from epubkit.tools.css import styles
+lazy from epubkit.tools.css.dependencies import query_dependencies
+lazy from epubkit.tools.fonts import core as fonts
+lazy from epubkit.tools.package_edit import query_package_nodes
+lazy from epubkit.tools.resources import references
+lazy from epubkit.tools.resources.assets import query_bytes
 
 
 def inspect_book(
@@ -58,8 +66,6 @@ def inspect_book(
 def open_package(
     source: Path, repairable: bool, include_digest: bool, action: str, expected: str | None = None
 ) -> Generator[tuple[Package, str | None, str | None]]:
-    from epubkit.book.package import Package
-
     with open_regular(source) as stream:
         sha256 = digest(stream) if include_digest or expected is not None else None
         if expected is not None:
@@ -87,72 +93,55 @@ def query_package(
             spine=(page if spine_rows is None else [row.model_copy(deep=True) for row in page]),
             next_offset=next_offset,
         )
-    if request.kind == "resources":
-        resources = package.resources() if resource_rows is None else resource_rows
+    if request.kind in ("resources", "unused"):
+        issues: list[str] = []
+        if request.kind == "unused":
+            resources, issues = references.unused_images(package)
+        else:
+            resources = package.resources() if resource_rows is None else resource_rows
         if request.resource is not None:
             resources = [item for item in resources if item.resource == request.resource]
         resource_page, next_offset = page_slice(resources, request)
-        if resource_rows is not None:
+        if request.kind == "resources" and resource_rows is not None:
             resource_page = [row.model_copy(deep=True) for row in resource_page]
         if request.include_digest:
-            from epubkit.book.archive import member_digest
-
             for item in resource_page:
                 if item.resource is not None:
                     item.sha256 = member_digest(package.archive, item.resource)
-        return QueryResult(resources=resource_page, next_offset=next_offset)
+        return QueryResult(resources=resource_page, issues=issues, next_offset=next_offset)
 
-    if request.kind in ("content", "nodes"):
-        from epubkit.tools.content.document import query_content, query_nodes
+    if request.kind == "content":
+        return document.query_content(package, request, reader)
+    if request.kind == "nodes":
+        return document.query_nodes(package, request, reader)
 
-        content_query = query_content if request.kind == "content" else query_nodes
-        return content_query(package, request, reader)
-
-    if request.kind in ("styles", "selector", "style_inventory", "rules"):
-        from epubkit.tools.css import styles
-
+    if request.kind in ("selector", "style_inventory", "rules"):
         return {
-            "styles": styles.query_styles,
             "selector": styles.query_selector,
             "style_inventory": styles.query_style_inventory,
             "rules": styles.query_rules,
         }[request.kind](package, request)
 
     if request.kind == "style_dependencies":
-        from epubkit.tools.css.dependencies import query_dependencies
-
         return query_dependencies(package, request)
 
     if request.kind == "bytes":
-        from epubkit.tools.resources.assets import query_bytes
-
         return query_bytes(package, request)
 
     if request.kind == "package":
-        from epubkit.tools.package_edit import query_package_nodes
-
         return query_package_nodes(package, request)
 
     if request.kind == "metadata":
-        from epubkit.tools.metadata import query_metadata
-
-        return query_metadata(package, request)
+        return metadata.query_metadata(package, request)
 
     if request.kind == "fonts":
-        from epubkit.tools.fonts.core import query_fonts
+        return fonts.query_fonts(package, request)
 
-        return query_fonts(package, request)
-
-    if request.kind in ("unused", "references"):
-        from epubkit.tools.resources.references import query_references, query_unused
-
-        handler = query_unused if request.kind == "unused" else query_references
-        return handler(package, request)
+    if request.kind == "references":
+        return references.query_references(package, request)
 
     if request.kind == "navigation":
-        from epubkit.tools.navigation import query_navigation
-
-        return query_navigation(package, request)
+        return navigation.query_navigation(package, request)
 
     raise EPUBError("INVALID_QUERY", "Unknown query kind")
 
@@ -175,15 +164,13 @@ def query_many(
     repairable: bool = False,
     sha256: str | None = None,
 ) -> list[QueryResult]:
-    from epubkit.tools.content.document import read_document
-
     @lru_cache(maxsize=4)
     def small_document(resource: str) -> Any:
-        return read_document(package, resource)
+        return document.read_document(package, resource)
 
     @lru_cache(maxsize=1)
     def large_document(resource: str) -> Any:
-        return read_document(package, resource)
+        return document.read_document(package, resource)
 
     def reader(resource: str) -> Any:
         if package.archive.getinfo(resource).file_size <= 2 * 1024**2:
@@ -213,10 +200,10 @@ def query_many(
         try:
             if query.kind == "references":
                 if index not in reference_results:
-                    from epubkit.tools.resources.references import query_reference_pages
-
                     group = reference_groups.pop(query.resource)
-                    pages = query_reference_pages(package, [request for _, request in group])
+                    pages = references.query_reference_pages(
+                        package, [request for _, request in group]
+                    )
                     reference_results.update(
                         (key, page) for (key, _), page in zip(group, pages, strict=True)
                     )
@@ -265,16 +252,11 @@ def query_batch(request: BatchQuery, *, compact: bool = False) -> dict[str, obje
 def tool_specs(
     schema: bool, category: str | None = None, operation: str | None = None
 ) -> dict[str, object]:
-    from epubkit.draft import draft_specs
-
     if operation is not None:
         prefix = operation.partition(".")[0]
         if category is not None and category != prefix:
             raise EPUBError("INVALID_QUERY", "Operation differs from category")
         category = prefix
-
-    def selected_tag(tag: str) -> bool:
-        return tag.partition(".")[0] == category and (operation is None or tag == operation)
 
     if category is not None:
         if category == "query":
@@ -298,43 +280,37 @@ def tool_specs(
                 queries["batch_query_schema"] = BatchQuery.model_json_schema()
             return queries
         if category == "draft":
-            return draft_specs(schema, operation)
+            return draft.draft_specs(schema, operation)
         groups = {"publication": PUBLICATION_MODELS, "transaction": PREVIEW_MODELS}
-        models = [
-            model
+        by_tag = {
+            tag: model
             for model in groups.get(category, get_args(Operation))
-            if any(selected_tag(tag) for tag in operation_tags(model))
-        ]
-        if not models:
+            for tag in operation_tags(model)
+            if tag.partition(".")[0] == category and operation in (None, tag)
+        }
+        if not by_tag:
             message = "Unknown operation" if category in groups else "Unknown operation category"
             raise EPUBError("INVALID_QUERY", message)
-        selected: dict[str, object] = {
-            "category": category,
-            "operations": [
-                tag for model in models for tag in operation_tags(model) if selected_tag(tag)
-            ],
-        }
+        selected: dict[str, object] = {"category": category, "operations": list(by_tag)}
         if schema:
             selected["operation_schemas"] = {
-                model.__name__: operation_schema(model, operation) for model in models
+                model.__name__: operation_schema(model, operation)
+                for model in dict.fromkeys(by_tag.values())
             }
             if category not in groups:
                 selected["edit_request_fields"] = EditRequestFields.model_json_schema()[
                     "properties"
                 ]
         return selected
+    tags = [tag for model in get_args(Operation) for tag in operation_tags(model)]
     result: dict[str, object] = {
         "query_operations": ["query.batch"],
         "query_kinds": list(get_args(QueryKind)),
         "categories": sorted(
-            {
-                tag.partition(".")[0]
-                for model in get_args(Operation)
-                for tag in operation_tags(model)
-            }
+            {tag.partition(".")[0] for tag in tags}
             | {"query", "publication", "transaction", "draft"}
         ),
-        "operations": [tag for model in get_args(Operation) for tag in operation_tags(model)],
+        "operations": tags,
         "implemented_fields": list(get_args(MetadataField)),
         "publication_operations": [
             tag for model in PUBLICATION_MODELS for tag in operation_tags(model)
@@ -355,5 +331,5 @@ def tool_specs(
             ("recover", PreviewRecover),
         ):
             result[name + "_schema"] = model.model_json_schema()
-    result.update(draft_specs(schema))
+    result.update(draft.draft_specs(schema))
     return result

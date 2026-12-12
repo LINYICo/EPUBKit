@@ -14,6 +14,7 @@ from epubkit.models import (
     TextReplace,
 )
 from epubkit.tools.content.document import DocumentEdits
+lazy from epubkit.tools.css.styles import edit_embedded, edit_inline
 
 DocumentOperation = (
     TextReplace
@@ -53,9 +54,5 @@ def apply_document_edit(
     if isinstance(operation, AttributeEdit):
         return edits.edit_attribute(operation)
     if isinstance(operation, InlineDeclarationEdit):
-        from epubkit.tools.css.styles import edit_inline
-
         return edit_inline(edits, operation)
-    from epubkit.tools.css.styles import edit_embedded
-
     return edit_embedded(edits, operation)

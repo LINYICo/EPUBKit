@@ -21,7 +21,6 @@ from epubkit.models import (
     NodeTransfer,
     QueryRequest,
     RuleEdit,
-    StyleReplace,
     TextRangeReplace,
     TextReplace,
 )
@@ -111,7 +110,6 @@ DraftOperation = Annotated[
     | ChapterMerge
     | NodeTransfer
     | AttributeEdit
-    | StyleReplace
     | RuleEdit
     | DeclarationEdit
     | InlineDeclarationEdit,
@@ -126,7 +124,7 @@ class DraftEdit(Contract):
     operations: Annotated[list[DraftOperation], Field(min_length=1, max_length=1000)]
 
 
-DRAFT_NATIVE_QUERY_KINDS = ("content", "nodes", "rules", "styles")
+DRAFT_NATIVE_QUERY_KINDS = ("content", "nodes", "rules", "style_inventory")
 
 
 class DraftQuery(Contract):

@@ -252,20 +252,17 @@ def test_recovery_queries_are_valid_contracts() -> None:
     assert recovery["prefix_count"] == 2
     for options in recovery["queries"]:
         validate_query(query.QueryRequest(source="book.epub", **options))
-    style = edit.StyleReplace(
-        operation="style.replace",
+    style = edit.DeclarationEdit(
+        operation="style.declaration_remove",
         resource="styles/main.css",
         rule=0,
-        selector="a" * 1001,
-        declaration=0,
-        property="color",
-        expected="red",
-        expected_important=False,
-        value="blue",
-        important=False,
+        index=1,
+        parent_path=[2],
+        expected_sha256="0" * 64,
     )
-    options = query.recovery_queries(style)
-    assert len(options) == 1 and options[0].selector is None
+    assert query.recovery_queries(style) == [
+        query.QueryOptions(kind="rules", resource=style.resource, rule_parent=[2])
+    ]
     blocked = base.EPUBError("INVALID_BINDING", "Bad binding")
     query.operation_error(blocked, 2, operation)
     assert blocked.details is not None and "recovery" not in blocked.details
@@ -704,7 +701,7 @@ def test_draft_query_schema_describes_required_nested_inputs() -> None:
         "content",
         "nodes",
         "rules",
-        "styles",
+        "style_inventory",
     }
     assert nested["properties"]["resource"] == {"type": "string"}
     assert nested["if"] == {"properties": {"kind": {"const": "content"}}}

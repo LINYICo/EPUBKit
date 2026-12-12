@@ -11,14 +11,7 @@ from epubkit.draft.store import (
     put_resource,
     resource_for,
 )
-from epubkit.models import (
-    DeclarationEdit,
-    EPUBError,
-    QueryRequest,
-    RuleEdit,
-    StyleReplace,
-    TextReplace,
-)
+from epubkit.models import DeclarationEdit, EPUBError, QueryRequest, RuleEdit, TextReplace
 from epubkit.models.query import validate_query
 from epubkit.publication.build import add_viewport, import_chapter, validate_asset
 from epubkit.tools.content.document import (
@@ -27,13 +20,9 @@ from epubkit.tools.content.document import (
     query_document_matches,
     query_document_nodes,
 )
-from epubkit.tools.content.editing import DocumentOperation, TextBindings, apply_document_edit
-from epubkit.tools.css.styles import (
-    StylesheetData,
-    embedded_rules,
-    query_rule_rows,
-    query_style_rows,
-)
+from epubkit.tools.content.editing import DocumentOperation as NativeEdit
+from epubkit.tools.content.editing import TextBindings, apply_document_edit
+from epubkit.tools.css.styles import StylesheetData, embedded_rules, inventory_page, query_rule_rows
 
 
 def put_chapter(
@@ -82,9 +71,6 @@ def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
     put_resource(connection, "EPUB/" + href, media, data, operation.expected_sha256)
 
 
-NativeEdit = DocumentOperation | StyleReplace
-
-
 @dataclass(slots=True)
 class DraftTextEdits:
     resource: str
@@ -102,14 +88,12 @@ def edit_native(
     resource = (
         operation.target.resource if isinstance(operation, TextReplace) else operation.resource
     )
-    if isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)) and (
-        isinstance(operation, StyleReplace) or operation.path is None
-    ):
+    if isinstance(operation, (RuleEdit, DeclarationEdit)) and operation.path is None:
         row = resource_for(connection, resource)
         if row["media_type"] != "text/css":
             raise EPUBError("INVALID_TARGET", "Expected a draft stylesheet")
         sheet = StylesheetData(resource, row["data"])
-        change = sheet.apply(operation)
+        change = sheet.edit(operation)
         if change is not None:
             put_resource(connection, resource, "text/css", sheet.serialize(), row["sha256"])
         return None
@@ -126,7 +110,6 @@ def edit_native(
         edits = DraftTextEdits(
             resource, row["sha256"], DocumentEdits({resource}, lambda _: row["data"])
         )
-    assert not isinstance(operation, StyleReplace)
     apply_document_edit(edits.document, operation, staged, index)
     overlay: dict[str, bytes] = {}
     edits.document.flush(overlay)
@@ -162,8 +145,9 @@ def query_native(connection: sqlite3.Connection, request: QueryRequest) -> dict[
         sheet = StylesheetData(request.resource, row["data"])
         if request.kind == "rules" and request.path is None:
             result = query_rule_rows(sheet.rules, sheet.snapshot(), request)
-        elif request.kind == "styles":
-            result = query_style_rows(sheet.rows(), request)
+        elif request.kind == "style_inventory":
+            issues: list[str] = []
+            result = inventory_page(sheet.inventory(issues), issues, request)
         else:
             raise EPUBError("INVALID_QUERY", "Unsupported CSS draft query")
     else:

@@ -347,10 +347,7 @@ def query_node_rows(resource: str, nodes: Iterable[Any], request: QueryRequest) 
         return info
 
     matches, next_offset = page_items(nodes, request, project)
-    result = QueryResult(nodes=matches)
-    if next_offset is not None:
-        result.next_offset = next_offset
-    return result
+    return QueryResult(nodes=matches, next_offset=next_offset)
 
 
 def head_fragment(markup: str) -> Any:
@@ -570,22 +567,19 @@ class DocumentEdits:
                     parts.append((node, "text", node.text, index))
                 elif event == "end" and node is not block and node.tail:
                     parts.append((node, "tail", node.tail, index))
-        first = next(
-            (
-                i
-                for i, (node, slot, _, _) in enumerate(parts)
-                if node is start and slot == operation.start.slot
-            ),
-            -1,
-        )
-        last = next(
-            (
-                i
-                for i, (node, slot, _, _) in enumerate(parts)
-                if node is end and slot == operation.end.slot
-            ),
-            -1,
-        )
+
+        def boundary(target: Any, slot: str) -> int:
+            return next(
+                (
+                    i
+                    for i, (node, kind, _, _) in enumerate(parts)
+                    if node is target and kind == slot
+                ),
+                -1,
+            )
+
+        first = boundary(start, operation.start.slot)
+        last = boundary(end, operation.end.slot)
         if (
             first < 0
             or last < first

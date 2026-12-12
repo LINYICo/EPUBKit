@@ -31,12 +31,10 @@ from epubkit.models.edit import (
     NodeMoveBetween,
     NodeTransfer,
     PackageAttribute,
-    ResourceRemove,
     ResourceRename,
     RuleEdit,
     RulePath,
     SpineReorder,
-    StyleReplace,
     TextLocation,
     TextRangeReplace,
     TextReplace,
@@ -48,7 +46,6 @@ QueryKind = Literal[
     "navigation",
     "resources",
     "references",
-    "styles",
     "style_inventory",
     "style_dependencies",
     "selector",
@@ -92,7 +89,7 @@ QUERY_FIELDS = (
     ("characters", ("fonts",), None, "Characters are only supported by font queries"),
     (
         "selector",
-        ("styles", "style_inventory", "style_dependencies", "selector"),
+        ("style_inventory", "style_dependencies", "selector"),
         None,
         "Selector is only supported by style queries",
     ),
@@ -220,14 +217,6 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
                 rule_parent=operation.parent_path,
             )
         ]
-    if isinstance(operation, StyleReplace):
-        return [
-            QueryOptions(
-                kind="styles",
-                resource=operation.resource,
-                selector=(operation.selector if 0 < len(operation.selector) <= 1000 else None),
-            )
-        ]
     if isinstance(operation, MetadataNodeEdit):
         return [QueryOptions(kind="metadata", path=operation.path)]
     if isinstance(operation, (MetadataAdd, MetadataRemove, MetadataReplace, IdentifierReplace)):
@@ -238,7 +227,7 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
                 kind="navigation", resource=operation.resource, navigation_section=operation.section
             )
         ]
-    if isinstance(operation, (AssetEdit, ResourceRemove, ResourceRename)):
+    if isinstance(operation, (AssetEdit, ResourceRename)):
         return [
             QueryOptions(kind="resources", resource=operation.resource, include_digest=True),
             QueryOptions(kind="references", resource=operation.resource),
@@ -357,16 +346,6 @@ class ReferenceInfo(Contract):
     target: str | None
     fragment: str | None = None
     status: Literal["local", "external", "missing", "unsupported"]
-
-
-class StyleDeclaration(Contract):
-    resource: str
-    rule: int
-    selector: str
-    declaration: int
-    property: str
-    value: str
-    important: bool
 
 
 class StyleInventoryEntry(Contract):
@@ -494,7 +473,6 @@ class QueryResult(Contract):
     spine: list[SpineEntry] = Field(default_factory=list)
     navigation: list[NavigationEntry] = Field(default_factory=list)
     references: list[ReferenceInfo] = Field(default_factory=list)
-    styles: list[StyleDeclaration] = Field(default_factory=list)
     style_inventory: list[StyleInventoryEntry] = Field(default_factory=list)
     style_dependencies: list[StyleDependency] = Field(default_factory=list)
     fonts: list[FontInfo] = Field(default_factory=list)

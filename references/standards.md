@@ -51,3 +51,7 @@ The dependency update at `7fe70c2` passed [macOS checks](https://github.com/LINY
 
 - [Hypothesis 6.173.2](https://pypi.org/project/hypothesis/6.173.2/) resolved in the project environment. The existing property tests use the same strategies and decorators.
 - [EPUBCheck v5.4.0](https://github.com/w3c/epubcheck/releases/tag/v5.4.0) matches the local validator and the latest stable release.
+
+## Dispatch review (2026-12-12)
+
+- [Python 3.15 lazy imports](https://docs.python.org/3.15/reference/simple_stmts.html#the-import-statement) defer module-level imports until first use. Exact operation discovery can resolve a CSS request schema without loading Draft storage or native editors.

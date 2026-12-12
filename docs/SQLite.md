@@ -44,7 +44,7 @@ Discover the live `draft_request_schema` and `draft_query_schema` with `epubkit 
 
 Draft edits include chapter put/remove/reorder, metadata set, image/CSS/licensed font put, guarded asset removal and cover set. Native text, node, attribute and CSS operations share document dispatch and check current resource preconditions. Consecutive text replacements reuse the parsed resource and can bind a previous same-slot digest by operation index; other operation types invalidate this binding. Each operation persists its native bytes and checks the resulting digest and workspace limits within the same transaction.
 
-Reference queries return explicit rows, issues, pagination and coverage, including empty results. A nested native query supports content, nodes, styles and rules for a single resource and must identify the same draft source. A native content query requires search text.
+Reference queries return explicit rows, issues, pagination and coverage, including empty results. A nested native query supports `content`, `nodes`, `style_inventory` (external CSS) and `rules` for a single resource and must identify the same draft source. A native content query requires search text.
 
 Structural split, merge and cross-document node moves/copies reuse native migration logic with complete reference checks. Split and merge require a flat reflowable TOC without a cover; expected order contains stable draft chapter IDs. Split destinations must be under `EPUB/text/`; merge cannot retain fragment-level TOC entries. Ordinary edits may temporarily leave unresolved references.
 

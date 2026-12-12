@@ -161,19 +161,6 @@ class AnchorRename(Contract):
     expected_references: ReferenceCount
 
 
-class StyleReplace(Contract):
-    operation: Literal["style.replace"]
-    resource: str
-    rule: NonNegativeInt
-    selector: str
-    declaration: NonNegativeInt
-    property: str
-    expected: str
-    expected_important: bool
-    value: NonEmptyText
-    important: bool
-
-
 class ImageTransform(Contract):
     model_config = ConfigDict(
         json_schema_extra=conditional_integer("width", {"type": "integer"}, "height")
@@ -267,12 +254,6 @@ class ChapterMerge(Contract):
     migrate_references: bool = False
 
 
-class ResourceRemove(Contract):
-    operation: Literal["resource.remove_unused"]
-    resource: str
-    expected_sha256: SHA256
-
-
 class NodeEdit(ConditionalOperation):
     field_error = "INVALID_NODE"
     field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
@@ -322,10 +303,8 @@ class AttributeEdit(Contract):
 RulePath = Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=32)]
 
 
-class RuleEdit(ConditionalOperation):
+class StylesheetEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields("style.rule", "css")
-    operation: Literal["style.rule_add", "style.rule_replace", "style.rule_remove"]
     parent_path: RulePath = Field(default_factory=list)
     resource: str
     path: ElementPath | None = None
@@ -334,19 +313,17 @@ class RuleEdit(ConditionalOperation):
     css: NonEmptyText | None = None
 
 
-class DeclarationEdit(ConditionalOperation):
-    field_error = "INVALID_CSS"
+class RuleEdit(StylesheetEdit):
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields("style.rule", "css")
+    operation: Literal["style.rule_add", "style.rule_replace", "style.rule_remove"]
+
+
+class DeclarationEdit(StylesheetEdit):
     field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields("style.declaration", "css")
     operation: Literal[
         "style.declaration_add", "style.declaration_remove", "style.declaration_replace"
     ]
-    parent_path: RulePath = Field(default_factory=list)
-    resource: str
-    path: ElementPath | None = None
-    expected_sha256: SHA256
     rule: NonNegativeInt
-    index: NonNegativeInt
-    css: NonEmptyText | None = None
 
 
 class StyleCopyBetween(Contract):
@@ -457,7 +434,6 @@ Operation = (
     | NavigationRename
     | ResourceRename
     | AnchorRename
-    | StyleReplace
     | ImageTransform
     | FontDeobfuscate
     | FontReplace
@@ -466,7 +442,6 @@ Operation = (
     | ChapterRemove
     | ChapterSplit
     | ChapterMerge
-    | ResourceRemove
     | NodeEdit
     | NodeTransfer
     | NodeMoveBetween

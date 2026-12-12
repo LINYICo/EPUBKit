@@ -16,7 +16,7 @@ from epubkit.models import AssetEdit, Change, EPUBError, QueryRequest, QueryResu
 from epubkit.models.base import require_target_digest
 from epubkit.tools.css.syntax import validate_stylesheet
 from epubkit.tools.resources.images import verify_image
-from epubkit.tools.resources.references import ReferenceScan, remove_manifest_asset
+from epubkit.tools.resources.references import ReferenceScan
 
 
 def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
@@ -108,7 +108,9 @@ def edit_asset(
                 complete=scan.counts[resource] == 1,
                 code="REFERENCED_RESOURCE",
             )
-            remove_manifest_asset(package, resource, node, deletions)
+            node.getparent().remove(node)
+            package.dirty = True
+            deletions.add(resource)
             return Change(field=operation.operation, before=before, after=None, resource=resource)
     if Path(resource).suffix.lower() not in ASSET_EXTENSIONS[media_type]:
         raise EPUBError("MEDIA_TYPE_MISMATCH", "Resource extension differs from media type")

@@ -14,8 +14,7 @@ from epubkit.models import (
     QueryRequest,
     RuleEdit,
     StyleCopyBetween,
-    StyleDeclaration,
-    StyleReplace,
+    StyleInventoryEntry,
 )
 from epubkit.tools.css.selectors import compile_static
 from epubkit.tools.css.styles import Stylesheet
@@ -81,28 +80,27 @@ def book(tmp_path: Path) -> Path:
     return source
 
 
-def rows(book: Path) -> list[StyleDeclaration]:
+def rows(book: Path) -> list[StyleInventoryEntry]:
     return query_book(
-        QueryRequest(source=str(book), kind="styles", resource=RESOURCE)
-    ).styles
+        QueryRequest(source=str(book), kind="style_inventory", resource=RESOURCE)
+    ).style_inventory
 
 
-def edit(row: StyleDeclaration, value: str, important: bool = False) -> StyleReplace:
-    return StyleReplace(
-        operation="style.replace",
+def edit(
+    row: StyleInventoryEntry, value: str, important: bool = False
+) -> DeclarationEdit:
+    return DeclarationEdit(
+        operation="style.declaration_replace",
         resource=row.resource,
-        rule=row.rule,
-        selector=row.selector,
-        declaration=row.declaration,
-        property=row.property,
-        expected=row.value,
-        expected_important=row.important,
-        value=value,
-        important=important,
+        expected_sha256=row.expected_sha256,
+        parent_path=row.rule_path[:-1],
+        rule=row.rule_path[-1],
+        index=row.index,
+        css=f"{row.property}: {value}" + (" !important" if important else ""),
     )
 
 
-def plan(book: Path, output: Path, *operations: StyleReplace) -> EditRequest:
+def plan(book: Path, output: Path, *operations: DeclarationEdit) -> EditRequest:
     return EditRequest(
         source=str(book),
         output=str(output),
@@ -115,14 +113,14 @@ def test_style_query(book: Path) -> None:
     result = query_book(
         QueryRequest(
             source=str(book),
-            kind="styles",
+            kind="style_inventory",
             selector="p.lead",
             limit=2,
             include_digest=True,
         )
     )
     assert result.source_sha256 == path_digest(book)
-    assert [(row.property, row.value) for row in result.styles] == [
+    assert [(row.property, row.value) for row in result.style_inventory] == [
         ("font-size", "1em"),
         ("color", "black"),
     ]
@@ -130,13 +128,13 @@ def test_style_query(book: Path) -> None:
     remaining = query_book(
         QueryRequest(
             source=str(book),
-            kind="styles",
+            kind="style_inventory",
             selector="p.lead",
             offset=2,
         )
     )
-    assert len(remaining.styles) == 1
-    assert remaining.styles[0].important
+    assert len(remaining.style_inventory) == 1
+    assert remaining.style_inventory[0].important
     assert remaining.next_offset is None
 
 
@@ -194,18 +192,16 @@ def test_static_selector(book: Path) -> None:
 def assert_edit(book: Path, output: Path) -> None:
     declarations = rows(book)
     original = path_digest(book)
-    result = execute(
-        plan(
-            book,
-            output,
-            edit(declarations[0], "1.1em"),
-            edit(declarations[2], "1.4em", True),
-        )
-    )
+    first = edit(declarations[0], "1.1em")
+    with ZipFile(book) as archive:
+        sheet = Stylesheet(Package(archive), RESOURCE)
+        sheet.edit(first)
+        second = edit(list(sheet.inventory([]))[2], "1.4em", True)
+    result = execute(plan(book, output, first, second))
     assert result.validated
     assert path_digest(book) == original
     changed = rows(output)
-    assert [row.value for row in changed] == ["1.1em", "black", "1.4em", "0"]
+    assert [row.value for row in changed] == ["1.1em", "black", "1.4em", "red", "0"]
     assert changed[2].important
     with ZipFile(output) as archive:
         data = archive.read(RESOURCE)
@@ -222,11 +218,12 @@ def test_styles_with_epubcheck(book: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "value", ["red; color: blue", "red !important", " ", "red } p { color: blue"]
+    "value",
+    ["red; color: blue", "red; @import url(bad);", " ", "red } p { color: blue"],
 )
 def test_invalid_value(book: Path, tmp_path: Path, value: str) -> None:
     output = tmp_path / "output.epub"
-    with pytest.raises(EPUBError, match="Replacement"):
+    with pytest.raises(EPUBError, match="Expected one declaration"):
         execute(plan(book, output, edit(rows(book)[1], value)))
     assert not output.exists()
 
@@ -234,7 +231,7 @@ def test_invalid_value(book: Path, tmp_path: Path, value: str) -> None:
 def test_stale_style_rolls_back(book: Path, tmp_path: Path) -> None:
     row = rows(book)[0]
     output = tmp_path / "output.epub"
-    with pytest.raises(EPUBError, match="declaration differs"):
+    with pytest.raises(EPUBError, match="snapshot differs"):
         execute(plan(book, output, edit(row, "2em"), edit(row, "3em")))
     assert not output.exists()
 
@@ -261,14 +258,14 @@ def test_mixed_css_batch(
     )
     with ZipFile(book) as archive:
         sheet = Stylesheet(Package(archive), RESOURCE)
-        first = next(sheet.rows())
+        first = next(sheet.inventory([]))
         replace = edit(first, "2em")
-        sheet.replace(replace)
+        sheet.edit(replace)
         add = DeclarationEdit(
             operation="style.declaration_add",
             resource=RESOURCE,
             expected_sha256=sheet.snapshot(),
-            rule=first.rule,
+            rule=first.rule_path[-1],
             index=0,
             css="line-height: 1.5",
         )
@@ -829,13 +826,11 @@ def test_value_edit_reference_guard(
 
 
 @pytest.mark.parametrize("value", ["rgb(20, 30, 40)", "var(--ink, hsl(0, 0%, 20%))"])
-@pytest.mark.parametrize("declaration_edit", [False, True])
 def test_functional_color_edit_preserves_unscanned_member(
     book: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     value: str,
-    declaration_edit: bool,
 ) -> None:
     monkeypatch.setattr(
         "epubkit.publication.atomic.validate", lambda path: (True, {"messages": []})
@@ -850,20 +845,7 @@ def test_functional_color_edit_preserves_unscanned_member(
             additions={extra: b"unrelated"},
         )
     row = rows(source)[0]
-    operation: StyleReplace | DeclarationEdit
-    if declaration_edit:
-        with ZipFile(source) as archive:
-            expected_sha256 = Stylesheet(Package(archive), RESOURCE).snapshot()
-        operation = DeclarationEdit(
-            operation="style.declaration_replace",
-            resource=RESOURCE,
-            expected_sha256=expected_sha256,
-            rule=row.rule,
-            index=row.declaration,
-            css=f"color: {value}",
-        )
-    else:
-        operation = edit(row, value)
+    operation = edit(row, value)
     output = tmp_path / "edited.epub"
     before = path_digest(source)
     result = execute(
@@ -880,3 +862,21 @@ def test_functional_color_edit_preserves_unscanned_member(
         assert published.read(extra) == original.read(extra)
         assert published.read(CHAPTER) == original.read(CHAPTER)
     assert path_digest(source) == before
+
+
+def test_custom_property_allows_empty_value(book: Path) -> None:
+    with ZipFile(book) as archive:
+        sheet = Stylesheet(Package(archive), RESOURCE)
+        first = next(sheet.inventory([]))
+        sheet.edit(
+            DeclarationEdit(
+                operation="style.declaration_add",
+                resource=RESOURCE,
+                expected_sha256=first.expected_sha256,
+                rule=first.rule_path[-1],
+                index=first.index,
+                css="--empty: ",
+            )
+        )
+        row = next(sheet.inventory([]))
+        assert (row.property, row.value) == ("--empty", "")
