@@ -897,12 +897,7 @@ def copy_style_between(
         clone.set("href", scan.uri(source, "href", node.get("href", "")))
     else:
         clone.text = scan.embedded_stylesheet(source, node.text or "")
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Cannot safely copy stylesheet dependencies",
-            {"issues": scan.issues},
-        )
+    scan.require_complete("Cannot safely copy stylesheet dependencies")
     if any(
         child.tag == clone.tag
         and dict(child.attrib) == dict(clone.attrib)

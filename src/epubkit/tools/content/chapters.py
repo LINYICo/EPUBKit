@@ -592,12 +592,7 @@ def rebase_chapter(package: Package, tree: Any, source: str, destination: str) -
         virtual_resources={destination},
     )
     scan.xml(source, tree)
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Cannot safely rebase chapter paths",
-            {"issues": scan.issues},
-        )
+    scan.require_complete("Cannot safely rebase chapter paths")
 
 
 def merge_relocator(
@@ -1064,12 +1059,7 @@ def move_between(
         relocating_ids=moved,
     )
     scan.run()
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Cannot safely transfer node with unresolved references",
-            {"issues": scan.issues},
-        )
+    scan.require_complete("Cannot safely transfer node with unresolved references")
     if copying:
         node = deepcopy(node)
         node.tail = None

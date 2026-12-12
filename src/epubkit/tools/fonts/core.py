@@ -516,12 +516,10 @@ def retain_characters(package: Package, extra: str) -> set[int]:
     add(extra)
     scan = ReferenceScan(package, collect_text=add)
     scan.run()
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_COVERAGE",
-            "Unresolved publication references",
-            {"issues": scan.issues},
-        )
+    scan.require_complete(
+        "Unresolved publication references",
+        code="INCOMPLETE_COVERAGE",
+    )
     return result
 
 

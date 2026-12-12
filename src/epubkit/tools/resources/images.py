@@ -113,10 +113,7 @@ def replace_cover(
             raise EPUBError("INVALID_IMAGE", "Expected SVG cover root")
         scan = ReferenceScan(package, virtual_resources={destination})
         scan.xml(destination, tree)
-        if scan.issues:
-            raise EPUBError(
-                "INCOMPLETE_REFERENCES", "Unsafe SVG cover", {"issues": scan.issues}
-            )
+        scan.require_complete("Unsafe SVG cover")
     else:
         verify_image(data, media_type)
     if identifier is not None and additions is not None:

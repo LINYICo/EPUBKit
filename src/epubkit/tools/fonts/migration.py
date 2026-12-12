@@ -163,12 +163,10 @@ def edit_font_sources(
         relocate=collect,
     )
     scan.run()
-    if scan.issues or scan.counts[font_resource] != seen + 1:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Cannot safely migrate all font references",
-            {"issues": scan.issues},
-        )
+    scan.require_complete(
+        "Cannot safely migrate all font references",
+        complete=scan.counts[font_resource] == seen + 1,
+    )
     if seen != expected_references:
         raise EPUBError("STALE_TARGET", "Font reference count differs from expectation")
     if not seen:

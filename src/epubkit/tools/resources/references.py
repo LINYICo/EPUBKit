@@ -112,7 +112,7 @@ SAFE_SELECTOR_ATTRIBUTES = {
 def independent_attribute_selector(
     tokens: list[Any], namespaces: dict[str, str] | None = None
 ) -> bool:
-    parts = [token for token in tokens if token.type not in {"whitespace", "comment"}]
+    parts = meaningful(tokens)
     if (
         len(parts) >= 3
         and parts[0].type == "ident"
@@ -206,6 +206,12 @@ class ReferenceScan:
         message = f"{source}: {reason}"
         if message not in self.issues and len(self.issues) < MAX_ISSUES:
             self.issues.append(message)
+
+    def require_complete(
+        self, message: str, *, complete: bool = True, code: str = "INCOMPLETE_REFERENCES"
+    ) -> None:
+        if self.issues or not complete:
+            raise EPUBError(code, message, {"issues": self.issues})
 
     def uri(
         self,
@@ -859,12 +865,7 @@ def check_references(
         relocating_ids=relocating_ids,
     )
     scan.run()
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Operation requires complete static reference coverage",
-            {"issues": scan.issues},
-        )
+    scan.require_complete("Operation requires complete static reference coverage")
     return scan
 
 
@@ -991,14 +992,7 @@ def rename_resource(
         package.require_available_resource_path(destination, replacing=source)
     scan = ReferenceScan(package, operation)
     scan.run()
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Cannot safely rename with unresolved reference coverage",
-            {
-                "issues": scan.issues,
-            },
-        )
+    scan.require_complete("Cannot safely rename with unresolved reference coverage")
     if scan.count != operation.expected_references:
         raise EPUBError("STALE_TARGET", "Reference count differs from expectation")
     if source == destination:
@@ -1135,12 +1129,10 @@ def rename_anchor(
         shared_ids=shared_ids,
     )
     scan.run()
-    if scan.issues or not scan.anchor_found:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Cannot safely rename anchor with unresolved reference coverage",
-            {"issues": scan.issues},
-        )
+    scan.require_complete(
+        "Cannot safely rename anchor with unresolved reference coverage",
+        complete=scan.anchor_found,
+    )
     if scan.count != operation.expected_references:
         raise EPUBError("STALE_TARGET", "Anchor reference count differs")
     if operation.expected_id == operation.value:

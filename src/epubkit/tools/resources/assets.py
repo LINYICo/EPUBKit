@@ -133,12 +133,11 @@ def edit_asset(
                 )
             scan = ReferenceScan(package, count_targets={resource})
             scan.run()
-            if scan.issues or scan.counts[resource] != 1:
-                raise EPUBError(
-                    "REFERENCED_RESOURCE",
-                    "Asset has references or incomplete coverage",
-                    {"issues": scan.issues},
-                )
+            scan.require_complete(
+                "Asset has references or incomplete coverage",
+                complete=scan.counts[resource] == 1,
+                code="REFERENCED_RESOURCE",
+            )
             remove_manifest_asset(package, resource, node, deletions)
             return Change(
                 field=operation.operation, before=before, after=None, resource=resource

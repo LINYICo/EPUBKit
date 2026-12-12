@@ -507,12 +507,7 @@ def create(
             check_archive(archive)
             scan = ReferenceScan(Package(archive))
             scan.run()
-            if scan.issues:
-                raise EPUBError(
-                    "INCOMPLETE_REFERENCES",
-                    "Imported content contains unresolved references",
-                    {"issues": scan.issues},
-                )
+            scan.require_complete("Imported content contains unresolved references")
 
         def verify_inputs() -> None:
             verify_input_digests(inputs, "Input source changed during creation")

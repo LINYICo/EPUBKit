@@ -85,12 +85,7 @@ def select_resources(package: Package, request: ExportRequest) -> list[str]:
 def ensure_static(package: Package, resource: str, tree: Any) -> None:
     scan = ReferenceScan(package)
     scan.xml(resource, tree)
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Unsafe or unresolved export markup",
-            {"issues": scan.issues},
-        )
+    scan.require_complete("Unsafe or unresolved export markup")
     if tree.xpath("//processing-instruction()"):
         raise EPUBError(
             "UNSUPPORTED_TARGET", "Processing instructions cannot be exported"
