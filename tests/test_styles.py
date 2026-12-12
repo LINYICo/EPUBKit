@@ -18,6 +18,7 @@ from epubkit.models import (
     StyleDeclaration,
     StyleReplace,
 )
+from epubkit.tools.css.selectors import compile_static
 from epubkit.tools.css.styles import Stylesheet
 from epubkit.tools.css.syntax import css, parse_declarations, parse_rules
 from epubkit.transaction import execute
@@ -130,6 +131,14 @@ def test_style_query(book: Path) -> None:
     assert len(remaining.styles) == 1
     assert remaining.styles[0].important
     assert remaining.next_offset is None
+
+
+def test_static_selector_pseudo_policy() -> None:
+    tokens = css.parse_component_value_list("p, p::before")
+    compiled, complete = compile_static(tokens, {})
+    assert len(compiled) == 1 and complete
+    compiled, complete = compile_static(tokens, {}, reject_pseudo=True)
+    assert len(compiled) == 1 and not complete
 
 
 def test_static_selector(book: Path) -> None:

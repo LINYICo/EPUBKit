@@ -120,18 +120,10 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
         rule_issues: list[str] = []
         compiled: list[Any] = []
         if valid and len(label) <= 1000:
-            compiled, complete = compile_static(rule.prelude, namespaces)
-            if not compiled:
-                complete = False
-            else:
-                try:
-                    full = selectors.compile_selector_list(
-                        rule.prelude, namespaces=namespaces
-                    )
-                    if any(item.pseudo_element is not None for item in full):
-                        complete = False
-                except selectors.SelectorError, RecursionError:
-                    complete = False
+            compiled, complete = compile_static(
+                rule.prelude, namespaces, reject_pseudo=True
+            )
+            complete = complete and bool(compiled)
         if not complete:
             rule_issues.append("Unsupported, dynamic or pseudo-element selector")
         if any(condition.startswith("@scope") for condition in conditions):

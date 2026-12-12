@@ -91,7 +91,10 @@ def static_selector(tokens: list[Any], depth: int = 0) -> bool:
 
 
 def compile_static(
-    tokens: list[Any], namespaces: dict[str | None, str]
+    tokens: list[Any],
+    namespaces: dict[str | None, str],
+    *,
+    reject_pseudo: bool = False,
 ) -> tuple[list[Any], bool]:
     try:
         items = selectors.compile_selector_list(tokens, namespaces=namespaces)
@@ -106,6 +109,7 @@ def compile_static(
         if not meaningful(branch):
             return [], False
         if item.pseudo_element is not None:
+            incomplete |= reject_pseudo
             continue
         if not static_selector(branch):
             incomplete = True
