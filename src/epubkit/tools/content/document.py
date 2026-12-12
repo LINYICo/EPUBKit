@@ -29,6 +29,7 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
+from epubkit.models.query import page_items
 
 XHTML = "{http://www.w3.org/1999/xhtml}"
 EXCLUDED = {"script", "style", "textarea", "template", "noscript"}
@@ -379,33 +380,29 @@ def query_node_rows(
     resource: str, nodes: Iterable[Any], request: QueryRequest
 ) -> QueryResult:
     remaining_markup = 1024 * 1024
-    matches = []
-    skipped = 0
-    for node in nodes:
-        if skipped < request.offset:
-            skipped += 1
-            continue
-        if len(matches) == request.limit:
-            return QueryResult(
-                nodes=matches, next_offset=request.offset + request.limit
-            )
+
+    def project(node: Any) -> NodeInfo:
+        nonlocal remaining_markup
         markup = node_markup(node)
-        matches.append(
-            NodeInfo(
-                resource=resource,
-                path=element_path(node),
-                tag=node.tag,
-                sha256=slot_digest(markup),
-                children=len(node),
-                markup=markup
-                if request.include_markup
-                and len(markup) <= min(100_000, remaining_markup)
-                else None,
-            )
+        info = NodeInfo(
+            resource=resource,
+            path=element_path(node),
+            tag=node.tag,
+            sha256=slot_digest(markup),
+            children=len(node),
+            markup=markup
+            if request.include_markup and len(markup) <= min(100_000, remaining_markup)
+            else None,
         )
-        if matches[-1].markup is not None:
+        if info.markup is not None:
             remaining_markup -= len(markup)
-    return QueryResult(nodes=matches)
+        return info
+
+    matches, next_offset = page_items(nodes, request, project)
+    result = QueryResult(nodes=matches)
+    if next_offset is not None:
+        result.next_offset = next_offset
+    return result
 
 
 def head_fragment(markup: str) -> Any:

@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Annotated, Literal, get_args
 
 from pydantic import Field, GetJsonSchemaHandler
@@ -644,16 +644,16 @@ class QueryResult(Contract):
         )
 
 
-def page_items[T](
-    items: Iterable[T], request: QueryOptions
-) -> tuple[list[T], int | None]:
+def page_items[T, R](
+    items: Iterable[T], request: QueryOptions, project: Callable[[T], R]
+) -> tuple[list[R], int | None]:
     page = []
     end = request.offset + request.limit
     for index, item in enumerate(items):
         if index >= end:
             return page, end
         if index >= request.offset:
-            page.append(item)
+            page.append(project(item))
     return page, None
 
 

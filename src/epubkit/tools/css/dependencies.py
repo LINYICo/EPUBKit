@@ -5,15 +5,15 @@ from epubkit.models import (
     EPUBError,
     QueryRequest,
     QueryResult,
-    SelectorMatch,
     StyleDependency,
 )
-from epubkit.tools.content.document import element_path, node_sha256, read_document
+from epubkit.tools.content.document import node_sha256, read_document
 from epubkit.tools.css.selectors import compile_static, namespace_bindings
 from epubkit.tools.css.styles import (
     Stylesheet,
     css,
     embedded_node,
+    selector_match,
     selectors,
     stylesheet_paths,
     walk_rules,
@@ -153,16 +153,7 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
                     continue
                 count += 1
                 if len(examples) < 10:
-                    node = element.etree_element
-                    examples.append(
-                        SelectorMatch(
-                            resource=document,
-                            path=element_path(node),
-                            tag=node.tag,
-                            id=node.get("id"),
-                            classes=node.get("class", "").split(),
-                        )
-                    )
+                    examples.append(selector_match(document, element.etree_element))
         status = (
             "partial"
             if issues or not complete

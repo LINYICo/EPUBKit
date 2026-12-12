@@ -479,9 +479,24 @@ def query_style_rows(
     rows: Iterable[StyleDeclaration], request: QueryRequest
 ) -> QueryResult:
     matches, next_offset = page_items(
-        (row for row in rows if request.selector in (None, row.selector)), request
+        (row for row in rows if request.selector in (None, row.selector)),
+        request,
+        lambda row: row,
     )
-    return QueryResult(styles=matches, next_offset=next_offset)
+    result = QueryResult(styles=matches)
+    if next_offset is not None:
+        result.next_offset = next_offset
+    return result
+
+
+def selector_match(resource: str, node: Any) -> SelectorMatch:
+    return SelectorMatch(
+        resource=resource,
+        path=element_path(node),
+        tag=node.tag,
+        id=node.get("id"),
+        classes=node.get("class", "").split(),
+    )
 
 
 def query_selector(package: Package, request: QueryRequest) -> QueryResult:
@@ -503,33 +518,23 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
             "UNSUPPORTED_SELECTOR", "Pseudo-elements are not actual DOM elements"
         )
     documents = query_documents(package, request.resource)
-    matches = []
-    skipped = 0
-    for doc in documents:
-        root = selectors.ElementWrapper.from_xml_root(
-            read_document(package, doc.resource).getroot()
-        )
-        for element in root.iter_subtree():
-            if not any(item.test(element) for item in compiled):
-                continue
-            if skipped < request.offset:
-                skipped += 1
-                continue
-            if len(matches) == request.limit:
-                return QueryResult(
-                    selector_matches=matches, next_offset=request.offset + request.limit
-                )
-            node = element.etree_element
-            matches.append(
-                SelectorMatch(
-                    resource=doc.resource,
-                    path=element_path(node),
-                    tag=node.tag,
-                    id=node.get("id"),
-                    classes=node.get("class", "").split(),
-                )
+
+    def matching_nodes() -> Iterator[tuple[str, Any]]:
+        for doc in documents:
+            root = selectors.ElementWrapper.from_xml_root(
+                read_document(package, doc.resource).getroot()
             )
-    return QueryResult(selector_matches=matches)
+            for element in root.iter_subtree():
+                if any(item.test(element) for item in compiled):
+                    yield doc.resource, element.etree_element
+
+    matches, next_offset = page_items(
+        matching_nodes(), request, lambda pair: selector_match(*pair)
+    )
+    result = QueryResult(selector_matches=matches)
+    if next_offset is not None:
+        result.next_offset = next_offset
+    return result
 
 
 def embedded_node(tree: Any, path: list[int]) -> Any:
@@ -792,8 +797,11 @@ def query_style_inventory(package: Package, request: QueryRequest) -> QueryResul
             if request.selector in (None, row.selector):
                 yield row
 
-    rows, next_offset = page_items(matching_entries(), request)
-    return QueryResult(style_inventory=rows, issues=issues, next_offset=next_offset)
+    rows, next_offset = page_items(matching_entries(), request, lambda row: row)
+    result = QueryResult(style_inventory=rows, issues=issues)
+    if next_offset is not None:
+        result.next_offset = next_offset
+    return result
 
 
 def copy_style_between(

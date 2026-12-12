@@ -172,6 +172,7 @@ def query_navigation(package: Package, request: QueryRequest) -> QueryResult:
             for entry, _ in entries(edits, resource, format, request.navigation_section)
         ),
         request,
+        lambda entry: entry,
     )
     return QueryResult(navigation=matches, next_offset=next_offset)
 

@@ -51,14 +51,17 @@ from epubkit.models import (
     SpineReorder,
     StyleCopyBetween,
     StyleReplace,
-    TextRangeReplace,
     TextReplace,
 )
 from epubkit.models.base import ConditionalOperation, operation_error
 from epubkit.models.query import QueryOptions
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import ContentEdits
-from epubkit.tools.content.editing import apply_document_edit, text_bindings
+from epubkit.tools.content.editing import (
+    DocumentOperation,
+    apply_document_edit,
+    text_bindings,
+)
 
 if TYPE_CHECKING:
     from epubkit.tools.css.styles import StyleEdits
@@ -351,32 +354,18 @@ def execute(
                         change = edit_package(package, operation)
                     elif isinstance(operation, SpineReorder):
                         change = package.reorder(operation)
-                    elif isinstance(
-                        operation,
-                        (
-                            TextReplace,
-                            TextRangeReplace,
-                            NavigationRename,
-                            NavigationTreeEdit,
-                            NodeEdit,
-                            NodeTransfer,
-                            AttributeEdit,
-                            InlineDeclarationEdit,
-                        ),
-                    ):
-                        edits = document_edits()
-                        if isinstance(operation, NavigationTreeEdit):
-                            from epubkit.tools.navigation import edit_tree
+                    elif isinstance(operation, NavigationTreeEdit):
+                        from epubkit.tools.navigation import edit_tree
 
-                            change = edit_tree(edits, operation)
-                        elif isinstance(operation, NavigationRename):
-                            from epubkit.tools.navigation import rename
+                        change = edit_tree(document_edits(), operation)
+                    elif isinstance(operation, NavigationRename):
+                        from epubkit.tools.navigation import rename
 
-                            change = rename(edits, operation)
-                        else:
-                            change = apply_document_edit(
-                                edits, operation, text_digests, index
-                            )
+                        change = rename(document_edits(), operation)
+                    elif isinstance(operation, DocumentOperation):
+                        change = apply_document_edit(
+                            document_edits(), operation, text_digests, index
+                        )
                     else:
                         change = package.replace(operation)
                     if change is not None:
