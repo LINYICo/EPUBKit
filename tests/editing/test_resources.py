@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from epubkit.book.archive import has_member, member_digest, path_digest, write_candidate
-from epubkit.book.package import Package, package_id_references
+from epubkit.book.package import Package, package_id_references, parse_xml
 from epubkit.book.paths import relative_href
 from epubkit.engine import query_batch, query_book
 from epubkit.models import (
@@ -24,6 +24,7 @@ from epubkit.tools.resources.images import verify_lossless_pixels
 from epubkit.tools.resources.references import ReferenceScan, check_references
 from epubkit.transaction import execute
 from epubkit.validation import validate
+from tests.plans import epub_plan
 
 IMAGE = "OPS/Images/old.png"
 DESTINATION = "OPS/Art/new cover.png"
@@ -123,14 +124,9 @@ def test_reference_coverage_guard(book: Path) -> None:
 def test_unique_manifest_resource(book: Path) -> None:
     with ZipFile(book) as archive:
         package = Package(archive)
-        assert (
-            package.require_resource(IMAGE, "Expected image", {"image/png"}).id
-            == "image"
-        )
+        assert package.require_resource(IMAGE, "Expected image", {"image/png"}).id == "image"
         with pytest.raises(EPUBError, match="Expected image") as failure:
-            package.require_resource(
-                IMAGE, "Expected image", {"text/css"}, code="INVALID_COVER"
-            )
+            package.require_resource(IMAGE, "Expected image", {"text/css"}, code="INVALID_COVER")
         assert failure.value.code == "INVALID_COVER"
         with pytest.raises(EPUBError, match="Missing resource") as failure:
             package.require_resource("missing.png", "Missing resource")
@@ -147,18 +143,11 @@ def test_unique_manifest_resource(book: Path) -> None:
 
 def plan(book: Path, output: Path) -> EditRequest:
     inventory = query_book(
-        QueryRequest(
-            source=str(book),
-            kind="resources",
-            resource=IMAGE,
-            include_digest=True,
-        )
+        QueryRequest(source=str(book), kind="resources", resource=IMAGE, include_digest=True)
     )
     digest = inventory.resources[0].sha256
     assert digest is not None and inventory.source_sha256 is not None
-    references = query_book(
-        QueryRequest(source=str(book), kind="references", resource=IMAGE)
-    )
+    references = query_book(QueryRequest(source=str(book), kind="references", resource=IMAGE))
     return EditRequest(
         source=str(book),
         output=str(output),
@@ -176,23 +165,14 @@ def plan(book: Path, output: Path) -> EditRequest:
 
 
 def test_reference_query(book: Path) -> None:
-    result = query_book(
-        QueryRequest(source=str(book), kind="references", resource=IMAGE, limit=2)
-    )
+    result = query_book(QueryRequest(source=str(book), kind="references", resource=IMAGE, limit=2))
     assert not result.issues
     assert len(result.references) == 2 and result.next_offset == 2
     remaining = query_book(
-        QueryRequest(
-            source=str(book),
-            kind="references",
-            resource=IMAGE,
-            offset=2,
-        )
+        QueryRequest(source=str(book), kind="references", resource=IMAGE, offset=2)
     )
     assert len(remaining.references) == 2 and remaining.next_offset is None
-    assert all(
-        ref.status == "local" for ref in result.references + remaining.references
-    )
+    assert all(ref.status == "local" for ref in result.references + remaining.references)
 
 
 def assert_move(book: Path, output: Path) -> None:
@@ -206,13 +186,9 @@ def assert_move(book: Path, output: Path) -> None:
         assert after.read(DESTINATION) == before.read(IMAGE)
         assert after.read("OPS/nav.xhtml") == before.read("OPS/nav.xhtml")
         assert b"Art/new%20cover.png" in after.read("OPS/book.opf")
-        assert (
-            after.read("OPS/Text/chapter.xhtml").count(b"../Art/new%20cover.png") == 2
-        )
+        assert after.read("OPS/Text/chapter.xhtml").count(b"../Art/new%20cover.png") == 2
         assert b"../Art/new%20cover.png" in after.read("OPS/Styles/main.css")
-    refs = query_book(
-        QueryRequest(source=str(output), kind="references", resource=DESTINATION)
-    )
+    refs = query_book(QueryRequest(source=str(output), kind="references", resource=DESTINATION))
     assert not refs.issues and len(refs.references) == 4
 
 
@@ -226,9 +202,7 @@ def test_move_with_epubcheck(book: Path, tmp_path: Path) -> None:
 def test_stale_count(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     request = plan(book, output)
-    request.operations[0] = request.operations[0].model_copy(
-        update={"expected_references": 1}
-    )
+    request.operations[0] = request.operations[0].model_copy(update={"expected_references": 1})
     with pytest.raises(EPUBError, match="Reference count"):
         execute(request)
     assert not output.exists()
@@ -261,9 +235,7 @@ def test_unknown_reference_blocks_move(book: Path, tmp_path: Path, extra: str) -
 def test_collision(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     request = plan(book, output)
-    request.operations[0] = request.operations[0].model_copy(
-        update={"destination": "OPS/book.opf"}
-    )
+    request.operations[0] = request.operations[0].model_copy(update={"destination": "OPS/book.opf"})
     with pytest.raises(EPUBError, match="Destination"):
         execute(request)
     assert not output.exists()
@@ -272,9 +244,7 @@ def test_collision(book: Path, tmp_path: Path) -> None:
 def test_stale_image_digest(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     request = plan(book, output)
-    request.operations[0] = request.operations[0].model_copy(
-        update={"expected_sha256": "0" * 64}
-    )
+    request.operations[0] = request.operations[0].model_copy(update={"expected_sha256": "0" * 64})
     with pytest.raises(EPUBError, match="Resource digest"):
         execute(request)
     assert not output.exists()
@@ -310,9 +280,7 @@ def test_independent_css_attribute_selector(
 
 
 @pytest.mark.parametrize("selector", ['img[src$=".png"]', "[*|href]", "[data-image]"])
-def test_uri_dependent_selector_blocks_rename(
-    book: Path, tmp_path: Path, selector: str
-) -> None:
+def test_uri_dependent_selector_blocks_rename(book: Path, tmp_path: Path, selector: str) -> None:
     with ZipFile(book) as source:
         entries = [(info, source.read(info)) for info in source.infolist()]
     with ZipFile(book, "w") as target:
@@ -334,19 +302,16 @@ def test_relocate_stylesheet(book: Path, tmp_path: Path) -> None:
     with ZipFile(book) as archive:
         sha = member_digest(archive, source)
     result = execute(
-        EditRequest(
-            source=str(book),
-            output=str(output),
-            source_sha256=path_digest(book),
-            operations=[
-                ResourceRename(
-                    operation="resource.rename",
-                    resource=source,
-                    destination=destination,
-                    expected_sha256=sha,
-                    expected_references=2,
-                )
-            ],
+        epub_plan(
+            book,
+            output,
+            ResourceRename(
+                operation="resource.rename",
+                resource=source,
+                destination=destination,
+                expected_sha256=sha,
+                expected_references=2,
+            ),
         )
     )
     assert result.validated
@@ -377,20 +342,18 @@ def test_anchor_rename(book: Path, tmp_path: Path) -> None:
     with ZipFile(source) as archive:
         sha = member_digest(archive, chapter)
     result = execute(
-        EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=original,
-            operations=[
-                AnchorRename(
-                    operation="content.anchor_rename",
-                    resource=chapter,
-                    expected_sha256=sha,
-                    expected_id="old",
-                    value="new",
-                    expected_references=2,
-                )
-            ],
+        epub_plan(
+            source,
+            output,
+            AnchorRename(
+                operation="content.anchor_rename",
+                resource=chapter,
+                expected_sha256=sha,
+                expected_id="old",
+                value="new",
+                expected_references=2,
+            ),
+            digest=original,
         )
     )
     assert result.validated and path_digest(source) == original
@@ -416,12 +379,7 @@ def test_transform_image(book: Path, tmp_path: Path) -> None:
         width=20,
         height=30,
     )
-    request = EditRequest(
-        source=str(book),
-        output=str(tmp_path / "converted.epub"),
-        source_sha256=path_digest(book),
-        operations=[operation],
-    )
+    request = epub_plan(book, tmp_path / "converted.epub", operation)
     result = execute(request)
     assert result.validated and result.changes[0].losses
     with ZipFile(request.output) as archive:
@@ -445,23 +403,18 @@ def test_anchor_idrefs_and_local_selectors(book: Path, tmp_path: Path) -> None:
             {
                 chapter: archive.read(chapter)
                 .replace(b"<h1>", b'<h1 id="old">')
-                .replace(
-                    b"</head>",
-                    b"<style>#old, :is(#old) { color: #fff; }</style></head>",
-                )
+                .replace(b"</head>", b"<style>#old, :is(#old) { color: #fff; }</style></head>")
                 .replace(
                     b"</body>",
                     b'<p id="other">Other</p><p aria-labelledby="old other" '
                     b'aria-describedby="old">Text</p><a href="#old">Link</a></body>',
-                ),
+                )
             },
         )
     original = path_digest(source)
     with ZipFile(source) as archive:
         sha = member_digest(archive, chapter)
-    refs = query_book(
-        QueryRequest(source=str(source), kind="references", resource=chapter)
-    )
+    refs = query_book(QueryRequest(source=str(source), kind="references", resource=chapter))
     matching = [ref for ref in refs.references if ref.fragment == "old"]
     assert len(matching) == 5
     assert {ref.attribute for ref in matching} == {
@@ -471,20 +424,18 @@ def test_anchor_idrefs_and_local_selectors(book: Path, tmp_path: Path) -> None:
         "href",
     }
     result = execute(
-        EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=original,
-            operations=[
-                AnchorRename(
-                    operation="content.anchor_rename",
-                    resource=chapter,
-                    expected_sha256=sha,
-                    expected_id="old",
-                    value="new",
-                    expected_references=len(matching),
-                )
-            ],
+        epub_plan(
+            source,
+            output,
+            AnchorRename(
+                operation="content.anchor_rename",
+                resource=chapter,
+                expected_sha256=sha,
+                expected_id="old",
+                value="new",
+                expected_references=len(matching),
+            ),
+            digest=original,
         )
     )
     assert result.validated and path_digest(source) == original
@@ -510,10 +461,7 @@ def test_shared_css_anchor_rejected(book: Path, tmp_path: Path) -> None:
                 chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">'),
                 "OPS/Styles/main.css": CSS.encode() + b"\n#old { color: red; }",
                 "OPS/nav.xhtml": archive.read("OPS/nav.xhtml")
-                .replace(
-                    b"</head>",
-                    b'<link rel="stylesheet" href="Styles/main.css"/></head>',
-                )
+                .replace(b"</head>", b'<link rel="stylesheet" href="Styles/main.css"/></head>')
                 .replace(b"<body>", b'<body id="old">'),
             },
         )
@@ -521,28 +469,24 @@ def test_shared_css_anchor_rejected(book: Path, tmp_path: Path) -> None:
         sha = member_digest(archive, chapter)
     with pytest.raises(EPUBError, match="unresolved reference coverage"):
         execute(
-            EditRequest(
-                source=str(source),
-                output=str(output),
-                source_sha256=path_digest(source),
-                operations=[
-                    AnchorRename(
-                        operation="content.anchor_rename",
-                        resource=chapter,
-                        expected_sha256=sha,
-                        expected_id="old",
-                        value="new",
-                        expected_references=0,
-                    )
-                ],
+            epub_plan(
+                source,
+                output,
+                AnchorRename(
+                    operation="content.anchor_rename",
+                    resource=chapter,
+                    expected_sha256=sha,
+                    expected_id="old",
+                    value="new",
+                    expected_references=0,
+                ),
             )
         )
     assert not output.exists()
 
 
 @pytest.mark.parametrize(
-    "namespace",
-    ['"http://www.idpf.org/2007/ops"', 'url("http://www.idpf.org/2007/ops")'],
+    "namespace", ['"http://www.idpf.org/2007/ops"', 'url("http://www.idpf.org/2007/ops")']
 )
 def test_epub_type_selector(
     book: Path, tmp_path: Path, namespace: str, accept_candidate: None
@@ -574,33 +518,28 @@ def test_anchor_nested_local_selector(book: Path, tmp_path: Path) -> None:
                 chapter: archive.read(chapter)
                 .replace(b"<h1>", b'<h1 id="old">')
                 .replace(
-                    b"</head>",
-                    b"<style>@media screen { #old { color: red; } }</style></head>",
-                ),
+                    b"</head>", b"<style>@media screen { #old { color: red; } }</style></head>"
+                )
             },
         )
     original = path_digest(source)
     with ZipFile(source) as archive:
         sha = member_digest(archive, chapter)
-    refs = query_book(
-        QueryRequest(source=str(source), kind="references", resource=chapter)
-    )
+    refs = query_book(QueryRequest(source=str(source), kind="references", resource=chapter))
     assert len([ref for ref in refs.references if ref.fragment == "old"]) == 1
     result = execute(
-        EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=original,
-            operations=[
-                AnchorRename(
-                    operation="content.anchor_rename",
-                    resource=chapter,
-                    expected_sha256=sha,
-                    expected_id="old",
-                    value="new",
-                    expected_references=1,
-                )
-            ],
+        epub_plan(
+            source,
+            output,
+            AnchorRename(
+                operation="content.anchor_rename",
+                resource=chapter,
+                expected_sha256=sha,
+                expected_id="old",
+                value="new",
+                expected_references=1,
+            ),
+            digest=original,
         )
     )
     assert result.validated and path_digest(source) == original
@@ -625,28 +564,24 @@ def test_exclusive_external_css_anchor(book: Path, tmp_path: Path) -> None:
     original = path_digest(source)
     with ZipFile(source) as archive:
         sha = member_digest(archive, chapter)
-    refs = query_book(
-        QueryRequest(source=str(source), kind="references", resource=chapter)
-    )
+    refs = query_book(QueryRequest(source=str(source), kind="references", resource=chapter))
     matching = [ref for ref in refs.references if ref.fragment == "old"]
     assert len(matching) == 1
     assert matching[0].source == stylesheet
     assert matching[0].attribute == "css.id-selector"
     result = execute(
-        EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=original,
-            operations=[
-                AnchorRename(
-                    operation="content.anchor_rename",
-                    resource=chapter,
-                    expected_sha256=sha,
-                    expected_id="old",
-                    value="new",
-                    expected_references=1,
-                )
-            ],
+        epub_plan(
+            source,
+            output,
+            AnchorRename(
+                operation="content.anchor_rename",
+                resource=chapter,
+                expected_sha256=sha,
+                expected_id="old",
+                value="new",
+                expected_references=1,
+            ),
+            digest=original,
         )
     )
     assert result.validated and path_digest(source) == original
@@ -657,9 +592,7 @@ def test_exclusive_external_css_anchor(book: Path, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("imported", [False, True])
 @pytest.mark.epubcheck
-def test_shared_css_without_conflicting_ids(
-    book: Path, tmp_path: Path, imported: bool
-) -> None:
+def test_shared_css_without_conflicting_ids(book: Path, tmp_path: Path, imported: bool) -> None:
     source, output = tmp_path / "shared.epub", tmp_path / "updated.epub"
     chapter = "OPS/Text/chapter.xhtml"
     stylesheet = "OPS/Styles/main.css"
@@ -669,8 +602,7 @@ def test_shared_css_without_conflicting_ids(
         replacements = {
             chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">'),
             "OPS/nav.xhtml": archive.read("OPS/nav.xhtml").replace(
-                b"</head>",
-                b'<link rel="stylesheet" href="Styles/main.css"/></head>',
+                b"</head>", b'<link rel="stylesheet" href="Styles/main.css"/></head>'
             ),
             stylesheet: CSS.encode() + b"\n#old { color: red; }",
         }
@@ -690,34 +622,28 @@ def test_shared_css_without_conflicting_ids(
     original = path_digest(source)
     with ZipFile(source) as archive:
         sha = member_digest(archive, chapter)
-    refs = query_book(
-        QueryRequest(source=str(source), kind="references", resource=chapter)
-    )
+    refs = query_book(QueryRequest(source=str(source), kind="references", resource=chapter))
     matching = [ref for ref in refs.references if ref.fragment == "old"]
     assert len(matching) == 1
     assert matching[0].source == (imported_css if imported else stylesheet)
     result = execute(
-        EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=original,
-            operations=[
-                AnchorRename(
-                    operation="content.anchor_rename",
-                    resource=chapter,
-                    expected_sha256=sha,
-                    expected_id="old",
-                    value="new",
-                    expected_references=1,
-                )
-            ],
+        epub_plan(
+            source,
+            output,
+            AnchorRename(
+                operation="content.anchor_rename",
+                resource=chapter,
+                expected_sha256=sha,
+                expected_id="old",
+                value="new",
+                expected_references=1,
+            ),
+            digest=original,
         )
     )
     assert result.validated and path_digest(source) == original
     with ZipFile(output) as archive:
-        assert b"#new { color: red; }" in archive.read(
-            imported_css if imported else stylesheet
-        )
+        assert b"#new { color: red; }" in archive.read(imported_css if imported else stylesheet)
 
 
 def test_reference_scan_collects_ids_only_when_requested(book: Path) -> None:
@@ -725,9 +651,7 @@ def test_reference_scan_collects_ids_only_when_requested(book: Path) -> None:
         package = Package(archive)
         plain = ReferenceScan(package, count_targets={IMAGE})
         plain.run()
-        scoped = ReferenceScan(
-            package, count_targets={IMAGE}, collect_document_ids=True
-        )
+        scoped = ReferenceScan(package, count_targets={IMAGE}, collect_document_ids=True)
         scoped.run()
         assert plain.counts == scoped.counts
         assert plain.issues == scoped.issues
@@ -752,9 +676,7 @@ def test_rename_rejects_oversized_css(
 
 
 @pytest.mark.parametrize("fragment", ["bad%2", "%FF"])
-def test_invalid_fragment_blocks_relocation(
-    book: Path, tmp_path: Path, fragment: str
-) -> None:
+def test_invalid_fragment_blocks_relocation(book: Path, tmp_path: Path, fragment: str) -> None:
     source = tmp_path / "bad-fragment.epub"
     resource = "OPS/Text/chapter.xhtml"
     with ZipFile(book) as archive:
@@ -772,13 +694,8 @@ def test_invalid_fragment_blocks_relocation(
     assert not output.exists() and path_digest(source) == original
 
 
-@pytest.mark.parametrize(
-    "existing",
-    ["OPS/ART/NEW.PNG", "OPS/Art/New.png/child", "OPS/ART"],
-)
-def test_rename_rejects_casefold_path_collision(
-    book: Path, tmp_path: Path, existing: str
-) -> None:
+@pytest.mark.parametrize("existing", ["OPS/ART/NEW.PNG", "OPS/Art/New.png/child", "OPS/ART"])
+def test_rename_rejects_casefold_path_collision(book: Path, tmp_path: Path, existing: str) -> None:
     source = tmp_path / "collision.epub"
     with ZipFile(book) as archive:
         write_candidate(archive, source, {}, additions={existing: b"conflict"})
@@ -794,16 +711,12 @@ def test_rename_rejects_casefold_path_collision(
     assert not output.exists() and path_digest(source) == original
 
 
-def test_rename_allows_case_only_change(
-    book: Path, tmp_path: Path, accept_candidate: None
-) -> None:
+def test_rename_allows_case_only_change(book: Path, tmp_path: Path, accept_candidate: None) -> None:
     original = path_digest(book)
     output = tmp_path / "renamed.epub"
     request = plan(book, output)
     destination = "OPS/Images/OLD.png"
-    request.operations[0] = request.operations[0].model_copy(
-        update={"destination": destination}
-    )
+    request.operations[0] = request.operations[0].model_copy(update={"destination": destination})
     assert execute(request).validated
     with ZipFile(book) as before, ZipFile(output) as after:
         assert IMAGE not in after.namelist()
@@ -812,9 +725,7 @@ def test_rename_allows_case_only_change(
 
 
 def test_reference_count_only(book: Path) -> None:
-    request = QueryRequest(
-        source=str(book), kind="references", resource=IMAGE, count_only=True
-    )
+    request = QueryRequest(source=str(book), kind="references", resource=IMAGE, count_only=True)
     result = query_book(request)
     assert result.total == 4 and result.coverage_complete
     assert result.references == [] and result.next_offset is None
@@ -824,8 +735,7 @@ def test_reference_count_only(book: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "href",
-    ["https://example.org/page#fragment", "mailto:editor@example.org", "tel:123"],
+    "href", ["https://example.org/page#fragment", "mailto:editor@example.org", "tel:123"]
 )
 def test_resource_rename_preserves_static_hyperlink(
     book: Path, tmp_path: Path, accept_candidate: None, href: str
@@ -877,9 +787,7 @@ def test_remote_image_still_blocks_relocation(book: Path, tmp_path: Path) -> Non
     with ZipFile(book, "w") as target:
         for info, data in entries:
             if info.filename == "OPS/Text/chapter.xhtml":
-                data = data.replace(
-                    b"</body>", b'<img src="https://example.org/a.png"/></body>'
-                )
+                data = data.replace(b"</body>", b'<img src="https://example.org/a.png"/></body>')
             target.writestr(info, data)
     references = query_book(QueryRequest(source=str(book), kind="references"))
     assert references.coverage_complete is False
@@ -916,9 +824,7 @@ def test_reference_batch_rejects_invalid_page_before_scan(
     assert failure.value.details == {"query_index": 1}
 
 
-def test_reference_batch_reuses_scan(
-    book: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_reference_batch_reuses_scan(book: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     queries = [
         QueryOptions(kind="references", resource=IMAGE, limit=2),
         QueryOptions(kind="references", resource=IMAGE, offset=2, limit=2),
@@ -936,9 +842,7 @@ def test_reference_batch_reuses_scan(
         original(scan)
 
     monkeypatch.setattr(ReferenceScan, "run", run)
-    result = query_batch(
-        BatchQuery(operation="query.batch", source=str(book), queries=queries)
-    )
+    result = query_batch(BatchQuery(operation="query.batch", source=str(book), queries=queries))
     assert result["results"] == expected
     assert len(calls) == 1
 
@@ -955,3 +859,28 @@ def test_lossless_pixels_include_transparent_color_and_alpha(
         verify_lossless_pixels(original, identical)
         with pytest.raises(EPUBError, match="changed decoded pixels"):
             verify_lossless_pixels(original, changed)
+
+
+@pytest.mark.parametrize(
+    ("markup", "issue"),
+    [
+        ('<div xml:base=""/>', "xml:base"),
+        ('<x:base xmlns:x="http://www.w3.org/1999/xhtml"/>', "HTML base"),
+        ("<?review pending?>", "processing instructions"),
+        ('<base xmlns="http://www.w3.org/2000/svg"/>', None),
+        ("<!-- <base/> -->", None),
+    ],
+)
+def test_xml_reference_scope(book: Path, markup: str, issue: str | None) -> None:
+    tree = parse_xml(
+        f'<html xmlns="http://www.w3.org/1999/xhtml"><body>{markup}</body></html>'.encode()
+    )
+    with ZipFile(book) as archive:
+        scan = ReferenceScan(Package(archive))
+        assert not scan.xml("chapter.xhtml", tree)
+        if issue is None:
+            assert not scan.issues
+        else:
+            assert any(issue in item for item in scan.issues)
+            with pytest.raises(EPUBError, match="Incomplete"):
+                scan.require_complete("Incomplete")

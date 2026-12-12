@@ -277,7 +277,7 @@ def tool_specs(
                     "properties"
                 ]
         return selected
-    tags = [tag for model in get_args(models.Operation) for tag in operation_tags(model)]
+    tags = [*operation_tags(model) for model in get_args(models.Operation)]
     result: dict[str, object] = {
         "query_operations": ["query.batch"],
         "query_kinds": list(get_args(QueryKind)),
@@ -287,12 +287,8 @@ def tool_specs(
         ),
         "operations": tags,
         "implemented_fields": list(get_args(models.MetadataField)),
-        "publication_operations": [
-            tag for model in PUBLICATION_MODELS for tag in operation_tags(model)
-        ],
-        "transaction_operations": [
-            tag for model in PREVIEW_MODELS for tag in operation_tags(model)
-        ],
+        "publication_operations": [*operation_tags(model) for model in PUBLICATION_MODELS],
+        "transaction_operations": [*operation_tags(model) for model in PREVIEW_MODELS],
     }
     if schema:
         for name, model in (

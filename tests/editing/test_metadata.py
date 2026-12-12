@@ -8,6 +8,7 @@ from epubkit.engine import inspect_book, query_batch, query_book
 from epubkit.models import EditRequest, EPUBError, MetadataReplace, QueryRequest
 from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.transaction import execute
+from tests.plans import epub_plan
 
 CONTAINER = b'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>'
 PACKAGE = b'<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0"><metadata><dc:title>Old</dc:title><dc:creator>Author</dc:creator><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest/><spine/></package>'
@@ -27,12 +28,7 @@ def book(tmp_path: Path) -> Path:
 def edit_request(
     book: Path, output: Path, value: str = "New", expected: str = "Old"
 ) -> EditRequest:
-    return EditRequest(
-        source=str(book),
-        output=str(output),
-        source_sha256=path_digest(book),
-        operations=[MetadataReplace(field="title", expected=expected, value=value)],
-    )
+    return epub_plan(book, output, MetadataReplace(field="title", expected=expected, value=value))
 
 
 def test_inspect(book: Path) -> None:
@@ -67,9 +63,7 @@ def test_replace(book: Path, tmp_path: Path, accept_candidate: None) -> None:
         assert archive.read("text.xhtml") == b"unchanged"
 
 
-def test_failed_validation(
-    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_failed_validation(book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "epubkit.publication.atomic.validate", lambda path: (False, {"messages": []})
     )
@@ -119,17 +113,12 @@ def test_stale_source(book: Path, tmp_path: Path) -> None:
         )
     for failure in (edit_error, batch_error):
         assert failure.value.code == "STALE_SOURCE"
-        assert failure.value.details == {
-            "expected": plan.source_sha256,
-            "actual": actual,
-        }
+        assert failure.value.details == {"expected": plan.source_sha256, "actual": actual}
     assert not output.exists() and path_digest(book) == actual
 
 
 def test_ambiguous_target(book: Path, tmp_path: Path) -> None:
-    replacement = PACKAGE.replace(
-        b"<dc:title>Old</dc:title>", b"<dc:title>Old</dc:title>" * 2
-    )
+    replacement = PACKAGE.replace(b"<dc:title>Old</dc:title>", b"<dc:title>Old</dc:title>" * 2)
     with ZipFile(book, "w") as archive:
         archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
         archive.writestr("META-INF/container.xml", CONTAINER)

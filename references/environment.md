@@ -1,12 +1,12 @@
 # Local environment
 
-Use the project-local uv environment on macOS. Obtain approval before installing or upgrading tools. Follow [Install](../README.md#install) and restore its environment variables when opening a shell. Run `uv sync --python 3.15.3` for development and activate `.venv`. Keep the managed interpreter and cache inside the project.
+Use the project-local uv environment on macOS. Obtain approval before installing or upgrading tools. Follow [Install](../README.md#install) and restore its environment variables when opening a shell. Run `uv sync --locked --python 3.15.3` for development and activate `.venv`. Keep the managed interpreter and cache inside the project.
 
 If uv does not list CPython 3.15.3, the [macOS catalog](python-downloads.json) supplies the official [Astral builds](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208) and SHA-256 digests for Apple Silicon and Intel via the [uv catalog override](https://docs.astral.sh/uv/reference/environment/#uv_python_downloads_json_url). Use the default catalog first.
 
 ## Local verification
 
-Follow the [test guide](../tests/README.md). An initial authorized `uv build` can populate the build backend cache if the offline distribution test reports a missing backend. Run `uv pip list --outdated --exclude-editable` to check third-party updates. After an approved change, run `uv sync --python 3.15.3 --upgrade`, check compatibility with `uv pip check`, and repeat the local suite. Keep the local lock file when reproducing a run.
+Follow the [test guide](../tests/README.md). An initial authorized `uv build` can populate the build backend cache if the offline distribution test reports a missing backend. Run `uv pip list --outdated --exclude-editable` to check third-party updates. After an approved change, run `uv lock --upgrade` and `uv sync --locked --python 3.15.3`, check compatibility with `uv pip check`, and repeat the local suite. Commit the reviewed uv.lock with dependency updates. Use the committed lock file to reproduce a run.
 
 ## Toolchain
 

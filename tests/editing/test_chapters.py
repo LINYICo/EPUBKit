@@ -32,11 +32,9 @@ from epubkit.publication.build import create
 from epubkit.publication.export import export
 from epubkit.tools.content.document import DocumentEdits, node_sha256
 from epubkit.tools.css.syntax import css
-from epubkit.tools.resources.references import (
-    ReferenceScan,
-    independent_attribute_selector,
-)
+from epubkit.tools.resources.references import ReferenceScan, independent_attribute_selector
 from epubkit.transaction import execute
+from tests.plans import epub_plan
 
 FIRST = "EPUB/text/first.xhtml"
 SECOND = "EPUB/text/second.xhtml"
@@ -64,14 +62,10 @@ def publication(tmp_path: Path, linked: bool = False, unused: bool = False) -> P
     image = tmp_path / "art.png"
     with Image.new("RGB", (20, 20), "blue") as picture:
         picture.save(image)
-    images = [
-        CreateImage(source=str(image), sha256=path_digest(image), filename=image.name)
-    ]
+    images = [CreateImage(source=str(image), sha256=path_digest(image), filename=image.name)]
     if unused:
         images.append(
-            CreateImage(
-                source=str(image), sha256=path_digest(image), filename="unused.png"
-            )
+            CreateImage(source=str(image), sha256=path_digest(image), filename="unused.png")
         )
     output = tmp_path / "book.epub"
     create(
@@ -99,51 +93,40 @@ def publication(tmp_path: Path, linked: bool = False, unused: bool = False) -> P
 def insertion(book: Path, tmp_path: Path) -> EditRequest:
     source = tmp_path / "third.txt"
     source.write_text("New text 猫", encoding="utf-8")
-    return EditRequest(
-        source=str(book),
-        output=str(tmp_path / "inserted.epub"),
-        source_sha256=path_digest(book),
-        operations=[
-            ChapterAdd(
-                operation="chapter.add",
-                resource=THIRD,
-                id="chapter-new",
-                title="Third",
-                language="en",
-                source=str(source),
-                sha256=path_digest(source),
-                format="txt",
-                expected_order=["chapter-1", "chapter-2"],
-                position=1,
-            )
-        ],
+    return epub_plan(
+        book,
+        tmp_path / "inserted.epub",
+        ChapterAdd(
+            operation="chapter.add",
+            resource=THIRD,
+            id="chapter-new",
+            title="Third",
+            language="en",
+            source=str(source),
+            sha256=path_digest(source),
+            format="txt",
+            expected_order=["chapter-1", "chapter-2"],
+            position=1,
+        ),
     )
 
 
 def removal(book: Path, output: Path, order: list[str]) -> EditRequest:
     inventory = query_book(
-        QueryRequest(
-            source=str(book),
-            kind="resources",
-            resource=SECOND,
-            include_digest=True,
-        )
+        QueryRequest(source=str(book), kind="resources", resource=SECOND, include_digest=True)
     )
     digest = inventory.resources[0].sha256
     assert digest is not None
-    return EditRequest(
-        source=str(book),
-        output=str(output),
-        source_sha256=path_digest(book),
-        operations=[
-            ChapterRemove(
-                operation="chapter.remove",
-                resource=SECOND,
-                expected_sha256=digest,
-                expected_order=order,
-                expected_label="Second",
-            )
-        ],
+    return epub_plan(
+        book,
+        output,
+        ChapterRemove(
+            operation="chapter.remove",
+            resource=SECOND,
+            expected_sha256=digest,
+            expected_order=order,
+            expected_label="Second",
+        ),
     )
 
 
@@ -165,11 +148,7 @@ def test_roundtrip_with_epubcheck(tmp_path: Path) -> None:
     assert_structure(inserted, [FIRST, THIRD, SECOND], ["First", "Third", "Second"])
     inserted_digest = path_digest(inserted)
     removed = execute(
-        removal(
-            inserted,
-            tmp_path / "removed.epub",
-            ["chapter-1", "chapter-new", "chapter-2"],
-        )
+        removal(inserted, tmp_path / "removed.epub", ["chapter-1", "chapter-new", "chapter-2"])
     )
     assert removed.validated
     result = Path(removed.path)
@@ -211,11 +190,7 @@ def test_new_chapter_missing_reference(tmp_path: Path, accept_candidate: None) -
         '<body><p><a href="missing.xhtml">Missing</a></p></body></html>'
     )
     request.operations[0] = request.operations[0].model_copy(
-        update={
-            "source": str(source),
-            "sha256": path_digest(source),
-            "format": "xhtml",
-        }
+        update={"source": str(source), "sha256": path_digest(source), "format": "xhtml"}
     )
     with pytest.raises(EPUBError, match="complete static reference coverage"):
         execute(request)
@@ -248,12 +223,7 @@ def test_chapter_collision(tmp_path: Path, accept_candidate: None) -> None:
 
 def resource_digest(book: Path, resource: str) -> str:
     result = query_book(
-        QueryRequest(
-            source=str(book),
-            kind="resources",
-            resource=resource,
-            include_digest=True,
-        )
+        QueryRequest(source=str(book), kind="resources", resource=resource, include_digest=True)
     )
     digest = result.resources[0].sha256
     assert digest is not None
@@ -261,22 +231,19 @@ def resource_digest(book: Path, resource: str) -> str:
 
 
 def split_plan(book: Path, output: Path, boundary: int = 1) -> EditRequest:
-    return EditRequest(
-        source=str(book),
-        output=str(output),
-        source_sha256=path_digest(book),
-        operations=[
-            ChapterSplit(
-                operation="chapter.split",
-                resource=FIRST,
-                expected_sha256=resource_digest(book, FIRST),
-                expected_order=["chapter-1", "chapter-2"],
-                boundary=boundary,
-                destination=THIRD,
-                id="chapter-new",
-                title="Split",
-            )
-        ],
+    return epub_plan(
+        book,
+        output,
+        ChapterSplit(
+            operation="chapter.split",
+            resource=FIRST,
+            expected_sha256=resource_digest(book, FIRST),
+            expected_order=["chapter-1", "chapter-2"],
+            boundary=boundary,
+            destination=THIRD,
+            id="chapter-new",
+            title="Split",
+        ),
     )
 
 
@@ -288,20 +255,17 @@ def test_split_merge_with_epubcheck(tmp_path: Path) -> None:
     assert_structure(split, [FIRST, THIRD, SECOND], ["First", "Split", "Second"])
     merged = Path(
         execute(
-            EditRequest(
-                source=str(split),
-                output=str(tmp_path / "merged.epub"),
-                source_sha256=path_digest(split),
-                operations=[
-                    ChapterMerge(
-                        operation="chapter.merge",
-                        resource=FIRST,
-                        expected_sha256=resource_digest(split, FIRST),
-                        following=THIRD,
-                        following_sha256=resource_digest(split, THIRD),
-                        expected_order=["chapter-1", "chapter-new", "chapter-2"],
-                    )
-                ],
+            epub_plan(
+                split,
+                tmp_path / "merged.epub",
+                ChapterMerge(
+                    operation="chapter.merge",
+                    resource=FIRST,
+                    expected_sha256=resource_digest(split, FIRST),
+                    following=THIRD,
+                    following_sha256=resource_digest(split, THIRD),
+                    expected_order=["chapter-1", "chapter-new", "chapter-2"],
+                ),
             )
         ).path
     )
@@ -357,26 +321,21 @@ def test_chapter_manifest_semantics_rejected(
     elif kind == "split":
         request = split_plan(source, output)
         request.operations[0] = request.operations[0].model_copy(
-            update={
-                "resource": SECOND,
-                "expected_sha256": resource_digest(source, SECOND),
-            }
+            update={"resource": SECOND, "expected_sha256": resource_digest(source, SECOND)}
         )
     else:
-        request = EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=original,
-            operations=[
-                ChapterMerge(
-                    operation="chapter.merge",
-                    resource=FIRST,
-                    expected_sha256=resource_digest(source, FIRST),
-                    following=SECOND,
-                    following_sha256=resource_digest(source, SECOND),
-                    expected_order=["chapter-1", "chapter-2"],
-                )
-            ],
+        request = epub_plan(
+            source,
+            output,
+            ChapterMerge(
+                operation="chapter.merge",
+                resource=FIRST,
+                expected_sha256=resource_digest(source, FIRST),
+                following=SECOND,
+                following_sha256=resource_digest(source, SECOND),
+                expected_order=["chapter-1", "chapter-2"],
+            ),
+            digest=original,
         )
     with pytest.raises(EPUBError, match="additional manifest semantics"):
         execute(request)
@@ -388,20 +347,17 @@ def test_linked_chapter_merge_rejected(tmp_path: Path, accept_candidate: None) -
     output = tmp_path / "merged.epub"
     with pytest.raises(EPUBError, match="additional incoming references"):
         execute(
-            EditRequest(
-                source=str(book),
-                output=str(output),
-                source_sha256=path_digest(book),
-                operations=[
-                    ChapterMerge(
-                        operation="chapter.merge",
-                        resource=FIRST,
-                        expected_sha256=resource_digest(book, FIRST),
-                        following=SECOND,
-                        following_sha256=resource_digest(book, SECOND),
-                        expected_order=["chapter-1", "chapter-2"],
-                    )
-                ],
+            epub_plan(
+                book,
+                output,
+                ChapterMerge(
+                    operation="chapter.merge",
+                    resource=FIRST,
+                    expected_sha256=resource_digest(book, FIRST),
+                    following=SECOND,
+                    following_sha256=resource_digest(book, SECOND),
+                    expected_order=["chapter-1", "chapter-2"],
+                ),
             )
         )
     assert not output.exists()
@@ -411,27 +367,21 @@ def test_linked_chapter_merge_rejected(tmp_path: Path, accept_candidate: None) -
 def test_unused_removal_with_epubcheck(tmp_path: Path) -> None:
     book = publication(tmp_path, unused=True)
     original = path_digest(book)
-    result = query_book(
-        QueryRequest(source=str(book), kind="unused", include_digest=True)
-    )
+    result = query_book(QueryRequest(source=str(book), kind="unused", include_digest=True))
     assert not result.issues and len(result.resources) == 1
     candidate = result.resources[0]
-    assert (
-        candidate.resource == "EPUB/images/unused.png" and candidate.sha256 is not None
-    )
+    assert candidate.resource == "EPUB/images/unused.png" and candidate.sha256 is not None
     output = tmp_path / "cleaned.epub"
     execute(
-        EditRequest(
-            source=str(book),
-            output=str(output),
-            source_sha256=original,
-            operations=[
-                AssetEdit(
-                    operation="resource.remove",
-                    resource=candidate.resource,
-                    expected_sha256=candidate.sha256,
-                )
-            ],
+        epub_plan(
+            book,
+            output,
+            AssetEdit(
+                operation="resource.remove",
+                resource=candidate.resource,
+                expected_sha256=candidate.sha256,
+            ),
+            digest=original,
         )
     )
     assert path_digest(book) == original
@@ -447,26 +397,21 @@ def test_used_image_removal_rejected(tmp_path: Path, accept_candidate: None) -> 
     output = tmp_path / "cleaned.epub"
     with pytest.raises(EPUBError, match="references or incomplete coverage"):
         execute(
-            EditRequest(
-                source=str(book),
-                output=str(output),
-                source_sha256=path_digest(book),
-                operations=[
-                    AssetEdit(
-                        operation="resource.remove",
-                        resource=IMAGE,
-                        expected_sha256=resource_digest(book, IMAGE),
-                    )
-                ],
+            epub_plan(
+                book,
+                output,
+                AssetEdit(
+                    operation="resource.remove",
+                    resource=IMAGE,
+                    expected_sha256=resource_digest(book, IMAGE),
+                ),
             )
         )
     assert not output.exists()
 
 
 @pytest.mark.usefixtures("accept_candidate")
-def test_merge_scans_source_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_merge_scans_source_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     book = publication(tmp_path)
     scans = []
     original = ReferenceScan.run
@@ -477,20 +422,17 @@ def test_merge_scans_source_once(
 
     monkeypatch.setattr(ReferenceScan, "run", counted)
     execute(
-        EditRequest(
-            source=str(book),
-            output=str(tmp_path / "merged.epub"),
-            source_sha256=path_digest(book),
-            operations=[
-                ChapterMerge(
-                    operation="chapter.merge",
-                    resource=FIRST,
-                    expected_sha256=resource_digest(book, FIRST),
-                    following=SECOND,
-                    following_sha256=resource_digest(book, SECOND),
-                    expected_order=["chapter-1", "chapter-2"],
-                )
-            ],
+        epub_plan(
+            book,
+            tmp_path / "merged.epub",
+            ChapterMerge(
+                operation="chapter.merge",
+                resource=FIRST,
+                expected_sha256=resource_digest(book, FIRST),
+                following=SECOND,
+                following_sha256=resource_digest(book, SECOND),
+                expected_order=["chapter-1", "chapter-2"],
+            ),
         )
     )
     assert scans == [None, None]
@@ -504,8 +446,7 @@ def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
     with ZipFile(book) as archive:
         nav = next(name for name in archive.namelist() if name.endswith("/nav.xhtml"))
         first = archive.read(FIRST).replace(
-            b"<p>First</p>",
-            b'<p id="start">First <a href="#art">Art</a></p>',
+            b"<p>First</p>", b'<p id="start">First <a href="#art">Art</a></p>'
         )
         first = first.replace(
             b"<p><img",
@@ -513,16 +454,13 @@ def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
             b'<span id="caption">Caption</span><img',
         )
         second = archive.read(SECOND).replace(
-            b"<p>Second</p>",
-            b'<p>Second <a href="first.xhtml#art">Art</a></p>',
+            b"<p>Second</p>", b'<p>Second <a href="first.xhtml#art">Art</a></p>'
         )
         navigation = archive.read(nav).replace(
             b">First</a></li>",
             b'>First</a><ol><li><a href="text/first.xhtml#art">Art</a></li></ol></li>',
         )
-        write_candidate(
-            archive, source, {FIRST: first, SECOND: second, nav: navigation}
-        )
+        write_candidate(archive, source, {FIRST: first, SECOND: second, nav: navigation})
     original = path_digest(source)
     split = tmp_path / "linked-split.epub"
     request = split_plan(source, split)
@@ -532,13 +470,9 @@ def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
     result = execute(request)
     assert result.validated and path_digest(source) == original
     with ZipFile(split) as archive:
-        outgoing = (
-            b"third.xhtml" if destination == THIRD else b"../parts/deep/third.xhtml"
-        )
+        outgoing = b"third.xhtml" if destination == THIRD else b"../parts/deep/third.xhtml"
         incoming = b"first.xhtml" if destination == THIRD else b"../../text/first.xhtml"
-        image = (
-            b"../images/art.png" if destination == THIRD else b"../../images/art.png"
-        )
+        image = b"../images/art.png" if destination == THIRD else b"../../images/art.png"
         assert b'href="' + outgoing + b'#art"' in archive.read(FIRST)
         assert b'href="' + incoming + b'#start"' in archive.read(destination)
         assert b'href="' + outgoing + b'#art"' in archive.read(SECOND)
@@ -549,21 +483,18 @@ def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
         assert image in archive.read(destination)
     merged = tmp_path / "linked-merged.epub"
     result = execute(
-        EditRequest(
-            source=str(split),
-            output=str(merged),
-            source_sha256=path_digest(split),
-            operations=[
-                ChapterMerge(
-                    operation="chapter.merge",
-                    resource=FIRST,
-                    expected_sha256=resource_digest(split, FIRST),
-                    following=destination,
-                    following_sha256=resource_digest(split, destination),
-                    expected_order=["chapter-1", "chapter-new", "chapter-2"],
-                    migrate_references=True,
-                )
-            ],
+        epub_plan(
+            split,
+            merged,
+            ChapterMerge(
+                operation="chapter.merge",
+                resource=FIRST,
+                expected_sha256=resource_digest(split, FIRST),
+                following=destination,
+                following_sha256=resource_digest(split, destination),
+                expected_order=["chapter-1", "chapter-new", "chapter-2"],
+                migrate_references=True,
+            ),
         )
     )
     assert result.validated
@@ -578,37 +509,31 @@ def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
     assert path_digest(source) == original
 
 
-def test_linked_merge_requires_boundary_id(
-    tmp_path: Path, accept_candidate: None
-) -> None:
+def test_linked_merge_requires_boundary_id(tmp_path: Path, accept_candidate: None) -> None:
     book = publication(tmp_path, linked=True)
     output = tmp_path / "merged.epub"
     original = path_digest(book)
     with pytest.raises(EPUBError, match="existing ID"):
         execute(
-            EditRequest(
-                source=str(book),
-                output=str(output),
-                source_sha256=original,
-                operations=[
-                    ChapterMerge(
-                        operation="chapter.merge",
-                        resource=FIRST,
-                        expected_sha256=resource_digest(book, FIRST),
-                        following=SECOND,
-                        following_sha256=resource_digest(book, SECOND),
-                        expected_order=["chapter-1", "chapter-2"],
-                        migrate_references=True,
-                    )
-                ],
+            epub_plan(
+                book,
+                output,
+                ChapterMerge(
+                    operation="chapter.merge",
+                    resource=FIRST,
+                    expected_sha256=resource_digest(book, FIRST),
+                    following=SECOND,
+                    following_sha256=resource_digest(book, SECOND),
+                    expected_order=["chapter-1", "chapter-2"],
+                    migrate_references=True,
+                ),
+                digest=original,
             )
         )
     assert not output.exists() and path_digest(book) == original
 
 
-def test_split_cross_boundary_idref_rejected(
-    tmp_path: Path, accept_candidate: None
-) -> None:
+def test_split_cross_boundary_idref_rejected(tmp_path: Path, accept_candidate: None) -> None:
     book = publication(tmp_path)
     source = tmp_path / "idref.epub"
     with ZipFile(book) as archive:
@@ -621,9 +546,7 @@ def test_split_cross_boundary_idref_rejected(
     original = path_digest(source)
     output = tmp_path / "split.epub"
     request = split_plan(source, output)
-    request.operations[0] = request.operations[0].model_copy(
-        update={"migrate_references": True}
-    )
+    request.operations[0] = request.operations[0].model_copy(update={"migrate_references": True})
     with pytest.raises(EPUBError) as error:
         execute(request)
     assert error.value.code == "INCOMPLETE_REFERENCES"
@@ -635,8 +558,7 @@ def node_move_fixture(tmp_path: Path, conflict: str = "") -> Path:
     source = tmp_path / "linked-nodes.epub"
     with ZipFile(book) as archive:
         first = archive.read(FIRST).replace(
-            b"<p>First</p>",
-            b'<p id="start">First <a href="#art">Art</a></p>',
+            b"<p>First</p>", b'<p id="start">First <a href="#art">Art</a></p>'
         )
         first = first.replace(
             b"<p><img",
@@ -646,48 +568,38 @@ def node_move_fixture(tmp_path: Path, conflict: str = "") -> Path:
             b'<span id="caption">Caption</span><img',
         )
         second = archive.read(SECOND).replace(
-            b"<p>Second</p>",
-            b'<p>Second <a href="first.xhtml#art">Art</a></p>',
+            b"<p>Second</p>", b'<p>Second <a href="first.xhtml#art">Art</a></p>'
         )
         if conflict == "id":
             second = second.replace(b"<p>Second", b'<p id="art">Second')
         if conflict == "idref":
-            first = first.replace(
-                b'<p id="start">', b'<p id="start" aria-describedby="caption">'
-            )
+            first = first.replace(b'<p id="start">', b'<p id="start" aria-describedby="caption">')
         nav = archive.read("EPUB/nav.xhtml").replace(
             b">First</a></li>",
             b'>First</a><ol><li><a href="text/first.xhtml#art">Art</a></li></ol></li>',
         )
-        write_candidate(
-            archive, source, {FIRST: first, SECOND: second, "EPUB/nav.xhtml": nav}
-        )
+        write_candidate(archive, source, {FIRST: first, SECOND: second, "EPUB/nav.xhtml": nav})
     return source
 
 
 def node_move_request(source: Path, output: Path, destination: str) -> EditRequest:
     def target(resource: str, path: list[int]) -> str:
-        request = QueryRequest(
-            source=str(source), kind="nodes", resource=resource, path=path
-        )
+        request = QueryRequest(source=str(source), kind="nodes", resource=resource, path=path)
         return query_book(request).nodes[0].sha256
 
-    return EditRequest(
-        source=str(source),
-        output=str(output),
-        source_sha256=path_digest(source),
-        operations=[
-            NodeMoveBetween(
-                operation="content.node_move_between",
-                resource=FIRST,
-                path=[2, 2],
-                expected_sha256=target(FIRST, [2, 2]),
-                destination=destination,
-                parent_path=[2],
-                parent_sha256=target(destination, [2]),
-                position=1,
-            )
-        ],
+    return epub_plan(
+        source,
+        output,
+        NodeMoveBetween(
+            operation="content.node_move_between",
+            resource=FIRST,
+            path=[2, 2],
+            expected_sha256=target(FIRST, [2, 2]),
+            destination=destination,
+            parent_path=[2],
+            parent_sha256=target(destination, [2]),
+            position=1,
+        ),
     )
 
 
@@ -699,23 +611,18 @@ def test_node_move_between(tmp_path: Path, cross_directory: bool) -> None:
     if cross_directory:
         relocated = tmp_path / "relocated.epub"
         destination = "EPUB/parts/deep/second.xhtml"
-        refs = query_book(
-            QueryRequest(source=str(source), kind="references", resource=SECOND)
-        )
+        refs = query_book(QueryRequest(source=str(source), kind="references", resource=SECOND))
         execute(
-            EditRequest(
-                source=str(source),
-                output=str(relocated),
-                source_sha256=path_digest(source),
-                operations=[
-                    ResourceRename(
-                        operation="resource.rename",
-                        resource=SECOND,
-                        expected_sha256=resource_digest(source, SECOND),
-                        destination=destination,
-                        expected_references=len(refs.references),
-                    )
-                ],
+            epub_plan(
+                source,
+                relocated,
+                ResourceRename(
+                    operation="resource.rename",
+                    resource=SECOND,
+                    expected_sha256=resource_digest(source, SECOND),
+                    destination=destination,
+                    expected_references=len(refs.references),
+                ),
             )
         )
         source = relocated
@@ -740,9 +647,7 @@ def test_node_move_between(tmp_path: Path, cross_directory: bool) -> None:
         assert b"second.xhtml#art" in archive.read("EPUB/nav.xhtml")
 
 
-def test_node_move_between_preserves_source_tail(
-    tmp_path: Path, accept_candidate: None
-) -> None:
+def test_node_move_between_preserves_source_tail(tmp_path: Path, accept_candidate: None) -> None:
     source = node_move_fixture(tmp_path)
     tailed = tmp_path / "tailed.epub"
     with ZipFile(source) as archive:
@@ -766,9 +671,7 @@ def test_node_move_between_rejects_conflicts(
     output = tmp_path / "rejected.epub"
     with pytest.raises(EPUBError) as error:
         execute(node_move_request(source, output, SECOND))
-    assert error.value.code == (
-        "DUPLICATE_ID" if conflict == "id" else "INCOMPLETE_REFERENCES"
-    )
+    assert error.value.code == ("DUPLICATE_ID" if conflict == "id" else "INCOMPLETE_REFERENCES")
     assert not output.exists() and path_digest(source) == original
 
 
@@ -781,10 +684,7 @@ def test_structural_edit_rejects_uncertain_css_fragment(
     with ZipFile(book) as archive:
         opf = archive.read("EPUB/book.opf").replace(
             b"</manifest>",
-            (
-                b'<item id="shared-style" href="shared.style" media-type="text/css"/>'
-                b"</manifest>"
-            ),
+            (b'<item id="shared-style" href="shared.style" media-type="text/css"/></manifest>'),
         )
         link = b'<link rel="stylesheet" href="../shared.style"/></head>'
         first = archive.read(FIRST).replace(b"</head>", link)
@@ -795,9 +695,7 @@ def test_structural_edit_rejects_uncertain_css_fragment(
             archive,
             source,
             {"EPUB/book.opf": opf, FIRST: first, SECOND: second},
-            additions={
-                "EPUB/shared.style": f"p {{ filter: url(#{fragment}); }}".encode()
-            },
+            additions={"EPUB/shared.style": f"p {{ filter: url(#{fragment}); }}".encode()},
         )
     original = path_digest(source)
     output = tmp_path / "rejected.epub"
@@ -809,28 +707,24 @@ def test_structural_edit_rejects_uncertain_css_fragment(
     elif kind == "move":
         request = node_move_request(source, output, SECOND)
     else:
-        request = EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=original,
-            operations=[
-                ChapterMerge(
-                    operation="chapter.merge",
-                    resource=FIRST,
-                    expected_sha256=resource_digest(source, FIRST),
-                    following=SECOND,
-                    following_sha256=resource_digest(source, SECOND),
-                    expected_order=["chapter-1", "chapter-2"],
-                    migrate_references=True,
-                )
-            ],
+        request = epub_plan(
+            source,
+            output,
+            ChapterMerge(
+                operation="chapter.merge",
+                resource=FIRST,
+                expected_sha256=resource_digest(source, FIRST),
+                following=SECOND,
+                following_sha256=resource_digest(source, SECOND),
+                expected_order=["chapter-1", "chapter-2"],
+                migrate_references=True,
+            ),
+            digest=original,
         )
     with pytest.raises(EPUBError) as error:
         execute(request)
     assert error.value.code == "INCOMPLETE_REFERENCES"
-    assert "External CSS fragment has uncertain document scope" in str(
-        error.value.details
-    )
+    assert "External CSS fragment has uncertain document scope" in str(error.value.details)
     assert not output.exists() and path_digest(source) == original
 
 
@@ -906,91 +800,70 @@ def test_bundle_exports_native_members(tmp_path: Path, accept_candidate: None) -
     assert path_digest(source) == digest
 
 
-def test_navigation_tree_and_package_primitives(
-    tmp_path: Path, accept_candidate: None
-) -> None:
+def test_navigation_tree_and_package_primitives(tmp_path: Path, accept_candidate: None) -> None:
     source = publication(tmp_path)
     before = path_digest(source)
     nav = query_book(QueryRequest(source=str(source), kind="navigation")).navigation
     assert nav[0].section_sha256 is not None
     output = tmp_path / "nav.epub"
     execute(
-        EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=before,
-            operations=[
-                NavigationTreeEdit(
-                    operation="navigation.node_add",
-                    resource=nav[0].resource,
-                    expected_sha256=nav[0].section_sha256,
-                    parent_path=nav[0].path,
-                    position=0,
-                    label="Extra",
-                    href="text/second.xhtml",
-                )
-            ],
+        epub_plan(
+            source,
+            output,
+            NavigationTreeEdit(
+                operation="navigation.node_add",
+                resource=nav[0].resource,
+                expected_sha256=nav[0].section_sha256,
+                parent_path=nav[0].path,
+                position=0,
+                label="Extra",
+                href="text/second.xhtml",
+            ),
+            digest=before,
         )
     )
     rows = query_book(QueryRequest(source=str(output), kind="navigation")).navigation
-    assert [(row.label, row.depth) for row in rows] == [
-        ("First", 0),
-        ("Extra", 1),
-        ("Second", 0),
-    ]
+    assert [(row.label, row.depth) for row in rows] == [("First", 0), ("Extra", 1), ("Second", 0)]
     assert rows[1].section_sha256 is not None
     moved = tmp_path / "moved-nav.epub"
     execute(
-        EditRequest(
-            source=str(output),
-            output=str(moved),
-            source_sha256=path_digest(output),
-            operations=[
-                NavigationTreeEdit(
-                    operation="navigation.node_move",
-                    resource=rows[1].resource,
-                    expected_sha256=rows[1].section_sha256,
-                    path=rows[1].path,
-                    position=2,
-                )
-            ],
+        epub_plan(
+            output,
+            moved,
+            NavigationTreeEdit(
+                operation="navigation.node_move",
+                resource=rows[1].resource,
+                expected_sha256=rows[1].section_sha256,
+                path=rows[1].path,
+                position=2,
+            ),
         )
     )
     rows = query_book(QueryRequest(source=str(moved), kind="navigation")).navigation
-    assert [(row.label, row.depth) for row in rows] == [
-        ("First", 0),
-        ("Second", 0),
-        ("Extra", 0),
-    ]
+    assert [(row.label, row.depth) for row in rows] == [("First", 0), ("Second", 0), ("Extra", 0)]
     nodes = query_book(QueryRequest(source=str(source), kind="package")).nodes
     item = next(
         node
         for node in nodes
-        if node.tag.endswith("}itemref")
-        and node.markup
-        and 'idref="chapter-2"' in node.markup
+        if node.tag.endswith("}itemref") and node.markup and 'idref="chapter-2"' in node.markup
     )
     package_output = tmp_path / "package.epub"
     execute(
-        EditRequest(
-            source=str(source),
-            output=str(package_output),
-            source_sha256=before,
-            operations=[
-                PackageAttribute(
-                    operation="package.attribute",
-                    path=nodes[0].path,
-                    expected_sha256=nodes[0].sha256,
-                    name="dir",
-                    expected=None,
-                    value="ltr",
-                ),
-                SpineItemEdit(
-                    operation="spine.item_remove",
-                    expected_sha256=item.sha256,
-                    idref="chapter-2",
-                ),
-            ],
+        epub_plan(
+            source,
+            package_output,
+            PackageAttribute(
+                operation="package.attribute",
+                path=nodes[0].path,
+                expected_sha256=nodes[0].sha256,
+                name="dir",
+                expected=None,
+                value="ltr",
+            ),
+            SpineItemEdit(
+                operation="spine.item_remove", expected_sha256=item.sha256, idref="chapter-2"
+            ),
+            digest=before,
         )
     )
     result = query_book(QueryRequest(source=str(package_output), kind="spine"))
@@ -1002,9 +875,7 @@ def test_reference_safe_attribute_selectors() -> None:
     tokens = css.parse_component_value_list('aria-label="note"')
     assert independent_attribute_selector(tokens)
     tokens = css.parse_component_value_list('xml|lang="en"')
-    assert independent_attribute_selector(
-        tokens, {"xml": "http://www.w3.org/XML/1998/namespace"}
-    )
+    assert independent_attribute_selector(tokens, {"xml": "http://www.w3.org/XML/1998/namespace"})
     assert not independent_attribute_selector(
         css.parse_component_value_list('aria-labelledby="anchor"')
     )

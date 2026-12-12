@@ -3,7 +3,6 @@
 .venv/
 .uv-cache/
 .epubkit/
-uv.lock
 .python-version
 __pycache__/
 *.py[cod]

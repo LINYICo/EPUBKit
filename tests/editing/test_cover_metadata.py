@@ -21,6 +21,7 @@ from epubkit.models import (
     MetadataReplace,
 )
 from epubkit.transaction import execute
+from tests.plans import epub_plan
 
 
 def make_image(path: Path, color: str, image_format: str = "PNG") -> bytes:
@@ -70,9 +71,7 @@ def cover_operation(publication: Path, image: Path) -> CoverReplace:
 
 
 def test_mixed_transaction(
-    publication: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    publication: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     original = path_digest(publication)
     replacement = tmp_path / "replacement.png"
@@ -86,23 +85,16 @@ def test_mixed_transaction(
 
     monkeypatch.setattr("epubkit.publication.atomic.validate", validate)
     result = execute(
-        EditRequest(
-            source=str(publication),
-            output=str(output),
-            source_sha256=original,
-            operations=[
-                MetadataAdd(
-                    operation="metadata.add",
-                    field="publisher",
-                    expected_count=0,
-                    value="Publisher",
-                ),
-                MetadataRemove(
-                    operation="metadata.remove", field="subject", expected="Old subject"
-                ),
-                MetadataReplace(field="title", expected="Old", value="New"),
-                cover_operation(publication, replacement),
-            ],
+        epub_plan(
+            publication,
+            output,
+            MetadataAdd(
+                operation="metadata.add", field="publisher", expected_count=0, value="Publisher"
+            ),
+            MetadataRemove(operation="metadata.remove", field="subject", expected="Old subject"),
+            MetadataReplace(field="title", expected="Old", value="New"),
+            cover_operation(publication, replacement),
+            digest=original,
         )
     )
     assert result.validated and len(calls) == 1
@@ -124,14 +116,7 @@ def test_reject_wrong_media_type(publication: Path, tmp_path: Path) -> None:
     make_image(image, "blue", "JPEG")
     output = tmp_path / "edited.epub"
     with pytest.raises(EPUBError, match="preserve cover media type"):
-        execute(
-            EditRequest(
-                source=str(publication),
-                output=str(output),
-                source_sha256=path_digest(publication),
-                operations=[cover_operation(publication, image)],
-            )
-        )
+        execute(epub_plan(publication, output, cover_operation(publication, image)))
     assert not output.exists()
 
 
@@ -139,18 +124,9 @@ def test_reject_stale_cover(publication: Path, tmp_path: Path) -> None:
     image = tmp_path / "replacement.png"
     make_image(image, "blue")
     output = tmp_path / "edited.epub"
-    operation = cover_operation(publication, image).model_copy(
-        update={"expected_sha256": "0" * 64}
-    )
+    operation = cover_operation(publication, image).model_copy(update={"expected_sha256": "0" * 64})
     with pytest.raises(EPUBError, match="Cover digest"):
-        execute(
-            EditRequest(
-                source=str(publication),
-                output=str(output),
-                source_sha256=path_digest(publication),
-                operations=[operation],
-            )
-        )
+        execute(epub_plan(publication, output, operation))
     assert not output.exists()
 
 
@@ -159,16 +135,12 @@ def test_reject_referenced_metadata(publication: Path, tmp_path: Path) -> None:
     original = path_digest(publication)
     with pytest.raises(EPUBError, match="reference analysis"):
         execute(
-            EditRequest(
-                source=str(publication),
-                output=str(output),
-                source_sha256=original,
-                operations=[
-                    MetadataReplace(field="title", expected="Old", value="New"),
-                    MetadataRemove(
-                        operation="metadata.remove", field="creator", expected="Author"
-                    ),
-                ],
+            epub_plan(
+                publication,
+                output,
+                MetadataReplace(field="title", expected="Old", value="New"),
+                MetadataRemove(operation="metadata.remove", field="creator", expected="Author"),
+                digest=original,
             )
         )
     assert path_digest(publication) == original
@@ -179,15 +151,10 @@ def test_reject_last_title(publication: Path, tmp_path: Path) -> None:
     output = tmp_path / "edited.epub"
     with pytest.raises(EPUBError, match="last required"):
         execute(
-            EditRequest(
-                source=str(publication),
-                output=str(output),
-                source_sha256=path_digest(publication),
-                operations=[
-                    MetadataRemove(
-                        operation="metadata.remove", field="title", expected="Old"
-                    )
-                ],
+            epub_plan(
+                publication,
+                output,
+                MetadataRemove(operation="metadata.remove", field="title", expected="Old"),
             )
         )
     assert not output.exists()
@@ -213,10 +180,7 @@ def test_invalid_resource_uri(href: str, code: str) -> None:
 
 
 def test_relative_resource() -> None:
-    assert (
-        resolve_resource("OPS/package.opf", "Images/cover.png")
-        == "OPS/Images/cover.png"
-    )
+    assert resolve_resource("OPS/package.opf", "Images/cover.png") == "OPS/Images/cover.png"
 
 
 def test_cli_tools_contract() -> None:
@@ -309,30 +273,14 @@ def test_required_metadata_cannot_be_blank(
     output = tmp_path / "blank.epub"
     operation = (
         MetadataAdd.model_validate(
-            {
-                "operation": "metadata.add",
-                "field": field,
-                "expected_count": 1,
-                "value": " ",
-            }
+            {"operation": "metadata.add", "field": field, "expected_count": 1, "value": " "}
         )
         if add
         else MetadataReplace.model_validate(
-            {
-                "field": field,
-                "expected": "Old" if field == "title" else "en",
-                "value": " ",
-            }
+            {"field": field, "expected": "Old" if field == "title" else "en", "value": " "}
         )
     )
     with pytest.raises(EPUBError) as error:
-        execute(
-            EditRequest(
-                source=str(publication),
-                output=str(output),
-                source_sha256=original,
-                operations=[operation],
-            )
-        )
+        execute(epub_plan(publication, output, operation, digest=original))
     assert error.value.code == "INVALID_METADATA"
     assert not output.exists() and path_digest(publication) == original

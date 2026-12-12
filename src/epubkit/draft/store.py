@@ -12,6 +12,7 @@ from epubkit import models
 from epubkit.book.archive import MAX_XML_BYTES, path_digest, require_source_digest
 from epubkit.book.package import FONT_FORMAT_MEDIA, IMAGE_TYPES
 from epubkit.draft.contracts import DraftBackup, DraftCreate, DraftMetadata, DraftRecover, DraftUndo
+from epubkit.jsonio import load_json
 from epubkit.models import EPUBError
 from epubkit.publication.atomic import output_path, sync_directory
 
@@ -19,26 +20,27 @@ APPLICATION_ID = 0x45504B54
 SCHEMA_VERSION = 1
 MAX_DRAFT_BYTES = 64 * 1024**2
 MAX_DATABASE_BYTES = 256 * 1024**2
-SCHEMA = {
-    "book": """CREATE TABLE book (
+SCHEMA = frozendict(
+    {
+        "book": """CREATE TABLE book (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         identifier TEXT NOT NULL,
         layout TEXT NOT NULL CHECK (layout IN ('reflowable', 'pre-paginated')),
         revision INTEGER NOT NULL CHECK (revision >= 0),
         cover TEXT
     ) STRICT""",
-    "metadata": """CREATE TABLE metadata (
+        "metadata": """CREATE TABLE metadata (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         value TEXT NOT NULL
     ) STRICT""",
-    "resources": """CREATE TABLE resources (
+        "resources": """CREATE TABLE resources (
         path TEXT PRIMARY KEY,
         path_key TEXT NOT NULL UNIQUE,
         media_type TEXT NOT NULL,
         data BLOB NOT NULL,
         sha256 TEXT NOT NULL CHECK (length(sha256) = 64)
     ) STRICT""",
-    "chapters": """CREATE TABLE chapters (
+        "chapters": """CREATE TABLE chapters (
         id TEXT PRIMARY KEY,
         resource TEXT NOT NULL UNIQUE REFERENCES resources(path),
         title TEXT NOT NULL,
@@ -46,11 +48,12 @@ SCHEMA = {
         nav_depth INTEGER NOT NULL CHECK (nav_depth BETWEEN 0 AND 32),
         viewport TEXT
     ) STRICT""",
-    "revisions": """CREATE TABLE revisions (
+        "revisions": """CREATE TABLE revisions (
         revision INTEGER PRIMARY KEY,
         operations TEXT NOT NULL
     ) STRICT""",
-}
+    }
+)
 
 
 def checksum(data: bytes) -> str:
@@ -138,7 +141,7 @@ def metadata_for(connection: sqlite3.Connection) -> DraftMetadata:
     row = connection.execute("SELECT value FROM metadata WHERE id=1").fetchone()
     if row is None:
         raise EPUBError("INVALID_DRAFT", "Missing draft metadata")
-    return DraftMetadata.model_validate_json(row["value"])
+    return DraftMetadata.model_validate(load_json(row["value"]))
 
 
 def book_for(
@@ -295,7 +298,7 @@ def chapter_contract(chapter: sqlite3.Row, source: str, digest: str) -> models.C
         filename=chapter["resource"].rsplit("/", 1)[-1],
         nav_depth=chapter["nav_depth"],
         viewport=(
-            models.Viewport.model_validate_json(chapter["viewport"])
+            models.Viewport.model_validate(load_json(chapter["viewport"]))
             if chapter["viewport"] is not None
             else None
         ),
@@ -331,7 +334,7 @@ def check_foreign_keys(connection: sqlite3.Connection) -> None:
 
 def cover_for(book: sqlite3.Row) -> models.CreateCover | None:
     cover = book["cover"]
-    return models.CreateCover.model_validate_json(cover) if cover is not None else None
+    return models.CreateCover.model_validate(load_json(cover)) if cover is not None else None
 
 
 def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:

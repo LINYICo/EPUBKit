@@ -41,10 +41,7 @@ def test_doctor_smoke_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     ("output", "accepted"),
     [
         ("EPUBCheck v5.4.0", True),
-        (
-            "Picked up JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=2\nEPUBCheck v5.4.0",
-            True,
-        ),
+        ("Picked up JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=2\nEPUBCheck v5.4.0", True),
         ("EPUBCheck v5.4.0\nPicked up JAVA_TOOL_OPTIONS: -Xmx1g", True),
         ("EPUBCheck v5.3.0", False),
         ("EPUBCheck v5.4.0-beta", False),

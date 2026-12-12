@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from epubkit import models
 from epubkit.book import archive
+from epubkit.jsonio import load_json
 from epubkit.models import Contract, EPUBError
 from epubkit.publication.atomic import (
     mark_published,
@@ -132,7 +133,7 @@ def action(request: models.PreviewAction) -> models.EditResult:
             "Preview manifest digest differs from approval",
             stale_code="STALE_PREVIEW",
         )
-        manifest = models.PreviewManifest.model_validate_json(data)
+        manifest = models.PreviewManifest.model_validate(load_json(data.decode("utf-8")))
         if (
             manifest.token != request.token
             or manifest.result.path != str(output)

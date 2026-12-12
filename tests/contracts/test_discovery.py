@@ -13,10 +13,7 @@ def test_operation_discovery_contracts() -> None:
     assert specs["operations"] == [
         tag for model in get_args(edit.Operation) for tag in base.operation_tags(model)
     ]
-    assert specs["publication_operations"] == [
-        "publication.create",
-        "publication.export",
-    ]
+    assert specs["publication_operations"] == ["publication.create", "publication.export"]
     assert specs["transaction_operations"] == [
         "transaction.prepare",
         "transaction.commit",
@@ -56,12 +53,8 @@ def test_exact_operation_discovery() -> None:
     assert isinstance(schemas, dict)
     assert set(schemas) == {"TextReplace"}
     assert "edit_request_fields" in specs
-    assert tool_specs(False, operation="draft.edit")["draft_operations"] == [
-        "draft.edit"
-    ]
-    assert tool_specs(False, operation="transaction.abort")["operations"] == [
-        "transaction.abort"
-    ]
+    assert tool_specs(False, operation="draft.edit")["draft_operations"] == ["draft.edit"]
+    assert tool_specs(False, operation="transaction.abort")["operations"] == ["transaction.abort"]
 
 
 def test_recovery_queries_are_valid_contracts() -> None:
@@ -131,9 +124,7 @@ def test_node_query_markup_selection() -> None:
         exclude={"markup"}
     )
     with pytest.raises(base.EPUBError, match="Markup selection"):
-        validate_query(
-            query.QueryRequest(source="book.epub", kind="spine", include_markup=False)
-        )
+        validate_query(query.QueryRequest(source="book.epub", kind="spine", include_markup=False))
 
 
 @pytest.mark.parametrize(
@@ -180,16 +171,11 @@ def test_draft_discovery_lists_nested_operations() -> None:
         edit.NavigationTreeEdit,
     ],
 )
-def test_conditional_operation_contracts(
-    model: type[base.ConditionalOperation],
-) -> None:
+def test_conditional_operation_contracts(model: type[base.ConditionalOperation]) -> None:
     assert set(model.field_policies) == set(base.operation_tags(model))
     family = model.model_json_schema()
     assert len(family["allOf"]) == len(model.field_policies)
-    assert (
-        edit.EditRequest.model_json_schema()["$defs"][model.__name__]["allOf"]
-        == family["allOf"]
-    )
+    assert edit.EditRequest.model_json_schema()["$defs"][model.__name__]["allOf"] == family["allOf"]
     samples: dict[str, object] = {
         "resource": "styles/main.css",
         "path": [1],
@@ -214,9 +200,7 @@ def test_conditional_operation_contracts(
         schema = base.operation_schema(model, tag)
         assert set(required) <= set(schema["required"])
         properties = schema["properties"]
-        request = {
-            name: samples[name] for name in schema["required"] if name != "operation"
-        }
+        request = {name: samples[name] for name in schema["required"] if name != "operation"}
         request["operation"] = tag
         model.model_validate(request).check_fields()
         model.model_validate({**request, **dict.fromkeys(null_only)}).check_fields()
@@ -229,19 +213,13 @@ def test_conditional_operation_contracts(
                 instance = model.model_validate(invalid)
                 with pytest.raises(base.EPUBError) as failure:
                     instance.check_fields()
-                assert failure.value.details == {
-                    "missing_fields": [name],
-                    "forbidden_fields": [],
-                }
+                assert failure.value.details == {"missing_fields": [name], "forbidden_fields": []}
         for name in null_only:
             assert properties[name]["type"] == "null"
             instance = model.model_validate({**request, name: samples[name]})
             with pytest.raises(base.EPUBError) as failure:
                 instance.check_fields()
-            assert failure.value.details == {
-                "missing_fields": [],
-                "forbidden_fields": [name],
-            }
+            assert failure.value.details == {"missing_fields": [], "forbidden_fields": [name]}
 
 
 @pytest.mark.parametrize("kind", get_args(query.QueryKind))
@@ -267,9 +245,7 @@ def test_exact_query_schema(kind: str) -> None:
         ("selector", {"selector"}),
     ],
 )
-def test_query_schema_requires_non_null_query_inputs(
-    kind: str, fields: set[str]
-) -> None:
+def test_query_schema_requires_non_null_query_inputs(kind: str, fields: set[str]) -> None:
     exact = query.query_schema(kind)
     assert set(exact["required"]) == {"source", "kind", *fields}
     for field in fields:
@@ -283,8 +259,7 @@ def test_query_schema_requires_non_null_query_inputs(
     )
     assert set(condition["required"]) == fields
     assert all(
-        constraint.get("not") == {"type": "null"}
-        for constraint in condition["properties"].values()
+        constraint.get("not") == {"type": "null"} for constraint in condition["properties"].values()
     )
 
 
@@ -335,8 +310,6 @@ def test_draft_query_schema_describes_required_nested_inputs() -> None:
 
 def test_compact_retains_populated_default_list() -> None:
     result = query.QueryResult()
-    result.resources.append(
-        query.ResourceInfo(id="asset", href="asset.css", media_type="text/css")
-    )
+    result.resources.append(query.ResourceInfo(id="asset", href="asset.css", media_type="text/css"))
     assert result.compact_dump()["resources"] == result.model_dump()["resources"]
     assert result.compact_dump()["next_offset"] is None

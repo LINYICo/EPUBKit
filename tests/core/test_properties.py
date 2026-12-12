@@ -19,18 +19,8 @@ from epubkit.book.archive import (
 )
 from epubkit.book.package import etree, parse_xml, xml_parser
 from epubkit.book.paths import relative_href, resolve_resource
-from epubkit.models import (
-    DeclarationEdit,
-    EPUBError,
-    TextLocation,
-    TextReplace,
-)
-from epubkit.tools.content.document import (
-    DocumentEdits,
-    element_path,
-    locate_element,
-    slot_digest,
-)
+from epubkit.models import DeclarationEdit, EPUBError, TextLocation, TextReplace
+from epubkit.tools.content.document import DocumentEdits, element_path, locate_element, slot_digest
 from epubkit.tools.css.styles import StylesheetData
 
 segment = st.text("abcXYZ019-_.~ %é中猫", min_size=1, max_size=12).filter(
@@ -84,9 +74,7 @@ def test_archive_staging_model(ops: list[tuple[str, int, bytes]]) -> None:
         view = ArchiveView(incoming)
         model = dict(original)
         for i, (op, choice, data) in enumerate(ops):
-            existing = sorted(
-                n for n in model if n not in {"mimetype", "content/untouched.txt"}
-            )
+            existing = sorted(n for n in model if n not in {"mimetype", "content/untouched.txt"})
             new = f"content/staged_{i}.txt"
             if op == "add" or not existing:
                 view.apply({}, {}, {new: data}, set())
@@ -117,9 +105,7 @@ def test_archive_staging_model(ops: list[tuple[str, int, bytes]]) -> None:
                 check_archive(resulting)
                 assert has_member(resulting, "mimetype")
                 assert not has_member(resulting, "content/absent.txt")
-                assert {
-                    name: resulting.read(name) for name in resulting.namelist()
-                } == model
+                assert {name: resulting.read(name) for name in resulting.namelist()} == model
                 for name, data in model.items():
                     expected = hashlib.sha256(data).hexdigest()
                     assert member_digest(view, name) == expected
@@ -169,9 +155,7 @@ def test_invalid_element_positions(path: list[int]) -> None:
 def test_css_positional_update(values: list[int], new_value: int, index: int) -> None:
     index %= len(values)
     resource = "style/test.css"
-    sheet_bytes = "".join(
-        f".c{i}{{margin:{v}px;}}" for i, v in enumerate(values)
-    ).encode()
+    sheet_bytes = "".join(f".c{i}{{margin:{v}px;}}" for i, v in enumerate(values)).encode()
     sheet = StylesheetData(resource, sheet_bytes)
     row = list(sheet.inventory([]))[index]
     change = sheet.edit(
@@ -186,8 +170,7 @@ def test_css_positional_update(values: list[int], new_value: int, index: int) ->
     )
     assert change is not None
     expected = "".join(
-        f".c{i}{{margin:{new_value if i == index else v}px;}}"
-        for i, v in enumerate(values)
+        f".c{i}{{margin:{new_value if i == index else v}px;}}" for i, v in enumerate(values)
     ).encode()
     assert sheet.serialize() == expected
     reparsed = StylesheetData(resource, expected)
@@ -202,8 +185,7 @@ def test_reused_parser_preserves_security_settings() -> None:
     assert parse_xml(b"<root>Text</root>", parser=parser).getroot().text == "Text"
     with pytest.raises(EPUBError, match="DTD"):
         parse_xml(
-            b'<!DOCTYPE root [<!ENTITY example "ordinary">]><root>&example;</root>',
-            parser=parser,
+            b'<!DOCTYPE root [<!ENTITY example "ordinary">]><root>&example;</root>', parser=parser
         )
     assert parse_xml(b"<root>Again</root>", parser=parser).getroot().text == "Again"
 
@@ -234,10 +216,7 @@ def test_staged_text_digest_matches_literal(values: list[str]) -> None:
             operation
             if index == 0
             else TextReplace.model_validate(
-                {
-                    **operation.model_dump(),
-                    "slot_sha256": {"operation_index": index - 1},
-                }
+                {**operation.model_dump(), "slot_sha256": {"operation_index": index - 1}}
             )
         )
         assert literal.replace(operation) == staged.replace(binding, digests, index)

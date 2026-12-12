@@ -5,21 +5,24 @@ from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NotRequired, TypedDict
 from zipfile import BadZipFile
 
 from epubkit.models import EPUBError
 from epubkit.validation import EPUBCHECK_MIN_VERSION, EPUBCHECK_POLICY, detected_epubcheck_version
 
-RUNTIME = {
-    "pydantic": "pydantic",
-    "typer": "typer",
-    "lxml": "lxml.etree",
-    "tinycss2": "tinycss2",
-    "cssselect2": "cssselect2",
-    "fonttools": "fontTools.ttLib",
-    "brotli": "brotli",
-    "pillow": "PIL.Image",
-}
+RUNTIME = frozendict(
+    {
+        "pydantic": "pydantic",
+        "typer": "typer",
+        "lxml": "lxml.etree",
+        "tinycss2": "tinycss2",
+        "cssselect2": "cssselect2",
+        "fonttools": "fontTools.ttLib",
+        "brotli": "brotli",
+        "pillow": "PIL.Image",
+    }
+)
 DEVELOPMENT = ("ruff", "ty", "pytest", "hypothesis", "memray", "jsonschema")
 
 
@@ -30,7 +33,14 @@ def installed(name: str) -> str | None:
         return None
 
 
-def command_version(path: str | None, args: list[str]) -> dict[str, object]:
+class CommandVersion(TypedDict, closed=True):
+    available: bool
+    version: NotRequired[str | None]
+    error: NotRequired[str]
+    detected_version: NotRequired[str | None]
+
+
+def command_version(path: str | None, args: list[str]) -> CommandVersion:
     if path is None:
         return {"available": False, "version": None}
     try:

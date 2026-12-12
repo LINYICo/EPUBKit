@@ -3,6 +3,7 @@
 Run from the repository root with the [development environment](../references/environment.md) active. Verify a change before committing and pushing to GitHub.
 
 ```sh
+uv lock --check
 uv pip check
 ruff format --check
 ruff check
@@ -32,6 +33,8 @@ Profile the same tests and inputs before and after a performance change. Use a f
 
 ```sh
 out=$(mktemp -d)
+python -m profiling.tracing -o "$out/draft.pstats" -m pytest -q tests/storage/test_draft.py -k split_merge
+python -c 'import pstats, sys; pstats.Stats(sys.argv[1]).strip_dirs().sort_stats("tottime").print_stats(15)' "$out/draft.pstats"
 python -m memray run -o "$out/draft.bin" -m pytest -q tests/storage/test_draft.py -k split_merge
 python -m memray stats "$out/draft.bin"
 ```

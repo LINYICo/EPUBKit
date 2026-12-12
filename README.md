@@ -28,7 +28,7 @@ export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
 export UV_CACHE_DIR="$PWD/.uv-cache"
 
 uv python install 3.15.3 || UV_PYTHON_DOWNLOADS_JSON_URL="$PWD/references/python-downloads.json" uv python install 3.15.3
-uv sync --python 3.15.3 --no-dev
+uv sync --locked --python 3.15.3 --no-dev
 .venv/bin/epubkit doctor --smoke
 ```
 
@@ -111,7 +111,7 @@ The [sample library](src/epubkit/samples/README.md) provides pinned EPUB 2 and E
 Develop and test locally on `main`. GitHub stores the synchronized repository. GitHub Actions is disabled. Restore the environment variables from Install in each new shell, then run the [local checks](tests/README.md).
 
 ```sh
-uv sync --python 3.15.3
+uv sync --locked --python 3.15.3
 source .venv/bin/activate
 uv pip check
 ruff format --check

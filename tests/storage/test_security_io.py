@@ -3,13 +3,14 @@ import json
 import os
 from pathlib import Path
 from subprocess import CompletedProcess, TimeoutExpired
-from zipfile import ZIP_STORED, ZipFile, ZipInfo
+from zipfile import ZIP_STORED, BadZipFile, ZipFile, ZipInfo
 
 import pytest
 from typer.testing import CliRunner
 
 from epubkit.book.archive import (
     check_archive,
+    member_digest,
     open_regular,
     path_digest,
     read_bounded,
@@ -18,6 +19,7 @@ from epubkit.book.archive import (
 )
 from epubkit.book.paths import resolve_resource
 from epubkit.cli import app, read_request
+from epubkit.jsonio import load_json
 from epubkit.models import EPUBError
 from epubkit.validation import supported_epubcheck, validate
 
@@ -115,9 +117,7 @@ def test_validator_severity(
 ) -> None:
     candidate = tmp_path / "candidate.epub"
     candidate.write_bytes(b"candidate")
-    monkeypatch.setattr(
-        "epubkit.validation.shutil.which", lambda name: "/test/epubcheck"
-    )
+    monkeypatch.setattr("epubkit.validation.shutil.which", lambda name: "/test/epubcheck")
 
     def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
         Path(args[2]).write_text(
@@ -149,16 +149,11 @@ def test_validator_severity(
     ],
 )
 def test_validator_version_policy(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    version: str | None,
-    supported: bool,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str | None, supported: bool
 ) -> None:
     candidate = tmp_path / "candidate.epub"
     candidate.write_bytes(b"candidate")
-    monkeypatch.setattr(
-        "epubkit.validation.shutil.which", lambda name: "/test/epubcheck"
-    )
+    monkeypatch.setattr("epubkit.validation.shutil.which", lambda name: "/test/epubcheck")
 
     def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
         Path(args[2]).write_text(
@@ -221,9 +216,7 @@ def test_validator_failure_closed(
     candidate = tmp_path / "candidate.epub"
     candidate.write_bytes(b"candidate")
     before = path_digest(candidate)
-    monkeypatch.setattr(
-        "epubkit.validation.shutil.which", lambda name: "/test/epubcheck"
-    )
+    monkeypatch.setattr("epubkit.validation.shutil.which", lambda name: "/test/epubcheck")
 
     def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
         if failure == "timeout":
@@ -286,9 +279,7 @@ def test_invalid_uri_before_normalization(href: str) -> None:
         resolve_resource("OPS/book.opf", href)
 
 
-def test_candidate_limits_before_writing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_candidate_limits_before_writing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     candidate = tmp_path / "candidate.epub"
     monkeypatch.setattr("epubkit.book.archive.MAX_TOTAL_BYTES", 25)
     with pytest.raises(EPUBError, match="Candidate archive exceeds"):
@@ -305,15 +296,11 @@ def test_validator_summary_cannot_hide_errors(
 ) -> None:
     candidate = tmp_path / "candidate.epub"
     candidate.write_bytes(b"candidate")
-    monkeypatch.setattr(
-        "epubkit.validation.shutil.which", lambda name: "/test/epubcheck"
-    )
+    monkeypatch.setattr("epubkit.validation.shutil.which", lambda name: "/test/epubcheck")
 
     def run(args: list[str], **kwargs: object) -> CompletedProcess[str]:
         Path(args[2]).write_text(
-            json.dumps(
-                {"checker": {"checkerVersion": "5.4.0", **counts}, "messages": []}
-            )
+            json.dumps({"checker": {"checkerVersion": "5.4.0", **counts}, "messages": []})
         )
         return CompletedProcess(args, 0)
 
@@ -340,3 +327,50 @@ def test_candidate_path_conflict_before_writing(tmp_path: Path) -> None:
     with pytest.raises(EPUBError, match="File and directory"):
         write_candidate(None, candidate, {}, additions={"a": b"x", "a/b": b"y"})
     assert not candidate.exists()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        r'"\ud800"',
+        r'{"\ud800":1}',
+        r'[[["\udfff"]]]',
+        r'[{"a":["\ud800"]}]',
+        "[1e400]",
+        '[{"a":1,"a":2}]',
+    ],
+)
+def test_json_hooks_reject_invalid_values(data: str) -> None:
+    with pytest.raises(ValueError):
+        load_json(data)
+
+
+def test_json_hooks_keep_contract_types() -> None:
+    assert load_json(rb'[{}, [], null, true, {"a":[1,1.5,"\ud83d\udc31"]}]') == [
+        {},
+        [],
+        None,
+        True,
+        {"a": [1, 1.5, "🐱"]},
+    ]
+
+
+def test_member_digest_rejects_mismatched_compression(tmp_path: Path) -> None:
+    path = tmp_path / "mismatch.zip"
+    with ZipFile(path, "w") as archive:
+        archive.writestr("chapter.xhtml", b"body")
+    data = bytearray(path.read_bytes())
+    data[8:10] = b"\x08\x00"
+    path.write_bytes(data)
+    with ZipFile(path) as archive, pytest.raises(BadZipFile):
+        member_digest(archive, "chapter.xhtml")
+
+
+@pytest.mark.parametrize("command", ["query", "execute"])
+def test_missing_operation_uses_default_schema(tmp_path: Path, command: str) -> None:
+    request = tmp_path / "request.json"
+    for payload in ({}, {"operation": None}):
+        request.write_text(json.dumps(payload))
+        result = CliRunner().invoke(app, [command, str(request)])
+        assert result.exit_code == 1
+        assert ("details" in json.loads(result.stdout)) == ("operation" not in payload)

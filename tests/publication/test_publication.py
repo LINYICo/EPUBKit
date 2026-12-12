@@ -55,10 +55,7 @@ def plan(tmp_path: Path, xhtml: str = XHTML) -> CreateRequest:
                 filename="first.xhtml",
             ),
             CreateChapter(
-                title="Second",
-                source=str(second),
-                sha256=path_digest(second),
-                format="xhtml",
+                title="Second", source=str(second), sha256=path_digest(second), format="xhtml"
             ),
         ],
     )
@@ -87,15 +84,8 @@ def test_create_with_epubcheck(tmp_path: Path) -> None:
         assert not any(name.endswith(".css") for name in archive.namelist())
         assert archive.read("EPUB/text/chapter-0002.xhtml") == XHTML.encode()
         root = etree.fromstring(archive.read("EPUB/text/first.xhtml"))
-        assert root.xpath("//*[local-name()='p']/text()") == [
-            "A & B",
-            "<literal>",
-            "猫",
-        ]
-    assert all(
-        path_digest(Path(chapter.source)) == chapter.sha256
-        for chapter in request.chapters
-    )
+        assert root.xpath("//*[local-name()='p']/text()") == ["A & B", "<literal>", "猫"]
+    assert all(path_digest(Path(chapter.source)) == chapter.sha256 for chapter in request.chapters)
 
 
 def test_output_collision(tmp_path: Path) -> None:
@@ -109,9 +99,7 @@ def test_output_collision(tmp_path: Path) -> None:
 
 def test_duplicate_chapter(tmp_path: Path) -> None:
     request = plan(tmp_path)
-    request.chapters[1] = request.chapters[1].model_copy(
-        update={"filename": "FIRST.xhtml"}
-    )
+    request.chapters[1] = request.chapters[1].model_copy(update={"filename": "FIRST.xhtml"})
     with pytest.raises(EPUBError, match="Duplicate chapter"):
         create(request)
     assert not Path(request.output).exists()
@@ -159,19 +147,12 @@ def test_unsafe_import(tmp_path: Path, markup: str) -> None:
 
 @pytest.mark.parametrize(
     "href",
-    [
-        "https://example.com/page#note",
-        "http://example.com",
-        "mailto:a@example.com",
-        "tel:123",
-    ],
+    ["https://example.com/page#note", "http://example.com", "mailto:a@example.com", "tel:123"],
 )
 def test_create_preserves_external_hyperlink(
     tmp_path: Path, accept_candidate: None, href: str
 ) -> None:
-    request = plan(
-        tmp_path, XHTML.replace("</body>", f'<a href="{href}">Link</a></body>')
-    )
+    request = plan(tmp_path, XHTML.replace("</body>", f'<a href="{href}">Link</a></body>'))
     result = create(request)
     assert result.validated
     with ZipFile(request.output) as archive:
@@ -181,15 +162,12 @@ def test_create_preserves_external_hyperlink(
 @pytest.mark.epubcheck
 def test_create_accessibility_metadata_and_external_link(tmp_path: Path) -> None:
     request = plan(
-        tmp_path,
-        XHTML.replace("</body>", '<a href="https://example.com">Link</a></body>'),
+        tmp_path, XHTML.replace("</body>", '<a href="https://example.com">Link</a></body>')
     )
     request.metadata = [
         CreateMetadata(field="schema:accessMode", value="textual"),
         CreateMetadata(field="schema:accessModeSufficient", value="textual"),
-        CreateMetadata(
-            field="schema:accessibilityFeature", value="structuralNavigation"
-        ),
+        CreateMetadata(field="schema:accessibilityFeature", value="structuralNavigation"),
         CreateMetadata(field="schema:accessibilityHazard", value="none"),
         CreateMetadata(field="schema:accessibilitySummary", value="Text publication."),
     ]
@@ -199,12 +177,9 @@ def test_create_accessibility_metadata_and_external_link(tmp_path: Path) -> None
         root = etree.fromstring(archive.read("EPUB/book.opf"))
         for entry in request.metadata:
             assert root.xpath(
-                "//*[local-name()='meta' and @property=$property]/text()",
-                property=entry.field,
+                "//*[local-name()='meta' and @property=$property]/text()", property=entry.field
             ) == [entry.value]
-        assert not root.xpath(
-            "//*[local-name()='meta' and @property='dcterms:conformsTo']"
-        )
+        assert not root.xpath("//*[local-name()='meta' and @property='dcterms:conformsTo']")
 
 
 @pytest.mark.epubcheck
@@ -212,14 +187,11 @@ def test_create_explicit_accessibility_claim(tmp_path: Path) -> None:
     request = plan(tmp_path)
     request.metadata = [
         CreateMetadata(
-            field="dcterms:conformsTo",
-            value="EPUB Accessibility 1.1 - WCAG 2.2 Level AA",
+            field="dcterms:conformsTo", value="EPUB Accessibility 1.1 - WCAG 2.2 Level AA"
         ),
         CreateMetadata(field="a11y:certifiedBy", value="Test evaluator"),
         CreateMetadata(field="schema:accessMode", value="textual"),
-        CreateMetadata(
-            field="schema:accessibilityFeature", value="structuralNavigation"
-        ),
+        CreateMetadata(field="schema:accessibilityFeature", value="structuralNavigation"),
         CreateMetadata(field="schema:accessibilityHazard", value="none"),
     ]
     result = create(request)
@@ -228,8 +200,7 @@ def test_create_explicit_accessibility_claim(tmp_path: Path) -> None:
         root = etree.fromstring(archive.read("EPUB/book.opf"))
         for entry in request.metadata:
             assert root.xpath(
-                "//*[local-name()='meta' and @property=$property]/text()",
-                property=entry.field,
+                "//*[local-name()='meta' and @property=$property]/text()", property=entry.field
             ) == [entry.value]
 
 
@@ -243,9 +214,7 @@ def test_failed_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert not Path(request.output).exists()
 
 
-def test_source_change_during_validation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_source_change_during_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     request = plan(tmp_path)
 
     def validate(path: Path) -> tuple[bool, dict[str, object]]:
@@ -281,10 +250,7 @@ def illustrated_plan(tmp_path: Path) -> CreateRequest:
         encoding="utf-8",
     )
     request.chapters[1] = CreateChapter(
-        title="HTML chapter",
-        source=str(source),
-        sha256=path_digest(source),
-        format="html",
+        title="HTML chapter", source=str(source), sha256=path_digest(source), format="html"
     )
     picture = tmp_path / "art.png"
     buffer = BytesIO()
@@ -292,9 +258,7 @@ def illustrated_plan(tmp_path: Path) -> CreateRequest:
         image.save(buffer, format="PNG")
     picture.write_bytes(buffer.getvalue())
     request.images = [
-        CreateImage(
-            source=str(picture), sha256=path_digest(picture), filename="art.png"
-        )
+        CreateImage(source=str(picture), sha256=path_digest(picture), filename="art.png")
     ]
     request.cover = CreateCover(filename="art.png", title="Cover", alt="Blue cover")
     return request
@@ -313,10 +277,7 @@ def test_illustrated_with_epubcheck(tmp_path: Path) -> None:
     nav = query_book(QueryRequest(source=str(path), kind="navigation")).navigation
     assert [entry.label for entry in nav] == ["Cover", "First", "HTML chapter"]
     with ZipFile(path) as archive:
-        assert (
-            archive.read("EPUB/images/art.png")
-            == Path(request.images[0].source).read_bytes()
-        )
+        assert archive.read("EPUB/images/art.png") == Path(request.images[0].source).read_bytes()
         assert b'src="images/art.png"' in archive.read("EPUB/cover.xhtml")
         root = etree.fromstring(archive.read("EPUB/text/chapter-0002.xhtml"))
         assert root.tag == "{http://www.w3.org/1999/xhtml}html"
@@ -365,9 +326,7 @@ def test_unsupported_html(tmp_path: Path) -> None:
     request = illustrated_plan(tmp_path)
     source = Path(request.chapters[1].source)
     source.write_text("<html><body><script>1</script></body></html>")
-    request.chapters[1] = request.chapters[1].model_copy(
-        update={"sha256": path_digest(source)}
-    )
+    request.chapters[1] = request.chapters[1].model_copy(update={"sha256": path_digest(source)})
     with pytest.raises(EPUBError, match="Unsupported HTML element"):
         create(request)
     assert not Path(request.output).exists()
@@ -378,17 +337,14 @@ def styled_plan(tmp_path: Path) -> CreateRequest:
     source = Path(request.chapters[1].source)
     source.write_text(
         source.read_text().replace(
-            "</head>",
-            '<link rel="stylesheet" href="../styles/main.css"></head>',
+            "</head>", '<link rel="stylesheet" href="../styles/main.css"></head>'
         )
     )
-    request.chapters[1] = request.chapters[1].model_copy(
-        update={"sha256": path_digest(source)}
-    )
+    request.chapters[1] = request.chapters[1].model_copy(update={"sha256": path_digest(source)})
     css = tmp_path / "main.css"
     css.write_text('p { color: black; background-image: url("../images/art.png"); }')
     request.stylesheets = [
-        CreateStylesheet(source=str(css), sha256=path_digest(css), filename="main.css"),
+        CreateStylesheet(source=str(css), sha256=path_digest(css), filename="main.css")
     ]
     return request
 
@@ -400,16 +356,11 @@ def test_stylesheet_import_with_epubcheck(tmp_path: Path) -> None:
     assert result.validated
     with ZipFile(request.output) as archive:
         assert (
-            archive.read("EPUB/styles/main.css")
-            == Path(request.stylesheets[0].source).read_bytes()
+            archive.read("EPUB/styles/main.css") == Path(request.stylesheets[0].source).read_bytes()
         )
         assert b"../styles/main.css" in archive.read("EPUB/text/chapter-0002.xhtml")
     references = query_book(
-        QueryRequest(
-            source=request.output,
-            kind="references",
-            resource="EPUB/images/art.png",
-        )
+        QueryRequest(source=request.output, kind="references", resource="EPUB/images/art.png")
     )
     assert not references.issues
     assert any(ref.source == "EPUB/styles/main.css" for ref in references.references)
@@ -434,12 +385,7 @@ def test_fixed_json_with_epubcheck(tmp_path: Path) -> None:
     content = tmp_path / "blocks.json"
     content.write_text(
         json.dumps(
-            {
-                "blocks": [
-                    {"tag": "h1", "text": "Chapter"},
-                    {"tag": "p", "text": "猫 & dog"},
-                ]
-            },
+            {"blocks": [{"tag": "h1", "text": "Chapter"}, {"tag": "p", "text": "猫 & dog"}]},
             ensure_ascii=False,
         ),
         encoding="utf-8",
@@ -503,9 +449,7 @@ def test_content_exports(tmp_path: Path, accept_candidate: None) -> None:
             )
         )
         assert (
-            exported.published
-            and exported.losses
-            and path_digest(output) == exported.output_sha256
+            exported.published and exported.losses and path_digest(output) == exported.output_sha256
         )
         data = output.read_bytes()
         if fmt == "txt":
@@ -533,9 +477,7 @@ def test_content_exports(tmp_path: Path, accept_candidate: None) -> None:
 
 
 @pytest.mark.usefixtures("accept_candidate")
-def test_xhtml_export_reads_member_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_xhtml_export_reads_member_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     request = plan(tmp_path)
     create(request)
     source = Path(request.output)
@@ -569,9 +511,7 @@ def test_color_variable_reference_scope(
     request = plan(tmp_path)
     css = tmp_path / "style.css"
     css.write_text(
-        "p { --ink: #123456; "
-        + ("background-image" if unsafe else "color")
-        + ": var(--ink); }",
+        "p { --ink: #123456; " + ("background-image" if unsafe else "color") + ": var(--ink); }",
         encoding="utf-8",
     )
     request.stylesheets = [
@@ -597,3 +537,16 @@ def test_cli_reports_only_selected_contract(tmp_path: Path) -> None:
     assert "chapters.0.viewport.width" in error["message"]
     assert "DraftEdit" not in error["message"]
     assert len(result.stdout) < 2000
+
+
+def test_json_chapter_rejects_duplicate_fields(tmp_path: Path) -> None:
+    request = plan(tmp_path)
+    chapter = request.chapters[0]
+    source = Path(chapter.source)
+    source.write_bytes(b'{"blocks":[{"tag":"p","text":"old","text":"new"}]}')
+    chapter.format = "json"
+    chapter.sha256 = path_digest(source)
+    with pytest.raises(EPUBError) as failure:
+        create(request)
+    assert failure.value.code == "INVALID_JSON_CONTENT"
+    assert not Path(request.output).exists()

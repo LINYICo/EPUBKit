@@ -28,6 +28,7 @@ from epubkit.models.query import QueryOptions
 from epubkit.preview import action, recover
 from epubkit.publication.build import create
 from epubkit.transaction import execute
+from tests.plans import epub_plan
 
 
 def make_plan(tmp_path: Path) -> EditRequest:
@@ -45,11 +46,8 @@ def make_plan(tmp_path: Path) -> EditRequest:
             'xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0">'
             '<metadata><dc:title>Old</dc:title><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest/><spine/></package>',
         )
-    return EditRequest(
-        source=str(path),
-        output=str(tmp_path / "result.epub"),
-        source_sha256=path_digest(path),
-        operations=[MetadataReplace(field="title", expected="Old", value="New")],
+    return epub_plan(
+        path, tmp_path / "result.epub", MetadataReplace(field="title", expected="Old", value="New")
     )
 
 
@@ -61,9 +59,7 @@ def prepared(plan: EditRequest) -> PreviewInfo:
     return result.preview
 
 
-def approval(
-    output: str, preview: PreviewInfo, *, abort: bool = False
-) -> PreviewAction:
+def approval(output: str, preview: PreviewInfo, *, abort: bool = False) -> PreviewAction:
     return PreviewAction(
         operation="transaction.abort" if abort else "transaction.commit",
         output=output,
@@ -105,9 +101,7 @@ def test_abort(tmp_path: Path) -> None:
 def test_stale_manifest(tmp_path: Path) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
-    request = approval(plan.output, preview).model_copy(
-        update={"manifest_sha256": "0" * 64}
-    )
+    request = approval(plan.output, preview).model_copy(update={"manifest_sha256": "0" * 64})
     with pytest.raises(EPUBError, match="manifest digest"):
         action(request)
     assert Path(preview.candidate).exists()
@@ -177,10 +171,7 @@ def create_plan(tmp_path: Path) -> CreateRequest:
         language="en",
         chapters=[
             CreateChapter(
-                title="Chapter",
-                source=str(source),
-                sha256=path_digest(source),
-                format="txt",
+                title="Chapter", source=str(source), sha256=path_digest(source), format="txt"
             )
         ],
     )
@@ -200,9 +191,7 @@ def test_create_preview_with_epubcheck(tmp_path: Path) -> None:
 def test_cli_preview(tmp_path: Path, accept_candidate: None) -> None:
     plan = make_plan(tmp_path)
     path = tmp_path / "request.json"
-    path.write_text(
-        PreviewPrepare(operation="transaction.prepare", plan=plan).model_dump_json()
-    )
+    path.write_text(PreviewPrepare(operation="transaction.prepare", plan=plan).model_dump_json())
     runner = CliRunner()
     response = runner.invoke(app, ["execute", str(path)])
     assert response.exit_code == 0, response.output
@@ -247,9 +236,7 @@ def test_source_symlink_retargeted(tmp_path: Path) -> None:
     assert not Path(preview.candidate).parent.exists()
 
 
-def test_output_created_during_validation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_output_created_during_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
 
@@ -295,18 +282,14 @@ def test_failed_commit_preserves_original_error(
     monkeypatch.setattr("epubkit.preview.cleanup", fail_cleanup)
     with pytest.raises(EPUBError, match="did not pass") as error:
         action(approval(plan.output, preview))
-    assert any(
-        "cleanup incomplete" in note for note in getattr(error.value, "__notes__", [])
-    )
+    assert any("cleanup incomplete" in note for note in getattr(error.value, "__notes__", []))
     assert not Path(plan.output).exists()
 
 
 def test_prune_only_expired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
-    prune = approval(plan.output, preview).model_copy(
-        update={"operation": "transaction.prune"}
-    )
+    prune = approval(plan.output, preview).model_copy(update={"operation": "transaction.prune"})
     with pytest.raises(EPUBError, match="unexpired"):
         action(prune)
     monkeypatch.setattr("epubkit.preview.time", lambda: preview.expires_at + 1)
@@ -318,9 +301,7 @@ def test_prune_only_expired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 def test_recover_published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
-    monkeypatch.setattr(
-        "epubkit.preview.validate", lambda path: (True, {"messages": []})
-    )
+    monkeypatch.setattr("epubkit.preview.validate", lambda path: (True, {"messages": []}))
     assert action(approval(plan.output, preview)).published
     result = recover(
         PreviewRecover(
@@ -349,10 +330,7 @@ def test_overwrite_preview(tmp_path: Path, accept_candidate: None) -> None:
     assert result.preview is not None and not result.published
     assert path_digest(Path(plan.source)) == plan.source_sha256
     committed = action(approval(plan.output, result.preview))
-    assert (
-        committed.published
-        and path_digest(Path(plan.source)) == result.preview.candidate_sha256
-    )
+    assert committed.published and path_digest(Path(plan.source)) == result.preview.candidate_sha256
 
 
 def test_overwrite_requires_source_identity(tmp_path: Path) -> None:
@@ -363,9 +341,7 @@ def test_overwrite_requires_source_identity(tmp_path: Path) -> None:
         execute(plan)
 
 
-def test_overwrite_rejects_stale_input(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_overwrite_rejects_stale_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = make_plan(tmp_path)
     plan.output = plan.source
     plan.overwrite_source = True
@@ -385,9 +361,7 @@ def test_recover_rejects_wrong_hash(tmp_path: Path) -> None:
     with pytest.raises(EPUBError, match="does not match"):
         recover(
             PreviewRecover(
-                operation="transaction.recover",
-                output=plan.source,
-                candidate_sha256="0" * 64,
+                operation="transaction.recover", output=plan.source, candidate_sha256="0" * 64
             )
         )
 
@@ -411,15 +385,11 @@ def test_directory_sync_failure_preserves_success(
     assert result.output_sha256 == path_digest(Path(plan.output))
 
 
-def test_locked_preview_cannot_be_pruned(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_locked_preview_cannot_be_pruned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     plan = make_plan(tmp_path)
     preview = prepared(plan)
     monkeypatch.setattr("epubkit.preview.time", lambda: preview.expires_at + 1)
-    prune = approval(plan.output, preview).model_copy(
-        update={"operation": "transaction.prune"}
-    )
+    prune = approval(plan.output, preview).model_copy(update={"operation": "transaction.prune"})
     with (Path(preview.candidate).parent / "manifest.json").open("rb") as stream:
         flock(stream.fileno(), LOCK_EX | LOCK_NB)
         with pytest.raises(EPUBError, match="Another process"):
@@ -441,11 +411,7 @@ def test_overwrite_locked_source(tmp_path: Path, accept_candidate: None) -> None
 
 def test_staged_query_binds_dependent_package_edit(tmp_path: Path) -> None:
     plan = make_plan(tmp_path)
-    result = execute(
-        plan,
-        prepare=True,
-        staged_queries=[QueryOptions(kind="package", path=[])],
-    )
+    result = execute(plan, prepare=True, staged_queries=[QueryOptions(kind="package", path=[])])
     assert result.preview is not None and result.staged_results is not None
     root = result.staged_results[0].nodes[0]
     assert root.path == [] and root.markup is not None
@@ -473,12 +439,24 @@ def test_staged_query_binds_dependent_package_edit(tmp_path: Path) -> None:
 def test_invalid_staged_query_leaves_no_preview(tmp_path: Path) -> None:
     plan = make_plan(tmp_path)
     with pytest.raises(EPUBError) as failure:
-        execute(
-            plan,
-            prepare=True,
-            staged_queries=[QueryOptions(kind="nodes")],
-        )
+        execute(plan, prepare=True, staged_queries=[QueryOptions(kind="nodes")])
     assert failure.value.details == {"query_index": 0}
     assert not list(tmp_path.glob(".epubkit-preview-*"))
     assert not Path(plan.output).exists()
     assert path_digest(Path(plan.source)) == plan.source_sha256
+
+
+def test_duplicate_manifest_fields_block_approval(tmp_path: Path) -> None:
+    plan = make_plan(tmp_path)
+    preview = prepared(plan)
+    manifest = Path(preview.candidate).with_name("manifest.json")
+    data = manifest.read_bytes()
+    manifest.write_bytes(b'{"token":"shadow",' + data[1:])
+    request = approval(plan.output, preview).model_copy(
+        update={"manifest_sha256": path_digest(manifest)}
+    )
+    with pytest.raises(ValueError, match="Duplicate JSON field"):
+        action(request)
+    assert not Path(plan.output).exists()
+    manifest.write_bytes(data)
+    action(approval(plan.output, preview, abort=True))

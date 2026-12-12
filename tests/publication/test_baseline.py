@@ -4,16 +4,11 @@ from zipfile import ZipFile
 import pytest
 
 from epubkit.book.archive import path_digest, write_candidate
-from epubkit.models import (
-    CreateChapter,
-    CreateRequest,
-    EditRequest,
-    EPUBError,
-    MetadataReplace,
-)
+from epubkit.models import CreateChapter, CreateRequest, EPUBError, MetadataReplace
 from epubkit.publication.build import create
 from epubkit.transaction import execute
 from epubkit.validation import compare_existing_errors, validate
+from tests.plans import epub_plan
 
 
 def report(
@@ -66,9 +61,7 @@ def test_same_error(books: tuple[Path, Path]) -> None:
         report(path="/unknown/path"),
     ],
 )
-def test_unsafe_baseline(
-    books: tuple[Path, Path], candidate_report: dict[str, object]
-) -> None:
+def test_unsafe_baseline(books: tuple[Path, Path], candidate_report: dict[str, object]) -> None:
     with pytest.raises(EPUBError) as error:
         compare_existing_errors(*books, report(), candidate_report)
     assert error.value.code == "VALIDATION_FAILED"
@@ -95,10 +88,7 @@ def test_real_epubcheck_baseline(tmp_path: Path) -> None:
             language="en",
             chapters=[
                 CreateChapter(
-                    title="Chapter",
-                    source=str(text),
-                    sha256=path_digest(text),
-                    format="txt",
+                    title="Chapter", source=str(text), sha256=path_digest(text), format="txt"
                 )
             ],
         )
@@ -106,18 +96,13 @@ def test_real_epubcheck_baseline(tmp_path: Path) -> None:
     source = tmp_path / "invalid.epub"
     resource = "EPUB/text/chapter-0001.xhtml"
     with ZipFile(good) as archive:
-        content = archive.read(resource).replace(
-            b"<p>", b'<p invalid-test-attribute="x">', 1
-        )
+        content = archive.read(resource).replace(b"<p>", b'<p invalid-test-attribute="x">', 1)
         write_candidate(archive, source, {resource: content})
     accepted, original_report = validate(source)
     assert not accepted, original_report
     output = tmp_path / "edited.epub"
-    request = EditRequest(
-        source=str(source),
-        output=str(output),
-        source_sha256=path_digest(source),
-        operations=[MetadataReplace(field="title", expected="Book", value="New title")],
+    request = epub_plan(
+        source, output, MetadataReplace(field="title", expected="Book", value="New title")
     )
     with pytest.raises(EPUBError, match="did not pass"):
         execute(request)
@@ -125,10 +110,7 @@ def test_real_epubcheck_baseline(tmp_path: Path) -> None:
     request.allow_existing_errors = True
     result = execute(request)
     assert result.published and not result.validated
-    assert (
-        result.validation is not None
-        and result.validation["baseline_errors_preserved"] is True
-    )
+    assert result.validation is not None and result.validation["baseline_errors_preserved"] is True
     assert path_digest(source) == request.source_sha256
     with ZipFile(output) as archive:
         assert archive.read(resource) == content
@@ -144,9 +126,7 @@ def test_truncated_diagnostics(books: tuple[Path, Path]) -> None:
 
 
 @pytest.mark.parametrize("counts", [{"nError": 2}, {"nFatal": 1}, {"nError": True}])
-def test_inconsistent_baseline_error_summary(
-    books: tuple[Path, Path], counts: dict
-) -> None:
+def test_inconsistent_baseline_error_summary(books: tuple[Path, Path], counts: dict) -> None:
     candidate = report()
     payload = candidate["report"]
     assert isinstance(payload, dict)
@@ -156,9 +136,7 @@ def test_inconsistent_baseline_error_summary(
     assert error.value.code == "VALIDATION_FAILED"
 
 
-def test_baseline_error_counts_with_multiple_locations(
-    books: tuple[Path, Path],
-) -> None:
+def test_baseline_error_counts_with_multiple_locations(books: tuple[Path, Path]) -> None:
     original = report()
     payload = original["report"]
     assert isinstance(payload, dict)
@@ -166,6 +144,4 @@ def test_baseline_error_counts_with_multiple_locations(
     payload["messages"][0]["locations"].append(
         {"path": "EPUB/chapter.xhtml", "line": 2, "column": 1}
     )
-    assert compare_existing_errors(*books, original, original)[
-        "baseline_errors_preserved"
-    ]
+    assert compare_existing_errors(*books, original, original)["baseline_errors_preserved"]

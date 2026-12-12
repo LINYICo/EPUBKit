@@ -30,6 +30,7 @@ lazy from epubkit.runtime import doctor as detect
 lazy from epubkit.transaction import execute as apply
 lazy from epubkit.validation import validate as check
 
+MISSING = sentinel("MISSING")
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 
@@ -117,12 +118,13 @@ def request_object(path: Path) -> dict[str, object]:
 def query(request: Path, compact: bool = False) -> None:
     def dispatch() -> object:
         payload = request_object(request)
-        if "operation" not in payload:
+        operation = payload.get("operation", MISSING)
+        if operation is MISSING:
             result = engine.query_book(QueryRequest.model_validate(payload))
             return result.compact_dump() if compact else result
-        if payload["operation"] == "query.batch":
+        if operation == "query.batch":
             return engine.query_batch(BatchQuery.model_validate(payload), compact=compact)
-        if payload["operation"] == "draft.query":
+        if operation == "draft.query":
             return draft.query_draft(draft.DraftQuery.model_validate(payload))
         raise ValueError("Unknown query operation")
 
@@ -133,9 +135,9 @@ def query(request: Path, compact: bool = False) -> None:
 def execute(request: Path) -> None:
     def dispatch() -> object:
         payload = request_object(request)
-        if "operation" not in payload:
+        operation = payload.get("operation", MISSING)
+        if operation is MISSING:
             return apply(EditRequest.model_validate(payload))
-        operation = payload["operation"]
         if not isinstance(operation, str):
             raise EPUBError("INVALID_INPUT", "Request operation must be a string")
         contracts = {

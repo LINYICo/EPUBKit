@@ -30,6 +30,7 @@ from epubkit.models import (
 )
 from epubkit.publication.build import create
 from epubkit.transaction import execute
+from tests.plans import epub_plan
 
 CHAPTER = "EPUB/text/chapter-0001.xhtml"
 CSS = "EPUB/styles/main.css"
@@ -55,16 +56,11 @@ def publication(tmp_path: Path) -> Path:
             language="en",
             chapters=[
                 CreateChapter(
-                    title="Chapter",
-                    source=str(source),
-                    sha256=path_digest(source),
-                    format="xhtml",
+                    title="Chapter", source=str(source), sha256=path_digest(source), format="xhtml"
                 )
             ],
             stylesheets=[
-                CreateStylesheet(
-                    source=str(sheet), sha256=path_digest(sheet), filename=sheet.name
-                )
+                CreateStylesheet(source=str(sheet), sha256=path_digest(sheet), filename=sheet.name)
             ],
         )
     )
@@ -72,26 +68,14 @@ def publication(tmp_path: Path) -> Path:
 
 
 def apply(book: Path, output: Path, operation: Operation) -> Path:
-    result = execute(
-        EditRequest(
-            source=str(book),
-            output=str(output),
-            source_sha256=path_digest(book),
-            operations=[operation],
-        )
-    )
+    result = execute(epub_plan(book, output, operation))
     assert result.validated
     return Path(result.path)
 
 
 def node(book: Path, path: list[int]) -> NodeInfo:
     return query_book(
-        QueryRequest(
-            source=str(book),
-            kind="nodes",
-            resource=CHAPTER,
-            path=path,
-        )
+        QueryRequest(source=str(book), kind="nodes", resource=CHAPTER, path=path)
     ).nodes[0]
 
 
@@ -168,12 +152,8 @@ def test_crud_with_epubcheck(tmp_path: Path) -> None:
             css="font-size: 1em",
         ),
     )
-    result = query_book(
-        QueryRequest(source=str(declared), kind="style_inventory", resource=CSS)
-    )
-    inserted = next(
-        row for row in result.style_inventory if row.property == "font-size"
-    )
+    result = query_book(QueryRequest(source=str(declared), kind="style_inventory", resource=CSS))
+    inserted = next(row for row in result.style_inventory if row.property == "font-size")
     removed_decl = apply(
         declared,
         tmp_path / "decl-removed.epub",
@@ -185,9 +165,7 @@ def test_crud_with_epubcheck(tmp_path: Path) -> None:
             index=inserted.index,
         ),
     )
-    rules = query_book(
-        QueryRequest(source=str(removed_decl), kind="rules", resource=CSS)
-    ).rules
+    rules = query_book(QueryRequest(source=str(removed_decl), kind="rules", resource=CSS)).rules
     h1 = next(row for row in rules if row.css and "h1" in row.css)
     updated = apply(
         removed_decl,
@@ -213,11 +191,7 @@ def test_crud_with_epubcheck(tmp_path: Path) -> None:
     assert [
         row.property
         for row in query_book(
-            QueryRequest(
-                source=str(final),
-                kind="style_inventory",
-                resource=CSS,
-            )
+            QueryRequest(source=str(final), kind="style_inventory", resource=CSS)
         ).style_inventory
     ] == ["color"]
     assert path_digest(book) == original
@@ -259,9 +233,7 @@ def test_serialized_xml_limit(
         (f'<p xmlns="{NS}" onclick="alert(1)">Unsafe</p>', "INVALID_NODE"),
     ],
 )
-def test_bad_fragment(
-    tmp_path: Path, accept_candidate: None, markup: str, code: str
-) -> None:
+def test_bad_fragment(tmp_path: Path, accept_candidate: None, markup: str, code: str) -> None:
     book = publication(tmp_path)
     body = node(book, [2])
     output = tmp_path / "invalid.epub"
@@ -338,11 +310,7 @@ def test_asset_crud(tmp_path: Path, accept_candidate: None) -> None:
     )
     result = query_book(
         QueryRequest(
-            source=str(added),
-            kind="bytes",
-            resource=resource,
-            byte_limit=5,
-            include_digest=True,
+            source=str(added), kind="bytes", resource=resource, byte_limit=5, include_digest=True
         )
     ).bytes
     assert result is not None and result.sha256 == path_digest(sheet)
@@ -365,9 +333,7 @@ def test_asset_crud(tmp_path: Path, accept_candidate: None) -> None:
         replaced,
         tmp_path / "removed.epub",
         AssetEdit(
-            operation="resource.remove",
-            resource=resource,
-            expected_sha256=path_digest(sheet),
+            operation="resource.remove", resource=resource, expected_sha256=path_digest(sheet)
         ),
     )
     with ZipFile(removed) as archive:
@@ -390,10 +356,7 @@ def test_zip_member_collision(tmp_path: Path) -> None:
         archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
         archive.writestr("file", b"file")
         archive.writestr("file/child", b"child")
-    with (
-        ZipFile(path) as archive,
-        pytest.raises(EPUBError, match="directory member collision"),
-    ):
+    with ZipFile(path) as archive, pytest.raises(EPUBError, match="directory member collision"):
         check_archive(archive)
 
 
@@ -404,10 +367,7 @@ def test_local_mimetype_extra(tmp_path: Path) -> None:
     data = bytearray(path.read_bytes())
     data[28:30] = b"\x01\x00"
     path.write_bytes(data)
-    with (
-        ZipFile(path) as archive,
-        pytest.raises((EPUBError, BadZipFile, ValueError, OSError)),
-    ):
+    with ZipFile(path) as archive, pytest.raises((EPUBError, BadZipFile, ValueError, OSError)):
         check_archive(archive)
 
 
@@ -438,9 +398,7 @@ def test_asset_and_content_single_transaction(
             markup=f'<p xmlns="{NS}">Changed</p>',
         ),
         AssetEdit(
-            operation="resource.remove",
-            resource=resource,
-            expected_sha256=path_digest(sheet),
+            operation="resource.remove", resource=resource, expected_sha256=path_digest(sheet)
         ),
     ]
     calls = []
@@ -467,21 +425,14 @@ def test_asset_and_content_single_transaction(
 def test_xpath_nodes(tmp_path: Path, accept_candidate: None) -> None:
     book = publication(tmp_path)
     result = query_book(
-        QueryRequest(
-            source=str(book),
-            kind="nodes",
-            resource=CHAPTER,
-            xpath="//h:p[@id='a']",
-        )
+        QueryRequest(source=str(book), kind="nodes", resource=CHAPTER, xpath="//h:p[@id='a']")
     )
     assert len(result.nodes) == 1
     assert result.nodes[0].path == [2, 1, 1]
     assert result.nodes[0].sha256 == node(book, [2, 1, 1]).sha256
     with pytest.raises(EPUBError, match="element nodes"):
         query_book(
-            QueryRequest(
-                source=str(book), kind="nodes", resource=CHAPTER, xpath="count(//h:p)"
-            )
+            QueryRequest(source=str(book), kind="nodes", resource=CHAPTER, xpath="count(//h:p)")
         )
 
 
@@ -520,11 +471,7 @@ def test_staged_relocation_with_epubcheck(tmp_path: Path) -> None:
             destination=third,
             expected_references=1,
         ),
-        AssetEdit(
-            operation="resource.remove",
-            resource=third,
-            expected_sha256=checksum,
-        ),
+        AssetEdit(operation="resource.remove", resource=third, expected_sha256=checksum),
         AssetEdit(
             operation="resource.add",
             resource=first,
@@ -536,10 +483,7 @@ def test_staged_relocation_with_epubcheck(tmp_path: Path) -> None:
     ]
     result = execute(
         EditRequest(
-            source=str(book),
-            output=str(output),
-            source_sha256=original,
-            operations=operations,
+            source=str(book), output=str(output), source_sha256=original, operations=operations
         )
     )
     assert result.validated and result.published
@@ -553,9 +497,7 @@ def test_staged_relocation_with_epubcheck(tmp_path: Path) -> None:
         assert before.read(CSS) == after.read(CSS)
 
 
-def test_staged_asset_failure_rolls_back(
-    tmp_path: Path, accept_candidate: None
-) -> None:
+def test_staged_asset_failure_rolls_back(tmp_path: Path, accept_candidate: None) -> None:
     book = publication(tmp_path)
     original = path_digest(book)
     image = tmp_path / "asset.png"
@@ -565,27 +507,25 @@ def test_staged_asset_failure_rolls_back(
     output = tmp_path / "failed.epub"
     with pytest.raises(EPUBError, match="digest differs"):
         execute(
-            EditRequest(
-                source=str(book),
-                output=str(output),
-                source_sha256=original,
-                operations=[
-                    AssetEdit(
-                        operation="resource.add",
-                        resource=resource,
-                        id="asset",
-                        media_type="image/png",
-                        source=str(image),
-                        sha256=path_digest(image),
-                    ),
-                    ResourceRename(
-                        operation="resource.rename",
-                        resource=resource,
-                        expected_sha256="0" * 64,
-                        destination="EPUB/images/renamed.png",
-                        expected_references=1,
-                    ),
-                ],
+            epub_plan(
+                book,
+                output,
+                AssetEdit(
+                    operation="resource.add",
+                    resource=resource,
+                    id="asset",
+                    media_type="image/png",
+                    source=str(image),
+                    sha256=path_digest(image),
+                ),
+                ResourceRename(
+                    operation="resource.rename",
+                    resource=resource,
+                    expected_sha256="0" * 64,
+                    destination="EPUB/images/renamed.png",
+                    expected_references=1,
+                ),
+                digest=original,
             )
         )
     assert not output.exists()
@@ -609,15 +549,11 @@ def test_nested_css_and_inline(tmp_path: Path, accept_candidate: None) -> None:
     )
     group = next(
         rule
-        for rule in query_book(
-            QueryRequest(source=str(book), kind="rules", resource=CSS)
-        ).rules
+        for rule in query_book(QueryRequest(source=str(book), kind="rules", resource=CSS)).rules
         if rule.type == "at-rule"
     )
     result = query_book(
-        QueryRequest(
-            source=str(book), kind="rules", resource=CSS, rule_parent=[group.index]
-        )
+        QueryRequest(source=str(book), kind="rules", resource=CSS, rule_parent=[group.index])
     )
     rule = next(row for row in result.rules if row.type == "qualified-rule")
     assert result.stylesheet_sha256 is not None
@@ -714,10 +650,7 @@ def test_cover_declaration(tmp_path: Path, accept_candidate: None) -> None:
         book,
         tmp_path / "covered.epub",
         CoverSet(
-            operation="cover.set",
-            expected_resource=None,
-            resource=resource,
-            expected_sha256=sha,
+            operation="cover.set", expected_resource=None, resource=resource, expected_sha256=sha
         ),
     )
     with ZipFile(book) as archive:
@@ -725,11 +658,7 @@ def test_cover_declaration(tmp_path: Path, accept_candidate: None) -> None:
     book = apply(
         book,
         tmp_path / "uncovered.epub",
-        CoverSet(
-            operation="cover.set",
-            expected_resource=resource,
-            resource=None,
-        ),
+        CoverSet(operation="cover.set", expected_resource=resource, resource=None),
     )
     with ZipFile(book) as archive:
         assert b"cover-image" not in archive.read("EPUB/book.opf")
@@ -739,13 +668,7 @@ def test_cover_declaration(tmp_path: Path, accept_candidate: None) -> None:
 def test_head_and_navigation_link(tmp_path: Path, accept_candidate: None) -> None:
     book = publication(tmp_path)
     head = query_book(
-        QueryRequest(
-            source=str(book),
-            kind="nodes",
-            resource=CHAPTER,
-            node_scope="head",
-            path=[1],
-        )
+        QueryRequest(source=str(book), kind="nodes", resource=CHAPTER, node_scope="head", path=[1])
     ).nodes[0]
     book = apply(
         book,
@@ -762,11 +685,7 @@ def test_head_and_navigation_link(tmp_path: Path, accept_candidate: None) -> Non
     )
     style = query_book(
         QueryRequest(
-            source=str(book),
-            kind="nodes",
-            resource=CHAPTER,
-            node_scope="head",
-            xpath="//h:style",
+            source=str(book), kind="nodes", resource=CHAPTER, node_scope="head", xpath="//h:style"
         )
     ).nodes[0]
     book = apply(
@@ -782,9 +701,7 @@ def test_head_and_navigation_link(tmp_path: Path, accept_candidate: None) -> Non
     )
     nav = query_book(QueryRequest(source=str(book), kind="navigation")).navigation[0]
     label = query_book(
-        QueryRequest(
-            source=str(book), kind="nodes", resource=nav.resource, path=nav.path
-        )
+        QueryRequest(source=str(book), kind="nodes", resource=nav.resource, path=nav.path)
     ).nodes[0]
     book = apply(
         book,
@@ -804,14 +721,10 @@ def test_head_and_navigation_link(tmp_path: Path, accept_candidate: None) -> Non
         assert b"chapter-0001.xhtml#a" in archive.read(nav.resource)
 
 
-def test_combined_edit_matches_sequential(
-    tmp_path: Path, accept_candidate: None
-) -> None:
+def test_combined_edit_matches_sequential(tmp_path: Path, accept_candidate: None) -> None:
     book = publication(tmp_path)
     original = path_digest(book)
-    match = query_book(
-        QueryRequest(source=str(book), resource=CHAPTER, text="One")
-    ).matches[0]
+    match = query_book(QueryRequest(source=str(book), resource=CHAPTER, text="One")).matches[0]
     text = TextReplace(
         operation="content.replace_text",
         target=match.target,
@@ -839,14 +752,10 @@ def test_combined_edit_matches_sequential(
     )
     edited = apply(edited, tmp_path / "style.epub", style)
     resource = query_book(
-        QueryRequest(
-            source=str(edited), kind="resources", resource=CSS, include_digest=True
-        )
+        QueryRequest(source=str(edited), kind="resources", resource=CSS, include_digest=True)
     ).resources[0]
     references = query_book(
-        QueryRequest(
-            source=str(edited), kind="references", resource=CSS, count_only=True
-        )
+        QueryRequest(source=str(edited), kind="references", resource=CSS, count_only=True)
     )
     assert resource.sha256 is not None
     assert references.coverage_complete and references.total is not None
@@ -859,14 +768,7 @@ def test_combined_edit_matches_sequential(
     )
     sequential = apply(edited, tmp_path / "sequential.epub", rename)
     combined = tmp_path / "combined.epub"
-    result = execute(
-        EditRequest(
-            source=str(book),
-            output=str(combined),
-            source_sha256=original,
-            operations=[text, markup, style, rename],
-        )
-    )
+    result = execute(epub_plan(book, combined, text, markup, style, rename, digest=original))
     assert result.validated and path_digest(book) == original
     with ZipFile(sequential) as left, ZipFile(combined) as right:
         left_package, right_package = Package(left), Package(right)
@@ -891,28 +793,24 @@ def test_asset_input_digest_rollback(tmp_path: Path, accept_candidate: None) -> 
     actual = path_digest(source)
     target_digest = (
         query_book(
-            QueryRequest(
-                source=str(book), kind="resources", resource=CSS, include_digest=True
-            )
+            QueryRequest(source=str(book), kind="resources", resource=CSS, include_digest=True)
         )
         .resources[0]
         .sha256
     )
     output = tmp_path / "output.epub"
-    request = EditRequest(
-        source=str(book),
-        output=str(output),
-        source_sha256=before,
-        operations=[
-            MetadataReplace(field="title", expected="Book", value="Changed"),
-            AssetEdit(
-                operation="resource.replace",
-                resource=CSS,
-                expected_sha256=target_digest,
-                source=str(source),
-                sha256="0" * 64,
-            ),
-        ],
+    request = epub_plan(
+        book,
+        output,
+        MetadataReplace(field="title", expected="Book", value="Changed"),
+        AssetEdit(
+            operation="resource.replace",
+            resource=CSS,
+            expected_sha256=target_digest,
+            source=str(source),
+            sha256="0" * 64,
+        ),
+        digest=before,
     )
     with pytest.raises(EPUBError) as failure:
         execute(request)

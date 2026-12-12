@@ -16,6 +16,7 @@ from epubkit.models import (
     TextReplace,
 )
 from epubkit.transaction import execute
+from tests.plans import epub_plan
 
 XHTML = "http://www.w3.org/1999/xhtml"
 OPF = "http://www.idpf.org/2007/opf"
@@ -81,10 +82,7 @@ def test_inventory_and_navigation(book: Path) -> None:
     assert manifest.resources[0].resource is not None
     spine = query_book(QueryRequest(source=source, kind="spine", include_digest=True))
     assert spine.source_sha256 == path_digest(book)
-    assert [(entry.idref, entry.linear) for entry in spine.spine] == [
-        ("a", True),
-        ("b", False),
-    ]
+    assert [(entry.idref, entry.linear) for entry in spine.spine] == [("a", True), ("b", False)]
     first = query_book(QueryRequest(source=source, kind="navigation", limit=2))
     assert [(entry.label, entry.depth) for entry in first.navigation] == [
         ("First", 0),
@@ -99,11 +97,7 @@ def test_inventory_and_navigation(book: Path) -> None:
     assert not empty.navigation and empty.next_offset is None
 
 
-def test_edit_spine_and_navigation(
-    book: Path,
-    tmp_path: Path,
-    accept_candidate: None,
-) -> None:
+def test_edit_spine_and_navigation(book: Path, tmp_path: Path, accept_candidate: None) -> None:
     source = str(book)
     before = path_digest(book)
     entries = query_book(QueryRequest(source=source, kind="navigation")).navigation
@@ -114,9 +108,7 @@ def test_edit_spine_and_navigation(
             output=str(output),
             source_sha256=before,
             operations=[
-                SpineReorder(
-                    operation="spine.reorder", expected=["a", "b"], order=["b", "a"]
-                ),
+                SpineReorder(operation="spine.reorder", expected=["a", "b"], order=["b", "a"]),
                 rename(entries[1], "New nested"),
             ],
         )
@@ -124,10 +116,7 @@ def test_edit_spine_and_navigation(
     assert result.validated
     assert path_digest(book) == before
     spine = query_book(QueryRequest(source=str(output), kind="spine")).spine
-    assert [(entry.idref, entry.linear) for entry in spine] == [
-        ("b", False),
-        ("a", True),
-    ]
+    assert [(entry.idref, entry.linear) for entry in spine] == [("b", False), ("a", True)]
     changed = query_book(QueryRequest(source=str(output), kind="navigation")).navigation
     assert changed[1].label == "New nested"
     assert changed[1].href == entries[1].href
@@ -143,15 +132,10 @@ def test_reject_stale_order(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="Spine order differs"):
         execute(
-            EditRequest(
-                source=str(book),
-                output=str(output),
-                source_sha256=path_digest(book),
-                operations=[
-                    SpineReorder(
-                        operation="spine.reorder", expected=["b", "a"], order=["a", "b"]
-                    )
-                ],
+            epub_plan(
+                book,
+                output,
+                SpineReorder(operation="spine.reorder", expected=["b", "a"], order=["a", "b"]),
             )
         )
     assert not output.exists()
@@ -161,15 +145,10 @@ def test_reject_invalid_permutation(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="exact permutation"):
         execute(
-            EditRequest(
-                source=str(book),
-                output=str(output),
-                source_sha256=path_digest(book),
-                operations=[
-                    SpineReorder(
-                        operation="spine.reorder", expected=["a", "b"], order=["a", "a"]
-                    )
-                ],
+            epub_plan(
+                book,
+                output,
+                SpineReorder(operation="spine.reorder", expected=["a", "b"], order=["a", "a"]),
             )
         )
     assert not output.exists()
@@ -180,25 +159,16 @@ def test_reject_stale_navigation(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="href or label"):
         execute(
-            EditRequest(
-                source=str(book),
-                output=str(output),
-                source_sha256=path_digest(book),
-                operations=[
-                    rename(entry, "New").model_copy(
-                        update={"expected_href": "wrong.xhtml"}
-                    )
-                ],
+            epub_plan(
+                book,
+                output,
+                rename(entry, "New").model_copy(update={"expected_href": "wrong.xhtml"}),
             )
         )
     assert not output.exists()
 
 
-def test_shared_nav_and_content_tree(
-    book: Path,
-    tmp_path: Path,
-    accept_candidate: None,
-) -> None:
+def test_shared_nav_and_content_tree(book: Path, tmp_path: Path, accept_candidate: None) -> None:
     entries = query_book(QueryRequest(source=str(book), kind="navigation")).navigation
     assert entries[0].format == "nav"
     output = tmp_path / "output.epub"
@@ -206,21 +176,18 @@ def test_shared_nav_and_content_tree(
         QueryRequest(source=str(book), resource=entries[0].resource, text="Landmark")
     ).matches[0]
     execute(
-        EditRequest(
-            source=str(book),
-            output=str(output),
-            source_sha256=path_digest(book),
-            operations=[
-                rename(entries[0], "New first"),
-                TextReplace(
-                    operation="content.replace_text",
-                    target=match.target,
-                    slot_sha256=match.slot_sha256,
-                    offset=match.offset,
-                    expected=match.expected,
-                    value="New landmark",
-                ),
-            ],
+        epub_plan(
+            book,
+            output,
+            rename(entries[0], "New first"),
+            TextReplace(
+                operation="content.replace_text",
+                target=match.target,
+                slot_sha256=match.slot_sha256,
+                offset=match.offset,
+                expected=match.expected,
+                value="New landmark",
+            ),
         )
     )
     with ZipFile(output) as archive:
@@ -229,50 +196,21 @@ def test_shared_nav_and_content_tree(
         assert b"New landmark" in data
     assert not entries[2].editable
     with pytest.raises(EPUBError, match="Mixed markup"):
-        execute(
-            EditRequest(
-                source=str(book),
-                output=str(tmp_path / "invalid.epub"),
-                source_sha256=path_digest(book),
-                operations=[rename(entries[2], "Invalid")],
-            )
-        )
+        execute(epub_plan(book, tmp_path / "invalid.epub", rename(entries[2], "Invalid")))
 
 
-def test_navigation_sections(
-    book: Path, tmp_path: Path, accept_candidate: None
-) -> None:
+def test_navigation_sections(book: Path, tmp_path: Path, accept_candidate: None) -> None:
     entries = query_book(
         QueryRequest(source=str(book), kind="navigation", navigation_section="all")
     ).navigation
-    assert [entry.section for entry in entries] == [
-        "toc",
-        "toc",
-        "toc",
-        "landmarks",
-        "page-list",
-    ]
+    assert [entry.section for entry in entries] == ["toc", "toc", "toc", "landmarks", "page-list"]
     output = tmp_path / "sections.epub"
-    result = execute(
-        EditRequest(
-            source=str(book),
-            output=str(output),
-            source_sha256=path_digest(book),
-            operations=[rename(entries[3], "Start"), rename(entries[4], "i")],
-        )
-    )
+    result = execute(epub_plan(book, output, rename(entries[3], "Start"), rename(entries[4], "i")))
     assert result.validated
     for section, label in [("landmarks", "Start"), ("page-list", "i")]:
         request = QueryRequest.model_validate(
-            {
-                "source": str(output),
-                "kind": "navigation",
-                "navigation_section": section,
-            }
+            {"source": str(output), "kind": "navigation", "navigation_section": section}
         )
         rows = query_book(request).navigation
         assert len(rows) == 1 and rows[0].label == label
-    assert (
-        len(query_book(QueryRequest(source=str(output), kind="navigation")).navigation)
-        == 3
-    )
+    assert len(query_book(QueryRequest(source=str(output), kind="navigation")).navigation) == 3

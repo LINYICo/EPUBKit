@@ -21,6 +21,14 @@ EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introd
 - [Python 3.15 hashlib](https://docs.python.org/3.15/library/hashlib.html#file-hashing): use `file_digest` on staged `BytesIO` streams. Keep bounded streaming reads on ZIP members because the public `ZipFile.open` return type does not guarantee the file-digest protocol; ty rejects that migration. [ZipFile.getinfo](https://docs.python.org/3.15/library/zipfile.html#zipfile.ZipFile.getinfo) provides direct protection-marker lookup without building a full member-name set. Keep archive validation, size limits and raw local-header checks.
 - [Python sqlite3](https://docs.python.org/3.15/library/sqlite3.html), [SQLite pragmas](https://www.sqlite.org/pragma.html) and [backup](https://www.sqlite.org/backup.html) govern explicit transactions, STRICT tables, foreign keys, rollback journals and consistent snapshots. See [Drafts](drafts.md).
 
+## Python 3.15.3 review · 2026-12-12
+
+- [Python 3.15 changes](https://docs.python.org/3.15/whatsnew/3.15.html) cover unpacking comprehensions, immutable lookup tables and sentinels. An omitted operation selects the default request schema. Explicit null is invalid.
+- [JSON decoding](https://docs.python.org/3.15/library/json.html) uses array_hook and object_pairs_hook to check each container as it is built. Reject repeated keys, lone surrogates and nonfinite numbers. Keep arrays as lists for strict [Pydantic models](https://docs.pydantic.dev/latest/concepts/models/). Use [TypedDict](https://docs.python.org/3.15/library/typing.html#typing.TypedDict) for static internal records.
+- [lxml elements](https://lxml.de/tutorial.html) support child slicing for chapter splits. [XPath](https://lxml.de/xpathxslt.html) checks document-wide base declarations before reference traversal.
+- Use [tracing](https://docs.python.org/3.15/library/profiling.html) for CPU attribution and Memray for allocations. Keep [lazy imports](https://docs.python.org/3.15/reference/simple_stmts.html#the-import-statement) explicit. Evaluate [free threading](https://docs.python.org/3.15/howto/free-threading-python.html) only with measured parallel workloads and compatible extensions.
+- [Locked sync](https://docs.astral.sh/uv/concepts/projects/sync/) rejects stale dependency resolutions before development or testing.
+
 ## Dependency APIs
 
 Reviewed 2026-12-12 against the direct dependencies and tools in the [local environment](environment.md).

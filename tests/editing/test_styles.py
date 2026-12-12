@@ -27,6 +27,7 @@ from epubkit.tools.css.syntax import (
 )
 from epubkit.transaction import execute
 from epubkit.validation import validate
+from tests.plans import epub_plan
 
 RESOURCE = "OPS/styles.css"
 CHAPTER = "OPS/chapter.xhtml"
@@ -84,9 +85,7 @@ def rows(book: Path) -> list[StyleInventoryEntry]:
     ).style_inventory
 
 
-def edit(
-    row: StyleInventoryEntry, value: str, important: bool = False
-) -> DeclarationEdit:
+def edit(row: StyleInventoryEntry, value: str, important: bool = False) -> DeclarationEdit:
     return DeclarationEdit(
         operation="style.declaration_replace",
         resource=row.resource,
@@ -124,12 +123,7 @@ def test_style_query(book: Path) -> None:
     ]
     assert result.next_offset == 2
     remaining = query_book(
-        QueryRequest(
-            source=str(book),
-            kind="style_inventory",
-            selector="p.lead",
-            offset=2,
-        )
+        QueryRequest(source=str(book), kind="style_inventory", selector="p.lead", offset=2)
     )
     assert len(remaining.style_inventory) == 1
     assert remaining.style_inventory[0].important
@@ -145,9 +139,7 @@ def test_style_query(book: Path) -> None:
 )
 def test_css_group_traversal_policy(groups: set[str], nested: set[str]) -> None:
     names = ("media", "keyframes", "-webkit-keyframes", "scope", "starting-style")
-    rules = css.parse_stylesheet(
-        "".join(f"@{name} {{p {{color:red}}}}" for name in names)
-    )
+    rules = css.parse_stylesheet("".join(f"@{name} {{p {{color:red}}}}" for name in names))
     rows = list(walk_rules(rules, groups))
     assert [address for _, address, _ in rows] == [
         (index, 0) if name in nested else (index,) for index, name in enumerate(names)
@@ -157,22 +149,14 @@ def test_css_group_traversal_policy(groups: set[str], nested: set[str]) -> None:
 def test_static_selector(book: Path) -> None:
     result = query_book(
         QueryRequest(
-            source=str(book),
-            kind="selector",
-            resource=CHAPTER,
-            selector="body > p.lead",
-            limit=1,
+            source=str(book), kind="selector", resource=CHAPTER, selector="body > p.lead", limit=1
         )
     )
     assert result.selector_matches[0].id == "a"
     assert result.next_offset == 1
     remaining = query_book(
         QueryRequest(
-            source=str(book),
-            kind="selector",
-            resource=CHAPTER,
-            selector="body > p.lead",
-            offset=1,
+            source=str(book), kind="selector", resource=CHAPTER, selector="body > p.lead", offset=1
         )
     )
     assert len(remaining.selector_matches) == 1
@@ -206,8 +190,7 @@ def test_styles_with_epubcheck(book: Path, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "value",
-    ["red; color: blue", "red; @import url(bad);", " ", "red } p { color: blue"],
+    "value", ["red; color: blue", "red; @import url(bad);", " ", "red } p { color: blue"]
 )
 def test_invalid_value(book: Path, tmp_path: Path, value: str) -> None:
     output = tmp_path / "output.epub"
@@ -233,9 +216,7 @@ def test_noop_style(book: Path, tmp_path: Path) -> None:
 
 def test_reject_pseudo_element(book: Path) -> None:
     with pytest.raises(EPUBError, match="Pseudo-elements"):
-        query_book(
-            QueryRequest(source=str(book), kind="selector", selector="p::before")
-        )
+        query_book(QueryRequest(source=str(book), kind="selector", selector="p::before"))
 
 
 def test_mixed_css_batch(book: Path, tmp_path: Path, accept_candidate: None) -> None:
@@ -263,14 +244,7 @@ def test_mixed_css_batch(book: Path, tmp_path: Path, accept_candidate: None) -> 
         sheet.edit(rule)
         expected = sheet.serialize()
     output = tmp_path / "batch.epub"
-    result = execute(
-        EditRequest(
-            source=str(book),
-            output=str(output),
-            source_sha256=path_digest(book),
-            operations=[replace, add, rule],
-        )
-    )
+    result = execute(epub_plan(book, output, replace, add, rule))
     assert result.validated
     with ZipFile(output) as archive:
         assert archive.read(RESOURCE) == expected
@@ -294,25 +268,15 @@ def inventory_book(book: Path, tmp_path: Path) -> Path:
 
 def test_style_inventory(book: Path, tmp_path: Path) -> None:
     source = inventory_book(book, tmp_path)
-    result = query_book(
-        QueryRequest(source=str(source), kind="style_inventory", limit=100)
-    )
-    assert {row.origin for row in result.style_inventory} == {
-        "external",
-        "embedded",
-        "inline",
-    }
+    result = query_book(QueryRequest(source=str(source), kind="style_inventory", limit=100))
+    assert {row.origin for row in result.style_inventory} == {"external", "embedded", "inline"}
     inline = [row for row in result.style_inventory if row.origin == "inline"]
     assert [row.property for row in inline] == ["color", "font-size"]
     assert all(row.path == [2, 2] for row in inline)
     assert any(row.conditions == ["@media print"] for row in result.style_inventory)
-    first = query_book(
-        QueryRequest(source=str(source), kind="style_inventory", limit=1)
-    )
+    first = query_book(QueryRequest(source=str(source), kind="style_inventory", limit=1))
     assert first.next_offset == 1
-    second = query_book(
-        QueryRequest(source=str(source), kind="style_inventory", offset=1, limit=1)
-    )
+    second = query_book(QueryRequest(source=str(source), kind="style_inventory", offset=1, limit=1))
     assert second.style_inventory[0] == result.style_inventory[1]
 
 
@@ -329,9 +293,7 @@ def test_inline_crud(book: Path, tmp_path: Path) -> None:
             QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
         )
         row = next(
-            row
-            for row in result.style_inventory
-            if row.origin == "inline" and row.property == name
+            row for row in result.style_inventory if row.origin == "inline" and row.property == name
         )
         assert row.path is not None
         output = tmp_path / f"{action}.epub"
@@ -345,18 +307,9 @@ def test_inline_crud(book: Path, tmp_path: Path) -> None:
                 "css": value,
             }
         )
-        assert execute(
-            EditRequest(
-                source=str(source),
-                output=str(output),
-                source_sha256=path_digest(source),
-                operations=[operation],
-            )
-        ).validated
+        assert execute(epub_plan(source, output, operation)).validated
         source = output
-    result = query_book(
-        QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
-    )
+    result = query_book(QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER))
     inline = [row for row in result.style_inventory if row.origin == "inline"]
     assert [(row.property, row.value, row.important) for row in inline] == [
         ("color", "purple", True),
@@ -383,20 +336,18 @@ def test_inline_edit_rejects_invalid(book: Path, tmp_path: Path, stale: bool) ->
     output = tmp_path / "rejected.epub"
     with pytest.raises(EPUBError, match="digest" if stale else "one inline"):
         execute(
-            EditRequest(
-                source=str(source),
-                output=str(output),
-                source_sha256=original,
-                operations=[
-                    InlineDeclarationEdit(
-                        operation="style.inline_replace",
-                        resource=CHAPTER,
-                        path=row.path,
-                        expected_sha256="0" * 64 if stale else row.expected_sha256,
-                        index=row.index,
-                        css="color: red; color: blue",
-                    )
-                ],
+            epub_plan(
+                source,
+                output,
+                InlineDeclarationEdit(
+                    operation="style.inline_replace",
+                    resource=CHAPTER,
+                    path=row.path,
+                    expected_sha256="0" * 64 if stale else row.expected_sha256,
+                    index=row.index,
+                    css="color: red; color: blue",
+                ),
+                digest=original,
             )
         )
     assert not output.exists() and path_digest(source) == original
@@ -406,9 +357,7 @@ def test_inline_edit_rejects_invalid(book: Path, tmp_path: Path, stale: bool) ->
 def test_embedded_rule_crud(book: Path, tmp_path: Path) -> None:
     source = inventory_book(book, tmp_path)
     original = path_digest(source)
-    result = query_book(
-        QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
-    )
+    result = query_book(QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER))
     row = next(row for row in result.style_inventory if row.origin == "embedded")
     assert row.path is not None
     path = row.path
@@ -444,14 +393,7 @@ def test_embedded_rule_crud(book: Path, tmp_path: Path) -> None:
                 }
             )
         output = tmp_path / f"embedded-{action}.epub"
-        assert execute(
-            EditRequest(
-                source=str(source),
-                output=str(output),
-                source_sha256=path_digest(source),
-                operations=[edit],
-            )
-        ).validated
+        assert execute(epub_plan(source, output, edit)).validated
         source = output
     with ZipFile(source) as archive:
         assert b"color: purple" in archive.read(CHAPTER)
@@ -484,26 +426,22 @@ def test_inventory_rule_conditions(book: Path, tmp_path: Path) -> None:
 def test_embedded_rule_stale_digest(book: Path, tmp_path: Path) -> None:
     source = inventory_book(book, tmp_path)
     original = path_digest(source)
-    result = query_book(
-        QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
-    )
+    result = query_book(QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER))
     row = next(row for row in result.style_inventory if row.origin == "embedded")
     output = tmp_path / "rejected-embedded.epub"
     with pytest.raises(EPUBError, match="node digest"):
         execute(
-            EditRequest(
-                source=str(source),
-                output=str(output),
-                source_sha256=original,
-                operations=[
-                    RuleEdit(
-                        operation="style.rule_remove",
-                        resource=CHAPTER,
-                        path=row.path,
-                        expected_sha256="0" * 64,
-                        index=row.rule_path[-1],
-                    )
-                ],
+            epub_plan(
+                source,
+                output,
+                RuleEdit(
+                    operation="style.rule_remove",
+                    resource=CHAPTER,
+                    path=row.path,
+                    expected_sha256="0" * 64,
+                    index=row.rule_path[-1],
+                ),
+                digest=original,
             )
         )
     assert not output.exists() and path_digest(source) == original
@@ -520,8 +458,7 @@ def style_copy_fixture(book: Path, tmp_path: Path, fragment: bool = False) -> Pa
         )
         opf = opf.replace(b"</spine>", b'<itemref idref="second"/></spine>')
         nav = archive.read("OPS/nav.xhtml").replace(
-            b"</ol>",
-            b'<li><a href="parts/second.xhtml">Second</a></li></ol>',
+            b"</ol>", b'<li><a href="parts/second.xhtml">Second</a></li></ol>'
         )
         sheet = (
             b"<style>p { background: url(#a); }</style>"
@@ -548,29 +485,22 @@ def style_copy_plan(
 
     def digest(resource: str, path: list[int]) -> str:
         request = QueryRequest(
-            source=str(source),
-            kind="nodes",
-            resource=resource,
-            path=path,
-            node_scope="head",
+            source=str(source), kind="nodes", resource=resource, path=path, node_scope="head"
         )
         return query_book(request).nodes[0].sha256
 
-    return EditRequest(
-        source=str(source),
-        output=str(output),
-        source_sha256=path_digest(source),
-        operations=[
-            StyleCopyBetween(
-                operation="style.copy_between",
-                resource=CHAPTER,
-                path=path,
-                expected_sha256=digest(CHAPTER, path),
-                destination=destination,
-                head_sha256="0" * 64 if stale else digest(destination, [1]),
-                position=1,
-            )
-        ],
+    return epub_plan(
+        source,
+        output,
+        StyleCopyBetween(
+            operation="style.copy_between",
+            resource=CHAPTER,
+            path=path,
+            expected_sha256=digest(CHAPTER, path),
+            destination=destination,
+            head_sha256="0" * 64 if stale else digest(destination, [1]),
+            position=1,
+        ),
     )
 
 
@@ -606,16 +536,12 @@ def test_nested_scalar_edit_with_unrelated_external_link(
     book: Path, tmp_path: Path, accept_candidate: None, unsafe: bool
 ) -> None:
     source = tmp_path / "linked.epub"
-    chapter = XHTML.replace(
-        "</body>", '<p><a href="https://example.org/">Link</a></p></body>'
-    )
+    chapter = XHTML.replace("</body>", '<p><a href="https://example.org/">Link</a></p></body>')
     with ZipFile(book) as archive:
         write_candidate(archive, source, {CHAPTER: chapter.encode()})
     with ZipFile(source) as archive:
         sheet = Stylesheet(Package(archive), RESOURCE)
-        parent = next(
-            index for index, rule in enumerate(sheet.rules) if rule.type == "at-rule"
-        )
+        parent = next(index for index, rule in enumerate(sheet.rules) if rule.type == "at-rule")
         operation = DeclarationEdit(
             operation="style.declaration_replace",
             resource=RESOURCE,
@@ -626,12 +552,7 @@ def test_nested_scalar_edit_with_unrelated_external_link(
             css="background-image: url(missing.png)" if unsafe else "color: blue",
         )
     output = tmp_path / "edited.epub"
-    request = EditRequest(
-        source=str(source),
-        output=str(output),
-        source_sha256=path_digest(source),
-        operations=[operation],
-    )
+    request = epub_plan(source, output, operation)
     if unsafe:
         with pytest.raises(EPUBError, match="reference coverage"):
             execute(request)
@@ -712,18 +633,11 @@ def test_rule_write_requires_css(book: Path, tmp_path: Path, operation: str) -> 
     ],
 )
 def test_value_edit_reference_guard(
-    book: Path,
-    tmp_path: Path,
-    accept_candidate: None,
-    property_name: str,
-    value: str,
-    unsafe: bool,
+    book: Path, tmp_path: Path, accept_candidate: None, property_name: str, value: str, unsafe: bool
 ) -> None:
     source = tmp_path / "value.epub"
     with ZipFile(book) as archive:
-        write_candidate(
-            archive, source, {RESOURCE: b"p { background-image: none; color: black; }"}
-        )
+        write_candidate(archive, source, {RESOURCE: b"p { background-image: none; color: black; }"})
     output = tmp_path / "edited.epub"
     row = next(row for row in rows(source) if row.property == property_name)
     request = plan(source, output, edit(row, value))
@@ -734,19 +648,13 @@ def test_value_edit_reference_guard(
         assert not output.exists()
     else:
         assert execute(request).published
-        assert (
-            next(row.value for row in rows(output) if row.property == property_name)
-            == value
-        )
+        assert next(row.value for row in rows(output) if row.property == property_name) == value
     assert path_digest(source) == request.source_sha256
 
 
 @pytest.mark.parametrize("value", ["rgb(20, 30, 40)", "var(--ink, hsl(0, 0%, 20%))"])
 def test_functional_color_edit_preserves_unscanned_member(
-    book: Path,
-    tmp_path: Path,
-    accept_candidate: None,
-    value: str,
+    book: Path, tmp_path: Path, accept_candidate: None, value: str
 ) -> None:
     source = tmp_path / "with-extra.epub"
     extra = "OPS/vendor.dat"
@@ -761,14 +669,7 @@ def test_functional_color_edit_preserves_unscanned_member(
     operation = edit(row, value)
     output = tmp_path / "edited.epub"
     before = path_digest(source)
-    result = execute(
-        EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=before,
-            operations=[operation],
-        )
-    )
+    result = execute(epub_plan(source, output, operation, digest=before))
     assert result.published
     assert rows(output)[0].value == value
     with ZipFile(source) as original, ZipFile(output) as published:

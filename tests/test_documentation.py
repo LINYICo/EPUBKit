@@ -76,12 +76,7 @@ def documented_operations(source: str, categories: set[str]) -> set[str]:
         for name in re.findall(r"`([a-z][a-z_]*\.[a-z][a-z_]*)`", source)
         if name.partition(".")[0] in categories
     }
-    names.update(
-        re.findall(
-            r"""--operation(?:\s+|=)["']?([a-zA-Z][\w-]*(?:\.[\w-]+)+)""",
-            source,
-        )
-    )
+    names.update(re.findall(r"""--operation(?:\s+|=)["']?([a-zA-Z][\w-]*(?:\.[\w-]+)+)""", source))
     return names
 
 
@@ -107,9 +102,7 @@ def unknown_documented_operations(source: str, specs: dict[str, object]) -> set[
             )
         )
     )
-    operations.update(
-        f"query.{kind}" for kind in discovery_strings(specs, "query_kinds")
-    )
+    operations.update(f"query.{kind}" for kind in discovery_strings(specs, "query_kinds"))
     return documented_operations(source, categories) - operations
 
 
@@ -118,9 +111,7 @@ def test_documented_operations_exist() -> None:
     specs = tool_specs(False)
     for path in agent_documents(root):
         unknown = unknown_documented_operations(path.read_text(encoding="utf-8"), specs)
-        assert not unknown, (
-            f"{path.name}: discover current operation names: {sorted(unknown)}"
-        )
+        assert not unknown, f"{path.name}: discover current operation names: {sorted(unknown)}"
 
 
 def test_documented_operation_probe() -> None:
@@ -129,13 +120,7 @@ def test_documented_operation_probe() -> None:
         "--operation unknown.typo --operation='query.spine.extra' "
         '--operation="query.spine" `error.code` `chapter.filename`',
         tool_specs(False),
-    ) == {
-        "query.typo",
-        "draft.typo",
-        "unknown.typo",
-        "query.spine.extra",
-        "chapter.filename",
-    }
+    ) == {"query.typo", "draft.typo", "unknown.typo", "query.spine.extra", "chapter.filename"}
 
 
 def test_all_domain_guides_are_indexed() -> None:

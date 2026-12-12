@@ -26,6 +26,7 @@ from epubkit.models import (
 )
 from epubkit.tools.content.document import node_sha256
 from epubkit.transaction import execute
+from tests.plans import epub_plan
 
 CONTAINER = b'<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
 OPF = b'<package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" unique-identifier="uid"><metadata><dc:identifier id="uid">urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13</dc:identifier><dc:title>Book</dc:title><dc:language>en</dc:language><dc:creator opf:role="aut" opf:file-as="Author, A">A Author</dc:creator></metadata><manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="ncx"><itemref idref="chapter"/></spine></package>'
@@ -34,12 +35,7 @@ XHTML = b'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en"><he
 
 
 def legacy(
-    path: Path,
-    *,
-    bad_mime: bool = False,
-    opf: bytes = OPF,
-    ncx: bytes = NCX,
-    xhtml: bytes = XHTML,
+    path: Path, *, bad_mime: bool = False, opf: bytes = OPF, ncx: bytes = NCX, xhtml: bytes = XHTML
 ) -> None:
     with ZipFile(path, "w") as archive:
         if bad_mime:
@@ -54,12 +50,7 @@ def legacy(
 
 
 def upgrade_request(source: Path, output: Path) -> EditRequest:
-    return EditRequest(
-        source=str(source),
-        output=str(output),
-        source_sha256=path_digest(source),
-        operations=[],
-    )
+    return epub_plan(source, output)
 
 
 @pytest.mark.epubcheck
@@ -73,11 +64,7 @@ def test_upgrade_with_real_epubcheck(tmp_path: Path, bad_mime: bool) -> None:
             inspect_book(source)
         assert inspect_book(source, repairable=True).container_issue is not None
     result = execute(upgrade_request(source, output))
-    assert (
-        result.validated
-        and result.version == "3.0"
-        and result.target_standard == "EPUB 3.3"
-    )
+    assert result.validated and result.version == "3.0" and result.target_standard == "EPUB 3.3"
     assert result.published and path_digest(source) == original
     assert any(change.field == "publication.upgrade" for change in result.changes)
     with ZipFile(output) as archive:
@@ -88,9 +75,10 @@ def test_upgrade_with_real_epubcheck(tmp_path: Path, bad_mime: bool) -> None:
         assert b'property="file-as"' in archive.read("OPS/book.opf")
         assert b"chapter.xhtml#section" in archive.read("OPS/epubkit-nav.xhtml")
     entries = query_book(QueryRequest(source=str(output), kind="navigation")).navigation
-    assert [
-        (entry.label, entry.depth) for entry in entries if entry.format == "nav"
-    ] == [("Chapter", 0), ("Section", 1)]
+    assert [(entry.label, entry.depth) for entry in entries if entry.format == "nav"] == [
+        ("Chapter", 0),
+        ("Section", 1),
+    ]
 
 
 def test_missing_identifier(tmp_path: Path) -> None:
@@ -122,22 +110,13 @@ def test_disable_container_repair(tmp_path: Path) -> None:
 
 
 def metadata_nodes(source: Path) -> list[NodeInfo]:
-    return query_book(
-        QueryRequest(source=str(source), kind="metadata", limit=100)
-    ).nodes
+    return query_book(QueryRequest(source=str(source), kind="metadata", limit=100)).nodes
 
 
 def apply_metadata(
     source: Path, output: Path, operation: MetadataNodeEdit | IdentifierReplace
 ) -> Path:
-    result = execute(
-        EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=path_digest(source),
-            operations=[operation],
-        )
-    )
+    result = execute(epub_plan(source, output, operation))
     assert result.validated and result.published
     return output
 
@@ -150,9 +129,7 @@ def test_metadata_edits_with_epubcheck(tmp_path: Path) -> None:
     original = path_digest(modern)
     entries = metadata_nodes(modern)
     creator = next(
-        node
-        for node in entries
-        if node.tag == "{http://purl.org/dc/elements/1.1/}creator"
+        node for node in entries if node.tag == "{http://purl.org/dc/elements/1.1/}creator"
     )
     assert creator.markup is not None
     creator_id = etree.fromstring(creator.markup.encode()).get("id")
@@ -195,9 +172,7 @@ def test_metadata_edits_with_epubcheck(tmp_path: Path) -> None:
         replaced,
         tmp_path / "removed.epub",
         MetadataNodeEdit(
-            operation="metadata.node_remove",
-            path=target.path,
-            expected_sha256=target.sha256,
+            operation="metadata.node_remove", path=target.path, expected_sha256=target.sha256
         ),
     )
     new_uid = "urn:uuid:94acc236-0c16-4635-8a01-8864b16187d7"
@@ -215,16 +190,12 @@ def test_metadata_edits_with_epubcheck(tmp_path: Path) -> None:
     assert path_digest(modern) == original
     with ZipFile(modern) as before, ZipFile(final) as after:
         assert before.read("OPS/chapter.xhtml") == after.read("OPS/chapter.xhtml")
-        assert before.read("OPS/epubkit-nav.xhtml") == after.read(
-            "OPS/epubkit-nav.xhtml"
-        )
+        assert before.read("OPS/epubkit-nav.xhtml") == after.read("OPS/epubkit-nav.xhtml")
         assert new_uid.encode() in after.read("OPS/toc.ncx")
         assert b">trl</" not in after.read("OPS/book.opf")
 
 
-def test_metadata_stale_and_missing_refinement(
-    tmp_path: Path, accept_candidate: None
-) -> None:
+def test_metadata_stale_and_missing_refinement(tmp_path: Path, accept_candidate: None) -> None:
     source, modern = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(source)
     execute(upgrade_request(source, modern))
@@ -240,18 +211,13 @@ def test_metadata_stale_and_missing_refinement(
     with pytest.raises(EPUBError, match="Refines"):
         apply_metadata(modern, output, operation)
     with pytest.raises(EPUBError, match="digest differs"):
-        apply_metadata(
-            modern, output, operation.model_copy(update={"expected_sha256": "0" * 64})
-        )
+        apply_metadata(modern, output, operation.model_copy(update={"expected_sha256": "0" * 64}))
     assert not output.exists()
 
 
 @pytest.mark.parametrize(
     ("old", "field"),
-    [
-        (b' lang="en"', "publication.xhtml_lang"),
-        (b' xml:lang="en"', "publication.xhtml_xml_lang"),
-    ],
+    [(b' lang="en"', "publication.xhtml_lang"), (b' xml:lang="en"', "publication.xhtml_xml_lang")],
 )
 @pytest.mark.epubcheck
 def test_legacy_language_normalization(tmp_path: Path, old: bytes, field: str) -> None:
@@ -294,8 +260,7 @@ def test_legacy_publication_date(tmp_path: Path) -> None:
     legacy(
         source,
         opf=OPF.replace(
-            b"</metadata>",
-            b'<dc:date opf:event="publication">1818-01-01</dc:date></metadata>',
+            b"</metadata>", b'<dc:date opf:event="publication">1818-01-01</dc:date></metadata>'
         ),
     )
     original = path_digest(source)
@@ -311,10 +276,7 @@ def test_unknown_legacy_date_event(tmp_path: Path) -> None:
     source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(
         source,
-        opf=OPF.replace(
-            b"</metadata>",
-            b'<dc:date opf:event="unknown">1818</dc:date></metadata>',
-        ),
+        opf=OPF.replace(b"</metadata>", b'<dc:date opf:event="unknown">1818</dc:date></metadata>'),
     )
     original = path_digest(source)
     with pytest.raises(EPUBError, match="Unsupported legacy metadata attribute"):
@@ -379,8 +341,7 @@ def test_dual_navigation_chapter_split_merge(tmp_path: Path, auxiliary: bool) ->
                     b'name="dtb:totalPageCount" content="1"',
                 )
                 .replace(
-                    b'name="dtb:maxPageNumber" content="0"',
-                    b'name="dtb:maxPageNumber" content="1"',
+                    b'name="dtb:maxPageNumber" content="0"', b'name="dtb:maxPageNumber" content="1"'
                 )
             )
             write_candidate(archive, expanded, {"OPS/toc.ncx": ncx})
@@ -410,9 +371,11 @@ def test_dual_navigation_chapter_split_merge(tmp_path: Path, auxiliary: bool) ->
     ).validated
     entries = query_book(QueryRequest(source=str(split), kind="navigation")).navigation
     for kind in ("nav", "ncx"):
-        assert [
-            (entry.label, entry.depth) for entry in entries if entry.format == kind
-        ] == [("Chapter", 0), ("Split", 0), ("Section", 1)]
+        assert [(entry.label, entry.depth) for entry in entries if entry.format == kind] == [
+            ("Chapter", 0),
+            ("Split", 0),
+            ("Section", 1),
+        ]
     with ZipFile(split) as archive:
         first_sha = member_digest(archive, chapter)
         following_sha = member_digest(archive, destination)
@@ -422,8 +385,7 @@ def test_dual_navigation_chapter_split_merge(tmp_path: Path, auxiliary: bool) ->
             assert len(targets) == 3
             assert {node.get("playOrder") for node in targets} == {"3"}
             assert all(
-                node.xpath("./*[local-name()='content']/@src")
-                == ["parts/new.xhtml#section"]
+                node.xpath("./*[local-name()='content']/@src") == ["parts/new.xhtml#section"]
                 for node in targets
             )
     merged = tmp_path / "merged.epub"
@@ -454,8 +416,7 @@ def test_dual_navigation_chapter_split_merge(tmp_path: Path, auxiliary: bool) ->
             targets = root.xpath("//*[@id='section' or @id='page-1' or @id='extra-1']")
             assert {node.get("playOrder") for node in targets} == {"2"}
             assert all(
-                node.xpath("./*[local-name()='content']/@src")
-                == ["chapter.xhtml#section"]
+                node.xpath("./*[local-name()='content']/@src") == ["chapter.xhtml#section"]
                 for node in targets
             )
     assert path_digest(source) == original
@@ -478,8 +439,7 @@ def test_legacy_table_summary_and_typed_subject(tmp_path: Path) -> None:
             b"</dc:subject></metadata>",
         ),
         xhtml=XHTML.replace(
-            b"</body>",
-            b'<table summary="Chapter data"><tr><td>Data</td></tr></table></body>',
+            b"</body>", b'<table summary="Chapter data"><tr><td>Data</td></tr></table></body>'
         ),
     )
     original = path_digest(source)
@@ -502,8 +462,7 @@ def test_text_range_with_real_epubcheck(tmp_path: Path) -> None:
     legacy(
         source,
         xhtml=XHTML.replace(
-            b'<p id="section">Text</p>',
-            b'<p id="section">One <em>two</em> three</p>',
+            b'<p id="section">Text</p>', b'<p id="section">One <em>two</em> three</p>'
         ),
     )
     assert execute(upgrade_request(source, modern)).validated
@@ -514,24 +473,22 @@ def test_text_range_with_real_epubcheck(tmp_path: Path) -> None:
     output = tmp_path / "edited.epub"
     original = path_digest(modern)
     result = execute(
-        EditRequest(
-            source=str(modern),
-            output=str(output),
-            source_sha256=original,
-            operations=[
-                TextRangeReplace(
-                    operation="content.replace_range",
-                    resource=resource,
-                    container_path=[2, 2],
-                    expected_sha256=node_sha256(paragraph),
-                    start=TextLocation(resource=resource, path=[2, 2], slot="text"),
-                    start_offset=0,
-                    end=TextLocation(resource=resource, path=[2, 2, 1], slot="text"),
-                    end_offset=3,
-                    expected="One two",
-                    value="New",
-                )
-            ],
+        epub_plan(
+            modern,
+            output,
+            TextRangeReplace(
+                operation="content.replace_range",
+                resource=resource,
+                container_path=[2, 2],
+                expected_sha256=node_sha256(paragraph),
+                start=TextLocation(resource=resource, path=[2, 2], slot="text"),
+                start_offset=0,
+                end=TextLocation(resource=resource, path=[2, 2, 1], slot="text"),
+                end_offset=3,
+                expected="One two",
+                value="New",
+            ),
+            digest=original,
         )
     )
     assert result.validated and path_digest(modern) == original
@@ -550,8 +507,7 @@ def test_cross_block_text_range(tmp_path: Path, valid: bool) -> None:
         source,
         xhtml=XHTML.replace(
             b'<p id="section">Text</p>',
-            b'<p id="section">One <em>two</em></p>\n'
-            b'<p id="next">Three <strong>four</strong></p>',
+            b'<p id="section">One <em>two</em></p>\n<p id="next">Three <strong>four</strong></p>',
         ),
     )
     assert execute(upgrade_request(source, modern)).validated
@@ -561,25 +517,23 @@ def test_cross_block_text_range(tmp_path: Path, valid: bool) -> None:
         body = root.xpath("//*[local-name()='body']")[0]
     output = tmp_path / "edited.epub"
     original = path_digest(modern)
-    request = EditRequest(
-        source=str(modern),
-        output=str(output),
-        source_sha256=original,
-        operations=[
-            TextRangeReplace(
-                operation="content.replace_range",
-                across_blocks=True,
-                resource=resource,
-                container_path=[2],
-                expected_sha256=node_sha256(body),
-                start=TextLocation(resource=resource, path=[2, 2, 1], slot="text"),
-                start_offset=0,
-                end=TextLocation(resource=resource, path=[2, 3], slot="text"),
-                end_offset=5,
-                expected="two\nThree" if valid else "two Three",
-                value="New",
-            )
-        ],
+    request = epub_plan(
+        modern,
+        output,
+        TextRangeReplace(
+            operation="content.replace_range",
+            across_blocks=True,
+            resource=resource,
+            container_path=[2],
+            expected_sha256=node_sha256(body),
+            start=TextLocation(resource=resource, path=[2, 2, 1], slot="text"),
+            start_offset=0,
+            end=TextLocation(resource=resource, path=[2, 3], slot="text"),
+            end_offset=5,
+            expected="two\nThree" if valid else "two Three",
+            value="New",
+        ),
+        digest=original,
     )
     if not valid:
         with pytest.raises(EPUBError, match="expected value"):
@@ -618,9 +572,7 @@ def test_legacy_navigation_invalid_uri(tmp_path: Path, href: bytes) -> None:
     assert not output.exists() and path_digest(source) == original
 
 
-def test_legacy_navigation_encoded_fragment(
-    tmp_path: Path, accept_candidate: None
-) -> None:
+def test_legacy_navigation_encoded_fragment(tmp_path: Path, accept_candidate: None) -> None:
     source, output = tmp_path / "legacy.epub", tmp_path / "modern.epub"
     legacy(
         source,
@@ -685,9 +637,7 @@ def test_legacy_modification_date_preserves_source_history(tmp_path: Path) -> No
     with ZipFile(output) as archive:
         root = etree.fromstring(archive.read("OPS/book.opf"))
         primary = root.xpath("//*[local-name()='meta'][@property='dcterms:modified']")
-        historical = root.xpath(
-            "//*[local-name()='meta'][@property='schema:dateModified']"
-        )
+        historical = root.xpath("//*[local-name()='meta'][@property='schema:dateModified']")
         assert len(primary) == 1 and primary[0].text.endswith("Z")
         assert primary[0].get("refines") is None
         assert [node.text for node in historical] == ["2015-03-03", "2016-01-02"]
@@ -695,8 +645,7 @@ def test_legacy_modification_date_preserves_source_history(tmp_path: Path) -> No
         refines = historical[0].get("refines")
         assert refines == historical[1].get("refines")
         assert root.xpath(
-            "//*[local-name()='source'][@id=$identifier]/text()",
-            identifier=refines[1:],
+            "//*[local-name()='source'][@id=$identifier]/text()", identifier=refines[1:]
         ) == ["urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13"]
 
 
@@ -714,13 +663,9 @@ def test_legacy_empty_title_and_inline_svg(tmp_path: Path) -> None:
     assert result.validated and result.published and path_digest(source) == original
     with ZipFile(output) as archive:
         root = etree.fromstring(archive.read("OPS/chapter.xhtml"))
-        assert root.xpath(
-            "//*[local-name()='head']/*[local-name()='title']/text()"
-        ) == ["Chapter"]
+        assert root.xpath("//*[local-name()='head']/*[local-name()='title']/text()") == ["Chapter"]
         package = etree.fromstring(archive.read("OPS/book.opf"))
-        assert package.xpath("//*[local-name()='item'][@id='chapter']/@properties") == [
-            "svg"
-        ]
+        assert package.xpath("//*[local-name()='item'][@id='chapter']/@properties") == ["svg"]
         assert root.xpath("//*[local-name()='rect']/@width") == ["10"]
 
 

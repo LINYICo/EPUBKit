@@ -34,10 +34,7 @@ def validators() -> tuple[Validator, Validator]:
     ],
 )
 def test_draft_filename_instance_schema(
-    validators: tuple[Validator, Validator],
-    include: bool,
-    filename: str | int | None,
-    valid: bool,
+    validators: tuple[Validator, Validator], include: bool, filename: str | int | None, valid: bool
 ) -> None:
     chapter: dict[str, object] = {
         "title": "Chapter",
@@ -47,11 +44,7 @@ def test_draft_filename_instance_schema(
     }
     if include:
         chapter["filename"] = filename
-    operation = {
-        "operation": "draft.chapter_put",
-        "id": "chapter",
-        "chapter": chapter,
-    }
+    operation = {"operation": "draft.chapter_put", "id": "chapter", "chapter": chapter}
     request = {
         "operation": "draft.edit",
         "source": "book.epubkit",

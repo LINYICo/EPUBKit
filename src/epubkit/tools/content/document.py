@@ -7,12 +7,35 @@ from typing import Any, Literal
 
 from epubkit import models
 from epubkit.book.archive import read_xml
-from epubkit.book.package import Package, detach_node, etree, parse_xml, xml_bytes, xml_parser
+from epubkit.book.package import (
+    ARIA_IDREF_ATTRIBUTES,
+    Package,
+    detach_node,
+    etree,
+    parse_xml,
+    xml_bytes,
+    xml_parser,
+)
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
-from epubkit.models.base import require_target_digest
+from epubkit.models.base import name_set, require_target_digest
 from epubkit.models.query import page_items
 
 XHTML = "{http://www.w3.org/1999/xhtml}"
+EDITABLE_ATTRIBUTES = ARIA_IDREF_ATTRIBUTES | name_set(
+    "class lang {http://www.w3.org/XML/1998/namespace}lang dir title alt role style "
+    "{http://www.idpf.org/2007/ops}type aria-label aria-hidden aria-level aria-expanded "
+    "aria-current aria-description aria-roledescription"
+)
+ELEMENT_ATTRIBUTES = frozendict(
+    {
+        XHTML + "a": ("href",),
+        XHTML + "link": ("href",),
+        XHTML + "img": ("src", "width", "height"),
+        XHTML + "td": ("headers", "rowspan", "colspan"),
+        XHTML + "th": ("headers", "rowspan", "colspan", "scope"),
+        XHTML + "label": ("for",),
+    }
+)
 EXCLUDED = {"script", "style", "textarea", "template", "noscript"}
 
 
@@ -230,6 +253,34 @@ def node_markup(node: Any) -> str:
 
 def node_sha256(node: Any) -> str:
     return slot_digest(node_markup(node))
+
+
+def transfer_nodes(
+    first: Any, second: Any, operation: models.NodeTransfer | models.NodeMoveBetween
+) -> tuple[Any, Any]:
+    node = locate_element(first, operation.path)
+    parent = locate_element(second, operation.parent_path)
+    cross_document = isinstance(operation, models.NodeMoveBetween)
+    valid = eligible(node) and eligible(parent) and node.tag != XHTML + "body"
+    if not valid and not cross_document:
+        raise EPUBError("STALE_TARGET", "Node transfer digest differs or target is ineligible")
+    digest, parent_digest = node_sha256(node), node_sha256(parent)
+    if not valid or digest != operation.expected_sha256 or parent_digest != operation.parent_sha256:
+        if not cross_document:
+            raise EPUBError("STALE_TARGET", "Node transfer digest differs or target is ineligible")
+        raise EPUBError(
+            "STALE_TARGET",
+            "Node or destination digest differs",
+            {"actual": {"expected_sha256": digest, "parent_sha256": parent_digest}},
+        )
+    if operation.position > len(parent) or (
+        not cross_document and (node is parent or node in parent.iterancestors())
+    ):
+        raise EPUBError(
+            "INVALID_NODE",
+            "Invalid transfer position" if cross_document else "Invalid transfer destination",
+        )
+    return node, parent
 
 
 def query_nodes(
@@ -573,49 +624,17 @@ class DocumentEdits:
 
     def edit_attribute(self, operation: models.AttributeEdit) -> Change | None:
         node = locate_element(self.document(operation.resource), operation.path)
-        if not scoped_node(node, operation.scope) or node_sha256(node) != operation.expected_sha256:
+        digest = node_sha256(node)
+        if not scoped_node(node, operation.scope) or digest != operation.expected_sha256:
             raise EPUBError(
                 "STALE_TARGET",
                 "Node digest differs or node is ineligible",
-                {"actual": {"expected_sha256": node_sha256(node)}},
+                {"actual": {"expected_sha256": digest}},
             )
-        allowed = {
-            "class",
-            "lang",
-            "{http://www.w3.org/XML/1998/namespace}lang",
-            "dir",
-            "title",
-            "alt",
-            "role",
-            "style",
-            "{http://www.idpf.org/2007/ops}type",
-            "aria-label",
-            "aria-hidden",
-            "aria-labelledby",
-            "aria-describedby",
-            "aria-details",
-            "aria-controls",
-            "aria-owns",
-            "aria-flowto",
-            "aria-activedescendant",
-            "aria-errormessage",
-            "aria-level",
-            "aria-expanded",
-            "aria-current",
-            "aria-description",
-            "aria-roledescription",
-        }
-        if node.tag in {XHTML + "a", XHTML + "link"}:
-            allowed.add("href")
-        if node.tag == XHTML + "img":
-            allowed.update({"src", "width", "height"})
-        if node.tag in {XHTML + "td", XHTML + "th"}:
-            allowed.update({"headers", "rowspan", "colspan"})
-        if node.tag == XHTML + "th":
-            allowed.add("scope")
-        if node.tag == XHTML + "label":
-            allowed.add("for")
-        if operation.name not in allowed:
+        if (
+            operation.name not in EDITABLE_ATTRIBUTES
+            and operation.name not in ELEMENT_ATTRIBUTES.get(node.tag, ())
+        ):
             raise EPUBError(
                 "UNSUPPORTED_TARGET", "Attribute requires a specialized or explicit node operation"
             )
@@ -648,22 +667,7 @@ class DocumentEdits:
 
     def transfer(self, operation: models.NodeTransfer) -> Change:
         tree = self.document(operation.resource)
-        node = locate_element(tree, operation.path)
-        destination = locate_element(tree, operation.parent_path)
-        if (
-            not eligible(node)
-            or not eligible(destination)
-            or node.tag == XHTML + "body"
-            or node_sha256(node) != operation.expected_sha256
-            or node_sha256(destination) != operation.parent_sha256
-        ):
-            raise EPUBError("STALE_TARGET", "Node transfer digest differs or target is ineligible")
-        if (
-            node is destination
-            or node in destination.iterancestors()
-            or operation.position > len(destination)
-        ):
-            raise EPUBError("INVALID_NODE", "Invalid transfer destination")
+        node, destination = transfer_nodes(tree, tree, operation)
         position = operation.position
         if operation.operation == "content.node_copy":
             if node.xpath(".//@id | .//@xml:id"):

@@ -197,6 +197,9 @@ class StylesheetData:
     def snapshot(self) -> str:
         return document.slot_digest(css.serialize(self.rules))
 
+    def query(self, request: QueryRequest) -> QueryResult:
+        return query_rule_rows(self.rules, self.snapshot(), request)
+
     def edit(self, operation: models.RuleEdit | models.DeclarationEdit) -> Change | None:
         if self.encoding != "utf-8" or any(rule.type == "error" for rule in self.rules):
             raise EPUBError("INVALID_CSS", "Expected valid UTF-8 stylesheet")
@@ -323,9 +326,12 @@ def edit_embedded(
     )
 
 
-def embedded_rules(tree: Any, path: list[int]) -> tuple[list[Any], str]:
-    node = embedded_node(tree, path)
-    return css.parse_stylesheet(node.text or ""), document.node_sha256(node)
+def query_embedded(tree: Any, request: QueryRequest) -> QueryResult:
+    assert request.path is not None
+    node = embedded_node(tree, request.path)
+    return query_rule_rows(
+        css.parse_stylesheet(node.text or ""), document.node_sha256(node), request
+    )
 
 
 def query_rules(package: Package, request: QueryRequest) -> QueryResult:
@@ -335,12 +341,10 @@ def query_rules(package: Package, request: QueryRequest) -> QueryResult:
     if request.path is not None:
         if resource not in package.document_paths():
             raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
-        rules, digest = embedded_rules(document.read_document(package, resource), request.path)
-        return query_rule_rows(rules, digest, request)
+        return query_embedded(document.read_document(package, resource), request)
     if resource not in stylesheet_paths(package):
         raise EPUBError("INVALID_QUERY", "Rule query requires declared stylesheet")
-    sheet = Stylesheet(package, resource)
-    return query_rule_rows(sheet.rules, sheet.snapshot(), request)
+    return Stylesheet(package, resource).query(request)
 
 
 def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> QueryResult:

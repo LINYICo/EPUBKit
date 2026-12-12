@@ -15,12 +15,7 @@ from epubkit.models.query import QueryOptions, page_items, page_slice
     ],
 )
 def test_page_items(
-    size: int,
-    offset: int,
-    limit: int,
-    expected: list[int],
-    next_offset: int | None,
-    consumed: int,
+    size: int, offset: int, limit: int, expected: list[int], next_offset: int | None, consumed: int
 ) -> None:
     visited: list[int] = []
     projected: list[int] = []
@@ -34,9 +29,7 @@ def test_page_items(
         projected.append(value)
         return value * 2
 
-    rows, following = page_items(
-        items(), QueryOptions(offset=offset, limit=limit), project
-    )
+    rows, following = page_items(items(), QueryOptions(offset=offset, limit=limit), project)
     assert rows == expected
     assert following == next_offset
     assert len(visited) == consumed
@@ -45,15 +38,9 @@ def test_page_items(
 
 @pytest.mark.parametrize(
     ("offset", "limit", "expected", "next_offset"),
-    [
-        (0, 3, [0, 1, 2], 3),
-        (3, 3, [3, 4], None),
-        (10**30, 2, [], None),
-    ],
+    [(0, 3, [0, 1, 2], 3), (3, 3, [3, 4], None), (10**30, 2, [], None)],
 )
-def test_page_slice(
-    offset: int, limit: int, expected: list[int], next_offset: int | None
-) -> None:
+def test_page_slice(offset: int, limit: int, expected: list[int], next_offset: int | None) -> None:
     assert page_slice(list(range(5)), QueryOptions(offset=offset, limit=limit)) == (
         expected,
         next_offset,

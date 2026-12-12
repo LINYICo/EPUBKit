@@ -5,15 +5,11 @@ import pytest
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption(
-        "--sample-dir", type=Path, help="Local directory of registered external EPUBs"
-    )
+    parser.addoption("--sample-dir", type=Path, help="Local directory of registered external EPUBs")
     parser.addoption("--require-epubcheck", action="store_true", default=False)
 
 
-def pytest_collection_modifyitems(
-    config: pytest.Config, items: list[pytest.Item]
-) -> None:
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if which("epubcheck") is not None:
         return
     if config.getoption("--require-epubcheck"):
@@ -24,9 +20,7 @@ def pytest_collection_modifyitems(
 
 
 @pytest.fixture
-def accept_candidate(
-    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
-) -> None:
+def accept_candidate(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     if request.node.get_closest_marker("epubcheck"):
         pytest.fail("Publication integration must use the real validator")
     monkeypatch.setattr(

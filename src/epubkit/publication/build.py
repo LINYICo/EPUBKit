@@ -16,6 +16,7 @@ from epubkit.book.archive import (
     write_candidate,
 )
 from epubkit.book.package import OPF, Package, etree
+from epubkit.jsonio import load_json
 from epubkit.models import Change, Contract, EPUBError
 from epubkit.models.base import name_set
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
@@ -106,11 +107,9 @@ def import_html(data: bytes, title: str, language: str) -> bytes:
 
 def import_chapter(chapter: models.CreateChapter, data: bytes, language: str) -> bytes:
     if chapter.format == "json":
-        from pydantic import ValidationError
-
         try:
-            content = models.ChapterJSON.model_validate_json(data)
-        except ValidationError as exc:
+            content = models.ChapterJSON.model_validate(load_json(data.decode("utf-8")))
+        except ValueError as exc:
             raise EPUBError("INVALID_JSON_CONTENT", "Expected explicit text blocks") from exc
         root, body = document(chapter.title, language)
         for block in content.blocks:

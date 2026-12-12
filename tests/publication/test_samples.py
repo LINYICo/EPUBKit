@@ -60,11 +60,7 @@ def test_sample_provenance(entry: dict) -> None:
 @pytest.mark.epubcheck
 @pytest.mark.parametrize(
     "entry",
-    [
-        entry
-        for entry in SAMPLES
-        if entry.get("upstream_expected") in {"valid", "warning"}
-    ],
+    [entry for entry in SAMPLES if entry.get("upstream_expected") in {"valid", "warning"}],
     ids=lambda entry: entry["path"],
 )
 def test_official_valid_samples(entry: dict) -> None:
@@ -85,9 +81,7 @@ def test_packaged_samples(tmp_path: Path, pytestconfig: pytest.Config) -> None:
     (source,) = tmp_path.glob("*.tar.gz")
     with ZipFile(wheel) as binary, tarfile.open(source) as archive:
         members = {
-            name.partition("/src/")[2]: name
-            for name in archive.getnames()
-            if "/src/" in name
+            name.partition("/src/")[2]: name for name in archive.getnames() if "/src/" in name
         }
         for path in ROOT.rglob("*"):
             if not path.is_file() or "__pycache__" in path.parts:
@@ -110,6 +104,5 @@ def test_external_manifest(pytestconfig: pytest.Config) -> None:
         if directory is not None:
             data = (directory / name).read_bytes()
             assert (
-                len(data) == row["bytes"]
-                and hashlib.sha256(data).hexdigest() == row["sha256"]
+                len(data) == row["bytes"] and hashlib.sha256(data).hexdigest() == row["sha256"]
             ), name

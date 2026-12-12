@@ -25,12 +25,14 @@ QueryKind = Literal[
     "package",
 ]
 
-QUERY_REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
-    "bytes": ("resource",),
-    "nodes": ("resource",),
-    "rules": ("resource",),
-    "selector": ("selector",),
-}
+QUERY_REQUIRED_FIELDS = frozendict(
+    {
+        "bytes": ("resource",),
+        "nodes": ("resource",),
+        "rules": ("resource",),
+        "selector": ("selector",),
+    }
+)
 
 QUERY_FIELDS = (
     ("count_only", ("references",), False, "Count-only requires a reference query without offset"),
@@ -210,32 +212,17 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
     return []
 
 
+TARGET_FIELDS = base.name_set(
+    "resource path target field id rule index declaration container_path destination "
+    "parent_path section offset idref name"
+)
+
+
 def operation_error(
     exc: EPUBError, index: int, operation: Contract, *, draft: bool = False
 ) -> None:
     data = operation.model_dump()
-    target = {
-        name: value
-        for name, value in data.items()
-        if name
-        in {
-            "resource",
-            "path",
-            "target",
-            "field",
-            "id",
-            "rule",
-            "index",
-            "declaration",
-            "container_path",
-            "destination",
-            "parent_path",
-            "section",
-            "offset",
-            "idref",
-            "name",
-        }
-    }
+    target = {name: value for name, value in data.items() if name in TARGET_FIELDS}
     expected = {
         name: value
         for name, value in data.items()

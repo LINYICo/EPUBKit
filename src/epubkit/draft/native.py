@@ -16,7 +16,7 @@ from epubkit.tools.content.document import (
 )
 from epubkit.tools.content.editing import DocumentOperation as NativeEdit
 from epubkit.tools.content.editing import TextBindings, apply_document_edit
-from epubkit.tools.css.styles import StylesheetData, embedded_rules, inventory_page, query_rule_rows
+from epubkit.tools.css.styles import StylesheetData, inventory_page, query_embedded
 
 
 def put_chapter(
@@ -131,14 +131,13 @@ def query_native(connection: sqlite3.Connection, request: QueryRequest) -> dict[
         elif request.kind == "nodes":
             result = query_document_nodes(tree, request)
         elif request.kind == "rules" and request.path is not None:
-            rules, checksum = embedded_rules(tree, request.path)
-            result = query_rule_rows(rules, checksum, request)
+            result = query_embedded(tree, request)
         else:
             raise EPUBError("INVALID_QUERY", "Unsupported XHTML draft query")
     elif row["media_type"] == "text/css":
         sheet = StylesheetData(request.resource, row["data"])
         if request.kind == "rules" and request.path is None:
-            result = query_rule_rows(sheet.rules, sheet.snapshot(), request)
+            result = sheet.query(request)
         elif request.kind == "style_inventory":
             issues: list[str] = []
             result = inventory_page(sheet.inventory(issues), issues, request)

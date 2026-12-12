@@ -26,9 +26,7 @@ def test_contract_exports() -> None:
     assert models.QueryRequest is query.QueryRequest
     assert models.CreateRequest is publication.CreateRequest
     assert models.PreviewPrepare is results.PreviewPrepare
-    assert all(
-        issubclass(operation, base.Contract) for operation in get_args(edit.Operation)
-    )
+    assert all(issubclass(operation, base.Contract) for operation in get_args(edit.Operation))
     assert draft.DraftEdit is contracts.DraftEdit
     assert draft.DraftQuery is contracts.DraftQuery
 
@@ -77,10 +75,7 @@ def persistence_imports(source: str) -> set[str]:
     nodes = list(ast.walk(ast.parse(source)))
     loaders = {"import_module", "__import__"}
     for node in nodes:
-        if isinstance(node, ast.ImportFrom) and node.module in {
-            "importlib",
-            "builtins",
-        }:
+        if isinstance(node, ast.ImportFrom) and node.module in {"importlib", "builtins"}:
             loaders.update(
                 alias.asname or alias.name
                 for alias in node.names
@@ -93,8 +88,7 @@ def persistence_imports(source: str) -> set[str]:
             if node.module:
                 names.add(node.module)
             names.update(
-                f"{node.module}.{alias.name}" if node.module else alias.name
-                for alias in node.names
+                f"{node.module}.{alias.name}" if node.module else alias.name for alias in node.names
             )
         elif isinstance(node, ast.Call):
             function = node.func
@@ -168,9 +162,7 @@ def test_native_editing_has_no_persistence_dependencies() -> None:
         violations = persistence_imports(path.read_text(encoding="utf-8"))
         if relative.name in {"cli.py", "engine.py"} and len(relative.parts) == 1:
             violations = {
-                name
-                for name in violations
-                if name.split(".")[0] not in {"epubkit", "draft"}
+                name for name in violations if name.split(".")[0] not in {"epubkit", "draft"}
             }
         assert not violations, (
             f"{relative}: keep SQLite and draft persistence inside epubkit.draft: "
@@ -199,9 +191,7 @@ def test_production_source_has_no_prose_comments() -> None:
 
 
 def test_comment_probe() -> None:
-    assert code_comments('value = "# literal"\n# prose\nvalue = 1  # noqa: F841\n') == [
-        "# prose"
-    ]
+    assert code_comments('value = "# literal"\n# prose\nvalue = 1  # noqa: F841\n') == ["# prose"]
 
 
 def test_transaction_flush_releases_parsed_documents() -> None:

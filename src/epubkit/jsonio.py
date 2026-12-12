@@ -3,13 +3,25 @@ import math
 from typing import Any
 
 
+def checked[T](value: T) -> T:
+    if isinstance(value, str):
+        value.encode("utf-8")
+    return value
+
+
 def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = {}
     for key, value in pairs:
         if key in result:
             raise ValueError("Duplicate JSON field")
-        result[key] = value
+        result[checked(key)] = checked(value)
     return result
+
+
+def checked_array(items: list[Any]) -> list[Any]:
+    for item in items:
+        checked(item)
+    return items
 
 
 def finite_number(value: str) -> float:
@@ -19,30 +31,17 @@ def finite_number(value: str) -> float:
     return result
 
 
-def load_json(data: bytes) -> Any:
+def load_json(data: bytes | str) -> Any:
     try:
-        result = json.loads(
-            data,
-            object_pairs_hook=unique_object,
-            parse_constant=finite_number,
-            parse_float=finite_number,
+        return checked(
+            json.loads(
+                data,
+                object_pairs_hook=unique_object,
+                array_hook=checked_array,
+                parse_constant=finite_number,
+                parse_float=finite_number,
+            )
         )
-        pending = [iter((result,))]
-        while pending:
-            for item in pending[-1]:
-                if isinstance(item, str):
-                    item.encode("utf-8")
-                elif isinstance(item, dict):
-                    for key in item:
-                        key.encode("utf-8")
-                    pending.append(iter(item.values()))
-                    break
-                elif isinstance(item, list):
-                    pending.append(iter(item))
-                    break
-            else:
-                pending.pop()
-        return result
     except RecursionError as exc:
         raise ValueError("JSON nesting exceeds parser limit") from exc
     except UnicodeError as exc:

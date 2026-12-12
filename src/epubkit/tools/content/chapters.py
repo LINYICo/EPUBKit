@@ -23,9 +23,9 @@ from epubkit.tools.content.document import (
     ContentEdits,
     element_path,
     eligible,
-    locate_element,
     node_sha256,
     read_document,
+    transfer_nodes,
 )
 from epubkit.tools.navigation import (
     EPUB_TYPE,
@@ -443,6 +443,14 @@ def anchor_ids(node: Any) -> set[str]:
     return set(node.xpath("descendant-or-self::*/@id | descendant-or-self::*/@xml:id"))
 
 
+def unique_ids(tree: Any, message: str) -> set[str]:
+    ids = tree.xpath("//@id | //@xml:id")
+    known = set(ids)
+    if len(known) != len(ids):
+        raise EPUBError("DUPLICATE_ID", message)
+    return known
+
+
 def fragment_id(fragment: str, known: set[str]) -> str:
     try:
         value = decode_fragment(fragment)
@@ -633,13 +641,11 @@ def split_chapter(
         raise EPUBError("INVALID_BOUNDARY", "Split boundary must divide top-level body elements")
     ncx_resource, ncx_tree, ncx_primary = linked_ncx(package, operation)
     if operation.migrate_references:
-        ids = tree.getroot().xpath("//@id | //@xml:id")
-        known = set(ids)
-        if len(known) != len(ids):
-            raise EPUBError("DUPLICATE_ID", "Split source has duplicate IDs")
-        moved = {value for child in list(body)[operation.boundary :] for value in anchor_ids(child)}
-        body_nodes = {node for child in body for node in child.iter()}
-        moved_nodes = {node for child in list(body)[operation.boundary :] for node in child.iter()}
+        known = unique_ids(tree, "Split source has duplicate IDs")
+        moving = body[operation.boundary :]
+        moved = {*anchor_ids(child) for child in moving}
+        body_nodes = {*child.iter() for child in body}
+        moved_nodes = {*child.iter() for child in moving}
         trees = {operation.resource: tree, nav_resource: nav_tree}
         if ncx_resource is not None:
             trees[ncx_resource] = ncx_tree
@@ -654,10 +660,8 @@ def split_chapter(
         overlay.update(scan.overlay)
     second = deepcopy(tree)
     second_body = second.getroot().find(XHTML + "body")
-    for child in list(body)[operation.boundary :]:
-        body.remove(child)
-    for child in list(second_body)[: operation.boundary]:
-        second_body.remove(child)
+    del body[operation.boundary :]
+    del second_body[: operation.boundary]
     if operation.migrate_references:
         rebase_chapter(package, second, operation.resource, operation.destination)
     titles = second.getroot().findall(f"{XHTML}head/{XHTML}title")
@@ -769,8 +773,7 @@ def merge_chapters(
         )
     if operation.migrate_references and head_signature(first) != head_signature(second):
         raise EPUBError("UNSUPPORTED_TARGET", "Chapter heads must match after URI relocation")
-    for child in list(next_body):
-        body.append(child)
+    body.extend(list(next_body))
     node.getparent().remove(node)
     spine.remove(spine[following_index])
     if not operation.migrate_references:
@@ -802,38 +805,14 @@ def move_between(
         raise EPUBError("INVALID_TARGET", "Cannot transfer nodes to or from navigation")
     edits = ContentEdits(package)
     first, second = edits.document(source), edits.document(destination)
-    node = locate_element(first, operation.path)
-    parent = locate_element(second, operation.parent_path)
-    if (
-        not eligible(node)
-        or not eligible(parent)
-        or node.tag == XHTML + "body"
-        or node_sha256(node) != operation.expected_sha256
-        or node_sha256(parent) != operation.parent_sha256
-    ):
-        raise EPUBError(
-            "STALE_TARGET",
-            "Node or destination digest differs",
-            {
-                "actual": {
-                    "expected_sha256": node_sha256(node),
-                    "parent_sha256": node_sha256(parent),
-                }
-            },
-        )
-    if operation.position > len(parent):
-        raise EPUBError("INVALID_NODE", "Invalid transfer position")
+    node, parent = transfer_nodes(first, second, operation)
     moved_nodes = set(node.iter())
     if any(not eligible(child) for child in moved_nodes):
         raise EPUBError("UNSUPPORTED_TARGET", "Transferred subtree contains unsupported markup")
     moved = anchor_ids(node)
-    known = anchor_ids(first.getroot())
-    dest_ids = anchor_ids(second.getroot())
-    if (
-        len(known) != len(first.xpath("//@id | //@xml:id"))
-        or len(dest_ids) != len(second.xpath("//@id | //@xml:id"))
-        or moved & dest_ids
-    ):
+    known = unique_ids(first, "Transfer contains duplicate or conflicting IDs")
+    dest_ids = unique_ids(second, "Transfer contains duplicate or conflicting IDs")
+    if moved & dest_ids:
         raise EPUBError("DUPLICATE_ID", "Transfer contains duplicate or conflicting IDs")
 
     def relocate(

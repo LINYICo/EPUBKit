@@ -7,11 +7,11 @@ from zipfile import ZipFile
 
 import pytest
 
-from epubkit.book.archive import path_digest
 from epubkit.book.package import etree
-from epubkit.models import EditRequest, MetadataReplace
+from epubkit.models import MetadataReplace
 from epubkit.samples import sample_root
 from epubkit.transaction import execute
+from tests.plans import epub_plan
 
 OPF = "{http://www.idpf.org/2007/opf}"
 DC = "{http://purl.org/dc/elements/1.1/}"
@@ -38,9 +38,7 @@ SVG = "{http://www.w3.org/2000/svg}"
 
 
 def parse(data: bytes):
-    parser = etree.XMLParser(
-        resolve_entities=False, load_dtd=False, no_network=True, recover=False
-    )
+    parser = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True, recover=False)
     root = etree.fromstring(data, parser)
     tree = root.getroottree()
     dtd = tree.docinfo.internalDTD
@@ -86,18 +84,16 @@ def equivalent_xhtml(before: bytes, after: bytes, title: str | None = None) -> b
             return False
     elif original.docinfo.doctype != candidate.docinfo.doctype:
         return False
-    return etree.tostring(
-        original, method="c14n", with_comments=True
-    ) == etree.tostring(candidate, method="c14n", with_comments=True)
+    return etree.tostring(original, method="c14n", with_comments=True) == etree.tostring(
+        candidate, method="c14n", with_comments=True
+    )
 
 
 def target(resource: str, href: str) -> tuple[str, str]:
     parts = urlsplit(href)
     assert not (parts.scheme or parts.netloc or parts.query)
     path = (
-        posixpath.normpath(
-            posixpath.join(posixpath.dirname(resource), unquote(parts.path))
-        )
+        posixpath.normpath(posixpath.join(posixpath.dirname(resource), unquote(parts.path)))
         if parts.path
         else resource
     )
@@ -122,20 +118,12 @@ def navigation_rows(root, resource: str, *, legacy: bool) -> list:
             rows.append((depth, label, target(resource, link.get("src"))))
     else:
         toc = [
-            node
-            for node in root.iter(XHTML + "nav")
-            if "toc" in node.get(EPUB_TYPE, "").split()
+            node for node in root.iter(XHTML + "nav") if "toc" in node.get(EPUB_TYPE, "").split()
         ]
         assert len(toc) == 1
         for anchor in toc[0].iter(XHTML + "a"):
             depth = sum(1 for _ in anchor.iterancestors(XHTML + "li")) - 1
-            rows.append(
-                (
-                    depth,
-                    "".join(anchor.itertext()),
-                    target(resource, anchor.get("href")),
-                )
-            )
+            rows.append((depth, "".join(anchor.itertext()), target(resource, anchor.get("href"))))
     return rows
 
 
@@ -163,10 +151,9 @@ def modified(node) -> bool:
 def timestamp(node) -> None:
     assert len(node) == 0
     text = node.text or ""
-    assert (
-        datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")
-        == text
-    ), "invalid modification timestamp"
+    assert datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%dT%H:%M:%SZ") == text, (
+        "invalid modification timestamp"
+    )
 
 
 def verify_epub3_metadata(before: bytes, after: bytes, title: str) -> None:
@@ -219,9 +206,7 @@ def verify_legacy_metadata(old, new) -> None:
                 refinements.append((local, value, extra))
             elif local == "scheme" and tag == DC + "identifier":
                 if value.lower() == "isbn":
-                    digits = (
-                        text.removeprefix("urn:isbn:").replace("-", "").replace(" ", "")
-                    )
+                    digits = text.removeprefix("urn:isbn:").replace("-", "").replace(" ", "")
                     refinements.append(
                         (
                             "identifier-type",
@@ -245,9 +230,7 @@ def verify_legacy_metadata(old, new) -> None:
                     assert isinstance(ref, str) and ref.startswith("#")
                     if history_ref is None:
                         history_ref = ref
-                        expected_extra.append(
-                            meta_fact(DC + "source", {"id": ref[1:]}, source_id)
-                        )
+                        expected_extra.append(meta_fact(DC + "source", {"id": ref[1:]}, source_id))
                     assert ref == history_ref, "changed historical date source"
                     attrs["refines"] = ref
                 else:
@@ -275,17 +258,12 @@ def verify_legacy_metadata(old, new) -> None:
             for prop, value, extra in refinements:
                 expected_extra.append(
                     meta_fact(
-                        OPF + "meta",
-                        {"property": prop, "refines": "#" + identity, **extra},
-                        value,
+                        OPF + "meta", {"property": prop, "refines": "#" + identity, **extra}, value
                     )
                 )
-        assert fact(actual) == (
-            tag,
-            tuple(sorted(attrs.items())),
-            text,
-            fact(original)[3],
-        ), "changed legacy metadata value or attributes"
+        assert fact(actual) == (tag, tuple(sorted(attrs.items())), text, fact(original)[3]), (
+            "changed legacy metadata value or attributes"
+        )
     extra_nodes = list(after)[len(before) :]
     dates = [node for node in after if modified(node)]
     assert len(dates) == 1
@@ -299,9 +277,7 @@ def verify_legacy_metadata(old, new) -> None:
     )
 
 
-def verify_auxiliary_navigation(
-    old, ncx, nav, package: str, ncx_path: str, nav_path: str
-) -> None:
+def verify_auxiliary_navigation(old, ncx, nav, package: str, ncx_path: str, nav_path: str) -> None:
     sections = {}
     for section in nav.iter(XHTML + "nav"):
         kind = section.get(EPUB_TYPE)
@@ -317,20 +293,14 @@ def verify_auxiliary_navigation(
     guide = old.find(OPF + "guide")
     landmarks = (
         [
-            (
-                GUIDE_TYPES[ref.get("type")],
-                ref.get("title"),
-                target(package, ref.get("href")),
-            )
+            (GUIDE_TYPES[ref.get("type")], ref.get("title"), target(package, ref.get("href")))
             for ref in guide.findall(OPF + "reference")
         ]
         if guide is not None
         else []
     )
     expected = (
-        {"toc"}
-        | ({"page-list"} if pages else set())
-        | ({"landmarks"} if landmarks else set())
+        {"toc"} | ({"page-list"} if pages else set()) | ({"landmarks"} if landmarks else set())
     )
     assert sections.keys() == expected, "missing or extra navigation section"
     if pages:
@@ -357,23 +327,13 @@ def members(path: Path) -> dict[str, bytes]:
         return entries
 
 
-def verify_migration(
-    before: dict[str, bytes], after: dict[str, bytes], package: str
-) -> None:
+def verify_migration(before: dict[str, bytes], after: dict[str, bytes], package: str) -> None:
     old = parse(before[package]).getroot()
     new = parse(after[package]).getroot()
-    assert dict(old.attrib) | {"version": "3.0"} == dict(new.attrib), (
-        "changed package attributes"
-    )
+    assert dict(old.attrib) | {"version": "3.0"} == dict(new.attrib), "changed package attributes"
     verify_legacy_metadata(old, new)
-    assert [
-        fact(node)
-        for node in old
-        if node.tag not in {OPF + "metadata", OPF + "manifest"}
-    ] == [
-        fact(node)
-        for node in new
-        if node.tag not in {OPF + "metadata", OPF + "manifest"}
+    assert [fact(node) for node in old if node.tag not in {OPF + "metadata", OPF + "manifest"}] == [
+        fact(node) for node in new if node.tag not in {OPF + "metadata", OPF + "manifest"}
     ], "changed package structure"
     old_items, new_items = manifest(old), manifest(new)
     assert [key for key in new_items if key in old_items] == list(old_items), (
@@ -383,13 +343,12 @@ def verify_migration(
     cover_id = cover.get("content") if cover is not None else None
     old_spine, new_spine = old.find(OPF + "spine"), new.find(OPF + "spine")
     assert old_spine is not None and new_spine is not None
-    assert [dict(node.attrib) for node in old_spine] == [
-        dict(node.attrib) for node in new_spine
-    ], "changed reading order"
+    assert [dict(node.attrib) for node in old_spine] == [dict(node.attrib) for node in new_spine], (
+        "changed reading order"
+    )
     assert old_spine.attrib == new_spine.attrib, "changed spine attributes"
     old_files = {
-        target(package, item.get("href"))[0]: item.get("media-type")
-        for item in old_items.values()
+        target(package, item.get("href"))[0]: item.get("media-type") for item in old_items.values()
     }
     for identity, item in old_items.items():
         replacement = new_items[identity]
@@ -402,8 +361,7 @@ def verify_migration(
         resource = target(package, item.get("href"))[0]
         if (
             item.get("media-type") == "application/xhtml+xml"
-            and next(parse(before[resource]).getroot().iter(SVG + "svg"), None)
-            is not None
+            and next(parse(before[resource]).getroot().iter(SVG + "svg"), None) is not None
         ):
             required.add("svg")
         assert new_props == required, "incorrect manifest properties"
@@ -421,17 +379,8 @@ def verify_migration(
     ncx_root = parse(before[ncx_path]).getroot()
     nav_root = parse(after[nav_path]).getroot()
     old_navigation = navigation_rows(ncx_root, ncx_path, legacy=True)
-    assert old_navigation == navigation_rows(nav_root, nav_path, legacy=False), (
-        "changed navigation"
-    )
-    verify_auxiliary_navigation(
-        old,
-        ncx_root,
-        nav_root,
-        package,
-        ncx_path,
-        nav_path,
-    )
+    assert old_navigation == navigation_rows(nav_root, nav_path, legacy=False), "changed navigation"
+    verify_auxiliary_navigation(old, ncx_root, nav_root, package, ncx_path, nav_path)
     titles: dict[str, set[str]] = {}
     for _, label, (resource, fragment) in old_navigation:
         if not fragment:
@@ -496,14 +445,7 @@ def test_title_may_only_copy_registered_authored_label() -> None:
 def test_kb_migration_preserves_publication(tmp_path: Path) -> None:
     source = sample_root() / "epub2/kb-text-image.epub"
     output = tmp_path / "result.epub"
-    execute(
-        EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=path_digest(source),
-            operations=[],
-        )
-    )
+    execute(epub_plan(source, output))
     package = "OEBPS/content.opf"
     nav = "OEBPS/epubkit-nav.xhtml"
     original, candidate = members(source), members(output)
@@ -549,15 +491,10 @@ def test_epub3_package_changes_only_title_and_timestamp(tmp_path: Path) -> None:
     title = "Minimal EPUB 3.0"
     output = tmp_path / "edited.epub"
     execute(
-        EditRequest(
-            source=str(source),
-            output=str(output),
-            source_sha256=path_digest(source),
-            operations=[
-                MetadataReplace(
-                    field="title", expected=title, value=title + " (edited)"
-                )
-            ],
+        epub_plan(
+            source,
+            output,
+            MetadataReplace(field="title", expected=title, value=title + " (edited)"),
         )
     )
     with ZipFile(output) as archive:

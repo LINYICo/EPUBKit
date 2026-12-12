@@ -25,6 +25,7 @@ from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.tools.fonts.core import convert_font, inspect_font
 from epubkit.transaction import execute
 from epubkit.validation import validate
+from tests.plans import draft_plan, epub_plan
 
 FONT = "OPS/fonts/test.ttf"
 CHAPTER = "OPS/chapter.xhtml"
@@ -60,9 +61,7 @@ CSS = '@font-face { font-family: Test; src: url("fonts/test.ttf"); } p { font-fa
 
 
 def synthetic_font(fs_type: int = 0) -> bytes:
-    codepoints = sorted(
-        set(range(32, 127)) | set(range(0x4E00, 0x5200)) | {0x732B, 0xE9, 0x301}
-    )
+    codepoints = sorted(set(range(32, 127)) | set(range(0x4E00, 0x5200)) | {0x732B, 0xE9, 0x301})
     mapping = {point: f"uni{point:04X}" for point in codepoints}
     names = [".notdef", *mapping.values()]
     builder = FontBuilder(1000, isTTF=True)
@@ -91,11 +90,7 @@ def synthetic_font(fs_type: int = 0) -> bytes:
         }
     )
     builder.setupOS2(
-        sTypoAscender=800,
-        sTypoDescender=-200,
-        usWinAscent=800,
-        usWinDescent=200,
-        fsType=fs_type,
+        sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200, fsType=fs_type
     )
     builder.setupPost()
     output = BytesIO()
@@ -121,9 +116,7 @@ def book(tmp_path: Path) -> Path:
 
 
 def test_font_query(book: Path) -> None:
-    result = query_book(
-        QueryRequest(source=str(book), kind="fonts", characters="A猫🙂")
-    )
+    result = query_book(QueryRequest(source=str(book), kind="fonts", characters="A猫🙂"))
     assert not result.issues
     row = result.fonts[0]
     assert row.family == "EPUBKit Test"
@@ -143,9 +136,7 @@ def test_webfont_inspection(flavor: str) -> None:
     assert not result.missing_characters
 
 
-def replacement_file(
-    tmp_path: Path, *, remove_character: bool = False, fs_type: int = 0
-) -> Path:
+def replacement_file(tmp_path: Path, *, remove_character: bool = False, fs_type: int = 0) -> Path:
     path = tmp_path / "replacement.ttf"
     with TTFont(BytesIO(synthetic_font(fs_type))) as font:
         font["name"].setName("Replacement", 1, 3, 1, 0x409)
@@ -157,23 +148,18 @@ def replacement_file(
 
 
 def replacement_plan(book: Path, output: Path, font: Path) -> EditRequest:
-    row = query_book(QueryRequest(source=str(book), kind="fonts", resource=FONT)).fonts[
-        0
-    ]
-    return EditRequest(
-        source=str(book),
-        output=str(output),
-        source_sha256=path_digest(book),
-        operations=[
-            FontReplace(
-                operation="font.replace",
-                resource=FONT,
-                expected_sha256=row.sha256,
-                font=str(font),
-                font_sha256=path_digest(font),
-                license_confirmed=True,
-            )
-        ],
+    row = query_book(QueryRequest(source=str(book), kind="fonts", resource=FONT)).fonts[0]
+    return epub_plan(
+        book,
+        output,
+        FontReplace(
+            operation="font.replace",
+            resource=FONT,
+            expected_sha256=row.sha256,
+            font=str(font),
+            font_sha256=path_digest(font),
+            license_confirmed=True,
+        ),
     )
 
 
@@ -193,11 +179,7 @@ def test_font_replacement(book: Path, tmp_path: Path, accept_candidate: None) ->
 def test_replacement_rejects_missing_glyph(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "replaced.epub"
     with pytest.raises(EPUBError, match="original Unicode coverage"):
-        execute(
-            replacement_plan(
-                book, output, replacement_file(tmp_path, remove_character=True)
-            )
-        )
+        execute(replacement_plan(book, output, replacement_file(tmp_path, remove_character=True)))
     assert not output.exists()
 
 
@@ -224,34 +206,28 @@ def test_font_conversion(flavor: str) -> None:
 def embed_plan(book: Path, output: Path, font: Path) -> EditRequest:
     page = query_book(
         QueryRequest(
-            source=str(book),
-            kind="resources",
-            resource="OPS/style.css",
-            include_digest=True,
+            source=str(book), kind="resources", resource="OPS/style.css", include_digest=True
         )
     )
     stylesheet_digest = page.resources[0].sha256
     assert stylesheet_digest is not None
-    return EditRequest(
-        source=str(book),
-        output=str(output),
-        source_sha256=path_digest(book),
-        operations=[
-            FontEmbed(
-                operation="font.embed",
-                resource="OPS/fonts/new font.woff2",
-                id="new-font",
-                font=str(font),
-                font_sha256=path_digest(font),
-                format="woff2",
-                stylesheet="OPS/style.css",
-                stylesheet_sha256=stylesheet_digest,
-                family="New Family",
-                weight=400,
-                style="normal",
-                license_confirmed=True,
-            )
-        ],
+    return epub_plan(
+        book,
+        output,
+        FontEmbed(
+            operation="font.embed",
+            resource="OPS/fonts/new font.woff2",
+            id="new-font",
+            font=str(font),
+            font_sha256=path_digest(font),
+            format="woff2",
+            stylesheet="OPS/style.css",
+            stylesheet_sha256=stylesheet_digest,
+            family="New Family",
+            weight=400,
+            style="normal",
+            license_confirmed=True,
+        ),
     )
 
 
@@ -267,12 +243,7 @@ def test_embed_with_epubcheck(book: Path, tmp_path: Path) -> None:
     assert path_digest(book) == before
     resource = "OPS/fonts/new font.woff2"
     row = query_book(
-        QueryRequest(
-            source=str(output),
-            kind="fonts",
-            resource=resource,
-            characters="ABC猫",
-        )
+        QueryRequest(source=str(output), kind="fonts", resource=resource, characters="ABC猫")
     ).fonts[0]
     assert row.format == "woff2" and not row.missing_characters
     with ZipFile(book) as original, ZipFile(output) as archive:
@@ -296,9 +267,7 @@ def test_embed_id_collision(book: Path, tmp_path: Path) -> None:
 def test_embed_stale_stylesheet(book: Path, tmp_path: Path) -> None:
     output = tmp_path / "embedded.epub"
     request = embed_plan(book, output, replacement_file(tmp_path))
-    request.operations[0] = request.operations[0].model_copy(
-        update={"stylesheet_sha256": "0" * 64}
-    )
+    request.operations[0] = request.operations[0].model_copy(update={"stylesheet_sha256": "0" * 64})
     with pytest.raises(EPUBError, match="Stylesheet digest"):
         execute(request)
     assert not output.exists()
@@ -309,12 +278,9 @@ def obfuscated_book(
 ) -> tuple[bytes, bytes, bytes]:
     with ZipFile(book) as archive:
         original = archive.read(FONT)
-        key = sha1(
-            b"urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13", usedforsecurity=False
-        ).digest()
+        key = sha1(b"urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13", usedforsecurity=False).digest()
         encoded = (
-            bytes(value ^ key[i % 20] for i, value in enumerate(original[:1040]))
-            + original[1040:]
+            bytes(value ^ key[i % 20] for i, value in enumerate(original[:1040])) + original[1040:]
         )
         xml = (
             '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
@@ -334,24 +300,20 @@ def test_idpf_obfuscation(book: Path, tmp_path: Path) -> None:
     source, output = tmp_path / "obfuscated.epub", tmp_path / "decoded.epub"
     original, encoded, xml = obfuscated_book(book, source)
     before = path_digest(source)
-    result = query_book(
-        QueryRequest(source=str(source), kind="fonts", characters="A猫")
-    )
+    result = query_book(QueryRequest(source=str(source), kind="fonts", characters="A猫"))
     assert not result.issues and result.fonts[0].obfuscation == "idpf"
     assert result.fonts[0].sha256 == sha256(encoded).hexdigest()
     assert result.encryption_sha256 == sha256(xml).hexdigest()
-    plan = EditRequest(
-        source=str(source),
-        output=str(output),
-        source_sha256=before,
-        operations=[
-            FontDeobfuscate(
-                operation="font.deobfuscate",
-                encryption_sha256=sha256(xml).hexdigest(),
-                fonts={FONT: sha256(encoded).hexdigest()},
-                license_confirmed=True,
-            )
-        ],
+    plan = epub_plan(
+        source,
+        output,
+        FontDeobfuscate(
+            operation="font.deobfuscate",
+            encryption_sha256=sha256(xml).hexdigest(),
+            fonts={FONT: sha256(encoded).hexdigest()},
+            license_confirmed=True,
+        ),
+        digest=before,
     )
     result_edit = execute(plan)
     assert result_edit.validated and path_digest(source) == before
@@ -367,18 +329,15 @@ def test_unknown_encryption_rejected(book: Path, tmp_path: Path) -> None:
     )
     with pytest.raises(EPUBError, match="Only standard IDPF"):
         execute(
-            EditRequest(
-                source=str(source),
-                output=str(output),
-                source_sha256=path_digest(source),
-                operations=[
-                    FontDeobfuscate(
-                        operation="font.deobfuscate",
-                        encryption_sha256=sha256(xml).hexdigest(),
-                        fonts={FONT: sha256(encoded).hexdigest()},
-                        license_confirmed=True,
-                    )
-                ],
+            epub_plan(
+                source,
+                output,
+                FontDeobfuscate(
+                    operation="font.deobfuscate",
+                    encryption_sha256=sha256(xml).hexdigest(),
+                    fonts={FONT: sha256(encoded).hexdigest()},
+                    license_confirmed=True,
+                ),
             )
         )
     assert not output.exists()
@@ -392,9 +351,7 @@ def test_font_internal_style_metadata() -> None:
 
 
 def synthetic_cff(fs_type: int = 0) -> bytes:
-    points = sorted(
-        set(range(32, 127)) | set(range(0x4E00, 0x5200)) | {0x732B, 0xE9, 0x301}
-    )
+    points = sorted(set(range(32, 127)) | set(range(0x4E00, 0x5200)) | {0x732B, 0xE9, 0x301})
     mapping = {point: f"uni{point:04X}" for point in points}
     names = [".notdef", *mapping.values()]
     builder = FontBuilder(1000, isTTF=False)
@@ -427,11 +384,7 @@ def synthetic_cff(fs_type: int = 0) -> bytes:
         }
     )
     builder.setupOS2(
-        sTypoAscender=800,
-        sTypoDescender=-200,
-        usWinAscent=800,
-        usWinDescent=200,
-        fsType=fs_type,
+        sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200, fsType=fs_type
     )
     builder.setupPost()
     output = BytesIO()
@@ -448,10 +401,7 @@ def synthetic_variable() -> bytes:
     with TTFont(BytesIO(synthetic_font())) as font:
         builder = FontBuilder(font=font)
         builder.setupFvar(
-            [
-                ("wght", 100, 400, 900, "Weight"),
-                ("wdth", 75, 100, 125, "Width"),
-            ],
+            [("wght", 100, 400, 900, "Weight"), ("wdth", 75, 100, 125, "Width")],
             [
                 {
                     "location": {"wght": 700, "wdth": 100},
@@ -463,10 +413,7 @@ def synthetic_variable() -> bytes:
         glyph = (font.getBestCmap() or {})[ord("A")]
         variations = {name: [] for name in font.getGlyphOrder()}
         variations[glyph] = [
-            TupleVariation(
-                {"wght": (0, 1, 1)},
-                [(0, 0), (80, 0), (80, 0), (0, 0)] + [(0, 0)] * 4,
-            )
+            TupleVariation({"wght": (0, 1, 1)}, [(0, 0), (80, 0), (80, 0), (0, 0)] + [(0, 0)] * 4)
         ]
         builder.setupGvar(variations)
         buildStatTable(
@@ -496,23 +443,21 @@ def test_variable_axis_metadata() -> None:
     row = inspect_font("variable.ttf", "font/ttf", synthetic_variable(), "A猫")
     assert row.outline == "truetype" and row.variable
     assert row.covered_characters == 2
-    assert [
-        (axis.tag, axis.minimum, axis.default, axis.maximum) for axis in row.axes
-    ] == [("wght", 100, 400, 900), ("wdth", 75, 100, 125)]
+    assert [(axis.tag, axis.minimum, axis.default, axis.maximum) for axis in row.axes] == [
+        ("wght", 100, 400, 900),
+        ("wdth", 75, 100, 125),
+    ]
     assert row.axes[0].name == "Weight"
     assert row.instances[0].name == "Bold"
     assert row.instances[0].coordinates == {"wght": 700, "wdth": 100}
     assert row.instances[0].postscript_name == "EPUBKitTest-Bold"
 
 
-def test_draft_font_and_metadata_publication(
-    tmp_path: Path, accept_candidate: None
-) -> None:
+def test_draft_font_and_metadata_publication(tmp_path: Path, accept_candidate: None) -> None:
     from epubkit.draft import (
         DraftAssetPut,
         DraftChapterPut,
         DraftCreate,
-        DraftEdit,
         DraftMetadata,
         DraftPublish,
         DraftQuery,
@@ -540,65 +485,50 @@ def test_draft_font_and_metadata_publication(
         )
     )
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=0,
-            operations=[
-                DraftChapterPut(
-                    operation="draft.chapter_put",
-                    id="first",
-                    chapter=CreateChapter(
-                        source=str(chapter),
-                        sha256=path_digest(chapter),
-                        filename="first.xhtml",
-                        title="First",
-                        format="txt",
-                    ),
+        draft_plan(
+            source,
+            0,
+            DraftChapterPut(
+                operation="draft.chapter_put",
+                id="first",
+                chapter=CreateChapter(
+                    source=str(chapter),
+                    sha256=path_digest(chapter),
+                    filename="first.xhtml",
+                    title="First",
+                    format="txt",
                 ),
-                DraftAssetPut(
-                    operation="draft.asset_put",
-                    asset=CreateFont(
-                        source=str(font),
-                        sha256=path_digest(font),
-                        filename="test.ttf",
-                        license_confirmed=True,
-                    ),
+            ),
+            DraftAssetPut(
+                operation="draft.asset_put",
+                asset=CreateFont(
+                    source=str(font),
+                    sha256=path_digest(font),
+                    filename="test.ttf",
+                    license_confirmed=True,
                 ),
-            ],
+            ),
         )
     )
     original = font.read_bytes()
     font.unlink()
-    request = DraftQuery(
-        operation="draft.query", source=str(source), kind="fonts", characters="猫"
-    )
+    request = DraftQuery(operation="draft.query", source=str(source), kind="fonts", characters="猫")
     result = query_draft(request)
     assert "EPUBKit Test" in str(result["fonts"])
+    assert query_draft(request.model_copy(update={"resource": "EPUB/fonts/test.ttf"})) == result
     assert (
-        query_draft(request.model_copy(update={"resource": "EPUB/fonts/test.ttf"}))
-        == result
-    )
-    assert (
-        query_draft(request.model_copy(update={"resource": "EPUB/fonts/missing.ttf"}))[
-            "fonts"
-        ]
+        query_draft(request.model_copy(update={"resource": "EPUB/fonts/missing.ttf"}))["fonts"]
         == []
     )
     output = tmp_path / "book.epub"
     assert publish_draft(
         DraftPublish(
-            operation="draft.publish",
-            source=str(source),
-            expected_revision=1,
-            output=str(output),
+            operation="draft.publish", source=str(source), expected_revision=1, output=str(output)
         )
     ).validated
     with ZipFile(output) as archive:
         assert archive.read("EPUB/fonts/test.ttf") == original
-        assert b"<dc:description>Description</dc:description>" in archive.read(
-            "EPUB/book.opf"
-        )
+        assert b"<dc:description>Description</dc:description>" in archive.read("EPUB/book.opf")
 
 
 def test_all_native_query_serialization_paths(book: Path) -> None:
@@ -610,10 +540,7 @@ def test_all_native_query_serialization_paths(book: Path) -> None:
         ({"kind": "resources"}, "resources"),
         ({"kind": "references", "resource": FONT}, "references"),
         ({"kind": "style_inventory", "resource": css}, "style_inventory"),
-        (
-            {"kind": "selector", "resource": CHAPTER, "selector": "p"},
-            "selector_matches",
-        ),
+        ({"kind": "selector", "resource": CHAPTER, "selector": "p"}, "selector_matches"),
         ({"kind": "fonts", "resource": FONT}, "fonts"),
         ({"kind": "fonts", "resource": FONT, "offset": 100}, "fonts"),
         ({"kind": "unused"}, "resources"),
@@ -626,14 +553,10 @@ def test_all_native_query_serialization_paths(book: Path) -> None:
     ]
     before = path_digest(book)
     options = [
-        QueryOptions.model_validate({**payload, "include_digest": True})
-        for payload, _ in requests
+        QueryOptions.model_validate({**payload, "include_digest": True}) for payload, _ in requests
     ]
     batch = BatchQuery(
-        operation="query.batch",
-        source=str(book),
-        source_sha256=before,
-        queries=options,
+        operation="query.batch", source=str(book), source_sha256=before, queries=options
     )
     full = query_batch(batch)
     compact = query_batch(batch, compact=True)

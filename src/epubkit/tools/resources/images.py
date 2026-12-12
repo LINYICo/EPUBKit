@@ -12,7 +12,9 @@ from epubkit.models.base import require_target_digest
 
 MAX_IMAGE_BYTES = 32 * 1024**2
 MAX_IMAGE_PIXELS = 40_000_000
-MEDIA_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "GIF": "image/gif", "WEBP": "image/webp"}
+MEDIA_TYPES = frozendict(
+    {"JPEG": "image/jpeg", "PNG": "image/png", "GIF": "image/gif", "WEBP": "image/webp"}
+)
 
 
 def verify_image(data: bytes, expected_media: str) -> None:

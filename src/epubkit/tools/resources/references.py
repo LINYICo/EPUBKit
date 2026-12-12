@@ -2,13 +2,14 @@ import posixpath
 import re
 from collections.abc import Callable
 from typing import Any, Literal
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import SplitResult, quote, unquote, urlsplit
 
 lazy from tinycss2 import serializer as css_serializer
 
 from epubkit import models
 from epubkit.book.archive import check_name, has_member, member_digest, read_xml
 from epubkit.book.package import (
+    ARIA_IDREF_ATTRIBUTES,
     FONT_MEDIA,
     IMAGE_MEDIA,
     Package,
@@ -33,7 +34,6 @@ from epubkit.tools.css.syntax import (
     stylesheet_bytes,
 )
 
-XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
 XHTML = "http://www.w3.org/1999/xhtml"
 SVG = "http://www.w3.org/2000/svg"
 XLINK = "{http://www.w3.org/1999/xlink}href"
@@ -54,10 +54,6 @@ KNOWN_NAMESPACES = {
 MAX_REFERENCES = 100_000
 MAX_SCAN_BYTES = 128 * 1024**2
 MAX_ISSUES = 200
-ARIA_IDREF_ATTRIBUTES = name_set(
-    "aria-activedescendant aria-controls aria-describedby aria-details "
-    "aria-errormessage aria-flowto aria-labelledby aria-owns"
-)
 XHTML_IDREF_ATTRIBUTES = {"for", "form", "headers", "itemref", "list"}
 
 
@@ -167,6 +163,20 @@ class ReferenceScan:
         if self.issues or not complete:
             raise EPUBError(code, message, {"issues": self.issues})
 
+    def hyperlink(self, source: str, attribute: str, parsed: SplitResult, origin: Any) -> bool:
+        if origin is None or attribute != "href":
+            return False
+        if origin.tag == f"{{{XHTML}}}a":
+            return is_http_link(parsed) or (
+                parsed.scheme in {"mailto", "tel"} and bool(parsed.path) and not parsed.netloc
+            )
+        return (
+            source == self.package.path
+            and origin.tag == "{http://www.idpf.org/2007/opf}link"
+            and origin.getparent() is self.package.metadata
+            and is_http_link(parsed)
+        )
+
     def uri(
         self,
         source: str,
@@ -189,28 +199,7 @@ class ReferenceScan:
             fragment = parsed.fragment or None
             if parsed.scheme or parsed.netloc:
                 status = "external"
-                static_hyperlink = (
-                    origin is not None
-                    and origin.tag == f"{{{XHTML}}}a"
-                    and attribute == "href"
-                    and (
-                        is_http_link(parsed)
-                        or (
-                            parsed.scheme in {"mailto", "tel"}
-                            and bool(parsed.path)
-                            and not parsed.netloc
-                        )
-                    )
-                )
-                metadata_link = (
-                    source == self.package.path
-                    and origin is not None
-                    and origin.tag == "{http://www.idpf.org/2007/opf}link"
-                    and origin.getparent() is self.package.metadata
-                    and attribute == "href"
-                    and is_http_link(parsed)
-                )
-                if not (static_hyperlink or metadata_link):
+                if not self.hyperlink(source, attribute, parsed, origin):
                     self.issue(source, "External or embedded URI is unsupported")
                 if attribute == "css.import":
                     self.issue(source, "External CSS import")
@@ -554,10 +543,10 @@ class ReferenceScan:
     def xml(self, source: str, tree: Any) -> bool:
         if tree.xpath("//processing-instruction()"):
             self.issue(source, "XML processing instructions are not analyzed")
-        if any(node.get(XML_BASE) is not None for node in tree.iter() if isinstance(node.tag, str)):
+        if tree.xpath("boolean(//*[@xml:base])"):
             self.issue(source, "xml:base is not supported")
             return False
-        if any(node.tag == f"{{{XHTML}}}base" for node in tree.iter()):
+        if tree.xpath("boolean(//h:base)", namespaces={"h": XHTML}):
             self.issue(source, "HTML base element is not supported")
             return False
         changed = False
@@ -758,23 +747,22 @@ def stylesheet_scope(
             pending[target] = set(links)
     scopes: dict[str, set[str]] = {document: {document} for document in inventory.document_ids}
     dependents: dict[str, list[str]] = {}
-    ready = []
+    ready = list(scopes)
     remaining = {}
     for target, sources in pending.items():
         remaining[target] = len(sources)
         for source in sources:
             dependents.setdefault(source, []).append(target)
-    ready.extend(scopes)
     while ready:
         source = ready.pop()
         for target in dependents.get(source, []):
             remaining[target] -= 1
             if remaining[target] == 0:
-                scopes[target] = set().union(*(scopes[parent] for parent in pending[target]))
+                scopes[target] = {*scopes[parent] for parent in pending[target]}
                 ready.append(target)
     mapped = {target: owner for target in targets if owner in scopes.get(target, set())}
     shared_ids = {
-        target: set().union(*(inventory.document_ids[doc] for doc in scopes[target] - {owner}))
+        target: {*inventory.document_ids[doc] for doc in scopes[target] - {owner}}
         for target in mapped
         if scopes[target] != {owner}
     }

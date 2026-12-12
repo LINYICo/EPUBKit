@@ -61,6 +61,7 @@ from epubkit.models import (
 from epubkit.preview import action
 from epubkit.publication.build import publication_resources
 from epubkit.tools.content import document
+from tests.plans import draft_plan
 
 
 def new_draft(tmp_path: Path, fixed: bool = False) -> Path:
@@ -108,40 +109,33 @@ def test_draft_roundtrip_with_epubcheck(tmp_path: Path, fixed: bool) -> None:
     css = tmp_path / "style.css"
     css.write_text("p { color: red; }", encoding="utf-8")
     result = edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(path),
-            expected_revision=0,
-            operations=[
-                first,
-                second,
-                DraftReorder(operation="draft.reorder", order=["second", "first"]),
-                DraftAssetPut(
-                    operation="draft.asset_put",
-                    asset=CreateImage(
-                        source=str(image),
-                        sha256=path_digest(image),
-                        filename="cover.png",
-                    ),
+        draft_plan(
+            path,
+            0,
+            first,
+            second,
+            DraftReorder(operation="draft.reorder", order=["second", "first"]),
+            DraftAssetPut(
+                operation="draft.asset_put",
+                asset=CreateImage(
+                    source=str(image), sha256=path_digest(image), filename="cover.png"
                 ),
-                DraftAssetPut(
-                    operation="draft.asset_put",
-                    asset=CreateStylesheet(
-                        source=str(css),
-                        sha256=path_digest(css),
-                        filename="style.css",
-                    ),
+            ),
+            DraftAssetPut(
+                operation="draft.asset_put",
+                asset=CreateStylesheet(
+                    source=str(css), sha256=path_digest(css), filename="style.css"
                 ),
-                DraftCoverSet(
-                    operation="draft.cover_set",
-                    cover=CreateCover(
-                        filename="cover.png",
-                        title="Cover",
-                        alt="Cover art",
-                        viewport=Viewport(width=600, height=800) if fixed else None,
-                    ),
+            ),
+            DraftCoverSet(
+                operation="draft.cover_set",
+                cover=CreateCover(
+                    filename="cover.png",
+                    title="Cover",
+                    alt="Cover art",
+                    viewport=Viewport(width=600, height=800) if fixed else None,
                 ),
-            ],
+            ),
         )
     )
     assert result["revision"] == 1
@@ -158,10 +152,7 @@ def test_draft_roundtrip_with_epubcheck(tmp_path: Path, fixed: bool) -> None:
     assert rows["next_offset"] == 1
     text = query_draft(
         DraftQuery(
-            operation="draft.query",
-            source=str(path),
-            kind="text",
-            resource="EPUB/text/first.xhtml",
+            operation="draft.query", source=str(path), kind="text", resource="EPUB/text/first.xhtml"
         )
     )
     assert "Text 猫" in str(text["text"])
@@ -169,10 +160,7 @@ def test_draft_roundtrip_with_epubcheck(tmp_path: Path, fixed: bool) -> None:
     output = tmp_path / "book.epub"
     result = publish_draft(
         DraftPublish(
-            operation="draft.publish",
-            source=str(path),
-            expected_revision=1,
-            output=str(output),
+            operation="draft.publish", source=str(path), expected_revision=1, output=str(output)
         )
     )
     assert result.validated and result.published
@@ -192,39 +180,21 @@ def test_draft_rollback_and_revision(tmp_path: Path) -> None:
     before = path_digest(path)
     with pytest.raises(EPUBError, match="exact chapter order"):
         edit_draft(
-            DraftEdit(
-                operation="draft.edit",
-                source=str(path),
-                expected_revision=0,
-                operations=[
-                    first,
-                    DraftReorder(operation="draft.reorder", order=["missing"]),
-                ],
-            )
+            draft_plan(path, 0, first, DraftReorder(operation="draft.reorder", order=["missing"]))
         )
     assert path_digest(path) == before
     summary = query_draft(DraftQuery(operation="draft.query", source=str(path)))
     assert summary["revision"] == 0 and summary["chapter_count"] == 0
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(path),
-            expected_revision=0,
-            operations=[first],
-        )
-    )
+    edit_draft(draft_plan(path, 0, first))
     with pytest.raises(EPUBError) as error:
         edit_draft(
-            DraftEdit(
-                operation="draft.edit",
-                source=str(path),
-                expected_revision=0,
-                operations=[
-                    DraftMetadataSet(
-                        operation="draft.metadata_set",
-                        metadata=DraftMetadata(title="Stale", language="en"),
-                    )
-                ],
+            draft_plan(
+                path,
+                0,
+                DraftMetadataSet(
+                    operation="draft.metadata_set",
+                    metadata=DraftMetadata(title="Stale", language="en"),
+                ),
             )
         )
     assert error.value.code == "STALE_DRAFT"
@@ -234,10 +204,7 @@ def test_draft_rollback_and_revision(tmp_path: Path) -> None:
         "source_kind": "draft",
         "query": {"kind": "summary"},
     }
-    assert (
-        query_draft(DraftQuery(operation="draft.query", source=str(path)))["revision"]
-        == 1
-    )
+    assert query_draft(DraftQuery(operation="draft.query", source=str(path)))["revision"] == 1
 
 
 @pytest.mark.epubcheck
@@ -254,40 +221,31 @@ def test_draft_accessibility_metadata_and_external_link(tmp_path: Path) -> None:
     first.chapter.format = "xhtml"
     first.chapter.sha256 = path_digest(source)
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(path),
-            expected_revision=0,
-            operations=[
-                first,
-                DraftMetadataSet(
-                    operation="draft.metadata_set",
-                    metadata=DraftMetadata(
-                        title="Book",
-                        language="en",
-                        extra=[
-                            CreateMetadata(field="schema:accessMode", value="textual"),
-                            CreateMetadata(
-                                field="schema:accessibilityFeature",
-                                value="structuralNavigation",
-                            ),
-                            CreateMetadata(
-                                field="schema:accessibilityHazard", value="none"
-                            ),
-                        ],
-                    ),
+        draft_plan(
+            path,
+            0,
+            first,
+            DraftMetadataSet(
+                operation="draft.metadata_set",
+                metadata=DraftMetadata(
+                    title="Book",
+                    language="en",
+                    extra=[
+                        CreateMetadata(field="schema:accessMode", value="textual"),
+                        CreateMetadata(
+                            field="schema:accessibilityFeature", value="structuralNavigation"
+                        ),
+                        CreateMetadata(field="schema:accessibilityHazard", value="none"),
+                    ],
                 ),
-            ],
+            ),
         )
     )
     before = path_digest(path)
     output = tmp_path / "book.epub"
     result = publish_draft(
         DraftPublish(
-            operation="draft.publish",
-            source=str(path),
-            expected_revision=1,
-            output=str(output),
+            operation="draft.publish", source=str(path), expected_revision=1, output=str(output)
         )
     )
     assert result.validated and path_digest(path) == before
@@ -299,14 +257,7 @@ def test_draft_accessibility_metadata_and_external_link(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", ["chapters", "resources"])
 def test_draft_inventory_resource_filter(tmp_path: Path, kind: str) -> None:
     path = new_draft(tmp_path)
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(path),
-            expected_revision=0,
-            operations=[chapter(tmp_path, "first"), chapter(tmp_path, "second")],
-        )
-    )
+    edit_draft(draft_plan(path, 0, chapter(tmp_path, "first"), chapter(tmp_path, "second")))
     request = DraftQuery.model_validate(
         {
             "operation": "draft.query",
@@ -320,9 +271,7 @@ def test_draft_inventory_resource_filter(tmp_path: Path, kind: str) -> None:
     result = query_draft(request)
     rows = result[kind]
     assert isinstance(rows, list) and len(rows) == 1
-    assert rows[0]["resource" if kind == "chapters" else "path"] == (
-        "EPUB/text/second.xhtml"
-    )
+    assert rows[0]["resource" if kind == "chapters" else "path"] == ("EPUB/text/second.xhtml")
     assert result["revision"] == 1 and result["next_offset"] is None
     for update in ({"resource": "absent.xhtml"}, {"offset": 1}):
         empty = query_draft(request.model_copy(update=update))
@@ -331,9 +280,7 @@ def test_draft_inventory_resource_filter(tmp_path: Path, kind: str) -> None:
 
 
 @pytest.mark.parametrize("missing", [True, False])
-def test_draft_chapter_filename_required_before_edit(
-    tmp_path: Path, missing: bool
-) -> None:
+def test_draft_chapter_filename_required_before_edit(tmp_path: Path, missing: bool) -> None:
     path = new_draft(tmp_path)
     operation = chapter(tmp_path, "first")
     data = operation.model_dump()
@@ -364,29 +311,13 @@ def test_draft_chapter_filename_required_before_edit(
 def test_stale_chapter_recovery_reports_committed_digest(tmp_path: Path) -> None:
     path = new_draft(tmp_path)
     first = chapter(tmp_path, "first")
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(path),
-            expected_revision=0,
-            operations=[first],
-        )
-    )
-    chapters = query_draft(
-        DraftQuery(operation="draft.query", source=str(path), kind="chapters")
-    )
+    edit_draft(draft_plan(path, 0, first))
+    chapters = query_draft(DraftQuery(operation="draft.query", source=str(path), kind="chapters"))
     rows = chapters["chapters"]
     assert isinstance(rows, list)
     before = path_digest(path)
     with pytest.raises(EPUBError) as error:
-        edit_draft(
-            DraftEdit(
-                operation="draft.edit",
-                source=str(path),
-                expected_revision=1,
-                operations=[first],
-            )
-        )
+        edit_draft(draft_plan(path, 1, first))
     assert error.value.code == "STALE_TARGET"
     details = error.value.details
     assert details is not None
@@ -410,10 +341,7 @@ def test_empty_draft_cannot_publish(tmp_path: Path) -> None:
     with pytest.raises(EPUBError, match="Add a chapter"):
         publish_draft(
             DraftPublish(
-                operation="draft.publish",
-                source=str(path),
-                expected_revision=0,
-                output=str(output),
+                operation="draft.publish", source=str(path), expected_revision=0, output=str(output)
             )
         )
     assert not output.exists() and path_digest(path) == before
@@ -424,40 +352,27 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     css = tmp_path / "style.css"
     css.write_text("p { color: red; }", encoding="utf-8")
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(path),
-            expected_revision=0,
-            operations=[
-                chapter(tmp_path, "first"),
-                DraftAssetPut(
-                    operation="draft.asset_put",
-                    asset=CreateStylesheet(
-                        source=str(css),
-                        sha256=path_digest(css),
-                        filename="style.css",
-                    ),
+        draft_plan(
+            path,
+            0,
+            chapter(tmp_path, "first"),
+            DraftAssetPut(
+                operation="draft.asset_put",
+                asset=CreateStylesheet(
+                    source=str(css), sha256=path_digest(css), filename="style.css"
                 ),
-            ],
+            ),
         )
     )
 
     def native(request: QueryRequest) -> dict[str, object]:
         return query_draft(
-            DraftQuery(
-                operation="draft.query",
-                source=str(path),
-                kind="native",
-                native=request,
-            )
+            DraftQuery(operation="draft.query", source=str(path), kind="native", native=request)
         )
 
     matches = native(
         QueryRequest(
-            source=str(path),
-            kind="content",
-            resource="EPUB/text/first.xhtml",
-            text="Text",
+            source=str(path), kind="content", resource="EPUB/text/first.xhtml", text="Text"
         )
     )
     empty = DraftQuery(
@@ -465,17 +380,10 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         source=str(path),
         kind="native",
         native=QueryRequest(
-            source=str(path),
-            resource="EPUB/text/first.xhtml",
-            text="no such text",
+            source=str(path), resource="EPUB/text/first.xhtml", text="no such text"
         ),
     )
-    expected_empty = {
-        "revision": 1,
-        "matches": [],
-        "issues": [],
-        "next_offset": None,
-    }
+    expected_empty = {"revision": 1, "matches": [], "issues": [], "next_offset": None}
     assert query_draft(empty) == expected_empty
     request_file = tmp_path / "query.json"
     request_file.write_text(empty.model_dump_json(), encoding="utf-8")
@@ -483,9 +391,7 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         response = CliRunner().invoke(app, ["query", str(request_file), *flags])
         assert response.exit_code == 0
         assert json.loads(response.stdout) == expected_empty
-    nodes = QueryRequest(
-        source=str(path), resource="EPUB/text/first.xhtml", kind="nodes", limit=1
-    )
+    nodes = QueryRequest(source=str(path), resource="EPUB/text/first.xhtml", kind="nodes", limit=1)
     page = native(nodes)
     assert page["next_offset"] == 1 and page["issues"] == []
     end = native(nodes.model_copy(update={"offset": 100}))
@@ -498,15 +404,8 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             selector="h6",
         )
     )
-    assert styles == {
-        "revision": 1,
-        "style_inventory": [],
-        "issues": [],
-        "next_offset": None,
-    }
-    rules = native(
-        QueryRequest(source=str(path), kind="rules", resource="EPUB/styles/style.css")
-    )
+    assert styles == {"revision": 1, "style_inventory": [], "issues": [], "next_offset": None}
+    rules = native(QueryRequest(source=str(path), kind="rules", resource="EPUB/styles/style.css"))
     match = QueryResult.model_validate({"matches": matches["matches"]}).matches[0]
     checksum = QueryResult.model_validate(
         {"stylesheet_sha256": rules["stylesheet_sha256"]}
@@ -514,10 +413,7 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert checksum is not None
     inventory = native(
         QueryRequest(
-            source=str(path),
-            kind="style_inventory",
-            resource="EPUB/styles/style.css",
-            selector="p",
+            source=str(path), kind="style_inventory", resource="EPUB/styles/style.css", selector="p"
         )
     )
     row = QueryResult.model_validate(
@@ -567,10 +463,7 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(document, "parse_document", record_parse)
     edit_draft(
         DraftEdit(
-            operation="draft.edit",
-            source=str(path),
-            expected_revision=1,
-            operations=operations,
+            operation="draft.edit", source=str(path), expected_revision=1, operations=operations
         )
     )
     assert len(parsed) == 1
@@ -598,10 +491,7 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(EPUBError, match="Text slot digest"):
         edit_draft(
             DraftEdit(
-                operation="draft.edit",
-                source=str(path),
-                expected_revision=2,
-                operations=operations,
+                operation="draft.edit", source=str(path), expected_revision=2, operations=operations
             )
         )
     assert path_digest(path) == before
@@ -627,36 +517,28 @@ def test_draft_removal_and_reference_diagnostics(
     digest = path_digest(stylesheet)
     resource = "EPUB/styles/a.css"
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=0,
-            operations=[
-                DraftChapterPut(
-                    operation="draft.chapter_put",
-                    id="first",
-                    chapter=CreateChapter(
-                        source=str(chapter_source),
-                        sha256=path_digest(chapter_source),
-                        title="First",
-                        format="xhtml",
-                        filename="first.xhtml",
-                    ),
+        draft_plan(
+            source,
+            0,
+            DraftChapterPut(
+                operation="draft.chapter_put",
+                id="first",
+                chapter=CreateChapter(
+                    source=str(chapter_source),
+                    sha256=path_digest(chapter_source),
+                    title="First",
+                    format="xhtml",
+                    filename="first.xhtml",
                 ),
-                DraftAssetPut(
-                    operation="draft.asset_put",
-                    asset=CreateStylesheet(
-                        source=str(stylesheet), sha256=digest, filename="a.css"
-                    ),
-                ),
-            ],
+            ),
+            DraftAssetPut(
+                operation="draft.asset_put",
+                asset=CreateStylesheet(source=str(stylesheet), sha256=digest, filename="a.css"),
+            ),
         )
     )
     query = DraftQuery(
-        operation="draft.query",
-        source=str(source),
-        kind="references",
-        resource=resource,
+        operation="draft.query", source=str(source), kind="references", resource=resource
     )
 
     with monkeypatch.context() as guard:
@@ -665,17 +547,12 @@ def test_draft_removal_and_reference_diagnostics(
         refs = query_draft(query)
     assert resource in str(refs["references"])
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=1,
-            operations=[
-                DraftAssetRemove(
-                    operation="draft.asset_remove",
-                    resource=resource,
-                    expected_sha256=digest,
-                )
-            ],
+        draft_plan(
+            source,
+            1,
+            DraftAssetRemove(
+                operation="draft.asset_remove", resource=resource, expected_sha256=digest
+            ),
         )
     )
     refs = query_draft(query)
@@ -695,49 +572,33 @@ def test_draft_removal_and_reference_diagnostics(
 
 def test_draft_backup_restore_and_integrity(tmp_path: Path) -> None:
     source = new_draft(tmp_path)
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=0,
-            operations=[chapter(tmp_path, "first")],
-        )
-    )
+    edit_draft(draft_plan(source, 0, chapter(tmp_path, "first")))
     backup = tmp_path / "backup.epubkit"
     restored = tmp_path / "restored.epubkit"
     before = path_digest(source)
     result = backup_draft(
         DraftBackup(
-            operation="draft.backup",
-            source=str(source),
-            expected_revision=1,
-            output=str(backup),
+            operation="draft.backup", source=str(source), expected_revision=1, output=str(backup)
         )
     )
     assert result["sha256"] == path_digest(backup)
     assert path_digest(source) == before
     backup_draft(
         DraftBackup(
-            operation="draft.restore",
-            source=str(backup),
-            expected_revision=1,
-            output=str(restored),
+            operation="draft.restore", source=str(backup), expected_revision=1, output=str(restored)
         )
     )
-    assert query_draft(
-        DraftQuery(operation="draft.query", source=str(restored), kind="integrity")
-    )["accepted"]
+    assert query_draft(DraftQuery(operation="draft.query", source=str(restored), kind="integrity"))[
+        "accepted"
+    ]
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(restored),
-            expected_revision=1,
-            operations=[
-                DraftMetadataSet(
-                    operation="draft.metadata_set",
-                    metadata=DraftMetadata(title="Restored", language="en"),
-                )
-            ],
+        draft_plan(
+            restored,
+            1,
+            DraftMetadataSet(
+                operation="draft.metadata_set",
+                metadata=DraftMetadata(title="Restored", language="en"),
+            ),
         )
     )
     assert path_digest(source) == before
@@ -748,9 +609,7 @@ def test_draft_backup_restore_and_integrity(tmp_path: Path) -> None:
     finally:
         connection.close()
     with pytest.raises(EPUBError, match="Resource digest mismatch"):
-        query_draft(
-            DraftQuery(operation="draft.query", source=str(restored), kind="integrity")
-        )
+        query_draft(DraftQuery(operation="draft.query", source=str(restored), kind="integrity"))
     rejected = tmp_path / "rejected.epubkit"
     with pytest.raises(EPUBError, match="Resource digest mismatch"):
         backup_draft(
@@ -767,14 +626,7 @@ def test_draft_backup_restore_and_integrity(tmp_path: Path) -> None:
 @pytest.mark.parametrize("stale", [False, True])
 def test_draft_preview(tmp_path: Path, accept_candidate: None, stale: bool) -> None:
     source = new_draft(tmp_path)
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=0,
-            operations=[chapter(tmp_path, "first")],
-        )
-    )
+    edit_draft(draft_plan(source, 0, chapter(tmp_path, "first")))
     output = tmp_path / "approved.epub"
     result = publish_draft(
         DraftPublish(
@@ -797,16 +649,13 @@ def test_draft_preview(tmp_path: Path, accept_candidate: None, stale: bool) -> N
     )
     if stale:
         edit_draft(
-            DraftEdit(
-                operation="draft.edit",
-                source=str(source),
-                expected_revision=1,
-                operations=[
-                    DraftMetadataSet(
-                        operation="draft.metadata_set",
-                        metadata=DraftMetadata(title="Changed", language="en"),
-                    )
-                ],
+            draft_plan(
+                source,
+                1,
+                DraftMetadataSet(
+                    operation="draft.metadata_set",
+                    metadata=DraftMetadata(title="Changed", language="en"),
+                ),
             )
         )
         with pytest.raises(EPUBError) as error:
@@ -877,80 +726,58 @@ def test_draft_split_merge(
 
         monkeypatch.setattr(ArchiveView, "apply", exhausted)
     else:
-        monkeypatch.setattr(
-            "epubkit.draft.snapshot.TemporaryDirectory", no_materialization
-        )
+        monkeypatch.setattr("epubkit.draft.snapshot.TemporaryDirectory", no_materialization)
     monkeypatch.setattr(Path, "write_bytes", no_materialization)
     resource = "EPUB/text/first.xhtml"
     second = "EPUB/text/second.xhtml"
 
     def digest(path: str) -> str:
         result = query_draft(
-            DraftQuery(
-                operation="draft.query",
-                source=str(source),
-                kind="text",
-                resource=path,
-            )
+            DraftQuery(operation="draft.query", source=str(source), kind="text", resource=path)
         )
         return str(result["sha256"])
 
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=1,
-            operations=[
-                ChapterSplit(
-                    operation="chapter.split",
-                    resource=resource,
-                    expected_sha256=digest(resource),
-                    expected_order=order,
-                    boundary=500,
-                    destination=second,
-                    id="second",
-                    title="Second",
-                )
-            ],
+        draft_plan(
+            source,
+            1,
+            ChapterSplit(
+                operation="chapter.split",
+                resource=resource,
+                expected_sha256=digest(resource),
+                expected_order=order,
+                boundary=500,
+                destination=second,
+                id="second",
+                title="Second",
+            ),
         )
     )
     summary = query_draft(DraftQuery(operation="draft.query", source=str(source)))
     assert summary["chapter_count"] == count + 1
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=2,
-            operations=[
-                ChapterMerge(
-                    operation="chapter.merge",
-                    resource=resource,
-                    expected_sha256=digest(resource),
-                    following=second,
-                    following_sha256=digest(second),
-                    expected_order=["first", "second", *order[1:]],
-                )
-            ],
+        draft_plan(
+            source,
+            2,
+            ChapterMerge(
+                operation="chapter.merge",
+                resource=resource,
+                expected_sha256=digest(resource),
+                following=second,
+                following_sha256=digest(second),
+                expected_order=["first", "second", *order[1:]],
+            ),
         )
     )
     summary = query_draft(DraftQuery(operation="draft.query", source=str(source)))
     assert summary["chapter_count"] == count and summary["revision"] == 3
 
 
-def test_draft_move_between_chapters(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_draft_move_between_chapters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = new_draft(tmp_path)
     first = chapter(tmp_path, "first")
     second = chapter(tmp_path, "second")
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=0,
-            operations=[first, second],
-        )
-    )
+    edit_draft(draft_plan(source, 0, first, second))
 
     monkeypatch.setattr("epubkit.draft.snapshot.TemporaryDirectory", no_materialization)
     monkeypatch.setattr(Path, "write_bytes", no_materialization)
@@ -962,10 +789,7 @@ def test_draft_move_between_chapters(
                 source=str(source),
                 kind="native",
                 native=QueryRequest(
-                    source=str(source),
-                    kind="nodes",
-                    resource=resource,
-                    xpath=xpath,
+                    source=str(source), kind="nodes", resource=resource, xpath=xpath
                 ),
             )
         )
@@ -976,22 +800,19 @@ def test_draft_move_between_chapters(
     target = nodes(first_resource, "//h:p").nodes[0]
     parent = nodes(second_resource, "//h:body").nodes[0]
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=1,
-            operations=[
-                NodeMoveBetween(
-                    operation="content.node_move_between",
-                    resource=first_resource,
-                    destination=second_resource,
-                    path=target.path,
-                    expected_sha256=target.sha256,
-                    parent_path=parent.path,
-                    parent_sha256=parent.sha256,
-                    position=0,
-                )
-            ],
+        draft_plan(
+            source,
+            1,
+            NodeMoveBetween(
+                operation="content.node_move_between",
+                resource=first_resource,
+                destination=second_resource,
+                path=target.path,
+                expected_sha256=target.sha256,
+                parent_path=parent.path,
+                parent_sha256=parent.sha256,
+                position=0,
+            ),
         )
     )
     assert not nodes(first_resource, "//h:p").nodes
@@ -1001,14 +822,7 @@ def test_draft_move_between_chapters(
 @pytest.mark.parametrize("size", [5_000_000, 10_000_000, 20_000_000])
 def test_interrupted_draft_recovery(tmp_path: Path, size: int) -> None:
     source = new_draft(tmp_path)
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=0,
-            operations=[chapter(tmp_path, "first")],
-        )
-    )
+    edit_draft(draft_plan(source, 0, chapter(tmp_path, "first")))
     before = query_draft(DraftQuery(operation="draft.query", source=str(source)))
     code = """
 import os
@@ -1023,9 +837,7 @@ connection.execute("UPDATE book SET revision=99")
 os._exit(17)
 """
     result = subprocess.run(
-        [sys.executable, "-c", code, str(source), str(size)],
-        check=False,
-        timeout=30,
+        [sys.executable, "-c", code, str(source), str(size)], check=False, timeout=30
     )
     assert result.returncode == 17
     journal = source.with_name(source.name + "-journal")
@@ -1041,42 +853,27 @@ os._exit(17)
         DraftRecover(operation="draft.recover", source=str(source), expected_revision=1)
     )
     assert recovered["accepted"] and recovered["revision"] == 1
-    assert (
-        query_draft(DraftQuery(operation="draft.query", source=str(source))) == before
-    )
+    assert query_draft(DraftQuery(operation="draft.query", source=str(source))) == before
     assert not journal.exists()
-    assert query_draft(
-        DraftQuery(operation="draft.query", source=str(source), kind="integrity")
-    )["accepted"]
+    assert query_draft(DraftQuery(operation="draft.query", source=str(source), kind="integrity"))[
+        "accepted"
+    ]
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=1,
-            operations=[
-                DraftMetadataSet(
-                    operation="draft.metadata_set",
-                    metadata=DraftMetadata(title="Continued", language="en"),
-                )
-            ],
+        draft_plan(
+            source,
+            1,
+            DraftMetadataSet(
+                operation="draft.metadata_set",
+                metadata=DraftMetadata(title="Continued", language="en"),
+            ),
         )
     )
-    assert (
-        query_draft(DraftQuery(operation="draft.query", source=str(source)))["revision"]
-        == 2
-    )
+    assert query_draft(DraftQuery(operation="draft.query", source=str(source)))["revision"] == 2
 
 
 def test_checkpoint_undo_preserves_history(tmp_path: Path) -> None:
     source = new_draft(tmp_path)
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=0,
-            operations=[chapter(tmp_path, "first")],
-        )
-    )
+    edit_draft(draft_plan(source, 0, chapter(tmp_path, "first")))
     checkpoint = tmp_path / "saved.epubkit"
     backup_draft(
         DraftBackup(
@@ -1088,17 +885,14 @@ def test_checkpoint_undo_preserves_history(tmp_path: Path) -> None:
     )
     checksum = path_digest(checkpoint)
     edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=1,
-            operations=[
-                chapter(tmp_path, "second"),
-                DraftMetadataSet(
-                    operation="draft.metadata_set",
-                    metadata=DraftMetadata(title="Changed", language="en"),
-                ),
-            ],
+        draft_plan(
+            source,
+            1,
+            chapter(tmp_path, "second"),
+            DraftMetadataSet(
+                operation="draft.metadata_set",
+                metadata=DraftMetadata(title="Changed", language="en"),
+            ),
         )
     )
     before = path_digest(source)
@@ -1122,9 +916,7 @@ def test_checkpoint_undo_preserves_history(tmp_path: Path) -> None:
         summary["metadata"]
         == DraftMetadata(title="Book", language="en", creators=["Author"]).model_dump()
     )
-    history = query_draft(
-        DraftQuery(operation="draft.query", source=str(source), kind="history")
-    )
+    history = query_draft(DraftQuery(operation="draft.query", source=str(source), kind="history"))
     assert history["history"] == [
         {"revision": 3, "operations": ["draft.undo", "checkpoint:1"]},
         {"revision": 2, "operations": ["draft.chapter_put", "draft.metadata_set"]},
@@ -1137,14 +929,7 @@ def test_checkpoint_undo_preserves_history(tmp_path: Path) -> None:
 def test_stale_draft_input_digest(tmp_path: Path, kind: str) -> None:
     path = new_draft(tmp_path)
     first = chapter(tmp_path, "first")
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(path),
-            expected_revision=0,
-            operations=[first],
-        )
-    )
+    edit_draft(draft_plan(path, 0, first))
     before = path_digest(path)
     source = tmp_path / "third.txt"
     source.write_text("Changed", encoding="utf-8")
@@ -1166,16 +951,9 @@ def test_stale_draft_input_digest(tmp_path: Path, kind: str) -> None:
     else:
         invalid = DraftAssetPut(
             operation="draft.asset_put",
-            asset=CreateStylesheet(
-                source=str(source), sha256=expected, filename="style.css"
-            ),
+            asset=CreateStylesheet(source=str(source), sha256=expected, filename="style.css"),
         )
-    request = DraftEdit(
-        operation="draft.edit",
-        source=str(path),
-        expected_revision=1,
-        operations=[chapter(tmp_path, "second"), invalid],
-    )
+    request = draft_plan(path, 1, chapter(tmp_path, "second"), invalid)
     request_file = tmp_path / "request.json"
     request_file.write_text(request.model_dump_json(), encoding="utf-8")
     response = CliRunner().invoke(app, ["execute", str(request_file)])
@@ -1189,24 +967,13 @@ def test_stale_draft_input_digest(tmp_path: Path, kind: str) -> None:
     assert details["operation"] == invalid.operation
     assert details["target_expected"] == {"expected_sha256": None}
     assert path_digest(path) == before and path_digest(source) == actual
-    summary = query_draft(
-        DraftQuery(operation="draft.query", source=str(path), kind="summary")
-    )
+    summary = query_draft(DraftQuery(operation="draft.query", source=str(path), kind="summary"))
     assert summary["revision"] == 1
 
 
-def test_snapshot_hashes_resource_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_snapshot_hashes_resource_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = new_draft(tmp_path)
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=0,
-            operations=[chapter(tmp_path, "first")],
-        )
-    )
+    edit_draft(draft_plan(source, 0, chapter(tmp_path, "first")))
     with closing(sqlite3.connect(source)) as connection:
         data = connection.execute(
             "SELECT data FROM resources WHERE path='EPUB/text/first.xhtml'"
@@ -1220,25 +987,14 @@ def test_snapshot_hashes_resource_once(
         return original(value, usedforsecurity=usedforsecurity)
 
     monkeypatch.setattr(hashlib, "sha256", sha256)
-    result = query_draft(
-        DraftQuery(operation="draft.query", source=str(source), kind="references")
-    )
+    result = query_draft(DraftQuery(operation="draft.query", source=str(source), kind="references"))
     assert result["coverage_complete"]
     assert len(calls) == 1
 
 
-def test_snapshot_input_digest_diagnostics(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_snapshot_input_digest_diagnostics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = new_draft(tmp_path)
-    edit_draft(
-        DraftEdit(
-            operation="draft.edit",
-            source=str(source),
-            expected_revision=0,
-            operations=[chapter(tmp_path, "first")],
-        )
-    )
+    edit_draft(draft_plan(source, 0, chapter(tmp_path, "first")))
     before = path_digest(source)
     expected = "0" * 64
 
@@ -1255,9 +1011,7 @@ def test_snapshot_input_digest_diagnostics(
 
     monkeypatch.setattr("epubkit.draft.snapshot.publication_resources", stale_snapshot)
     with pytest.raises(EPUBError, match="Chapter source digest differs"):
-        query_draft(
-            DraftQuery(operation="draft.query", source=str(source), kind="references")
-        )
+        query_draft(DraftQuery(operation="draft.query", source=str(source), kind="references"))
     assert path_digest(source) == before
 
 
@@ -1265,14 +1019,7 @@ def test_snapshot_input_digest_diagnostics(
 def test_draft_reference_empty_contract(tmp_path: Path, populated: bool) -> None:
     source = new_draft(tmp_path)
     if populated:
-        edit_draft(
-            DraftEdit(
-                operation="draft.edit",
-                source=str(source),
-                expected_revision=0,
-                operations=[chapter(tmp_path, "first")],
-            )
-        )
+        edit_draft(draft_plan(source, 0, chapter(tmp_path, "first")))
     before = path_digest(source)
     request = DraftQuery(
         operation="draft.query",
@@ -1310,11 +1057,16 @@ def test_backup_digest_binds_published_snapshot(
     monkeypatch.setattr("epubkit.draft.store.os.link", link)
     result = backup_draft(
         DraftBackup(
-            operation="draft.backup",
-            source=str(path),
-            output=str(output),
-            expected_revision=0,
+            operation="draft.backup", source=str(path), output=str(output), expected_revision=0
         )
     )
     assert result["sha256"] == checksums[0]
     assert result["sha256"] != path_digest(output)
+
+
+def test_invalid_history_json_is_rejected(tmp_path: Path) -> None:
+    source = new_draft(tmp_path)
+    with workspace(str(source), write=True) as db:
+        db.execute("UPDATE revisions SET operations=?", ("[NaN]",))
+    with pytest.raises(ValueError, match="Nonfinite"):
+        query_draft(DraftQuery(operation="draft.query", source=str(source), kind="history"))

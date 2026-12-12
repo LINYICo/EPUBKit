@@ -6,7 +6,8 @@ from pydantic import TypeAdapter
 from epubkit.draft import contracts, store
 from epubkit.draft.native import edit_native, put_asset, put_chapter, query_native
 from epubkit.draft.snapshot import edit_structure, publish_draft, query_draft_references
-from epubkit.models import CreateCover, EPUBError, base, edit
+from epubkit.jsonio import load_json
+from epubkit.models import EPUBError, base, edit
 from epubkit.models.query import operation_error
 from epubkit.tools.content.editing import text_bindings
 
@@ -38,10 +39,10 @@ def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
                     base.require_target_digest(
                         row["sha256"], operation.expected_sha256, "Asset digest differs"
                     )
-                    cover = connection.execute("SELECT cover FROM book WHERE id=1").fetchone()[0]
-                    if cover is not None and operation.resource == (
-                        "EPUB/images/" + CreateCover.model_validate_json(cover).filename
-                    ):
+                    cover = store.cover_for(
+                        connection.execute("SELECT cover FROM book WHERE id=1").fetchone()
+                    )
+                    if cover is not None and operation.resource == "EPUB/images/" + cover.filename:
                         raise EPUBError("INVALID_COVER", "Clear the cover declaration first")
                     connection.execute("DELETE FROM resources WHERE path=?", (operation.resource,))
                 elif isinstance(operation, contracts.DraftMetadataSet):
@@ -199,7 +200,7 @@ def query_draft(request: contracts.DraftQuery) -> dict[str, object]:
         page = [dict(row) for row in rows[: request.limit]]
         if request.kind == "history":
             for entry in page:
-                entry["operations"] = json.loads(entry["operations"])
+                entry["operations"] = load_json(entry["operations"])
         elif request.kind == "fonts":
             from epubkit.tools.fonts.core import inspect_font
 
@@ -258,8 +259,7 @@ def draft_specs(schema: bool, operation: str | None = None) -> dict[str, object]
                 return selected
         raise EPUBError("INVALID_QUERY", "Unknown draft operation")
     result: dict[str, object] = {
-        key: [tag for model in group for tag in base.operation_tags(model)]
-        for key, group in groups.items()
+        key: [*base.operation_tags(model) for model in group] for key, group in groups.items()
     }
     if schema:
         result["draft_request_schema"] = TypeAdapter(contracts.DraftRequest).json_schema()

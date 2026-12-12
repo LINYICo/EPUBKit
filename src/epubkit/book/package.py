@@ -10,28 +10,35 @@ from epubkit import models
 from epubkit.book.archive import MAX_XML_BYTES, ArchiveView, check_name, has_member, read_xml
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
+from epubkit.models.base import name_set
 
 OCF = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
 DC = "{http://purl.org/dc/elements/1.1/}"
-FONT_FORMAT_MEDIA = {
-    "ttf": "font/ttf",
-    "otf": "font/otf",
-    "woff": "font/woff",
-    "woff2": "font/woff2",
-}
-IMAGE_TYPES = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-}
+ARIA_IDREF_ATTRIBUTES = name_set(
+    "aria-activedescendant aria-controls aria-describedby aria-details "
+    "aria-errormessage aria-flowto aria-labelledby aria-owns"
+)
+FONT_FORMAT_MEDIA = frozendict(
+    {"ttf": "font/ttf", "otf": "font/otf", "woff": "font/woff", "woff2": "font/woff2"}
+)
+IMAGE_TYPES = frozendict(
+    {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".gif": "image/gif",
+        ".webp": "image/webp",
+    }
+)
 IMAGE_MEDIA = set(IMAGE_TYPES.values())
-ASSET_EXTENSIONS = {
-    media: {suffix for suffix, value in IMAGE_TYPES.items() if value == media}
-    for media in IMAGE_MEDIA
-} | {"image/svg+xml": {".svg"}, "text/css": {".css"}}
+ASSET_EXTENSIONS = frozendict(
+    {
+        media: frozenset(suffix for suffix, value in IMAGE_TYPES.items() if value == media)
+        for media in IMAGE_MEDIA
+    }
+    | {"image/svg+xml": frozenset({".svg"}), "text/css": frozenset({".css"})}
+)
 FONT_MEDIA = set(FONT_FORMAT_MEDIA.values()) | {
     "application/font-woff",
     "application/vnd.ms-opentype",
