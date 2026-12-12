@@ -365,9 +365,7 @@ RulePath = Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=32)]
 
 class RuleEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
-        "style.rule", "css"
-    )
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields("style.rule", "css")
     operation: Literal["style.rule_add", "style.rule_replace", "style.rule_remove"]
     parent_path: RulePath = Field(default_factory=list)
     resource: str

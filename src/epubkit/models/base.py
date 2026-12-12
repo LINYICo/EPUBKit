@@ -45,7 +45,9 @@ class EPUBError(Exception):
 
 def require_target_digest(actual: str, expected: str, message: str) -> str:
     if actual != expected:
-        raise EPUBError("STALE_TARGET", message, {"actual": {"expected_sha256": actual}})
+        raise EPUBError(
+            "STALE_TARGET", message, {"actual": {"expected_sha256": actual}}
+        )
     return actual
 
 

@@ -404,7 +404,9 @@ class StylesheetData:
 
     def synchronize(self) -> None:
         for index in self.dirty:
-            replace_rule_content(self.rules[index], self.declarations.pop(index),
+            replace_rule_content(
+                self.rules[index],
+                self.declarations.pop(index),
             )
         if self.dirty:
             self.structure_dirty = True

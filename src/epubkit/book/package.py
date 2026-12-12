@@ -306,8 +306,7 @@ class Package:
         return {
             item.resource
             for item in self.resources()
-            if item.resource is not None
-            and (media is None or item.media_type in media)
+            if item.resource is not None and (media is None or item.media_type in media)
         }
 
     def spine_node(self) -> Any:

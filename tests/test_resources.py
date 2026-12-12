@@ -75,6 +75,22 @@ def book(tmp_path: Path) -> Path:
     return source
 
 
+def test_reference_coverage_guard(book: Path) -> None:
+    with ZipFile(book) as archive:
+        scan = ReferenceScan(Package(archive))
+        scan.require_complete("Incomplete")
+        with pytest.raises(EPUBError, match="Incomplete") as failure:
+            scan.require_complete("Incomplete", complete=False)
+        assert failure.value.code == "INCOMPLETE_REFERENCES"
+        assert failure.value.details == {"issues": []}
+
+        scan.issue(IMAGE, "Unsupported resource")
+        with pytest.raises(EPUBError, match="Incomplete") as failure:
+            scan.require_complete("Incomplete", code="INCOMPLETE_COVERAGE")
+        assert failure.value.code == "INCOMPLETE_COVERAGE"
+        assert failure.value.details == {"issues": [f"{IMAGE}: Unsupported resource"]}
+
+
 def test_unique_manifest_resource(book: Path) -> None:
     with ZipFile(book) as archive:
         package = Package(archive)
