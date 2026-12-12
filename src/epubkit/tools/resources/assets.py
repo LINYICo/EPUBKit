@@ -125,8 +125,7 @@ def edit_asset(
                 raise EPUBError(
                     "REFERENCED_RESOURCE", "Asset has package ID references"
                 )
-            scan = ReferenceScan(package, count_targets={resource})
-            scan.run()
+            scan = ReferenceScan(package, count_targets={resource}).run()
             scan.require_complete(
                 "Asset has references or incomplete coverage",
                 complete=scan.counts[resource] == 1,

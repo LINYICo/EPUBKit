@@ -159,8 +159,7 @@ def edit_font_sources(
         package,
         count_targets={font_resource},
         relocate=collect,
-    )
-    scan.run()
+    ).run()
     scan.require_complete(
         "Cannot safely migrate all font references",
         complete=scan.counts[font_resource] == seen + 1,

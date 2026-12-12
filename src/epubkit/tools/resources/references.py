@@ -2,7 +2,7 @@ import posixpath
 import re
 from collections.abc import Callable
 from importlib import import_module
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name, has_member, member_digest, read_xml
@@ -183,9 +183,10 @@ class ReferenceScan:
         self.package = package
         self.rename = rename
         self.anchor = anchor
-        self.affected_ids = (relocating_ids or set()) | (
+        self.anchor_ids = (
             {anchor.expected_id, anchor.value} if anchor is not None else set()
         )
+        self.affected_ids = (relocating_ids or set()) | self.anchor_ids
         self.stylesheet_resources: set[str] = set()
         self.external_selectors = external_selectors or {}
         self.shared_ids = shared_ids or {}
@@ -423,9 +424,8 @@ class ReferenceScan:
                     owner = self.external_selectors.get(source, source)
                     if (
                         self.anchor is not None
-                        and token.value in {self.anchor.expected_id, self.anchor.value}
-                        and self.shared_ids.get(source, set())
-                        & {self.anchor.expected_id, self.anchor.value}
+                        and token.value in self.anchor_ids
+                        and self.shared_ids.get(source, set()) & self.anchor_ids
                     ):
                         self.issue(
                             source, "Shared CSS selector has another document ID"
@@ -446,10 +446,7 @@ class ReferenceScan:
                         )
                         tokens[index] = css.parse_one_component_value("#" + identifier)
                         changed = True
-                elif self.anchor is not None and token.value in {
-                    self.anchor.expected_id,
-                    self.anchor.value,
-                }:
+                elif self.anchor is not None and token.value in self.anchor_ids:
                     self.issue(source, "CSS hash may depend on renamed anchor")
             if self.collect_text is not None:
                 value = getattr(token, "value", None)
@@ -796,7 +793,7 @@ class ReferenceScan:
                     changed = True
         return changed
 
-    def run(self) -> None:
+    def run(self) -> Self:
         package = self.package
         resources = package.resources()
         if self.xml(package.path, package.tree):
@@ -850,6 +847,7 @@ class ReferenceScan:
         for info in package.archive.infolist():
             if not info.is_dir() and info.filename not in scanned:
                 self.issue(info.filename, "Unscanned archive member")
+        return self
 
 
 def check_references(
@@ -873,8 +871,7 @@ def check_references(
         relocate=relocate,
         xml_trees=xml_trees,
         relocating_ids=relocating_ids,
-    )
-    scan.run()
+    ).run()
     scan.require_complete("Operation requires complete static reference coverage")
     return scan
 
@@ -884,8 +881,7 @@ def stylesheet_documents(
 ) -> tuple[list[str], list[str]]:
     paths = package.resource_paths({"text/css"})
     documents = package.document_paths()
-    scan = ReferenceScan(package, count_targets=paths)
-    scan.run()
+    scan = ReferenceScan(package, count_targets=paths).run()
     issues = list(scan.issues)
     pending = [resource]
     visited: set[str] = set()
@@ -916,8 +912,9 @@ def stylesheet_scope(
     targets = package.resource_paths({"text/css"})
     if not targets:
         return {}, {}
-    inventory = ReferenceScan(package, count_targets=targets, collect_document_ids=True)
-    inventory.run()
+    inventory = ReferenceScan(
+        package, count_targets=targets, collect_document_ids=True
+    ).run()
     if inventory.issues:
         return {}, {}
     pending = {}
@@ -969,8 +966,7 @@ def query_reference_pages(
         request=requests[0],
         external_selectors=selectors,
         page_requests=requests,
-    )
-    scan.run()
+    ).run()
     return [
         QueryResult(
             references=rows,
@@ -1023,8 +1019,7 @@ def rename_resource(
         )
     if destination != source:
         package.require_available_resource_path(destination, replacing=source)
-    scan = ReferenceScan(package, operation)
-    scan.run()
+    scan = ReferenceScan(package, operation).run()
     scan.require_complete("Cannot safely rename with unresolved reference coverage")
     if scan.count != operation.expected_references:
         raise EPUBError("STALE_TARGET", "Reference count differs from expectation")
@@ -1087,8 +1082,7 @@ def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
         count_targets={
             item.resource for item in candidates if item.resource is not None
         },
-    )
-    scan.run()
+    ).run()
     if scan.issues:
         return [], scan.issues
     return [
@@ -1157,8 +1151,7 @@ def rename_anchor(
         anchor=operation,
         external_selectors=selectors,
         shared_ids=shared_ids,
-    )
-    scan.run()
+    ).run()
     scan.require_complete(
         "Cannot safely rename anchor with unresolved reference coverage",
         complete=scan.anchor_found,

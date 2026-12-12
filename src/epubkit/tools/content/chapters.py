@@ -1049,8 +1049,7 @@ def move_between(
         relocate=relocate,
         xml_trees=trees,
         relocating_ids=moved,
-    )
-    scan.run()
+    ).run()
     scan.require_complete("Cannot safely transfer node with unresolved references")
     if copying:
         node = deepcopy(node)
