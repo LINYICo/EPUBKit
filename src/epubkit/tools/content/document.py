@@ -17,6 +17,7 @@ from epubkit.book.package import (
 from epubkit.models import (
     AttributeEdit,
     Change,
+    DocumentInfo,
     EPUBError,
     NodeEdit,
     NodeInfo,
@@ -28,6 +29,8 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
+from epubkit.models.base import require_target_digest
+from epubkit.models.query import page_items
 
 XHTML = "{http://www.w3.org/1999/xhtml}"
 EXCLUDED = {"script", "style", "textarea", "template", "noscript"}
@@ -323,7 +326,7 @@ def query_nodes(
     if request.resource is None:
         raise EPUBError("INVALID_QUERY", "Node query requires a resource")
     if reader is not None:
-        if request.resource not in {doc.resource for doc in package.documents()}:
+        if request.resource not in package.document_paths():
             raise EPUBError(
                 "INVALID_TARGET", "Resource is not a declared XHTML document"
             )
@@ -378,33 +381,29 @@ def query_node_rows(
     resource: str, nodes: Iterable[Any], request: QueryRequest
 ) -> QueryResult:
     remaining_markup = 1024 * 1024
-    matches = []
-    skipped = 0
-    for node in nodes:
-        if skipped < request.offset:
-            skipped += 1
-            continue
-        if len(matches) == request.limit:
-            return QueryResult(
-                nodes=matches, next_offset=request.offset + request.limit
-            )
+
+    def project(node: Any) -> NodeInfo:
+        nonlocal remaining_markup
         markup = node_markup(node)
-        matches.append(
-            NodeInfo(
-                resource=resource,
-                path=element_path(node),
-                tag=node.tag,
-                sha256=slot_digest(markup),
-                children=len(node),
-                markup=markup
-                if request.include_markup
-                and len(markup) <= min(100_000, remaining_markup)
-                else None,
-            )
+        info = NodeInfo(
+            resource=resource,
+            path=element_path(node),
+            tag=node.tag,
+            sha256=slot_digest(markup),
+            children=len(node),
+            markup=markup
+            if request.include_markup and len(markup) <= min(100_000, remaining_markup)
+            else None,
         )
-        if matches[-1].markup is not None:
+        if info.markup is not None:
             remaining_markup -= len(markup)
-    return QueryResult(nodes=matches)
+        return info
+
+    matches, next_offset = page_items(nodes, request, project)
+    result = QueryResult(nodes=matches)
+    if next_offset is not None:
+        result.next_offset = next_offset
+    return result
 
 
 def head_fragment(markup: str) -> Any:
@@ -457,18 +456,23 @@ def parse_fragment(markup: str) -> Any:
     return root
 
 
+def query_documents(package: Package, resource: str | None) -> list[DocumentInfo]:
+    documents = package.documents()
+    if resource is not None:
+        documents = [doc for doc in documents if doc.resource == resource]
+        if not documents:
+            raise EPUBError(
+                "INVALID_TARGET", "Resource is not a declared XHTML document"
+            )
+    return documents
+
+
 def query_content(
     package: Package,
     request: QueryRequest,
     reader: Callable[[str], Any] | None = None,
 ) -> QueryResult:
-    documents = package.documents()
-    if request.resource is not None:
-        documents = [doc for doc in documents if doc.resource == request.resource]
-        if not documents:
-            raise EPUBError(
-                "INVALID_TARGET", "Resource is not a declared XHTML document"
-            )
+    documents = query_documents(package, request.resource)
     if request.text is None:
         end = request.offset + request.limit
         return QueryResult(
@@ -619,12 +623,11 @@ class DocumentEdits:
         container = locate_element(tree, operation.container_path)
         if not eligible(container):
             raise EPUBError("INVALID_TARGET", "Expected an editable text container")
-        if node_sha256(container) != operation.expected_sha256:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Text container digest differs",
-                {"actual": {"expected_sha256": node_sha256(container)}},
-            )
+        require_target_digest(
+            node_sha256(container),
+            operation.expected_sha256,
+            "Text container digest differs",
+        )
         start = locate(tree, operation.start)
         end = locate(tree, operation.end)
         blocks = range_blocks(container, start, end, operation)
@@ -762,15 +765,15 @@ class DocumentEdits:
         if operation.expected == operation.value:
             return None
         if operation.name == "style" and operation.value is not None:
-            from epubkit.tools.css.syntax import parse_declarations, valid_tokens
+            from epubkit.tools.css.syntax import (
+                parse_declarations,
+                validate_declarations,
+            )
 
-            declarations = parse_declarations(operation.value)
-            if any(
-                item.type not in {"declaration", "comment", "whitespace"}
-                or (item.type == "declaration" and not valid_tokens(item.value))
-                for item in declarations
-            ):
-                raise EPUBError("INVALID_CSS", "Invalid inline style declaration list")
+            validate_declarations(
+                parse_declarations(operation.value),
+                "Invalid inline style declaration list",
+            )
         if operation.value is None:
             del node.attrib[operation.name]
         else:
@@ -835,12 +838,9 @@ class DocumentEdits:
             raise EPUBError("STALE_TARGET", "Node is ineligible or digest differs")
         before = node_markup(node)
         before_digest = slot_digest(before)
-        if before_digest != operation.expected_sha256:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Node digest differs",
-                {"actual": {"expected_sha256": before_digest}},
-            )
+        require_target_digest(
+            before_digest, operation.expected_sha256, "Node digest differs"
+        )
         parent = node.getparent()
         parse = head_fragment if operation.scope == "head" else parse_fragment
         if operation.operation == "content.node_add":
@@ -906,6 +906,6 @@ class ContentEdits(DocumentEdits):
     def __init__(self, package: Package):
         self.package = package
         super().__init__(
-            {doc.resource for doc in package.documents()},
+            package.document_paths(),
             lambda resource: read_xml(package.archive, resource),
         )

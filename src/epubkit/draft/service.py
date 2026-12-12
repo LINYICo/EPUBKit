@@ -14,7 +14,6 @@ from epubkit.draft.contracts import (
     DraftEdit,
     DraftMetadataSet,
     DraftOperation,
-    DraftPublish,
     DraftQuery,
     DraftRecover,
     DraftReorder,
@@ -27,13 +26,14 @@ from epubkit.draft.store import (
     SCHEMA_VERSION,
     backup_draft,
     book_for,
+    chapter_details,
+    chapter_row,
     check_integrity,
     check_limits,
     check_metadata,
     create_draft,
     metadata_for,
     recover_draft,
-    require_revision,
     resource_for,
     undo_draft,
     workspace,
@@ -48,17 +48,17 @@ from epubkit.models import (
 )
 from epubkit.models.base import (
     ConditionalOperation,
-    operation_error,
     operation_schema,
     operation_tags,
+    require_target_digest,
 )
+from epubkit.models.query import operation_error
 from epubkit.tools.content.editing import text_bindings
 
 
 def edit_draft(request: DraftEdit) -> dict[str, object]:
     with workspace(request.source, write=True) as connection:
-        book = book_for(connection)
-        require_revision(book, request.expected_revision)
+        book = book_for(connection, request.expected_revision)
         tags = []
         text_digests = text_bindings(request.operations)
         text_edits = None
@@ -85,12 +85,9 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                         raise EPUBError(
                             "INVALID_TARGET", "Use chapter removal for XHTML"
                         )
-                    if row["sha256"] != operation.expected_sha256:
-                        raise EPUBError(
-                            "STALE_TARGET",
-                            "Asset digest differs",
-                            {"actual": {"expected_sha256": row["sha256"]}},
-                        )
+                    require_target_digest(
+                        row["sha256"], operation.expected_sha256, "Asset digest differs"
+                    )
                     cover = connection.execute(
                         "SELECT cover FROM book WHERE id=1"
                     ).fetchone()[0]
@@ -131,25 +128,12 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                         (cover.model_dump_json() if cover is not None else None,),
                     )
                 elif isinstance(operation, DraftChapterRemove):
-                    row = connection.execute(
-                        "SELECT resource, sha256 FROM chapters JOIN resources "
-                        "ON resource=path WHERE chapters.id=?",
-                        (operation.id,),
-                    ).fetchone()
+                    row = chapter_row(connection, operation.id)
                     if row is None or row["sha256"] != operation.expected_sha256:
                         raise EPUBError(
                             "STALE_TARGET",
                             "Chapter digest differs",
-                            {
-                                "actual": {
-                                    "resource": (
-                                        row["resource"] if row is not None else None
-                                    ),
-                                    "expected_sha256": (
-                                        row["sha256"] if row is not None else None
-                                    ),
-                                }
-                            },
+                            chapter_details(row),
                         )
                     connection.execute(
                         "DELETE FROM chapters WHERE id=?", (operation.id,)
@@ -232,23 +216,6 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
             raise EPUBError(
                 "INVALID_QUERY", "Native request requires native query kind"
             )
-        if request.kind == "history":
-            rows = connection.execute(
-                "SELECT revision, operations FROM revisions "
-                "ORDER BY revision DESC LIMIT ? OFFSET ?",
-                (request.limit + 1, request.offset),
-            ).fetchall()
-            result["history"] = [
-                {
-                    "revision": row["revision"],
-                    "operations": json.loads(row["operations"]),
-                }
-                for row in rows[: request.limit]
-            ]
-            result["next_offset"] = (
-                request.offset + request.limit if len(rows) > request.limit else None
-            )
-            return result
         if request.kind == "integrity":
             check_integrity(connection, book)
             result["accepted"] = True
@@ -256,27 +223,6 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
             return result
         if request.kind == "references":
             return query_draft_references(connection, request, book)
-        if request.kind == "fonts":
-            from epubkit.tools.fonts.core import inspect_font
-
-            rows = connection.execute(
-                "SELECT path, media_type FROM resources WHERE path LIKE 'EPUB/fonts/%' "
-                "AND (? IS NULL OR path=?) ORDER BY path LIMIT ? OFFSET ?",
-                (request.resource, request.resource, request.limit + 1, request.offset),
-            ).fetchall()
-            result["fonts"] = [
-                inspect_font(
-                    row["path"],
-                    row["media_type"],
-                    resource_for(connection, row["path"])["data"],
-                    request.characters,
-                ).model_dump()
-                for row in rows[: request.limit]
-            ]
-            result["next_offset"] = (
-                request.offset + request.limit if len(rows) > request.limit else None
-            )
-            return result
         if request.kind == "summary":
             result.update(
                 identifier=book["identifier"],
@@ -313,24 +259,55 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
                 next_offset=end if end < len(value) else None,
             )
             return result
-        if request.kind == "chapters":
-            sql = (
-                "SELECT chapters.*, sha256, length(data) AS size FROM chapters "
-                "JOIN resources ON resource=path"
-            )
-            order = "position, id"
+        if request.kind == "history":
+            rows = connection.execute(
+                "SELECT revision, operations FROM revisions "
+                "ORDER BY revision DESC LIMIT ? OFFSET ?",
+                (request.limit + 1, request.offset),
+            ).fetchall()
+            result["history"] = [
+                {
+                    "revision": row["revision"],
+                    "operations": json.loads(row["operations"]),
+                }
+                for row in rows[: request.limit]
+            ]
+        elif request.kind == "fonts":
+            from epubkit.tools.fonts.core import inspect_font
+
+            rows = connection.execute(
+                "SELECT path, media_type FROM resources WHERE path LIKE 'EPUB/fonts/%' "
+                "AND (? IS NULL OR path=?) ORDER BY path LIMIT ? OFFSET ?",
+                (request.resource, request.resource, request.limit + 1, request.offset),
+            ).fetchall()
+            result["fonts"] = [
+                inspect_font(
+                    row["path"],
+                    row["media_type"],
+                    resource_for(connection, row["path"])["data"],
+                    request.characters,
+                ).model_dump()
+                for row in rows[: request.limit]
+            ]
         else:
-            sql = "SELECT path, media_type, sha256, length(data) AS size FROM resources"
-            order = "path"
-        if request.resource is None:
-            parameters = (request.limit + 1, request.offset)
-        else:
-            sql += " WHERE path=?"
-            parameters = (request.resource, request.limit + 1, request.offset)
-        rows = connection.execute(
-            sql + f" ORDER BY {order} LIMIT ? OFFSET ?", parameters
-        ).fetchall()
-        result[request.kind] = [dict(row) for row in rows[: request.limit]]
+            if request.kind == "chapters":
+                sql = (
+                    "SELECT chapters.*, sha256, length(data) AS size FROM chapters "
+                    "JOIN resources ON resource=path"
+                )
+                order = "position, id"
+            else:
+                sql = "SELECT path, media_type, sha256, length(data) AS size FROM resources"
+                order = "path"
+            if request.resource is None:
+                parameters = (request.limit + 1, request.offset)
+            else:
+                sql += " WHERE path=?"
+                parameters = (request.resource, request.limit + 1, request.offset)
+            rows = connection.execute(
+                sql + f" ORDER BY {order} LIMIT ? OFFSET ?", parameters
+            ).fetchall()
+            result[request.kind] = [dict(row) for row in rows[: request.limit]]
         result["next_offset"] = (
             request.offset + request.limit if len(rows) > request.limit else None
         )
@@ -352,46 +329,36 @@ def execute_draft(request: DraftRequest) -> object:
 
 
 def draft_specs(schema: bool, operation: str | None = None) -> dict[str, object]:
-    models = (
-        DraftCreate,
-        DraftEdit,
-        DraftPublish,
-        DraftQuery,
-        DraftBackup,
-        DraftRecover,
-        DraftUndo,
-    )
+    models = get_args(DraftRequest)
+    models = (*models[:3], DraftQuery, *models[3:])
+    edit_models = get_args(get_args(DraftOperation)[0])
     if operation is not None:
-        for model in models:
-            if operation in operation_tags(model):
-                selected: dict[str, object] = {"draft_operations": [operation]}
+        for key, group in (
+            ("draft_operations", models),
+            ("draft_edit_operations", edit_models),
+        ):
+            for model in group:
+                if operation not in operation_tags(model):
+                    continue
+                selected: dict[str, object] = {key: [operation]}
                 if schema:
                     selected["operation_schemas"] = {
                         model.__name__: operation_schema(model, operation)
                     }
-                return selected
-        for model in get_args(get_args(DraftOperation)[0]):
-            if operation in operation_tags(model):
-                selected = {"draft_edit_operations": [operation]}
-                if schema:
-                    selected["operation_schemas"] = {
-                        model.__name__: operation_schema(model, operation)
-                    }
-                    selected["draft_edit_request_fields"] = {
-                        name: field
-                        for name, field in DraftEdit.model_json_schema()[
-                            "properties"
-                        ].items()
-                        if name != "operations"
-                    }
+                    if key == "draft_edit_operations":
+                        selected["draft_edit_request_fields"] = {
+                            name: field
+                            for name, field in DraftEdit.model_json_schema()[
+                                "properties"
+                            ].items()
+                            if name != "operations"
+                        }
                 return selected
         raise EPUBError("INVALID_QUERY", "Unknown draft operation")
     result: dict[str, object] = {
         "draft_operations": [tag for model in models for tag in operation_tags(model)],
         "draft_edit_operations": [
-            tag
-            for model in get_args(get_args(DraftOperation)[0])
-            for tag in operation_tags(model)
+            tag for model in edit_models for tag in operation_tags(model)
         ],
     }
     if schema:

@@ -12,6 +12,7 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
 )
+from epubkit.models.base import require_target_digest
 from epubkit.tools.content.document import (
     ContentEdits,
     element_path,
@@ -110,12 +111,9 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
     require_epub3(package)
     node = locate_element(package.tree, operation.path)
     before = node_markup(node)
-    if slot_digest(before) != operation.expected_sha256:
-        raise EPUBError(
-            "STALE_TARGET",
-            "Metadata node digest differs",
-            {"actual": {"expected_sha256": slot_digest(before)}},
-        )
+    require_target_digest(
+        slot_digest(before), operation.expected_sha256, "Metadata node digest differs"
+    )
     if operation.operation == "metadata.node_add":
         if (
             node is not package.metadata

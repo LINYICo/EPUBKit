@@ -6,7 +6,16 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name, has_member, member_digest, read_xml
-from epubkit.book.package import FONT_MEDIA, Package, parse_xml, xml_bytes, xml_parser
+from epubkit.book.package import (
+    FONT_MEDIA,
+    IMAGE_MEDIA,
+    Package,
+    ordinary_manifest_item,
+    package_id_references,
+    parse_xml,
+    xml_bytes,
+    xml_parser,
+)
 from epubkit.book.paths import (
     decode_fragment,
     is_http_link,
@@ -24,10 +33,16 @@ from epubkit.models import (
     ResourceRemove,
     ResourceRename,
 )
+from epubkit.models.query import page_slice
 from epubkit.tools.css.syntax import (
+    REFERENCE_GROUPS,
     css,
+    css_uri,
+    grouping_rule,
+    meaningful,
     parse_declarations,
     parse_rules,
+    replace_rule_content,
     stylesheet_bytes,
 )
 
@@ -37,7 +52,6 @@ XHTML = "http://www.w3.org/1999/xhtml"
 SVG = "http://www.w3.org/2000/svg"
 XLINK = "{http://www.w3.org/1999/xlink}href"
 XML_MEDIA = {"application/xhtml+xml", "image/svg+xml", "application/x-dtbncx+xml"}
-IMAGE_MEDIA = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 PASSIVE_MEDIA = IMAGE_MEDIA | FONT_MEDIA
 URI_ATTRIBUTES = {
     "href",
@@ -110,7 +124,7 @@ SAFE_SELECTOR_ATTRIBUTES = {
 def independent_attribute_selector(
     tokens: list[Any], namespaces: dict[str, str] | None = None
 ) -> bool:
-    parts = [token for token in tokens if token.type not in {"whitespace", "comment"}]
+    parts = meaningful(tokens)
     if (
         len(parts) >= 3
         and parts[0].type == "ident"
@@ -155,7 +169,6 @@ class ReferenceScan:
         self,
         package: Package,
         rename: ResourceRename | None = None,
-        request: QueryRequest | None = None,
         collect_text: Callable[[str], None] | None = None,
         count_targets: set[str] | None = None,
         anchor: AnchorRename | None = None,
@@ -171,9 +184,10 @@ class ReferenceScan:
         self.package = package
         self.rename = rename
         self.anchor = anchor
-        self.affected_ids = (relocating_ids or set()) | (
+        self.anchor_ids = (
             {anchor.expected_id, anchor.value} if anchor is not None else set()
         )
+        self.affected_ids = (relocating_ids or set()) | self.anchor_ids
         self.stylesheet_resources: set[str] = set()
         self.external_selectors = external_selectors or {}
         self.shared_ids = shared_ids or {}
@@ -184,14 +198,12 @@ class ReferenceScan:
         self.document_ids: dict[str, set[str]] = {}
         self.collect_document_ids = collect_document_ids
         self.anchor_found = False
-        self.request = request
         self.collect_text = collect_text
         self.counts = dict.fromkeys(count_targets or (), 0)
         self.scanned_count = 0
         self.matched_count = 0
-        self.page_requests = (
-            page_requests if page_requests is not None else [request] if request else []
-        )
+        self.page_requests = page_requests or []
+        self.request = self.page_requests[0] if self.page_requests else None
         self.reference_pages: list[list[ReferenceInfo]] = [
             [] for _ in self.page_requests
         ]
@@ -204,6 +216,20 @@ class ReferenceScan:
         message = f"{source}: {reason}"
         if message not in self.issues and len(self.issues) < MAX_ISSUES:
             self.issues.append(message)
+
+    def stylesheet_sources(self, path: str) -> tuple[list[str], bool]:
+        links = self.stylesheet_links.get(path, [])
+        return links, self.counts[path] == len(links) + 1
+
+    def require_complete(
+        self,
+        message: str,
+        *,
+        complete: bool = True,
+        code: str = "INCOMPLETE_REFERENCES",
+    ) -> None:
+        if self.issues or not complete:
+            raise EPUBError(code, message, {"issues": self.issues})
 
     def uri(
         self,
@@ -284,10 +310,7 @@ class ReferenceScan:
                     "local"
                     if (
                         target in self.virtual_resources
-                        or (
-                            has_member(self.package.archive, target)
-                            and not self.package.archive.getinfo(target).is_dir()
-                        )
+                        or has_member(self.package.archive, target, file_only=True)
                     )
                     else "missing"
                 )
@@ -344,11 +367,15 @@ class ReferenceScan:
             and decoded_fragment in self.affected_ids
         ):
             self.issue(source, "External CSS fragment has uncertain document scope")
-        if self.relocate is not None and status == "local" and target is not None:
-            if manifest_href:
-                return href
-            return self.relocate(source, attribute, href, target, fragment, origin)
-        if self.rename is not None and status == "local" and target is not None:
+        if status != "local" or target is None:
+            return href
+        if self.relocate is not None:
+            return (
+                href
+                if manifest_href
+                else self.relocate(source, attribute, href, target, fragment, origin)
+            )
+        if self.rename is not None:
             moving_target = target == self.rename.resource
             moving_source = source == self.rename.resource
             if moving_target:
@@ -397,9 +424,8 @@ class ReferenceScan:
                     owner = self.external_selectors.get(source, source)
                     if (
                         self.anchor is not None
-                        and token.value in {self.anchor.expected_id, self.anchor.value}
-                        and self.shared_ids.get(source, set())
-                        & {self.anchor.expected_id, self.anchor.value}
+                        and token.value in self.anchor_ids
+                        and self.shared_ids.get(source, set()) & self.anchor_ids
                     ):
                         self.issue(
                             source, "Shared CSS selector has another document ID"
@@ -420,10 +446,7 @@ class ReferenceScan:
                         )
                         tokens[index] = css.parse_one_component_value("#" + identifier)
                         changed = True
-                elif self.anchor is not None and token.value in {
-                    self.anchor.expected_id,
-                    self.anchor.value,
-                }:
+                elif self.anchor is not None and token.value in self.anchor_ids:
                     self.issue(source, "CSS hash may depend on renamed anchor")
             if self.collect_text is not None:
                 value = getattr(token, "value", None)
@@ -438,70 +461,52 @@ class ReferenceScan:
                 if token.lower_value == "namespace":
                     self.issue(source, "Nested CSS namespace rule")
                 continue
-            if kind == "url" or (kind == "string" and import_pending):
-                old = token.value
-                new = self.uri(
-                    source,
-                    "css.import" if import_pending else "css.url",
-                    old,
-                    origin=origin,
-                )
-                if new != old:
-                    quoted = '"' + css_serializer.serialize_string_value(new) + '"'
-                    syntax = quoted if kind == "string" else "url(" + quoted + ")"
-                    tokens[index] = css.parse_one_component_value(syntax)
-                    changed = True
-            elif kind == "function":
-                if token.lower_name == "url":
-                    args = [
-                        arg
-                        for arg in token.arguments
-                        if arg.type not in {"whitespace", "comment"}
-                    ]
-                    if len(args) != 1 or args[0].type != "string":
-                        self.issue(source, "Unsupported CSS url() form")
-                    else:
-                        old = args[0].value
-                        new = self.uri(
-                            source,
-                            "css.import" if import_pending else "css.url",
-                            old,
-                            origin=origin,
-                        )
-                        if new != old:
-                            quoted = (
-                                '"' + css_serializer.serialize_string_value(new) + '"'
-                            )
-                            tokens[index] = css.parse_one_component_value(
-                                "url(" + quoted + ")"
-                            )
-                            changed = True
+            if (
+                kind == "url"
+                or (kind == "string" and import_pending)
+                or (kind == "function" and token.lower_name == "url")
+            ):
+                old = css_uri(token)
+                if old is None:
+                    self.issue(source, "Unsupported CSS url() form")
                 else:
-                    if token.lower_name in {
-                        "image-set",
-                        "-webkit-image-set",
-                        "image",
-                        "src",
-                        "attr",
-                        "var",
-                    } and not (color_value and token.lower_name == "var"):
-                        self.issue(
-                            source,
-                            f"Unsupported dynamic or string CSS reference: {token.lower_name}",
-                        )
-                    changed = (
-                        self.css_tokens(
-                            source,
-                            token.arguments,
-                            depth + 1,
-                            local_selector=local_selector
-                            and token.lower_name in {"is", "not", "where", "has"},
-                            color_value=color_value,
-                            namespaces=namespaces,
-                            origin=origin,
-                        )
-                        or changed
+                    new = self.uri(
+                        source,
+                        "css.import" if import_pending else "css.url",
+                        old,
+                        origin=origin,
                     )
+                    if new != old:
+                        quoted = '"' + css_serializer.serialize_string_value(new) + '"'
+                        syntax = quoted if kind == "string" else "url(" + quoted + ")"
+                        tokens[index] = css.parse_one_component_value(syntax)
+                        changed = True
+            elif kind == "function":
+                if token.lower_name in {
+                    "image-set",
+                    "-webkit-image-set",
+                    "image",
+                    "src",
+                    "attr",
+                    "var",
+                } and not (color_value and token.lower_name == "var"):
+                    self.issue(
+                        source,
+                        f"Unsupported dynamic or string CSS reference: {token.lower_name}",
+                    )
+                changed = (
+                    self.css_tokens(
+                        source,
+                        token.arguments,
+                        depth + 1,
+                        local_selector=local_selector
+                        and token.lower_name in {"is", "not", "where", "has"},
+                        color_value=color_value,
+                        namespaces=namespaces,
+                        origin=origin,
+                    )
+                    or changed
+                )
             elif kind in {"[] block", "{} block", "() block"}:
                 if kind == "[] block" and not independent_attribute_selector(
                     token.content, namespaces
@@ -548,11 +553,7 @@ class ReferenceScan:
             ):
                 continue
             segment = tokens[start:end]
-            significant = [
-                token
-                for token in segment
-                if token.type not in {"whitespace", "comment"}
-            ]
+            significant = meaningful(segment)
             color = (
                 len(significant) >= 2
                 and significant[0].type == "ident"
@@ -591,23 +592,11 @@ class ReferenceScan:
                 self.issue(source, "CSS parse error")
             elif rule.type in {"at-rule", "qualified-rule"}:
                 if rule.type == "at-rule" and rule.lower_at_keyword == "namespace":
-                    parts = [
-                        token
-                        for token in rule.prelude
-                        if token.type not in {"whitespace", "comment"}
-                    ]
+                    parts = meaningful(rule.prelude)
                     if len(parts) == 2 and parts[0].type == "ident":
-                        uri = parts[1]
-                        if uri.type in {"url", "string"}:
-                            namespaces[parts[0].value] = uri.value
-                        elif uri.type == "function" and uri.lower_name == "url":
-                            args = [
-                                token
-                                for token in uri.arguments
-                                if token.type not in {"whitespace", "comment"}
-                            ]
-                            if len(args) == 1 and args[0].type == "string":
-                                namespaces[parts[0].value] = args[0].value
+                        uri = css_uri(parts[1])
+                        if uri is not None:
+                            namespaces[parts[0].value] = uri
                     continue
                 if rule.type == "at-rule" and rule.lower_at_keyword == "import":
                     lead = css.parse_one_component_value("@import")
@@ -628,13 +617,7 @@ class ReferenceScan:
                         or changed
                     )
                 if rule.content is not None:
-                    if rule.type == "at-rule" and rule.lower_at_keyword in {
-                        "media",
-                        "supports",
-                        "layer",
-                        "container",
-                        "starting-style",
-                    }:
+                    if grouping_rule(rule, REFERENCE_GROUPS):
                         nested = parse_rules(rule.content)
                         if self.stylesheet_rules(
                             source,
@@ -643,9 +626,7 @@ class ReferenceScan:
                             namespaces=namespaces,
                             depth=depth + 1,
                         ):
-                            rule.content = css.parse_component_value_list(
-                                css.serialize(nested)
-                            )
+                            replace_rule_content(rule, nested)
                             changed = True
                     else:
                         changed = (
@@ -877,52 +858,70 @@ def check_references(
     xml_trees: dict[str, Any] | None = None,
     relocating_ids: set[str] | None = None,
 ) -> ReferenceScan:
-    request = (
-        QueryRequest(source="", kind="references", resource=resource, limit=3)
+    pages = (
+        [QueryRequest(source="", kind="references", resource=resource, limit=3)]
         if resource is not None
         else None
     )
     scan = ReferenceScan(
         package,
-        request=request,
+        page_requests=pages,
         count_targets=count_targets,
         relocate=relocate,
         xml_trees=xml_trees,
         relocating_ids=relocating_ids,
     )
     scan.run()
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Operation requires complete static reference coverage",
-            {"issues": scan.issues},
-        )
+    scan.require_complete("Operation requires complete static reference coverage")
     return scan
+
+
+def stylesheet_documents(
+    package: Package, resource: str
+) -> tuple[list[str], list[str]]:
+    paths = package.resource_paths({"text/css"})
+    documents = package.document_paths()
+    scan = ReferenceScan(package, count_targets=paths)
+    scan.run()
+    issues = list(scan.issues)
+    pending = [resource]
+    visited: set[str] = set()
+    owners: set[str] = set()
+    while pending:
+        path = pending.pop()
+        if path in visited:
+            continue
+        visited.add(path)
+        links, complete = scan.stylesheet_sources(path)
+        if not complete:
+            issues.append(f"{path}: other stylesheet references require review")
+        for source in links:
+            if source in documents:
+                owners.add(source)
+            elif source in paths:
+                pending.append(source)
+            else:
+                issues.append(f"{source}: unsupported stylesheet owner")
+    return sorted(owners), list(dict.fromkeys(issues))[:100]
 
 
 def stylesheet_scope(
     package: Package, owner: str | None
 ) -> tuple[dict[str, str], dict[str, set[str]]]:
-    if owner is None or owner not in {
-        document.resource for document in package.documents()
-    }:
+    if owner is None or owner not in package.document_paths():
         return {}, {}
-    targets = {
-        item.resource
-        for item in package.resources()
-        if item.resource is not None and item.media_type == "text/css"
-    }
+    targets = package.resource_paths({"text/css"})
     if not targets:
         return {}, {}
     inventory = ReferenceScan(package, count_targets=targets, collect_document_ids=True)
     inventory.run()
     if inventory.issues:
         return {}, {}
-    pending = {
-        target: set(links)
-        for target, links in inventory.stylesheet_links.items()
-        if links and inventory.counts[target] == len(links) + 1
-    }
+    pending = {}
+    for target in inventory.stylesheet_links:
+        links, complete = inventory.stylesheet_sources(target)
+        if links and complete:
+            pending[target] = set(links)
     scopes: dict[str, set[str]] = {
         document: {document} for document in inventory.document_ids
     }
@@ -964,7 +963,6 @@ def query_reference_pages(
     selectors, _ = stylesheet_scope(package, requests[0].resource)
     scan = ReferenceScan(
         package,
-        request=requests[0],
         external_selectors=selectors,
         page_requests=requests,
     )
@@ -998,22 +996,16 @@ def rename_resource(
 ) -> Change | None:
     source, destination = operation.resource, operation.destination
     check_name(destination)
-    matches = [item for item in package.resources() if item.resource == source]
-    if len(matches) != 1 or matches[0].media_type not in PASSIVE_MEDIA | XML_MEDIA | {
-        "text/css"
-    }:
-        raise EPUBError(
-            "UNSUPPORTED_TARGET",
-            "Only uniquely declared supported resources can be renamed",
-        )
+    package.require_resource(
+        source,
+        "Only uniquely declared supported resources can be renamed",
+        PASSIVE_MEDIA | XML_MEDIA | {"text/css"},
+        code="UNSUPPORTED_TARGET",
+    )
     if member_digest(package.archive, source) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
     if (
-        destination.endswith("/")
-        or destination == "mimetype"
-        or destination.startswith("META-INF/")
-        or destination == package.path
-        or any(ord(char) < 32 or ord(char) == 127 for char in destination)
+        not package.resource_path_allowed(destination)
         or posixpath.splitext(source)[1].lower()
         != posixpath.splitext(destination)[1].lower()
     ):
@@ -1025,14 +1017,7 @@ def rename_resource(
         package.require_available_resource_path(destination, replacing=source)
     scan = ReferenceScan(package, operation)
     scan.run()
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Cannot safely rename with unresolved reference coverage",
-            {
-                "issues": scan.issues,
-            },
-        )
+    scan.require_complete("Cannot safely rename with unresolved reference coverage")
     if scan.count != operation.expected_references:
         raise EPUBError("STALE_TARGET", "Reference count differs from expectation")
     if source == destination:
@@ -1046,23 +1031,6 @@ def rename_resource(
         resource=source,
         reference_count=scan.count,
     )
-
-
-def ordinary_manifest_item(node: Any) -> bool:
-    return set(node.attrib) == {"id", "href", "media-type"} and not len(node)
-
-
-def package_id_references(
-    package: Package, *, excluding: Any = None, include_ids: bool = False
-) -> set[str]:
-    return {
-        token
-        for node in package.tree.iter()
-        if node is not excluding and isinstance(node.tag, str)
-        for key, value in node.attrib.items()
-        if include_ids or key not in {"id", "{http://www.w3.org/XML/1998/namespace}id"}
-        for token in value.replace("#", " ").split()
-    }
 
 
 def remove_manifest_asset(
@@ -1109,8 +1077,7 @@ def query_unused(package: Package, request: QueryRequest) -> QueryResult:
     items, issues = unused_images(package)
     if request.resource is not None:
         items = [item for item in items if item.resource == request.resource]
-    end = request.offset + request.limit
-    page = items[request.offset : end]
+    page, next_offset = page_slice(items, request)
     if request.include_digest:
         for item in page:
             if item.resource is not None:
@@ -1118,7 +1085,7 @@ def query_unused(package: Package, request: QueryRequest) -> QueryResult:
     return QueryResult(
         resources=page,
         issues=issues,
-        next_offset=end if end < len(items) else None,
+        next_offset=next_offset,
     )
 
 
@@ -1153,9 +1120,7 @@ def remove_unused(
 def rename_anchor(
     package: Package, operation: AnchorRename, overlay: dict[str, bytes]
 ) -> Change | None:
-    if package.version != "3.0" or operation.resource not in {
-        document.resource for document in package.documents()
-    }:
+    if package.version != "3.0" or operation.resource not in package.document_paths():
         raise EPUBError(
             "UNSUPPORTED_TARGET", "Anchor rename requires declared EPUB 3 XHTML"
         )
@@ -1169,12 +1134,10 @@ def rename_anchor(
         shared_ids=shared_ids,
     )
     scan.run()
-    if scan.issues or not scan.anchor_found:
-        raise EPUBError(
-            "INCOMPLETE_REFERENCES",
-            "Cannot safely rename anchor with unresolved reference coverage",
-            {"issues": scan.issues},
-        )
+    scan.require_complete(
+        "Cannot safely rename anchor with unresolved reference coverage",
+        complete=scan.anchor_found,
+    )
     if scan.count != operation.expected_references:
         raise EPUBError("STALE_TARGET", "Anchor reference count differs")
     if operation.expected_id == operation.value:

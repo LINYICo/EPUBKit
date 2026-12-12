@@ -16,13 +16,15 @@ from epubkit.book.archive import (
 from epubkit.book.package import Package
 from epubkit.draft.contracts import DraftPublish, DraftQuery
 from epubkit.draft.store import (
+    asset_contract,
     book_for,
+    chapter_contract,
+    check_foreign_keys,
     check_limits,
-    checksum,
     metadata_for,
     put_resource,
-    require_revision,
     resource_for,
+    verified_resource_data,
     workspace,
 )
 from epubkit.models import (
@@ -31,7 +33,6 @@ from epubkit.models import (
     ChapterSplit,
     CreateChapter,
     CreateCover,
-    CreateFont,
     CreateImage,
     CreateRequest,
     CreateStylesheet,
@@ -39,9 +40,8 @@ from epubkit.models import (
     EPUBError,
     NodeMoveBetween,
     QueryRequest,
-    Viewport,
 )
-from epubkit.publication.build import IMAGE_TYPES, create, publication_resources
+from epubkit.publication.build import create, publication_resources
 
 
 def snapshot_plan(
@@ -50,17 +50,16 @@ def snapshot_plan(
     directory: Path,
     output: str,
     *,
-    materials: dict[Path, bytes] | None = None,
+    materials: dict[Path, tuple[bytes, str]] | None = None,
 ) -> CreateRequest:
-    def store(target: Path, data: bytes) -> None:
+    def store(target: Path, data: bytes, digest: str) -> None:
         if materials is None:
             target.write_bytes(data)
         else:
-            materials[target] = data
+            materials[target] = data, digest
 
     check_limits(connection)
-    if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
-        raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
+    check_foreign_keys(connection)
     metadata = metadata_for(connection)
     chapters = []
     images = []
@@ -77,25 +76,9 @@ def snapshot_plan(
         ):
             raise EPUBError("INVALID_DRAFT", "Invalid chapter resource path")
         target = directory / f"chapter-{len(chapters)}"
-        data = row["data"]
-        if checksum(data) != row["sha256"]:
-            raise EPUBError("INVALID_DRAFT", "Chapter digest mismatch")
-        store(target, data)
-        chapters.append(
-            CreateChapter(
-                title=row["title"],
-                source=str(target),
-                sha256=row["sha256"],
-                format="xhtml",
-                filename=filename,
-                nav_depth=row["nav_depth"],
-                viewport=(
-                    Viewport.model_validate_json(row["viewport"])
-                    if row["viewport"] is not None
-                    else None
-                ),
-            )
-        )
+        data = verified_resource_data(row, "Chapter digest mismatch")
+        store(target, data, row["sha256"])
+        chapters.append(chapter_contract(row, str(target), row["sha256"]))
     for index, row in enumerate(
         connection.execute(
             "SELECT * FROM resources WHERE media_type != 'application/xhtml+xml' "
@@ -103,34 +86,15 @@ def snapshot_plan(
         )
     ):
         target = directory / f"asset-{index}"
-        data = row["data"]
-        if checksum(data) != row["sha256"]:
-            raise EPUBError("INVALID_DRAFT", "Asset digest mismatch")
-        filename = row["path"].rsplit("/", 1)[-1]
-        fields = {
-            "source": str(target),
-            "sha256": row["sha256"],
-            "filename": filename,
-        }
-        if row["media_type"] == "text/css" and row["path"] == (
-            "EPUB/styles/" + filename
-        ):
-            stylesheets.append(CreateStylesheet.model_validate(fields))
-        elif row["path"] == "EPUB/images/" + filename and (
-            IMAGE_TYPES.get(Path(filename).suffix) == row["media_type"]
-        ):
-            images.append(CreateImage.model_validate(fields))
-        elif row["path"] == "EPUB/fonts/" + filename:
-            from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA
-
-            if FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) != row["media_type"]:
-                raise EPUBError("INVALID_DRAFT", "Font media type differs")
-            fonts.append(
-                CreateFont.model_validate({**fields, "license_confirmed": True})
-            )
+        data = verified_resource_data(row, "Asset digest mismatch")
+        asset = asset_contract(row, str(target))
+        if isinstance(asset, CreateStylesheet):
+            stylesheets.append(asset)
+        elif isinstance(asset, CreateImage):
+            images.append(asset)
         else:
-            raise EPUBError("INVALID_DRAFT", "Unsupported draft resource")
-        store(target, data)
+            fonts.append(asset)
+        store(target, data, row["sha256"])
     if (
         len(chapters) + len(images) + len(stylesheets) + len(fonts)
         != connection.execute("SELECT count(*) FROM resources").fetchone()[0]
@@ -163,19 +127,17 @@ def snapshot_plan(
 def snapshot_package(
     connection: sqlite3.Connection, book: sqlite3.Row, *, disk_fallback: bool = False
 ) -> Generator[Package]:
-    materials: dict[Path, bytes] = {}
+    materials: dict[Path, tuple[bytes, str]] = {}
     plan = snapshot_plan(connection, book, Path("snapshot"), "", materials=materials)
 
     def reader(
         source: str, expected: str, limit: int, label: str
     ) -> tuple[Path, bytes]:
         path = Path(source)
-        data = materials.pop(path)
+        data, actual = materials.pop(path)
         if len(data) > limit:
             raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
-        require_source_digest(
-            expected, checksum(data), f"{label} source digest differs"
-        )
+        require_source_digest(expected, actual, f"{label} source digest differs")
         return path, data
 
     resources, _ = publication_resources(plan, reader)
@@ -331,29 +293,21 @@ def query_draft_references(
 def publish_draft(request: DraftPublish) -> EditResult:
     with TemporaryDirectory(prefix="epubkit-draft-publish-") as temp:
         with workspace(request.source) as connection:
-            book = book_for(connection)
-            require_revision(book, request.expected_revision)
+            book = book_for(connection, request.expected_revision)
             plan = snapshot_plan(connection, book, Path(temp), request.output)
-            if request.prepare:
-                source = Path(request.source).absolute()
-                return create(
-                    plan,
-                    prepare=True,
-                    preview_binding=(request, [(source, path_digest(source))]),
-                    extra_change=Change(
-                        field="draft.publish",
-                        resource=str(source),
-                        before=str(request.expected_revision),
-                        after=None,
-                    ),
-                )
-        result = create(plan)
-        result.changes.append(
-            Change(
+            change = Change(
                 field="draft.publish",
                 resource=request.source,
                 before=str(request.expected_revision),
                 after=None,
             )
-        )
-        return result
+            if request.prepare:
+                source = Path(request.source).absolute()
+                change.resource = str(source)
+                return create(
+                    plan,
+                    prepare=True,
+                    preview_binding=(request, [(source, path_digest(source))]),
+                    extra_change=change,
+                )
+        return create(plan, extra_change=change)

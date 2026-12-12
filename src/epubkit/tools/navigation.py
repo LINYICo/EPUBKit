@@ -14,6 +14,8 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
 )
+from epubkit.models.base import require_target_digest
+from epubkit.models.query import page_items
 from epubkit.tools.content.document import (
     XHTML,
     ContentEdits,
@@ -164,24 +166,16 @@ def query_navigation(package: Package, request: QueryRequest) -> QueryResult:
             raise EPUBError("INVALID_TARGET", "Unknown navigation resource")
         navs = {request.resource: navs[request.resource]}
     edits = ContentEdits(package)
-    matches = []
-    skipped = 0
-    more = False
-    for resource, format in navs.items():
-        for entry, _ in entries(edits, resource, format, request.navigation_section):
-            if skipped < request.offset:
-                skipped += 1
-                continue
-            if len(matches) == request.limit:
-                more = True
-                break
-            matches.append(entry)
-        if more:
-            break
-    return QueryResult(
-        navigation=matches,
-        next_offset=request.offset + request.limit if more else None,
+    matches, next_offset = page_items(
+        (
+            entry
+            for resource, format in navs.items()
+            for entry, _ in entries(edits, resource, format, request.navigation_section)
+        ),
+        request,
+        lambda entry: entry,
     )
+    return QueryResult(navigation=matches, next_offset=next_offset)
 
 
 def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
@@ -231,12 +225,9 @@ def edit_tree(edits: ContentEdits, operation: NavigationTreeEdit) -> Change:
     if root is None:
         raise EPUBError("INVALID_TARGET", "Navigation section does not exist")
     before = node_sha256(root)
-    if before != operation.expected_sha256:
-        raise EPUBError(
-            "STALE_TARGET",
-            "Navigation section digest differs",
-            {"actual": {"expected_sha256": before}},
-        )
+    require_target_digest(
+        before, operation.expected_sha256, "Navigation section digest differs"
+    )
     labels = {
         tuple(element_path(node)): node
         for node, _, _ in nav_nodes(tree, operation.section)

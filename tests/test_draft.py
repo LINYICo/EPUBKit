@@ -1,9 +1,11 @@
+import hashlib
 import json
 import os
 import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -1155,6 +1157,38 @@ def test_stale_draft_input_digest(tmp_path: Path, kind: str) -> None:
         DraftQuery(operation="draft.query", source=str(path), kind="summary")
     )
     assert summary["revision"] == 1
+
+
+def test_snapshot_hashes_resource_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = new_draft(tmp_path)
+    edit_draft(
+        DraftEdit(
+            operation="draft.edit",
+            source=str(source),
+            expected_revision=0,
+            operations=[chapter(tmp_path, "first")],
+        )
+    )
+    with closing(sqlite3.connect(source)) as connection:
+        data = connection.execute(
+            "SELECT data FROM resources WHERE path='EPUB/text/first.xhtml'"
+        ).fetchone()[0]
+    original = hashlib.sha256
+    calls = []
+
+    def sha256(value: bytes = b"", *, usedforsecurity: bool = True):
+        if value == data:
+            calls.append(value)
+        return original(value, usedforsecurity=usedforsecurity)
+
+    monkeypatch.setattr(hashlib, "sha256", sha256)
+    result = query_draft(
+        DraftQuery(operation="draft.query", source=str(source), kind="references")
+    )
+    assert result["coverage_complete"]
+    assert len(calls) == 1
 
 
 def test_snapshot_input_digest_diagnostics(

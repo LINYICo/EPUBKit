@@ -7,7 +7,16 @@ from pathlib import Path
 from typing import Any, Literal
 
 from epubkit.book.archive import has_member, read_input, read_xml
-from epubkit.book.package import DC, FONT_MEDIA, OCF, Package, parse_xml
+from epubkit.book.package import (
+    DC,
+    FONT_FORMAT_MEDIA,
+    FONT_MEDIA,
+    OCF,
+    Package,
+    ordinary_manifest_item,
+    package_id_references,
+    parse_xml,
+)
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
@@ -25,6 +34,7 @@ from epubkit.models import (
     QueryResult,
     ResourceInfo,
 )
+from epubkit.models.query import page_slice
 
 tt: Any = import_module("fontTools.ttLib")
 subset: Any = import_module("fontTools.subset")
@@ -269,11 +279,7 @@ def obfuscation_entries(package: Package) -> tuple[str, set[str]]:
     root = tree.getroot()
     if root.tag != OCF + "encryption" or root.attrib or not len(root):
         raise EPUBError("PROTECTED_BOOK", "Unknown encryption container")
-    declared = {
-        item.resource
-        for item in package.resources()
-        if item.resource is not None and item.media_type in FONT_MEDIA
-    }
+    declared = package.resource_paths(FONT_MEDIA)
     resources: set[str] = set()
     if tree.xpath("//processing-instruction() | //comment()"):
         raise EPUBError(
@@ -395,15 +401,25 @@ def remove_obfuscation(
     return changes
 
 
-def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
-    items = [item for item in package.resources() if item.media_type in FONT_MEDIA]
-    if request.resource is not None:
-        items = [item for item in items if item.resource == request.resource]
+def font_resources(
+    package: Package, resource: str | None = None, *, resolved: bool = False
+) -> list[ResourceInfo]:
+    items = [
+        item
+        for item in package.resources()
+        if item.media_type in FONT_MEDIA and (not resolved or item.resource is not None)
+    ]
+    if resource is not None:
+        items = [item for item in items if item.resource == resource]
         if not items:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
-    end = request.offset + request.limit
-    result = inspect_fonts(package, items[request.offset : end], request.characters)
-    result.next_offset = end if end < len(items) else None
+    return items
+
+
+def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
+    page, next_offset = page_slice(font_resources(package, request.resource), request)
+    result = inspect_fonts(package, page, request.characters)
+    result.next_offset = next_offset
     return result
 
 
@@ -444,21 +460,9 @@ def inspect_fonts(
 
 def query_font_references(package: Package, request: QueryRequest) -> QueryResult:
     from epubkit.book.archive import member_digest
-    from epubkit.tools.resources.references import (
-        ReferenceScan,
-        ordinary_manifest_item,
-        package_id_references,
-    )
+    from epubkit.tools.resources.references import ReferenceScan
 
-    items = [
-        item
-        for item in package.resources()
-        if item.media_type in FONT_MEDIA and item.resource is not None
-    ]
-    if request.resource is not None:
-        items = [item for item in items if item.resource == request.resource]
-        if not items:
-            raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
+    items = font_resources(package, request.resource, resolved=True)
     targets = {item.resource for item in items if item.resource is not None}
     scan = ReferenceScan(package, count_targets=targets)
     scan.run()
@@ -467,11 +471,9 @@ def query_font_references(package: Package, request: QueryRequest) -> QueryResul
         issues.append("Protected publication requires review")
     manifest = package.manifest_items()
     idrefs = package_id_references(package)
-    end = request.offset + request.limit
-    result = QueryResult(
-        font_references=[], issues=issues, next_offset=end if end < len(items) else None
-    )
-    for item in items[request.offset : end]:
+    page, next_offset = page_slice(items, request)
+    result = QueryResult(font_references=[], issues=issues, next_offset=next_offset)
+    for item in page:
         resource = item.resource
         assert resource is not None
         node = manifest[item.id]
@@ -516,13 +518,21 @@ def retain_characters(package: Package, extra: str) -> set[int]:
     add(extra)
     scan = ReferenceScan(package, collect_text=add)
     scan.run()
-    if scan.issues:
-        raise EPUBError(
-            "INCOMPLETE_COVERAGE",
-            "Unresolved publication references",
-            {"issues": scan.issues},
-        )
+    scan.require_complete(
+        "Unresolved publication references",
+        code="INCOMPLETE_COVERAGE",
+    )
     return result
+
+
+def checked_font_data(
+    package: Package, resource: str, expected: str
+) -> tuple[bytes, str]:
+    data = font_data(package, resource)
+    before = hashlib.sha256(data).hexdigest()
+    if before != expected:
+        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    return data, before
 
 
 def subset_font(
@@ -534,15 +544,12 @@ def subset_font(
         raise EPUBError(
             "INVALID_TARGET", "Range synchronization requires reference count"
         )
-    items = [
-        item for item in package.resources() if item.resource == operation.resource
-    ]
-    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
-        raise EPUBError("INVALID_TARGET", "Expected one declared font resource")
-    data = font_data(package, operation.resource)
-    before = hashlib.sha256(data).hexdigest()
-    if before != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    package.require_resource(
+        operation.resource, "Expected one declared font resource", FONT_MEDIA
+    )
+    data, before = checked_font_data(
+        package, operation.resource, operation.expected_sha256
+    )
     try:
         with open_font(data) as font:
             if not subset_allowed(font):
@@ -646,12 +653,6 @@ def subset_font(
     )
 
 
-FONT_FORMAT_MEDIA = {
-    "ttf": "font/ttf",
-    "otf": "font/otf",
-    "woff": "font/woff",
-    "woff2": "font/woff2",
-}
 CSS_FORMAT = {"ttf": "truetype", "otf": "opentype", "woff": "woff", "woff2": "woff2"}
 
 
@@ -682,15 +683,12 @@ def verify_embedding_font(data: bytes, format: str) -> None:
 def replace_font(
     package: Package, operation: FontReplace, overlay: dict[str, bytes]
 ) -> Change | None:
-    items = [
-        item for item in package.resources() if item.resource == operation.resource
-    ]
-    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
-        raise EPUBError("INVALID_TARGET", "Expected one declared font resource")
-    original = font_data(package, operation.resource)
-    before = hashlib.sha256(original).hexdigest()
-    if before != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    package.require_resource(
+        operation.resource, "Expected one declared font resource", FONT_MEDIA
+    )
+    original, before = checked_font_data(
+        package, operation.resource, operation.expected_sha256
+    )
     data = external_font(operation.font, operation.font_sha256)
     try:
         with open_font(original) as old, open_font(data) as new:
@@ -784,14 +782,14 @@ def embed_font(
         )
     if Path(operation.resource).suffix.lower() != "." + operation.format:
         raise EPUBError("INVALID_TARGET", "Font extension must match requested format")
-    items = [
-        item for item in package.resources() if item.resource == operation.stylesheet
-    ]
-    if len(items) != 1 or items[0].media_type != "text/css":
-        raise EPUBError("INVALID_TARGET", "Expected one declared external stylesheet")
+    package.require_resource(
+        operation.stylesheet, "Expected one declared external stylesheet", {"text/css"}
+    )
     stylesheet = read_xml(package.archive, operation.stylesheet)
     if hashlib.sha256(stylesheet).hexdigest() != operation.stylesheet_sha256:
         raise EPUBError("STALE_TARGET", "Stylesheet digest differs from expectation")
+    from epubkit.tools.css.syntax import meaningful
+
     css: Any = import_module("tinycss2")
     serializer: Any = import_module("tinycss2.serializer")
     rules, encoding = css.parse_stylesheet_bytes(stylesheet)
@@ -825,10 +823,8 @@ def embed_font(
     )
     updated = stylesheet + rule.encode("utf-8")
     parsed, _ = css.parse_stylesheet_bytes(updated)
-    significant = [
-        item for item in parsed if item.type not in {"whitespace", "comment"}
-    ]
-    original = [item for item in rules if item.type not in {"whitespace", "comment"}]
+    significant = meaningful(parsed)
+    original = meaningful(rules)
     expected = css.parse_one_rule(rule.strip())
     if (
         len(significant) != len(original) + 1
@@ -856,18 +852,15 @@ def convert_embedded_font(
     additions: dict[str, bytes],
     overlay: dict[str, bytes],
 ) -> Change:
-    items = [
-        item for item in package.resources() if item.resource == operation.resource
-    ]
-    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
-        raise EPUBError("INVALID_TARGET", "Expected one declared font")
+    package.require_resource(
+        operation.resource, "Expected one declared font", FONT_MEDIA
+    )
     if Path(operation.destination).suffix.lower() != "." + operation.format:
         raise EPUBError("INVALID_TARGET", "Destination extension differs from format")
     package.require_available_resource_path(operation.destination)
-    data = font_data(package, operation.resource)
-    before = hashlib.sha256(data).hexdigest()
-    if before != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    data, before = checked_font_data(
+        package, operation.resource, operation.expected_sha256
+    )
     converted = convert_font(data, operation.format)
     references = None
     if operation.migrate_references:

@@ -3,7 +3,15 @@ from base64 import b64encode
 from pathlib import Path
 
 from epubkit.book.archive import MAX_XML_BYTES, member_digest, read_input
-from epubkit.book.package import FONT_MEDIA, Package, parse_xml
+from epubkit.book.package import (
+    ASSET_EXTENSIONS,
+    FONT_MEDIA,
+    IMAGE_MEDIA,
+    Package,
+    ordinary_manifest_item,
+    package_id_references,
+    parse_xml,
+)
 from epubkit.models import (
     AssetEdit,
     Change,
@@ -12,24 +20,13 @@ from epubkit.models import (
     QueryResult,
     ResourceBytes,
 )
+from epubkit.models.base import require_target_digest
 from epubkit.tools.css.syntax import validate_stylesheet
 from epubkit.tools.resources.images import verify_image
 from epubkit.tools.resources.references import (
-    IMAGE_MEDIA,
     ReferenceScan,
-    ordinary_manifest_item,
-    package_id_references,
     remove_manifest_asset,
 )
-
-ASSET_EXTENSIONS = {
-    "image/png": {".png"},
-    "image/jpeg": {".jpg", ".jpeg"},
-    "image/gif": {".gif"},
-    "image/webp": {".webp"},
-    "image/svg+xml": {".svg"},
-    "text/css": {".css"},
-}
 
 
 def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
@@ -37,11 +34,7 @@ def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
         raise EPUBError(
             "INVALID_TARGET", "Byte query requires an unprotected declared resource"
         )
-    matches = [
-        item for item in package.resources() if item.resource == request.resource
-    ]
-    if len(matches) != 1:
-        raise EPUBError("INVALID_TARGET", "Expected one declared resource")
+    package.require_resource(request.resource, "Expected one declared resource")
     info = package.archive.getinfo(request.resource)
     if request.byte_offset > info.file_size:
         raise EPUBError("INVALID_QUERY", "Byte offset exceeds resource size")
@@ -104,16 +97,12 @@ def edit_asset(
             or operation.expected_sha256 is None
         ):
             raise EPUBError("INVALID_TARGET", "Existing asset requires its digest")
-        matches = [item for item in package.resources() if item.resource == resource]
-        if len(matches) != 1 or (
-            matches[0].media_type not in ASSET_EXTENSIONS
-            and not (
-                operation.operation == "resource.remove"
-                and matches[0].media_type in FONT_MEDIA
-            )
-        ):
-            raise EPUBError("INVALID_TARGET", "Expected one supported declared asset")
-        item = matches[0]
+        media = set(ASSET_EXTENSIONS)
+        if operation.operation == "resource.remove":
+            media.update(FONT_MEDIA)
+        item = package.require_resource(
+            resource, "Expected one supported declared asset", media
+        )
         media_type = item.media_type
         node = package.manifest_items()[item.id]
         cover = package.cover()
@@ -124,29 +113,25 @@ def edit_asset(
                 "UNSUPPORTED_TARGET", "Asset has special manifest or cover semantics"
             )
         before = member_digest(package.archive, resource)
-        if before != operation.expected_sha256:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Asset digest differs from expectation",
-                {"actual": {"expected_sha256": before}},
-            )
+        require_target_digest(
+            before, operation.expected_sha256, "Asset digest differs from expectation"
+        )
         if operation.operation == "resource.remove":
             if operation.source is not None or operation.sha256 is not None:
                 raise EPUBError("INVALID_TARGET", "Removal cannot supply source bytes")
             if item.id in package_id_references(
-                package, excluding=node, include_ids=True
+                package, excluding=(node,), include_ids=True
             ):
                 raise EPUBError(
                     "REFERENCED_RESOURCE", "Asset has package ID references"
                 )
             scan = ReferenceScan(package, count_targets={resource})
             scan.run()
-            if scan.issues or scan.counts[resource] != 1:
-                raise EPUBError(
-                    "REFERENCED_RESOURCE",
-                    "Asset has references or incomplete coverage",
-                    {"issues": scan.issues},
-                )
+            scan.require_complete(
+                "Asset has references or incomplete coverage",
+                complete=scan.counts[resource] == 1,
+                code="REFERENCED_RESOURCE",
+            )
             remove_manifest_asset(package, resource, node, deletions)
             return Change(
                 field=operation.operation, before=before, after=None, resource=resource

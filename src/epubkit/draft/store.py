@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from epubkit.book.archive import MAX_XML_BYTES, path_digest, require_source_digest
+from epubkit.book.package import FONT_FORMAT_MEDIA, IMAGE_TYPES
 from epubkit.draft.contracts import (
     DraftBackup,
     DraftCreate,
@@ -26,7 +27,6 @@ from epubkit.models import (
     Viewport,
 )
 from epubkit.publication.atomic import output_path, sync_directory
-from epubkit.publication.build import IMAGE_TYPES
 
 APPLICATION_ID = 0x45504B54
 SCHEMA_VERSION = 1
@@ -156,10 +156,19 @@ def metadata_for(connection: sqlite3.Connection) -> DraftMetadata:
     return DraftMetadata.model_validate_json(row["value"])
 
 
-def book_for(connection: sqlite3.Connection) -> sqlite3.Row:
+def book_for(
+    connection: sqlite3.Connection,
+    expected_revision: int | None = None,
+    *,
+    integrity: bool = False,
+) -> sqlite3.Row:
     row = connection.execute("SELECT * FROM book WHERE id=1").fetchone()
     if row is None:
         raise EPUBError("INVALID_DRAFT", "Missing draft book")
+    if expected_revision is not None:
+        require_revision(row, expected_revision)
+    if integrity:
+        check_integrity(connection, row)
     return row
 
 
@@ -179,6 +188,14 @@ def require_revision(book: sqlite3.Row, expected: int) -> None:
                 },
             },
         )
+
+
+def sync_draft_result(output: Path, result: dict[str, object]) -> dict[str, object]:
+    try:
+        sync_directory(output.parent)
+    except OSError as exc:
+        result["durability_issue"] = str(exc)
+    return result
 
 
 def create_draft(request: DraftCreate) -> dict[str, object]:
@@ -217,12 +234,24 @@ def create_draft(request: DraftCreate) -> dict[str, object]:
                 raise EPUBError("OUTPUT_CONFLICT", "Draft already exists") from exc
     except sqlite3.Error as exc:
         raise EPUBError("DRAFT_DATABASE", str(exc)) from exc
-    result: dict[str, object] = {"path": str(output), "revision": 0}
-    try:
-        sync_directory(output.parent)
-    except OSError as exc:
-        result["durability_issue"] = str(exc)
-    return result
+    return sync_draft_result(output, {"path": str(output), "revision": 0})
+
+
+def chapter_row(connection: sqlite3.Connection, identifier: str) -> sqlite3.Row | None:
+    return connection.execute(
+        "SELECT resource, sha256 FROM chapters JOIN resources "
+        "ON resource=path WHERE chapters.id=?",
+        (identifier,),
+    ).fetchone()
+
+
+def chapter_details(row: sqlite3.Row | None) -> dict[str, object]:
+    return {
+        "actual": {
+            "resource": row["resource"] if row is not None else None,
+            "expected_sha256": row["sha256"] if row is not None else None,
+        }
+    }
 
 
 def put_resource(
@@ -236,33 +265,36 @@ def put_resource(
         "SELECT path, media_type, sha256 FROM resources WHERE path_key=?",
         (path.casefold(),),
     ).fetchone()
+    if row is not None and (row["path"] != path or row["media_type"] != media):
+        raise EPUBError("OUTPUT_CONFLICT", "Draft resource path conflicts")
+    actual = row["sha256"] if row is not None else None
+    if expected != actual:
+        raise EPUBError(
+            "STALE_TARGET",
+            "Draft resource is missing"
+            if row is None
+            else "Draft resource digest differs",
+            {"actual": {"resource": path, "expected_sha256": actual}},
+        )
+    digest = checksum(data)
     if row is None:
-        if expected is not None:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Draft resource is missing",
-                {"actual": {"resource": path, "expected_sha256": None}},
-            )
-        digest = checksum(data)
         connection.execute(
             "INSERT INTO resources VALUES (?, ?, ?, ?, ?)",
             (path, path.casefold(), media, data, digest),
         )
     else:
-        if row["path"] != path or row["media_type"] != media:
-            raise EPUBError("OUTPUT_CONFLICT", "Draft resource path conflicts")
-        if expected != row["sha256"]:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Draft resource digest differs",
-                {"actual": {"resource": path, "expected_sha256": row["sha256"]}},
-            )
-        digest = checksum(data)
         connection.execute(
             "UPDATE resources SET data=?, sha256=? WHERE path=?",
             (data, digest, path),
         )
     return digest
+
+
+def verified_resource_data(row: sqlite3.Row, message: str) -> bytes:
+    data = row["data"]
+    if checksum(data) != row["sha256"]:
+        raise EPUBError("INVALID_DRAFT", message)
+    return data
 
 
 def resource_for(connection: sqlite3.Connection, resource: str) -> sqlite3.Row:
@@ -271,8 +303,7 @@ def resource_for(connection: sqlite3.Connection, resource: str) -> sqlite3.Row:
     ).fetchone()
     if row is None:
         raise EPUBError("INVALID_TARGET", "Draft resource does not exist")
-    if checksum(row["data"]) != row["sha256"]:
-        raise EPUBError("INVALID_DRAFT", "Resource digest mismatch")
+    verified_resource_data(row, "Resource digest mismatch")
     return row
 
 
@@ -286,12 +317,60 @@ def check_limits(connection: sqlite3.Connection) -> None:
         raise EPUBError("RESOURCE_LIMIT", "Draft chapter count exceeds limit")
 
 
+def chapter_contract(chapter: sqlite3.Row, source: str, digest: str) -> CreateChapter:
+    return CreateChapter(
+        title=chapter["title"],
+        source=source,
+        sha256=digest,
+        format="xhtml",
+        filename=chapter["resource"].rsplit("/", 1)[-1],
+        nav_depth=chapter["nav_depth"],
+        viewport=(
+            Viewport.model_validate_json(chapter["viewport"])
+            if chapter["viewport"] is not None
+            else None
+        ),
+    )
+
+
+def asset_contract(
+    row: sqlite3.Row, source: str, *, integrity: bool = False
+) -> CreateStylesheet | CreateImage | CreateFont:
+    resource, media = row["path"], row["media_type"]
+    filename = resource.rsplit("/", 1)[-1]
+    fields = {"source": source, "sha256": row["sha256"], "filename": filename}
+    if media == "text/css" and resource == "EPUB/styles/" + filename:
+        return CreateStylesheet.model_validate(fields)
+    if resource == "EPUB/images/" + filename and (
+        IMAGE_TYPES.get(Path(filename).suffix) == media
+    ):
+        return CreateImage.model_validate(fields)
+    if resource == "EPUB/fonts/" + filename:
+        matches = FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) == media
+        if not integrity and not matches:
+            raise EPUBError("INVALID_DRAFT", "Font media type differs")
+        font = CreateFont.model_validate({**fields, "license_confirmed": True})
+        if not matches:
+            raise EPUBError("INVALID_DRAFT", "Font media type differs")
+        return font
+    message = (
+        "Invalid draft resource path or media"
+        if integrity
+        else "Unsupported draft resource"
+    )
+    raise EPUBError("INVALID_DRAFT", message)
+
+
+def check_foreign_keys(connection: sqlite3.Connection) -> None:
+    if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
+
+
 def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
     check_limits(connection)
     if connection.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
         raise EPUBError("INVALID_DRAFT", "SQLite integrity check failed")
-    if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
-        raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
+    check_foreign_keys(connection)
     check_metadata(metadata_for(connection))
     if not book["identifier"].strip():
         raise EPUBError("INVALID_DRAFT", "Missing book identifier")
@@ -319,44 +398,17 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
         if resource.casefold() != row["path_key"] or row["path_key"] in paths:
             raise EPUBError("INVALID_DRAFT", "Invalid resource path key")
         paths.add(row["path_key"])
-        if checksum(row["data"]) != row["sha256"]:
-            raise EPUBError("INVALID_DRAFT", f"Resource digest mismatch: {resource}")
-        fields = {"source": resource, "sha256": row["sha256"], "filename": filename}
+        verified_resource_data(row, f"Resource digest mismatch: {resource}")
         media = row["media_type"]
         if media == "application/xhtml+xml" and resource == "EPUB/text/" + filename:
             chapter = chapters.pop(resource, None)
             if chapter is None:
                 raise EPUBError("INVALID_DRAFT", "Unassociated chapter resource")
-            viewport = (
-                Viewport.model_validate_json(chapter["viewport"])
-                if chapter["viewport"] is not None
-                else None
-            )
-            CreateChapter.model_validate(
-                {
-                    **fields,
-                    "title": chapter["title"],
-                    "format": "xhtml",
-                    "nav_depth": chapter["nav_depth"],
-                    "viewport": viewport,
-                }
-            )
-            if (viewport is not None) != (book["layout"] == "pre-paginated"):
+            contract = chapter_contract(chapter, resource, row["sha256"])
+            if (contract.viewport is not None) != (book["layout"] == "pre-paginated"):
                 raise EPUBError("INVALID_DRAFT", "Chapter viewport differs from layout")
-        elif media == "text/css" and resource == "EPUB/styles/" + filename:
-            CreateStylesheet.model_validate(fields)
-        elif resource == "EPUB/images/" + filename and (
-            IMAGE_TYPES.get(Path(filename).suffix) == media
-        ):
-            CreateImage.model_validate(fields)
-        elif resource == "EPUB/fonts/" + filename:
-            from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA
-
-            CreateFont.model_validate({**fields, "license_confirmed": True})
-            if FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) != media:
-                raise EPUBError("INVALID_DRAFT", "Font media type differs")
         else:
-            raise EPUBError("INVALID_DRAFT", "Invalid draft resource path or media")
+            asset_contract(row, resource, integrity=True)
     if chapters:
         raise EPUBError("INVALID_DRAFT", "Missing chapter resources")
     if cover is not None:
@@ -369,9 +421,7 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
 
 def recover_draft(request: DraftRecover) -> dict[str, object]:
     with workspace(request.source, write=True) as connection:
-        book = book_for(connection)
-        require_revision(book, request.expected_revision)
-        check_integrity(connection, book)
+        book_for(connection, request.expected_revision, integrity=True)
     return {
         "path": request.source,
         "revision": request.expected_revision,
@@ -385,18 +435,14 @@ def backup_draft(request: DraftBackup) -> dict[str, object]:
         with TemporaryDirectory(dir=output.parent, prefix=".epubkit-backup-") as temp:
             candidate = Path(temp) / "backup.epubkit"
             with workspace(request.source) as source:
-                book = book_for(source)
-                require_revision(book, request.expected_revision)
-                check_integrity(source, book)
+                book_for(source, request.expected_revision, integrity=True)
                 destination = connect(candidate, "rwc")
                 try:
                     source.backup(destination)
                 finally:
                     destination.close()
             with workspace(str(candidate)) as copied:
-                book = book_for(copied)
-                require_revision(book, request.expected_revision)
-                check_integrity(copied, book)
+                book_for(copied, request.expected_revision, integrity=True)
             candidate.chmod(0o600)
             with candidate.open("rb") as stream:
                 os.fsync(stream.fileno())
@@ -409,16 +455,14 @@ def backup_draft(request: DraftBackup) -> dict[str, object]:
                 ) from exc
     except sqlite3.Error as exc:
         raise EPUBError("DRAFT_DATABASE", str(exc)) from exc
-    result: dict[str, object] = {
-        "path": str(output),
-        "revision": request.expected_revision,
-        "sha256": backup_sha256,
-    }
-    try:
-        sync_directory(output.parent)
-    except OSError as exc:
-        result["durability_issue"] = str(exc)
-    return result
+    return sync_draft_result(
+        output,
+        {
+            "path": str(output),
+            "revision": request.expected_revision,
+            "sha256": backup_sha256,
+        },
+    )
 
 
 def undo_draft(request: DraftUndo) -> dict[str, object]:
@@ -433,13 +477,9 @@ def undo_draft(request: DraftUndo) -> dict[str, object]:
     ):
         raise EPUBError("INVALID_CHECKPOINT", "Expected a distinct earlier checkpoint")
     with workspace(request.source, write=True) as connection:
-        book = book_for(connection)
-        require_revision(book, request.expected_revision)
-        check_integrity(connection, book)
+        book = book_for(connection, request.expected_revision, integrity=True)
         with workspace(request.checkpoint) as saved:
-            old = book_for(saved)
-            require_revision(old, request.checkpoint_revision)
-            check_integrity(saved, old)
+            old = book_for(saved, request.checkpoint_revision, integrity=True)
             if (
                 old["identifier"] != book["identifier"]
                 or old["layout"] != book["layout"]

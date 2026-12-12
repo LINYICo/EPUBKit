@@ -1,6 +1,5 @@
 import sqlite3
 from dataclasses import dataclass
-from pathlib import Path
 
 from epubkit.book.archive import MAX_XML_BYTES, read_input
 from epubkit.book.package import xml_bytes
@@ -9,10 +8,14 @@ from epubkit.draft.contracts import (
     DraftAssetPut,
     DraftChapterPut,
 )
-from epubkit.draft.store import metadata_for, put_resource, resource_for
+from epubkit.draft.store import (
+    chapter_details,
+    chapter_row,
+    metadata_for,
+    put_resource,
+    resource_for,
+)
 from epubkit.models import (
-    CreateFont,
-    CreateImage,
     DeclarationEdit,
     EPUBError,
     QueryRequest,
@@ -21,10 +24,9 @@ from epubkit.models import (
     TextReplace,
 )
 from epubkit.models.query import validate_query
-from epubkit.publication.build import IMAGE_TYPES, add_viewport, import_chapter
+from epubkit.publication.build import add_viewport, import_chapter, validate_asset
 from epubkit.tools.content.document import (
     DocumentEdits,
-    node_sha256,
     parse_document,
     query_document_matches,
     query_document_nodes,
@@ -36,13 +38,10 @@ from epubkit.tools.content.editing import (
 )
 from epubkit.tools.css.styles import (
     StylesheetData,
-    css,
-    embedded_node,
+    embedded_rules,
     query_rule_rows,
     query_style_rows,
 )
-from epubkit.tools.css.syntax import validate_stylesheet
-from epubkit.tools.resources.images import verify_image
 
 
 def put_chapter(
@@ -56,21 +55,12 @@ def put_chapter(
             "INVALID_VIEWPORT", "Chapter viewport differs from draft layout"
         )
     path = "EPUB/text/" + chapter.filename
-    row = connection.execute(
-        "SELECT resource, sha256 FROM chapters JOIN resources "
-        "ON resource=path WHERE chapters.id=?",
-        (operation.id,),
-    ).fetchone()
+    row = chapter_row(connection, operation.id)
     if (row is None) != (operation.expected_sha256 is None):
         raise EPUBError(
             "STALE_TARGET",
             "Chapter existence differs from expectation",
-            {
-                "actual": {
-                    "resource": row["resource"] if row is not None else None,
-                    "expected_sha256": row["sha256"] if row is not None else None,
-                }
-            },
+            chapter_details(row),
         )
     if row is not None and row["resource"] != path:
         raise EPUBError("INVALID_TARGET", "Chapter replacement must preserve its path")
@@ -102,22 +92,8 @@ def put_chapter(
 def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
     asset = operation.asset
     _, data = read_input(asset.source, asset.sha256, MAX_XML_BYTES, "Draft asset")
-    if isinstance(asset, CreateImage):
-        media = IMAGE_TYPES[Path(asset.filename).suffix]
-        verify_image(data, media)
-        path = "EPUB/images/" + asset.filename
-    elif isinstance(asset, CreateFont):
-        from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA, verify_embedding_font
-
-        format = Path(asset.filename).suffix[1:]
-        verify_embedding_font(data, format)
-        media = FONT_FORMAT_MEDIA[format]
-        path = "EPUB/fonts/" + asset.filename
-    else:
-        media = "text/css"
-        validate_stylesheet(data)
-        path = "EPUB/styles/" + asset.filename
-    put_resource(connection, path, media, data, operation.expected_sha256)
+    href, media = validate_asset(asset, data)
+    put_resource(connection, "EPUB/" + href, media, data, operation.expected_sha256)
 
 
 NativeEdit = DocumentOperation | StyleReplace
@@ -149,11 +125,7 @@ def edit_native(
         if row["media_type"] != "text/css":
             raise EPUBError("INVALID_TARGET", "Expected a draft stylesheet")
         sheet = StylesheetData(resource, row["data"])
-        change = (
-            sheet.replace(operation)
-            if isinstance(operation, StyleReplace)
-            else sheet.edit(operation)
-        )
+        change = sheet.apply(operation)
         if change is not None:
             put_resource(
                 connection, resource, "text/css", sheet.serialize(), row["sha256"]
@@ -204,10 +176,8 @@ def query_native(
         elif request.kind == "nodes":
             result = query_document_nodes(tree, request)
         elif request.kind == "rules" and request.path is not None:
-            node = embedded_node(tree, request.path)
-            result = query_rule_rows(
-                css.parse_stylesheet(node.text or ""), node_sha256(node), request
-            )
+            rules, checksum = embedded_rules(tree, request.path)
+            result = query_rule_rows(rules, checksum, request)
         else:
             raise EPUBError("INVALID_QUERY", "Unsupported XHTML draft query")
     elif row["media_type"] == "text/css":

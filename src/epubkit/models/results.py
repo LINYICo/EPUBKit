@@ -4,7 +4,7 @@ from pydantic import ConfigDict, Field
 
 from epubkit.models.base import SHA256, Contract
 from epubkit.models.edit import EditRequest, TextLocation
-from epubkit.models.publication import CreateRequest
+from epubkit.models.publication import CreateRequest, ExportRequest
 from epubkit.models.query import QueryOptions, QueryResult
 
 
@@ -98,6 +98,10 @@ class PreviewRecover(Contract):
     operation: Literal["transaction.recover"]
     output: str
     candidate_sha256: SHA256
+
+
+PUBLICATION_MODELS = (CreateRequest, ExportRequest)
+PREVIEW_MODELS = (PreviewPrepare, PreviewAction, PreviewRecover)
 
 
 class InputFingerprint(Contract):

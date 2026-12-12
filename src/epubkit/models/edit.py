@@ -4,25 +4,49 @@ from pydantic import ConfigDict, Field
 
 from epubkit.models.base import (
     SHA256,
+    BoundedText,
     ConditionalOperation,
     Contract,
     FieldPolicy,
     MetadataField,
+    NavigationPath,
+    NonEmptyText,
+    NonNegativeInt,
+    ShortText,
+    TitleText,
+    conditional_integer,
 )
+
+XMLID = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+NonEmptyOrder = Annotated[list[str], Field(min_length=1, max_length=100_000)]
+ReferenceCount = Annotated[int, Field(ge=0, le=100_000)]
+ElementPath = Annotated[
+    list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
+]
+
+
+def edit_fields(
+    prefix: str, payload: str, position: tuple[str, ...] = ()
+) -> dict[str, FieldPolicy]:
+    return {
+        prefix + "_add": ((payload, *position), ()),
+        prefix + "_replace": ((payload,), position),
+        prefix + "_remove": ((), (payload, *position)),
+    }
 
 
 class MetadataReplace(Contract):
     operation: Literal["metadata.replace"] = "metadata.replace"
     field: MetadataField
     expected: str
-    value: Annotated[str, Field(min_length=1, max_length=100_000)]
+    value: NonEmptyText
 
 
 class MetadataAdd(Contract):
     operation: Literal["metadata.add"]
     field: MetadataField
-    expected_count: Annotated[int, Field(ge=0)]
-    value: Annotated[str, Field(min_length=1, max_length=100_000)]
+    expected_count: NonNegativeInt
+    value: NonEmptyText
 
 
 class MetadataRemove(Contract):
@@ -33,11 +57,9 @@ class MetadataRemove(Contract):
 
 class MetadataNodeEdit(ConditionalOperation):
     field_error = "INVALID_METADATA"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "metadata.node_add": (("markup", "position"), ()),
-        "metadata.node_replace": (("markup",), ("position",)),
-        "metadata.node_remove": ((), ("markup", "position")),
-    }
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
+        "metadata.node", "markup", ("position",)
+    )
     operation: Literal[
         "metadata.node_add", "metadata.node_replace", "metadata.node_remove"
     ]
@@ -45,15 +67,15 @@ class MetadataNodeEdit(ConditionalOperation):
         list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=2)
     ]
     expected_sha256: SHA256
-    markup: Annotated[str, Field(max_length=100_000)] | None = None
-    position: Annotated[int, Field(ge=0)] | None = None
+    markup: BoundedText | None = None
+    position: NonNegativeInt | None = None
 
 
 class IdentifierReplace(Contract):
     operation: Literal["metadata.identifier_replace"]
     id: str
-    expected: Annotated[str, Field(min_length=1, max_length=100_000)]
-    value: Annotated[str, Field(min_length=1, max_length=100_000)]
+    expected: NonEmptyText
+    value: NonEmptyText
 
 
 class CoverReplace(Contract):
@@ -63,10 +85,7 @@ class CoverReplace(Contract):
     image: str
     image_sha256: SHA256
     destination: str | None = None
-    id: (
-        Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
-        | None
-    ) = None
+    id: XMLID | None = None
     media_type: (
         Literal["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"]
         | None
@@ -82,9 +101,7 @@ class CoverSet(Contract):
 
 class TextLocation(Contract):
     resource: str
-    path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    path: ElementPath
     slot: Literal["text", "tail"]
 
 
@@ -98,9 +115,9 @@ class TextReplace(Contract):
     slot_sha256: SHA256 | StagedTextDigest = Field(
         description="Complete current text/tail digest or earlier same-slot operation index."
     )
-    offset: Annotated[int, Field(ge=0)]
-    expected: Annotated[str, Field(min_length=1, max_length=100_000)]
-    value: Annotated[str, Field(max_length=100_000)]
+    offset: NonNegativeInt
+    expected: NonEmptyText
+    value: BoundedText
 
 
 class TextRangeReplace(Contract):
@@ -108,34 +125,30 @@ class TextRangeReplace(Contract):
     across_blocks: bool = False
     nested_blocks: bool = False
     resource: str
-    container_path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    container_path: ElementPath
     expected_sha256: SHA256
     start: TextLocation
-    start_offset: Annotated[int, Field(ge=0)]
+    start_offset: NonNegativeInt
     end: TextLocation
     end_offset: Annotated[int, Field(ge=1)]
-    expected: Annotated[str, Field(min_length=1, max_length=100_000)]
-    value: Annotated[str, Field(max_length=100_000)]
+    expected: NonEmptyText
+    value: BoundedText
 
 
 class SpineReorder(Contract):
     operation: Literal["spine.reorder"]
-    expected: Annotated[list[str], Field(min_length=1, max_length=100_000)]
-    order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
+    expected: NonEmptyOrder
+    order: NonEmptyOrder
 
 
 class NavigationRename(Contract):
     operation: Literal["navigation.rename"]
     section: Literal["toc", "landmarks", "page-list"] = "toc"
     resource: str
-    path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    path: ElementPath
     expected_href: str | None
-    expected: Annotated[str, Field(max_length=100_000)]
-    value: Annotated[str, Field(min_length=1, max_length=100_000)]
+    expected: BoundedText
+    value: NonEmptyText
 
 
 class ResourceRename(Contract):
@@ -150,68 +163,48 @@ class AnchorRename(Contract):
     operation: Literal["content.anchor_rename"]
     resource: str
     expected_sha256: SHA256
-    expected_id: Annotated[
-        str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)
-    ]
-    value: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
-    expected_references: Annotated[int, Field(ge=0, le=100_000)]
+    expected_id: XMLID
+    value: XMLID
+    expected_references: ReferenceCount
 
 
 class StyleReplace(Contract):
     operation: Literal["style.replace"]
     resource: str
-    rule: Annotated[int, Field(ge=0)]
+    rule: NonNegativeInt
     selector: str
-    declaration: Annotated[int, Field(ge=0)]
+    declaration: NonNegativeInt
     property: str
     expected: str
     expected_important: bool
-    value: Annotated[str, Field(min_length=1, max_length=100_000)]
+    value: NonEmptyText
     important: bool
 
 
 class FontSubset(Contract):
     model_config = ConfigDict(
-        json_schema_extra={
-            "if": {
-                "properties": {"synchronize_unicode_range": {"const": True}},
-                "required": ["synchronize_unicode_range"],
-            },
-            "then": {
-                "required": ["expected_references"],
-                "properties": {"expected_references": {"type": "integer"}},
-            },
-            "else": {"properties": {"expected_references": {"type": "null"}}},
-        }
+        json_schema_extra=conditional_integer(
+            "synchronize_unicode_range", {"const": True}, "expected_references"
+        )
     )
     operation: Literal["font.subset"]
     synchronize_unicode_range: bool = False
-    expected_references: Annotated[int, Field(ge=0, le=100_000)] | None = None
+    expected_references: ReferenceCount | None = None
     resource: str
     expected_sha256: SHA256
-    retain_text: Annotated[str, Field(max_length=100_000)] = ""
+    retain_text: BoundedText = ""
     license_confirmed: Literal[True]
 
 
 class ImageTransform(Contract):
     model_config = ConfigDict(
-        json_schema_extra={
-            "if": {
-                "properties": {"width": {"type": "integer"}},
-                "required": ["width"],
-            },
-            "then": {
-                "required": ["height"],
-                "properties": {"height": {"type": "integer"}},
-            },
-            "else": {"properties": {"height": {"type": "null"}}},
-        }
+        json_schema_extra=conditional_integer("width", {"type": "integer"}, "height")
     )
     operation: Literal["image.transform"]
     resource: str
     expected_sha256: SHA256
     destination: str
-    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    id: XMLID
     format: Literal["png", "jpeg", "webp"]
     width: Annotated[int, Field(ge=1, le=10000)] | None = None
     height: Annotated[int, Field(ge=1, le=10000)] | None = None
@@ -222,25 +215,17 @@ class ImageTransform(Contract):
 
 class FontConvert(Contract):
     model_config = ConfigDict(
-        json_schema_extra={
-            "if": {
-                "properties": {"migrate_references": {"const": True}},
-                "required": ["migrate_references"],
-            },
-            "then": {
-                "required": ["expected_references"],
-                "properties": {"expected_references": {"type": "integer"}},
-            },
-            "else": {"properties": {"expected_references": {"type": "null"}}},
-        }
+        json_schema_extra=conditional_integer(
+            "migrate_references", {"const": True}, "expected_references"
+        )
     )
     operation: Literal["font.convert"]
     migrate_references: bool = False
-    expected_references: Annotated[int, Field(ge=0, le=100_000)] | None = None
+    expected_references: ReferenceCount | None = None
     resource: str
     expected_sha256: SHA256
     destination: str
-    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    id: XMLID
     format: Literal["ttf", "otf", "woff", "woff2"]
     license_confirmed: Literal[True]
 
@@ -264,7 +249,7 @@ class FontReplace(Contract):
 class FontEmbed(Contract):
     operation: Literal["font.embed"]
     resource: str
-    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
+    id: XMLID
     font: str
     font_sha256: SHA256
     format: Literal["ttf", "otf", "woff", "woff2"]
@@ -279,14 +264,14 @@ class FontEmbed(Contract):
 class ChapterAdd(Contract):
     operation: Literal["chapter.add"]
     resource: str
-    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
-    title: Annotated[str, Field(min_length=1, max_length=1000)]
-    language: Annotated[str, Field(min_length=1, max_length=128)]
+    id: XMLID
+    title: TitleText
+    language: ShortText
     source: str
     sha256: SHA256
     format: Literal["txt", "html", "xhtml", "json"]
-    expected_order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
-    position: Annotated[int, Field(ge=0)]
+    expected_order: NonEmptyOrder
+    position: NonNegativeInt
     navigation_sha256: SHA256 | None = None
 
 
@@ -294,7 +279,7 @@ class ChapterRemove(Contract):
     operation: Literal["chapter.remove"]
     resource: str
     expected_sha256: SHA256
-    expected_order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
+    expected_order: NonEmptyOrder
     expected_label: str
     navigation_sha256: SHA256 | None = None
 
@@ -303,12 +288,12 @@ class ChapterSplit(Contract):
     operation: Literal["chapter.split"]
     resource: str
     expected_sha256: SHA256
-    expected_order: Annotated[list[str], Field(min_length=1, max_length=100_000)]
+    expected_order: NonEmptyOrder
     boundary: Annotated[int, Field(ge=1)]
     migrate_references: bool = False
     destination: str
-    id: Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
-    title: Annotated[str, Field(min_length=1, max_length=1000)]
+    id: XMLID
+    title: TitleText
 
 
 class ChapterMerge(Contract):
@@ -329,64 +314,50 @@ class ResourceRemove(Contract):
 
 class NodeEdit(ConditionalOperation):
     field_error = "INVALID_NODE"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "content.node_add": (("markup", "position"), ()),
-        "content.node_replace": (("markup",), ("position",)),
-        "content.node_remove": ((), ("markup", "position")),
-    }
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
+        "content.node", "markup", ("position",)
+    )
     scope: Literal["body", "head"] = "body"
     operation: Literal[
         "content.node_add", "content.node_replace", "content.node_remove"
     ]
     resource: str
-    path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    path: ElementPath
     expected_sha256: SHA256
-    markup: Annotated[str, Field(max_length=100_000)] | None = None
-    position: Annotated[int, Field(ge=0)] | None = None
+    markup: BoundedText | None = None
+    position: NonNegativeInt | None = None
 
 
 class NodeTransfer(Contract):
     operation: Literal["content.node_move", "content.node_copy"]
     resource: str
-    path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    path: ElementPath
     expected_sha256: SHA256
-    parent_path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    parent_path: ElementPath
     parent_sha256: SHA256
-    position: Annotated[int, Field(ge=0)]
+    position: NonNegativeInt
 
 
 class NodeMoveBetween(Contract):
     operation: Literal["content.node_move_between", "content.node_copy_between"]
     resource: str
-    path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    path: ElementPath
     expected_sha256: SHA256
     destination: str
-    parent_path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    parent_path: ElementPath
     parent_sha256: SHA256
-    position: Annotated[int, Field(ge=0)]
+    position: NonNegativeInt
 
 
 class AttributeEdit(Contract):
     scope: Literal["body", "head"] = "body"
     operation: Literal["content.attribute"]
     resource: str
-    path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    path: ElementPath
     expected_sha256: SHA256
-    name: Annotated[str, Field(min_length=1, max_length=128)]
+    name: ShortText
     expected: str | None
-    value: Annotated[str, Field(max_length=100_000)] | None
+    value: BoundedText | None
 
 
 RulePath = Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=32)]
@@ -394,78 +365,56 @@ RulePath = Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=32)]
 
 class RuleEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "style.rule_add": (("css",), ()),
-        "style.rule_replace": (("css",), ()),
-        "style.rule_remove": ((), ("css",)),
-    }
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields("style.rule", "css")
     operation: Literal["style.rule_add", "style.rule_replace", "style.rule_remove"]
     parent_path: RulePath = Field(default_factory=list)
     resource: str
-    path: (
-        Annotated[
-            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-        ]
-        | None
-    ) = None
+    path: ElementPath | None = None
     expected_sha256: SHA256
-    index: Annotated[int, Field(ge=0)]
-    css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
+    index: NonNegativeInt
+    css: NonEmptyText | None = None
 
 
 class DeclarationEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "style.declaration_add": (("css",), ()),
-        "style.declaration_replace": (("css",), ()),
-        "style.declaration_remove": ((), ("css",)),
-    }
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
+        "style.declaration", "css"
+    )
     operation: Literal[
         "style.declaration_add", "style.declaration_remove", "style.declaration_replace"
     ]
     parent_path: RulePath = Field(default_factory=list)
     resource: str
-    path: (
-        Annotated[
-            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-        ]
-        | None
-    ) = None
+    path: ElementPath | None = None
     expected_sha256: SHA256
-    rule: Annotated[int, Field(ge=0)]
-    index: Annotated[int, Field(ge=0)]
-    css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
+    rule: NonNegativeInt
+    index: NonNegativeInt
+    css: NonEmptyText | None = None
 
 
 class StyleCopyBetween(Contract):
     operation: Literal["style.copy_between"]
     resource: str
-    path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    path: ElementPath
     expected_sha256: SHA256
     destination: str
     head_sha256: SHA256
-    position: Annotated[int, Field(ge=0)]
+    position: NonNegativeInt
 
 
 class InlineDeclarationEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "style.inline_add": (("css",), ()),
-        "style.inline_replace": (("css",), ()),
-        "style.inline_remove": ((), ("css",)),
-    }
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
+        "style.inline", "css"
+    )
     operation: Literal[
         "style.inline_add", "style.inline_replace", "style.inline_remove"
     ]
     resource: str
-    path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-    ]
+    path: ElementPath
     expected_sha256: SHA256
-    index: Annotated[int, Field(ge=0)]
-    css: Annotated[str, Field(min_length=1, max_length=100_000)] | None = None
+    index: NonNegativeInt
+    css: NonEmptyText | None = None
 
 
 class AssetEdit(ConditionalOperation):
@@ -486,10 +435,7 @@ class AssetEdit(ConditionalOperation):
     operation: Literal["resource.add", "resource.replace", "resource.remove"]
     resource: str
     expected_sha256: SHA256 | None = None
-    id: (
-        Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
-        | None
-    ) = None
+    id: XMLID | None = None
     media_type: (
         Literal[
             "image/png",
@@ -520,7 +466,7 @@ class PackageAttribute(Contract):
         "page-progression-direction",
     ]
     expected: str | None
-    value: Annotated[str, Field(max_length=100_000)] | None
+    value: BoundedText | None
 
 
 class SpineItemEdit(ConditionalOperation):
@@ -531,8 +477,8 @@ class SpineItemEdit(ConditionalOperation):
     }
     operation: Literal["spine.item_add", "spine.item_remove"]
     expected_sha256: SHA256
-    idref: Annotated[str, Field(min_length=1, max_length=128)]
-    position: Annotated[int, Field(ge=0)] | None = None
+    idref: ShortText
+    position: NonNegativeInt | None = None
     linear: Literal["yes", "no"] | None = None
     properties: Annotated[str, Field(max_length=1000)] | None = None
 
@@ -559,14 +505,10 @@ class NavigationTreeEdit(ConditionalOperation):
     resource: str
     section: Literal["toc", "landmarks", "page-list"] = "toc"
     expected_sha256: SHA256
-    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)] | None = (
-        None
-    )
-    parent_path: (
-        Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=128)] | None
-    ) = None
-    position: Annotated[int, Field(ge=0)] | None = None
-    label: Annotated[str, Field(min_length=1, max_length=1000)] | None = None
+    path: NavigationPath | None = None
+    parent_path: NavigationPath | None = None
+    position: NonNegativeInt | None = None
+    label: TitleText | None = None
     href: Annotated[str, Field(min_length=1, max_length=4096)] | None = None
 
 

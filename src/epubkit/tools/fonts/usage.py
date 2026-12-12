@@ -3,7 +3,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from epubkit.book.archive import has_member
-from epubkit.book.package import FONT_MEDIA, Package
+from epubkit.book.package import Package
 from epubkit.book.paths import resolve_resource
 from epubkit.models import (
     EPUBError,
@@ -14,11 +14,16 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
 )
+from epubkit.models.query import page_slice
 from epubkit.tools.css.cascade import CascadeScan
 from epubkit.tools.css.selectors import css_uri, meaningful, selector_branches
-from epubkit.tools.css.styles import css, value_text
-from epubkit.tools.css.syntax import parse_declarations
-from epubkit.tools.fonts.core import inspect_fonts
+from epubkit.tools.css.syntax import (
+    canonical_property,
+    css,
+    parse_declarations,
+    value_text,
+)
+from epubkit.tools.fonts.core import font_resources, inspect_fonts
 from epubkit.tools.fonts.ranges import unicode_ranges
 
 WIDE = {"initial", "inherit", "unset", "revert", "revert-layer"}
@@ -61,11 +66,7 @@ class FontUsageScan(CascadeScan):
     ):
         super().__init__(package, resource, path, "font-family", request.media_context)
         self.faces: list[FontFaceInfo] = []
-        self.font_items = [
-            item
-            for item in package.resources()
-            if item.resource is not None and item.media_type in FONT_MEDIA
-        ]
+        self.font_items = font_resources(package, resolved=True)
         self.font_paths = {item.resource for item in self.font_items}
 
     def font_face(
@@ -86,9 +87,7 @@ class FontUsageScan(CascadeScan):
             self.issue(resource, "Unsupported font-face declaration")
             return
         descriptors = {
-            (
-                "font-width" if item.lower_name == "font-stretch" else item.lower_name
-            ): value_text(item)
+            canonical_property(item.lower_name): value_text(item)
             for item in declarations
             if not item.important
         }
@@ -152,7 +151,7 @@ class FontUsageScan(CascadeScan):
 def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or request.path is None:
         raise EPUBError("INVALID_QUERY", "Font usage requires document and node path")
-    if request.resource not in {doc.resource for doc in package.documents()}:
+    if request.resource not in package.document_paths():
         raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
     scan = FontUsageScan(package, request.resource, request.path, request)
     scan.run()
@@ -187,11 +186,10 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
     if len(characters) > 10_000:
         raise EPUBError("RESOURCE_LIMIT", "Font sample character limit exceeded")
     issues = list(scan.issues)
-    end = request.offset + request.limit
-    page = faces[request.offset : end]
+    page, next_offset = page_slice(faces, request)
     result = QueryResult(
         font_faces=page,
-        next_offset=end if end < len(faces) else None,
+        next_offset=next_offset,
         issues=issues,
     )
     total = 0
@@ -274,7 +272,7 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
         combined_covered_characters=len(union),
         combined_missing_characters=sorted(sample_chars - union),
         coverage_scope=(
-            "all_faces" if request.offset == 0 and end >= len(faces) else "page"
+            "all_faces" if request.offset == 0 and next_offset is None else "page"
         ),
         status=(
             "partial"

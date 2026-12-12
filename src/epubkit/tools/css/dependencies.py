@@ -5,70 +5,30 @@ from epubkit.models import (
     EPUBError,
     QueryRequest,
     QueryResult,
-    SelectorMatch,
     StyleDependency,
 )
-from epubkit.tools.content.document import element_path, node_sha256, read_document
+from epubkit.tools.content.document import read_document
 from epubkit.tools.css.selectors import compile_static, namespace_bindings
-from epubkit.tools.css.styles import (
-    Stylesheet,
-    css,
-    embedded_node,
-    selectors,
-    stylesheet_paths,
-    walk_rules,
-)
-from epubkit.tools.resources.references import ReferenceScan
-
-GROUPS = {"media", "supports", "layer", "container", "scope", "starting-style"}
-
-
-def stylesheet_documents(
-    package: Package, resource: str
-) -> tuple[list[str], list[str]]:
-    paths = stylesheet_paths(package)
-    documents = {doc.resource for doc in package.documents()}
-    scan = ReferenceScan(package, count_targets=paths)
-    scan.run()
-    issues = list(scan.issues)
-    pending = [resource]
-    visited: set[str] = set()
-    owners: set[str] = set()
-    while pending:
-        path = pending.pop()
-        if path in visited:
-            continue
-        visited.add(path)
-        links = scan.stylesheet_links.get(path, [])
-        if scan.counts[path] != len(links) + 1:
-            issues.append(f"{path}: other stylesheet references require review")
-        for source in links:
-            if source in documents:
-                owners.add(source)
-            elif source in paths:
-                pending.append(source)
-            else:
-                issues.append(f"{source}: unsupported stylesheet owner")
-    return sorted(owners), list(dict.fromkeys(issues))[:100]
+from epubkit.tools.css.styles import selector_match, stylesheet_snapshot
+from epubkit.tools.css.syntax import DEPENDENCY_GROUPS, css, selectors, walk_rules
+from epubkit.tools.resources.references import stylesheet_documents
 
 
 def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
     resource = request.resource
     if resource is None:
         raise EPUBError("INVALID_QUERY", "Style dependencies require a resource")
-    if request.path is None:
-        if resource not in stylesheet_paths(package):
-            raise EPUBError("INVALID_TARGET", "Expected declared stylesheet")
-        sheet = Stylesheet(package, resource)
-        rules, digest = sheet.rules, sheet.snapshot()
-        documents, issues = stylesheet_documents(package, resource)
-    else:
-        if resource not in {doc.resource for doc in package.documents()}:
-            raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
-        node = embedded_node(read_document(package, resource), request.path)
-        rules = css.parse_stylesheet(node.text or "")
-        digest = node_sha256(node)
-        documents, issues = [resource], []
+    rules, digest = stylesheet_snapshot(
+        package,
+        resource,
+        request.path,
+        external_error=("INVALID_TARGET", "Expected declared stylesheet"),
+    )
+    documents, issues = (
+        stylesheet_documents(package, resource)
+        if request.path is None
+        else ([resource], [])
+    )
     namespaces, valid = namespace_bindings(rules)
     if not valid:
         issues.append(f"{resource}: invalid stylesheet namespaces")
@@ -101,7 +61,7 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
     scanned = 0
     checked = 0
     remaining = request.offset
-    for rule, address, conditions in walk_rules(rules, GROUPS):
+    for rule, address, conditions in walk_rules(rules, DEPENDENCY_GROUPS):
         if rule.type != "qualified-rule":
             continue
         scanned += 1
@@ -123,18 +83,10 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
         rule_issues: list[str] = []
         compiled: list[Any] = []
         if valid and len(label) <= 1000:
-            compiled, complete = compile_static(rule.prelude, namespaces)
-            if not compiled:
-                complete = False
-            else:
-                try:
-                    full = selectors.compile_selector_list(
-                        rule.prelude, namespaces=namespaces
-                    )
-                    if any(item.pseudo_element is not None for item in full):
-                        complete = False
-                except selectors.SelectorError, RecursionError:
-                    complete = False
+            compiled, complete = compile_static(
+                rule.prelude, namespaces, reject_pseudo=True
+            )
+            complete = complete and bool(compiled)
         if not complete:
             rule_issues.append("Unsupported, dynamic or pseudo-element selector")
         if any(condition.startswith("@scope") for condition in conditions):
@@ -153,16 +105,7 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
                     continue
                 count += 1
                 if len(examples) < 10:
-                    node = element.etree_element
-                    examples.append(
-                        SelectorMatch(
-                            resource=document,
-                            path=element_path(node),
-                            tag=node.tag,
-                            id=node.get("id"),
-                            classes=node.get("class", "").split(),
-                        )
-                    )
+                    examples.append(selector_match(document, element.etree_element))
         status = (
             "partial"
             if issues or not complete

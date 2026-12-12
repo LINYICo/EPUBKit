@@ -1,7 +1,7 @@
 from importlib import import_module
 from typing import Any
 
-from epubkit.tools.css.syntax import selectors
+from epubkit.tools.css.syntax import css_uri, meaningful, selectors
 
 nth: Any = import_module("tinycss2.nth")
 
@@ -18,20 +18,6 @@ STATIC_PSEUDOS = {
 }
 STATIC_FUNCTIONS = {"is", "not", "where", "lang"}
 NTH_FUNCTIONS = {"nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type"}
-
-
-def meaningful(tokens: list[Any]) -> list[Any]:
-    return [token for token in tokens if token.type not in {"whitespace", "comment"}]
-
-
-def css_uri(token: Any) -> str | None:
-    if token.type in {"string", "url"}:
-        return token.value
-    if token.type == "function" and token.lower_name == "url":
-        args = meaningful(token.arguments)
-        if len(args) == 1 and args[0].type == "string":
-            return args[0].value
-    return None
 
 
 def namespace_bindings(rules: list[Any]) -> tuple[dict[str | None, str], bool]:
@@ -105,7 +91,10 @@ def static_selector(tokens: list[Any], depth: int = 0) -> bool:
 
 
 def compile_static(
-    tokens: list[Any], namespaces: dict[str | None, str]
+    tokens: list[Any],
+    namespaces: dict[str | None, str],
+    *,
+    reject_pseudo: bool = False,
 ) -> tuple[list[Any], bool]:
     try:
         items = selectors.compile_selector_list(tokens, namespaces=namespaces)
@@ -120,6 +109,7 @@ def compile_static(
         if not meaningful(branch):
             return [], False
         if item.pseudo_element is not None:
+            incomplete |= reject_pseudo
             continue
         if not static_selector(branch):
             incomplete = True

@@ -1,3 +1,4 @@
+from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -6,8 +7,9 @@ from zipfile import ZIP_STORED, ZipFile
 import pytest
 from PIL import Image
 
-from epubkit.book.archive import member_digest, path_digest, write_candidate
-from epubkit.book.package import Package
+from epubkit.book.archive import has_member, member_digest, path_digest, write_candidate
+from epubkit.book.package import Package, package_id_references
+from epubkit.book.paths import relative_href
 from epubkit.engine import query_batch, query_book
 from epubkit.models import (
     AnchorRename,
@@ -72,6 +74,75 @@ def book(tmp_path: Path) -> Path:
         archive.writestr("OPS/Styles/main.css", CSS)
         archive.writestr(IMAGE, data.getvalue())
     return source
+
+
+@pytest.mark.parametrize(
+    ("fragment", "expected"),
+    [
+        (None, "../Art/new%20cover.png"),
+        ("", "../Art/new%20cover.png#"),
+        ("a%20b", "../Art/new%20cover.png#a%20b"),
+    ],
+)
+def test_relative_href_fragment(fragment: str | None, expected: str) -> None:
+    assert relative_href("OPS/Text/chapter.xhtml", DESTINATION, fragment) == expected
+
+
+def test_package_reference_guards(book: Path) -> None:
+    with ZipFile(book) as archive:
+        package = Package(archive)
+        item = package.manifest_items()["chapter"]
+        spine_item = package.spine_node()[0]
+        assert "chapter" in package_id_references(package, include_ids=True)
+        assert "chapter" not in package_id_references(
+            package, excluding=(item, spine_item), include_ids=True
+        )
+        assert has_member(archive, IMAGE, file_only=True)
+        assert not has_member(archive, "absent", file_only=True)
+        assert not package.resource_path_allowed(package.path)
+        assert not package.resource_path_allowed("META-INF/example")
+        assert package.resource_path_allowed("OPS/text/chapter.xhtml")
+
+
+def test_reference_coverage_guard(book: Path) -> None:
+    with ZipFile(book) as archive:
+        scan = ReferenceScan(Package(archive))
+        scan.require_complete("Incomplete")
+        with pytest.raises(EPUBError, match="Incomplete") as failure:
+            scan.require_complete("Incomplete", complete=False)
+        assert failure.value.code == "INCOMPLETE_REFERENCES"
+        assert failure.value.details == {"issues": []}
+
+        scan.issue(IMAGE, "Unsupported resource")
+        with pytest.raises(EPUBError, match="Incomplete") as failure:
+            scan.require_complete("Incomplete", code="INCOMPLETE_COVERAGE")
+        assert failure.value.code == "INCOMPLETE_COVERAGE"
+        assert failure.value.details == {"issues": [f"{IMAGE}: Unsupported resource"]}
+
+
+def test_unique_manifest_resource(book: Path) -> None:
+    with ZipFile(book) as archive:
+        package = Package(archive)
+        assert (
+            package.require_resource(IMAGE, "Expected image", {"image/png"}).id
+            == "image"
+        )
+        with pytest.raises(EPUBError, match="Expected image") as failure:
+            package.require_resource(
+                IMAGE, "Expected image", {"text/css"}, code="INVALID_COVER"
+            )
+        assert failure.value.code == "INVALID_COVER"
+        with pytest.raises(EPUBError, match="Missing resource") as failure:
+            package.require_resource("missing.png", "Missing resource")
+        assert failure.value.code == "INVALID_TARGET"
+
+        original = package.manifest_items()["image"]
+        duplicate = deepcopy(original)
+        duplicate.set("id", "duplicate")
+        duplicate.set("media-type", "text/css")
+        original.getparent().append(duplicate)
+        with pytest.raises(EPUBError, match="Expected image"):
+            package.require_resource(IMAGE, "Expected image", {"image/png"})
 
 
 def plan(book: Path, output: Path) -> EditRequest:
