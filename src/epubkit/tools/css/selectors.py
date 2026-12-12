@@ -1,9 +1,7 @@
 from importlib import import_module
 from typing import Any
 
-from epubkit.tools.css.syntax import css_uri as css_uri
-from epubkit.tools.css.syntax import meaningful as meaningful
-from epubkit.tools.css.syntax import selectors
+from epubkit.tools.css.syntax import css_uri, meaningful, selectors
 
 nth: Any = import_module("tinycss2.nth")
 
