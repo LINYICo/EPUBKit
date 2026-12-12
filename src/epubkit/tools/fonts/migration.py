@@ -172,7 +172,7 @@ def edit_font_sources(
     if not seen:
         raise EPUBError("INVALID_TARGET", "No font references to migrate")
     stylesheets = stylesheet_paths(package)
-    documents = {doc.resource for doc in package.documents()}
+    documents = package.document_paths()
     pending: dict[str, bytes] = {}
     for resource in sorted(sources):
         if resource in stylesheets:

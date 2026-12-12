@@ -325,7 +325,7 @@ def query_nodes(
     if request.resource is None:
         raise EPUBError("INVALID_QUERY", "Node query requires a resource")
     if reader is not None:
-        if request.resource not in {doc.resource for doc in package.documents()}:
+        if request.resource not in package.document_paths():
             raise EPUBError(
                 "INVALID_TARGET", "Resource is not a declared XHTML document"
             )
@@ -909,6 +909,6 @@ class ContentEdits(DocumentEdits):
     def __init__(self, package: Package):
         self.package = package
         super().__init__(
-            {doc.resource for doc in package.documents()},
+            package.document_paths(),
             lambda resource: read_xml(package.archive, resource),
         )

@@ -26,7 +26,7 @@ def stylesheet_documents(
     package: Package, resource: str
 ) -> tuple[list[str], list[str]]:
     paths = stylesheet_paths(package)
-    documents = {doc.resource for doc in package.documents()}
+    documents = package.document_paths()
     scan = ReferenceScan(package, count_targets=paths)
     scan.run()
     issues = list(scan.issues)

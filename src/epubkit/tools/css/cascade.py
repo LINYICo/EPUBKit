@@ -583,7 +583,7 @@ def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
     prop = canonical_property(request.style_property or "")
     if prop not in CASCADE_PROPERTIES:
         raise EPUBError("INVALID_QUERY", "Unsupported static cascade property")
-    if request.resource not in {doc.resource for doc in package.documents()}:
+    if request.resource not in package.document_paths():
         raise EPUBError("INVALID_TARGET", "Expected a declared XHTML document")
     scan = CascadeScan(
         package, request.resource, request.path, prop, request.media_context

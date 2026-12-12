@@ -302,6 +302,14 @@ class Package:
             raise EPUBError(code, message)
         return matches[0]
 
+    def resource_paths(self, media: Container[str] | None = None) -> set[str]:
+        return {
+            item.resource
+            for item in self.resources()
+            if item.resource is not None
+            and (media is None or item.media_type in media)
+        }
+
     def spine_node(self) -> Any:
         nodes = self.tree.getroot().findall(OPF + "spine")
         if len(nodes) != 1:
@@ -388,6 +396,9 @@ class Package:
             paths.add(resource)
             result.append(DocumentInfo(id=identifier, resource=resource))
         return result
+
+    def document_paths(self) -> set[str]:
+        return {doc.resource for doc in self.documents()}
 
     def cover(self) -> CoverInfo | None:
         items = self.tree.getroot().findall(f"{OPF}manifest/{OPF}item")

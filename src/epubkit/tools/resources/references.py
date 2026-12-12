@@ -872,15 +872,9 @@ def check_references(
 def stylesheet_scope(
     package: Package, owner: str | None
 ) -> tuple[dict[str, str], dict[str, set[str]]]:
-    if owner is None or owner not in {
-        document.resource for document in package.documents()
-    }:
+    if owner is None or owner not in package.document_paths():
         return {}, {}
-    targets = {
-        item.resource
-        for item in package.resources()
-        if item.resource is not None and item.media_type == "text/css"
-    }
+    targets = package.resource_paths({"text/css"})
     if not targets:
         return {}, {}
     inventory = ReferenceScan(package, count_targets=targets, collect_document_ids=True)
@@ -1113,9 +1107,7 @@ def remove_unused(
 def rename_anchor(
     package: Package, operation: AnchorRename, overlay: dict[str, bytes]
 ) -> Change | None:
-    if package.version != "3.0" or operation.resource not in {
-        document.resource for document in package.documents()
-    }:
+    if package.version != "3.0" or operation.resource not in package.document_paths():
         raise EPUBError(
             "UNSUPPORTED_TARGET", "Anchor rename requires declared EPUB 3 XHTML"
         )

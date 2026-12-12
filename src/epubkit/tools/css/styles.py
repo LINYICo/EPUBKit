@@ -43,11 +43,7 @@ from epubkit.tools.css.syntax import (
 
 
 def stylesheet_paths(package: Package) -> set[str]:
-    return {
-        item.resource
-        for item in package.resources()
-        if item.media_type == "text/css" and item.resource is not None
-    }
+    return package.resource_paths({"text/css"})
 
 
 def value_text(declaration: Any) -> str:
@@ -588,7 +584,7 @@ def stylesheet_snapshot(
     external_error: tuple[str, str],
 ) -> tuple[list[Any], str]:
     if path is not None:
-        if resource not in {doc.resource for doc in package.documents()}:
+        if resource not in package.document_paths():
             raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
         return embedded_rules(read_document(package, resource), path)
     if resource not in stylesheet_paths(package):
@@ -760,7 +756,7 @@ def inventory_rules(
 
 def query_style_inventory(package: Package, request: QueryRequest) -> QueryResult:
     paths = stylesheet_paths(package)
-    documents = {doc.resource for doc in package.documents()}
+    documents = package.document_paths()
     if request.resource is not None and request.resource not in paths | documents:
         raise EPUBError("INVALID_TARGET", "Expected declared CSS or XHTML resource")
     issues: list[str] = []
@@ -867,9 +863,7 @@ def copy_style_between(
         raise EPUBError("UNSUPPORTED_TARGET", "Unsupported stylesheet attributes")
     clone = deepcopy(node)
     clone.tail = None
-    declared = {
-        item.resource for item in package.resources() if item.resource is not None
-    }
+    declared = package.resource_paths()
     stylesheets = stylesheet_paths(package)
 
     def relocate(

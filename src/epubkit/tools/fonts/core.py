@@ -269,11 +269,7 @@ def obfuscation_entries(package: Package) -> tuple[str, set[str]]:
     root = tree.getroot()
     if root.tag != OCF + "encryption" or root.attrib or not len(root):
         raise EPUBError("PROTECTED_BOOK", "Unknown encryption container")
-    declared = {
-        item.resource
-        for item in package.resources()
-        if item.resource is not None and item.media_type in FONT_MEDIA
-    }
+    declared = package.resource_paths(FONT_MEDIA)
     resources: set[str] = set()
     if tree.xpath("//processing-instruction() | //comment()"):
         raise EPUBError(

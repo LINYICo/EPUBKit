@@ -152,7 +152,7 @@ class FontUsageScan(CascadeScan):
 def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or request.path is None:
         raise EPUBError("INVALID_QUERY", "Font usage requires document and node path")
-    if request.resource not in {doc.resource for doc in package.documents()}:
+    if request.resource not in package.document_paths():
         raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
     scan = FontUsageScan(package, request.resource, request.path, request)
     scan.run()
