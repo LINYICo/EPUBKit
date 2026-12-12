@@ -508,7 +508,8 @@ def create(
         inputs = build_publication(request, candidate)
         with ZipFile(candidate) as archive:
             check_archive(archive)
-            scan = ReferenceScan(Package(archive)).run()
+            scan = ReferenceScan(Package(archive))
+            scan.run()
             scan.require_complete("Imported content contains unresolved references")
 
         def verify_inputs() -> None:

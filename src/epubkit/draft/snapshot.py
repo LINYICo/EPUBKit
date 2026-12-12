@@ -21,7 +21,6 @@ from epubkit.draft.store import (
     chapter_contract,
     check_foreign_keys,
     check_limits,
-    checksum,
     metadata_for,
     put_resource,
     resource_for,
@@ -51,13 +50,13 @@ def snapshot_plan(
     directory: Path,
     output: str,
     *,
-    materials: dict[Path, bytes] | None = None,
+    materials: dict[Path, tuple[bytes, str]] | None = None,
 ) -> CreateRequest:
-    def store(target: Path, data: bytes) -> None:
+    def store(target: Path, data: bytes, digest: str) -> None:
         if materials is None:
             target.write_bytes(data)
         else:
-            materials[target] = data
+            materials[target] = data, digest
 
     check_limits(connection)
     check_foreign_keys(connection)
@@ -78,7 +77,7 @@ def snapshot_plan(
             raise EPUBError("INVALID_DRAFT", "Invalid chapter resource path")
         target = directory / f"chapter-{len(chapters)}"
         data = verified_resource_data(row, "Chapter digest mismatch")
-        store(target, data)
+        store(target, data, row["sha256"])
         chapters.append(chapter_contract(row, str(target), row["sha256"]))
     for index, row in enumerate(
         connection.execute(
@@ -95,7 +94,7 @@ def snapshot_plan(
             images.append(asset)
         else:
             fonts.append(asset)
-        store(target, data)
+        store(target, data, row["sha256"])
     if (
         len(chapters) + len(images) + len(stylesheets) + len(fonts)
         != connection.execute("SELECT count(*) FROM resources").fetchone()[0]
@@ -128,19 +127,17 @@ def snapshot_plan(
 def snapshot_package(
     connection: sqlite3.Connection, book: sqlite3.Row, *, disk_fallback: bool = False
 ) -> Generator[Package]:
-    materials: dict[Path, bytes] = {}
+    materials: dict[Path, tuple[bytes, str]] = {}
     plan = snapshot_plan(connection, book, Path("snapshot"), "", materials=materials)
 
     def reader(
         source: str, expected: str, limit: int, label: str
     ) -> tuple[Path, bytes]:
         path = Path(source)
-        data = materials.pop(path)
+        data, actual = materials.pop(path)
         if len(data) > limit:
             raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
-        require_source_digest(
-            expected, checksum(data), f"{label} source digest differs"
-        )
+        require_source_digest(expected, actual, f"{label} source digest differs")
         return path, data
 
     resources, _ = publication_resources(plan, reader)

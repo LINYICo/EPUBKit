@@ -466,7 +466,8 @@ def query_font_references(package: Package, request: QueryRequest) -> QueryResul
 
     items = font_resources(package, request.resource, resolved=True)
     targets = {item.resource for item in items if item.resource is not None}
-    scan = ReferenceScan(package, count_targets=targets).run()
+    scan = ReferenceScan(package, count_targets=targets)
+    scan.run()
     issues = list(scan.issues)
     if package.protected and len(issues) < 100:
         issues.append("Protected publication requires review")
@@ -517,7 +518,8 @@ def retain_characters(package: Package, extra: str) -> set[int]:
         result.update(map(ord, text.title()))
 
     add(extra)
-    scan = ReferenceScan(package, collect_text=add).run()
+    scan = ReferenceScan(package, collect_text=add)
+    scan.run()
     scan.require_complete(
         "Unresolved publication references",
         code="INCOMPLETE_COVERAGE",
