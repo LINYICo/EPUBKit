@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from importlib import import_module
 from typing import Any
 
@@ -6,6 +7,30 @@ from epubkit.models import EPUBError
 
 css: Any = import_module("tinycss2")
 selectors: Any = import_module("cssselect2")
+
+
+COMMON_GROUPS = {"media", "supports", "layer", "container"}
+GROUP_RULES = COMMON_GROUPS | {"keyframes", "-webkit-keyframes"}
+REFERENCE_GROUPS = COMMON_GROUPS | {"starting-style"}
+CASCADE_GROUPS = COMMON_GROUPS | {"scope"}
+DEPENDENCY_GROUPS = CASCADE_GROUPS | {"starting-style"}
+
+
+def grouping_rule(rule: Any, groups: set[str]) -> bool:
+    return (
+        rule.type == "at-rule"
+        and rule.lower_at_keyword in groups
+        and rule.content is not None
+    )
+
+
+def value_text(declaration: Any) -> str:
+    return css.serialize(declaration.value).strip()
+
+
+def canonical_property(name: str) -> str:
+    name = name.lower()
+    return "font-width" if name == "font-stretch" else name
 
 
 def meaningful(tokens: list[Any]) -> list[Any]:
@@ -42,6 +67,27 @@ def parse_blocks(
 
 def parse_rules(source: str | list[Any]) -> list[Any]:
     return parse_blocks(source, "declaration")
+
+
+def walk_rules(
+    rules: list[Any],
+    groups: set[str],
+    prefix: tuple[int, ...] = (),
+    conditions: tuple[str, ...] = (),
+) -> Iterator[tuple[Any, tuple[int, ...], tuple[str, ...]]]:
+    if len(prefix) > 32:
+        raise EPUBError("RESOURCE_LIMIT", "CSS rule nesting exceeds limit")
+    for index, rule in enumerate(rules):
+        address = (*prefix, index)
+        if grouping_rule(rule, groups):
+            label = (
+                "@" + rule.lower_at_keyword + " " + css.serialize(rule.prelude).strip()
+            )
+            yield from walk_rules(
+                parse_rules(rule.content), groups, address, (*conditions, label)
+            )
+        else:
+            yield rule, address, conditions
 
 
 def parse_declarations(

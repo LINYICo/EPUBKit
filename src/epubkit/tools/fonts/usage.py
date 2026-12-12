@@ -17,8 +17,12 @@ from epubkit.models import (
 from epubkit.models.query import page_slice
 from epubkit.tools.css.cascade import CascadeScan
 from epubkit.tools.css.selectors import css_uri, meaningful, selector_branches
-from epubkit.tools.css.styles import css, value_text
-from epubkit.tools.css.syntax import parse_declarations
+from epubkit.tools.css.syntax import (
+    canonical_property,
+    css,
+    parse_declarations,
+    value_text,
+)
 from epubkit.tools.fonts.core import font_resources, inspect_fonts
 from epubkit.tools.fonts.ranges import unicode_ranges
 
@@ -83,9 +87,7 @@ class FontUsageScan(CascadeScan):
             self.issue(resource, "Unsupported font-face declaration")
             return
         descriptors = {
-            (
-                "font-width" if item.lower_name == "font-stretch" else item.lower_name
-            ): value_text(item)
+            canonical_property(item.lower_name): value_text(item)
             for item in declarations
             if not item.important
         }

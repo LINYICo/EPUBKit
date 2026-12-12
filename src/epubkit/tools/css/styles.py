@@ -33,7 +33,9 @@ from epubkit.tools.content.document import (
     slot_digest,
 )
 from epubkit.tools.css.syntax import (
+    GROUP_RULES,
     css,
+    grouping_rule,
     parse_declarations,
     parse_rules,
     replace_rule_content,
@@ -41,6 +43,8 @@ from epubkit.tools.css.syntax import (
     stylesheet_bytes,
     valid_tokens,
     validate_declarations,
+    value_text,
+    walk_rules,
 )
 
 
@@ -48,18 +52,6 @@ def stylesheet_paths(package: Package) -> set[str]:
     return package.resource_paths({"text/css"})
 
 
-def value_text(declaration: Any) -> str:
-    return css.serialize(declaration.value).strip()
-
-
-GROUP_RULES = {
-    "media",
-    "supports",
-    "layer",
-    "container",
-    "keyframes",
-    "-webkit-keyframes",
-}
 DECLARATION_RULES = {"font-face", "page", "counter-style"}
 
 
@@ -82,11 +74,7 @@ def valid_rule(rule: Any, depth: int = 0) -> bool:
             or (item.type == "declaration" and valid_tokens(item.value))
             for item in parse_declarations(rule.content)
         )
-    if (
-        rule.type == "at-rule"
-        and rule.lower_at_keyword in GROUP_RULES
-        and rule.content is not None
-    ):
+    if grouping_rule(rule, GROUP_RULES):
         return all(
             child.type in {"whitespace", "comment"} or valid_rule(child, depth + 1)
             for child in parse_rules(rule.content)
@@ -102,11 +90,7 @@ def nested_rules(
         if index >= len(rules):
             raise EPUBError("STALE_TARGET", "Nested CSS rule path differs")
         rule = rules[index]
-        if (
-            rule.type != "at-rule"
-            or rule.lower_at_keyword not in GROUP_RULES
-            or rule.content is None
-        ):
+        if not grouping_rule(rule, GROUP_RULES):
             raise EPUBError("UNSUPPORTED_CSS", "Expected supported grouping rule")
         rules = parse_rules(rule.content)
         if any(child.type == "error" for child in rules):
@@ -698,31 +682,6 @@ def inventory_declarations(
             important=item.important,
             expected_sha256=checksum,
         )
-
-
-def walk_rules(
-    rules: list[Any],
-    groups: set[str],
-    prefix: tuple[int, ...] = (),
-    conditions: tuple[str, ...] = (),
-) -> Iterator[tuple[Any, tuple[int, ...], tuple[str, ...]]]:
-    if len(prefix) > 32:
-        raise EPUBError("RESOURCE_LIMIT", "CSS rule nesting exceeds limit")
-    for index, rule in enumerate(rules):
-        address = (*prefix, index)
-        if (
-            rule.type == "at-rule"
-            and rule.lower_at_keyword in groups
-            and rule.content is not None
-        ):
-            label = (
-                "@" + rule.lower_at_keyword + " " + css.serialize(rule.prelude).strip()
-            )
-            yield from walk_rules(
-                parse_rules(rule.content), groups, address, (*conditions, label)
-            )
-        else:
-            yield rule, address, conditions
 
 
 def inventory_rules(

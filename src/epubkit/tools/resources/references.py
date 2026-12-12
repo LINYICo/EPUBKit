@@ -26,8 +26,10 @@ from epubkit.models import (
 )
 from epubkit.models.query import page_slice
 from epubkit.tools.css.syntax import (
+    REFERENCE_GROUPS,
     css,
     css_uri,
+    grouping_rule,
     meaningful,
     parse_declarations,
     parse_rules,
@@ -608,13 +610,7 @@ class ReferenceScan:
                         or changed
                     )
                 if rule.content is not None:
-                    if rule.type == "at-rule" and rule.lower_at_keyword in {
-                        "media",
-                        "supports",
-                        "layer",
-                        "container",
-                        "starting-style",
-                    }:
+                    if grouping_rule(rule, REFERENCE_GROUPS):
                         nested = parse_rules(rule.content)
                         if self.stylesheet_rules(
                             source,

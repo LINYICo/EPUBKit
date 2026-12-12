@@ -9,9 +9,10 @@ from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import EPUBError, FontConvert, FontSubset
 from epubkit.tools.content.document import XHTML, read_document, scoped_node
 from epubkit.tools.css.selectors import css_uri, meaningful, selector_branches
-from epubkit.tools.css.styles import GROUP_RULES, stylesheet_paths
 from epubkit.tools.css.syntax import (
+    GROUP_RULES,
     css,
+    grouping_rule,
     parse_declarations,
     parse_rules,
     replace_rule_content,
@@ -39,7 +40,7 @@ class FontFaceEditor:
                 raise EPUBError("INVALID_CSS", "Stylesheet contains parse errors")
             if rule.type != "at-rule" or rule.content is None:
                 continue
-            if rule.lower_at_keyword in GROUP_RULES:
+            if grouping_rule(rule, GROUP_RULES):
                 children = parse_rules(rule.content)
                 if self.rules(resource, children, depth + 1):
                     replace_rule_content(rule, children)
@@ -168,7 +169,7 @@ def edit_font_sources(
         raise EPUBError("STALE_TARGET", "Font reference count differs from expectation")
     if not seen:
         raise EPUBError("INVALID_TARGET", "No font references to migrate")
-    stylesheets = stylesheet_paths(package)
+    stylesheets = package.resource_paths({"text/css"})
     documents = package.document_paths()
     pending: dict[str, bytes] = {}
     for resource in sorted(sources):

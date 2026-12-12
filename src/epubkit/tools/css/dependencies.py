@@ -9,23 +9,14 @@ from epubkit.models import (
 )
 from epubkit.tools.content.document import read_document
 from epubkit.tools.css.selectors import compile_static, namespace_bindings
-from epubkit.tools.css.styles import (
-    css,
-    selector_match,
-    selectors,
-    stylesheet_paths,
-    stylesheet_snapshot,
-    walk_rules,
-)
+from epubkit.tools.css.styles import selector_match, stylesheet_snapshot
+from epubkit.tools.css.syntax import DEPENDENCY_GROUPS, css, selectors, walk_rules
 from epubkit.tools.resources.references import ReferenceScan
-
-GROUPS = {"media", "supports", "layer", "container", "scope", "starting-style"}
-
 
 def stylesheet_documents(
     package: Package, resource: str
 ) -> tuple[list[str], list[str]]:
-    paths = stylesheet_paths(package)
+    paths = package.resource_paths({"text/css"})
     documents = package.document_paths()
     scan = ReferenceScan(package, count_targets=paths)
     scan.run()
@@ -98,7 +89,7 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
     scanned = 0
     checked = 0
     remaining = request.offset
-    for rule, address, conditions in walk_rules(rules, GROUPS):
+    for rule, address, conditions in walk_rules(rules, DEPENDENCY_GROUPS):
         if rule.type != "qualified-rule":
             continue
         scanned += 1

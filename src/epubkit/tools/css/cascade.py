@@ -34,13 +34,15 @@ from epubkit.tools.css.selectors import (
     namespace_bindings,
     selector_branches,
 )
-from epubkit.tools.css.styles import (
+from epubkit.tools.css.styles import inventory_declarations
+from epubkit.tools.css.syntax import (
+    CASCADE_GROUPS,
+    canonical_property,
     css,
-    inventory_declarations,
+    parse_declarations,
+    parse_rules,
     selectors,
-    stylesheet_paths,
 )
-from epubkit.tools.css.syntax import parse_declarations, parse_rules
 
 FONT_PROPERTIES = {
     "font-family",
@@ -50,11 +52,6 @@ FONT_PROPERTIES = {
     "font-width",
     "line-height",
 }
-
-
-def canonical_property(name: str) -> str:
-    name = name.lower()
-    return "font-width" if name == "font-stretch" else name
 
 
 def media_matches(tokens: list[Any], context: MediaContext | None) -> bool | None:
@@ -132,7 +129,7 @@ class CascadeScan:
         if target is None:
             raise EPUBError("INVALID_TARGET", "Target is not an XHTML element")
         self.chain = [target, *reversed(target.ancestors)]
-        self.paths = stylesheet_paths(package)
+        self.paths = package.resource_paths({"text/css"})
         self.issues: list[str] = []
         self.candidates: list[CascadeCandidate] = []
         self.source_order = 0
@@ -304,7 +301,7 @@ class CascadeScan:
                     continue
                 if name == "namespace" and not prefix:
                     continue
-                if name in {"layer", "media", "supports", "container", "scope"}:
+                if name in CASCADE_GROUPS:
                     condition = css.serialize(rule.prelude).strip()
                     label = f"@{name} {condition}".strip()
                     active = (
