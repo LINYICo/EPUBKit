@@ -4,7 +4,7 @@ from pydantic import ConfigDict, Field, field_validator
 
 from epubkit import models
 from epubkit.models import SHA256, Contract, QueryRequest
-from epubkit.models.base import NonNegativeInt, ShortText, TitleText
+from epubkit.models.base import NonNegativeInt, ShortText, TitleText, condition
 
 Revision = NonNegativeInt
 ChapterID = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")]
@@ -109,55 +109,48 @@ class DraftEdit(Contract):
 DRAFT_NATIVE_QUERY_KINDS = ("content", "nodes", "rules", "style_inventory")
 
 
+DraftQueryKind = Literal[
+    "summary",
+    "chapters",
+    "resources",
+    "text",
+    "native",
+    "references",
+    "fonts",
+    "integrity",
+    "history",
+]
+NATIVE_QUERY = {
+    "type": "object",
+    "required": ["resource"],
+    "properties": {
+        "kind": {"enum": list(DRAFT_NATIVE_QUERY_KINDS)},
+        "resource": {"type": "string"},
+    },
+    "if": {"properties": {"kind": {"const": "content"}}},
+    "then": condition("text", {"type": "string"}),
+}
+
+
 class DraftQuery(Contract):
     model_config = ConfigDict(
         json_schema_extra={
             "allOf": [
                 {
-                    "if": {"required": ["kind"], "properties": {"kind": {"const": "native"}}},
-                    "then": {
-                        "required": ["native"],
-                        "properties": {
-                            "native": {
-                                "type": "object",
-                                "required": ["resource"],
-                                "properties": {
-                                    "kind": {"enum": list(DRAFT_NATIVE_QUERY_KINDS)},
-                                    "resource": {"type": "string"},
-                                },
-                                "if": {"properties": {"kind": {"const": "content"}}},
-                                "then": {
-                                    "required": ["text"],
-                                    "properties": {"text": {"type": "string"}},
-                                },
-                            }
-                        },
-                    },
+                    "if": condition("kind", {"const": "native"}),
+                    "then": condition("native", NATIVE_QUERY),
                     "else": {"properties": {"native": {"type": "null"}}},
                 },
                 {
-                    "if": {"required": ["kind"], "properties": {"kind": {"const": "text"}}},
-                    "then": {
-                        "required": ["resource"],
-                        "properties": {"resource": {"type": "string"}},
-                    },
+                    "if": condition("kind", {"const": "text"}),
+                    "then": condition("resource", {"type": "string"}),
                 },
             ]
         }
     )
     operation: Literal["draft.query"]
     source: str
-    kind: Literal[
-        "summary",
-        "chapters",
-        "resources",
-        "text",
-        "native",
-        "references",
-        "fonts",
-        "integrity",
-        "history",
-    ] = "summary"
+    kind: DraftQueryKind = "summary"
     characters: Annotated[str, Field(max_length=10_000)] | None = None
     native: QueryRequest | None = None
     resource: str | None = None

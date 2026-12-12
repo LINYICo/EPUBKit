@@ -172,6 +172,7 @@ def test_draft_discovery_lists_nested_operations() -> None:
     ],
 )
 def test_conditional_operation_contracts(model: type[base.ConditionalOperation]) -> None:
+    assert isinstance(model.field_policies, frozendict)
     assert set(model.field_policies) == set(base.operation_tags(model))
     family = model.model_json_schema()
     assert len(family["allOf"]) == len(model.field_policies)

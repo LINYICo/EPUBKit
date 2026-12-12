@@ -5,6 +5,8 @@ from urllib.parse import SplitResult, quote, unquote, urlsplit
 from epubkit.book.archive import check_name
 from epubkit.models import EPUBError
 
+UNSAFE_HREF = re.compile(r"[\x00-\x20\x7f]")
+
 
 def is_http_link(uri: SplitResult) -> bool:
     try:
@@ -35,18 +37,17 @@ def resolve_resource(base: str, href: str) -> str:
             or not uri.path
             or uri.path.startswith("/")
             or uri.path.endswith("/")
-            or re.search(r"%(?![0-9a-fA-F]{2})", uri.path)
-            or re.search(r"%2f|%5c|%00", uri.path, re.IGNORECASE)
-            or any(ord(char) <= 32 or ord(char) == 127 for char in href)
+            or UNSAFE_HREF.search(href)
         ):
             raise ValueError("Unsupported local resource URI")
-        path = unquote(uri.path, errors="strict")
-        if (
-            path.startswith("/")
-            or "\\" in path
-            or any(ord(char) < 32 or ord(char) == 127 for char in path)
-            or path.rsplit("/", 1)[-1] in {".", ".."}
-        ):
+        path = uri.path
+        if "%" in path:
+            if re.search(r"%(?![0-9a-f]{2})|%(?:2f|5c|00)", path, re.IGNORECASE):
+                raise ValueError("Invalid path escape")
+            path = unquote(path, errors="strict")
+            if re.search(r"[\x00-\x1f\x7f]", path):
+                raise ValueError("Control character in path")
+        if "\\" in path or path.rsplit("/", 1)[-1] in {".", ".."}:
             raise ValueError("Unsafe local path")
         result = posixpath.normpath(posixpath.join(posixpath.dirname(base), path))
         check_name(result)

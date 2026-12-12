@@ -1,4 +1,4 @@
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
@@ -13,12 +13,14 @@ ElementPath = Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, m
 
 def edit_fields(
     prefix: str, payload: str, position: tuple[str, ...] = ()
-) -> dict[str, base.FieldPolicy]:
-    return {
-        prefix + "_add": ((payload, *position), ()),
-        prefix + "_replace": ((payload,), position),
-        prefix + "_remove": ((), (payload, *position)),
-    }
+) -> frozendict[str, base.FieldPolicy]:
+    return frozendict(
+        {
+            prefix + "_add": ((payload, *position), ()),
+            prefix + "_replace": ((payload,), position),
+            prefix + "_remove": ((), (payload, *position)),
+        }
+    )
 
 
 class MetadataReplace(Contract):
@@ -43,9 +45,7 @@ class MetadataRemove(Contract):
 
 class MetadataNodeEdit(base.ConditionalOperation):
     field_error = "INVALID_METADATA"
-    field_policies: ClassVar[dict[str, base.FieldPolicy]] = edit_fields(
-        "metadata.node", "markup", ("position",)
-    )
+    field_policies = edit_fields("metadata.node", "markup", ("position",))
     operation: Literal["metadata.node_add", "metadata.node_replace", "metadata.node_remove"]
     path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=2)]
     expected_sha256: SHA256
@@ -244,9 +244,7 @@ class ChapterMerge(Contract):
 
 class NodeEdit(base.ConditionalOperation):
     field_error = "INVALID_NODE"
-    field_policies: ClassVar[dict[str, base.FieldPolicy]] = edit_fields(
-        "content.node", "markup", ("position",)
-    )
+    field_policies = edit_fields("content.node", "markup", ("position",))
     scope: Literal["body", "head"] = "body"
     operation: Literal["content.node_add", "content.node_replace", "content.node_remove"]
     resource: str
@@ -302,12 +300,12 @@ class StylesheetEdit(base.ConditionalOperation):
 
 
 class RuleEdit(StylesheetEdit):
-    field_policies: ClassVar[dict[str, base.FieldPolicy]] = edit_fields("style.rule", "css")
+    field_policies = edit_fields("style.rule", "css")
     operation: Literal["style.rule_add", "style.rule_replace", "style.rule_remove"]
 
 
 class DeclarationEdit(StylesheetEdit):
-    field_policies: ClassVar[dict[str, base.FieldPolicy]] = edit_fields("style.declaration", "css")
+    field_policies = edit_fields("style.declaration", "css")
     operation: Literal[
         "style.declaration_add", "style.declaration_remove", "style.declaration_replace"
     ]
@@ -326,7 +324,7 @@ class StyleCopyBetween(Contract):
 
 class InlineDeclarationEdit(base.ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, base.FieldPolicy]] = edit_fields("style.inline", "css")
+    field_policies = edit_fields("style.inline", "css")
     operation: Literal["style.inline_add", "style.inline_replace", "style.inline_remove"]
     resource: str
     path: ElementPath
@@ -336,11 +334,13 @@ class InlineDeclarationEdit(base.ConditionalOperation):
 
 
 class AssetEdit(base.ConditionalOperation):
-    field_policies: ClassVar[dict[str, base.FieldPolicy]] = {
-        "resource.add": (("id", "media_type", "source", "sha256"), ("expected_sha256",)),
-        "resource.replace": (("expected_sha256", "source", "sha256"), ("id", "media_type")),
-        "resource.remove": (("expected_sha256",), ("id", "media_type", "source", "sha256")),
-    }
+    field_policies = frozendict(
+        {
+            "resource.add": (("id", "media_type", "source", "sha256"), ("expected_sha256",)),
+            "resource.replace": (("expected_sha256", "source", "sha256"), ("id", "media_type")),
+            "resource.remove": (("expected_sha256",), ("id", "media_type", "source", "sha256")),
+        }
+    )
     operation: Literal["resource.add", "resource.replace", "resource.remove"]
     resource: str
     expected_sha256: SHA256 | None = None
@@ -373,10 +373,12 @@ class PackageAttribute(Contract):
 
 class SpineItemEdit(base.ConditionalOperation):
     field_error = "INVALID_SPINE"
-    field_policies: ClassVar[dict[str, base.FieldPolicy]] = {
-        "spine.item_add": (("position",), ()),
-        "spine.item_remove": ((), ("position", "linear", "properties")),
-    }
+    field_policies = frozendict(
+        {
+            "spine.item_add": (("position",), ()),
+            "spine.item_remove": ((), ("position", "linear", "properties")),
+        }
+    )
     operation: Literal["spine.item_add", "spine.item_remove"]
     expected_sha256: SHA256
     idref: base.ShortText
@@ -386,12 +388,14 @@ class SpineItemEdit(base.ConditionalOperation):
 
 
 class NavigationTreeEdit(base.ConditionalOperation):
-    field_policies: ClassVar[dict[str, base.FieldPolicy]] = {
-        "navigation.node_add": (("label", "href", "position"), ("path",)),
-        "navigation.node_remove": (("path",), ("label", "href", "position", "parent_path")),
-        "navigation.node_move": (("path", "position"), ("label", "href")),
-        "navigation.target_replace": (("path", "href"), ("label", "position", "parent_path")),
-    }
+    field_policies = frozendict(
+        {
+            "navigation.node_add": (("label", "href", "position"), ("path",)),
+            "navigation.node_remove": (("path",), ("label", "href", "position", "parent_path")),
+            "navigation.node_move": (("path", "position"), ("label", "href")),
+            "navigation.target_replace": (("path", "href"), ("label", "position", "parent_path")),
+        }
+    )
     operation: Literal[
         "navigation.node_add",
         "navigation.node_remove",

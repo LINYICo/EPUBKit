@@ -19,7 +19,13 @@ from epubkit.book.package import (
     xml_bytes,
     xml_parser,
 )
-from epubkit.book.paths import decode_fragment, is_http_link, relative_href, resolve_resource
+from epubkit.book.paths import (
+    UNSAFE_HREF,
+    decode_fragment,
+    is_http_link,
+    relative_href,
+    resolve_resource,
+)
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import name_set
 from epubkit.tools.css.syntax import (
@@ -140,17 +146,19 @@ class ReferenceScan:
         self.counts = dict.fromkeys(count_targets or (), 0)
         self.scanned_count = 0
         self.matched_count = 0
-        self.page_requests = page_requests or []
-        self.request = self.page_requests[0] if self.page_requests else None
-        self.reference_pages: list[list[models.ReferenceInfo]] = [[] for _ in self.page_requests]
-        self.references = self.reference_pages[0] if self.reference_pages else []
+        self.request = page_requests[0] if page_requests else None
+        self.pages: list[tuple[int, int, list[models.ReferenceInfo]]] = [
+            (page.offset, 0 if page.count_only else page.offset + page.limit, [])
+            for page in page_requests or ()
+        ]
+        self.references = self.pages[0][2] if self.pages else []
         self.issues: list[str] = []
         self.overlay: dict[str, bytes] = {}
         self.count = 0
 
     def issue(self, source: str, reason: str) -> None:
         message = f"{source}: {reason}"
-        if message not in self.issues and len(self.issues) < MAX_ISSUES:
+        if len(self.issues) < MAX_ISSUES and message not in self.issues:
             self.issues.append(message)
 
     def stylesheet_sources(self, path: str) -> tuple[list[str], bool]:
@@ -193,7 +201,7 @@ class ReferenceScan:
         decoded_fragment = None
         status: Literal["local", "external", "missing", "unsupported"] = "unsupported"
         try:
-            if any(ord(char) <= 32 or ord(char) == 127 for char in href):
+            if UNSAFE_HREF.search(href):
                 raise ValueError("Whitespace or control character")
             parsed = urlsplit(href)
             fragment = parsed.fragment or None
@@ -240,11 +248,8 @@ class ReferenceScan:
             raise EPUBError("RESOURCE_LIMIT", "Reference count exceeds limit")
         request = self.request
         if request is not None and (request.resource is None or target == request.resource):
-            for page, rows in zip(self.page_requests, self.reference_pages, strict=True):
-                if (
-                    not page.count_only
-                    and page.offset <= self.matched_count < page.offset + page.limit
-                ):
+            for start, end, rows in self.pages:
+                if start <= self.matched_count < end:
                     rows.append(
                         models.ReferenceInfo(
                             source=source,
@@ -541,7 +546,7 @@ class ReferenceScan:
         return value
 
     def xml(self, source: str, tree: Any) -> bool:
-        if tree.xpath("//processing-instruction()"):
+        if tree.xpath("boolean(//processing-instruction())"):
             self.issue(source, "XML processing instructions are not analyzed")
         if tree.xpath("boolean(//*[@xml:base])"):
             self.issue(source, "xml:base is not supported")
@@ -568,10 +573,8 @@ class ReferenceScan:
             matches[0].set("id", new)
             self.anchor_found = True
             changed = old != new
-        for node in tree.iter():
-            if not isinstance(node.tag, str):
-                continue
-            namespace, _, name = node.tag.lstrip("{").partition("}")
+        for node in tree.iter("*"):
+            namespace, _, name = node.tag.removeprefix("{").partition("}")
             if namespace not in KNOWN_NAMESPACES:
                 self.issue(source, "Unknown XML namespace")
             if name in {
@@ -594,7 +597,7 @@ class ReferenceScan:
                     if new != node.text:
                         node.text = new
                         changed = True
-            for attribute, value in list(node.attrib.items()):
+            for attribute, value in node.items():
                 local = attribute.rsplit("}", 1)[-1].lower()
                 if local.startswith("on") or local in {
                     "srcset",
@@ -672,7 +675,7 @@ class ReferenceScan:
             if "scripted" in item.properties or "remote-resources" in item.properties:
                 self.issue(resource, "Scripted or remote resource declaration")
             try:
-                if item.media_type in XML_MEDIA | {"text/css"}:
+                if item.media_type in XML_MEDIA or item.media_type == "text/css":
                     text_bytes += package.archive.getinfo(resource).file_size
                     if text_bytes > MAX_SCAN_BYTES:
                         raise EPUBError("RESOURCE_LIMIT", "Publication text exceeds scan limit")
@@ -779,15 +782,11 @@ def query_reference_pages(package: Package, requests: list[QueryRequest]) -> lis
         QueryResult(
             references=rows,
             issues=scan.issues,
-            next_offset=(
-                request.offset + request.limit
-                if not request.count_only and request.offset + request.limit < scan.matched_count
-                else None
-            ),
+            next_offset=end if 0 < end < scan.matched_count else None,
             total=scan.matched_count,
             coverage_complete=not scan.issues,
         )
-        for request, rows in zip(requests, scan.reference_pages, strict=True)
+        for _, end, rows in scan.pages
     ]
 
 

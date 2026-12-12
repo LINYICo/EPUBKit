@@ -5,7 +5,7 @@ import pytest
 from PIL import Image
 
 from epubkit.book.archive import path_digest
-from epubkit.engine import inspect_book, query_book
+from epubkit.engine import inspect_book
 from epubkit.models import (
     CoverReplace,
     EditRequest,
@@ -15,12 +15,10 @@ from epubkit.models import (
     MetadataRemove,
     MetadataReplace,
     NavigationRename,
-    QueryRequest,
-    TextReplace,
 )
 from epubkit.transaction import execute
 from epubkit.validation import validate
-from tests.plans import epub_plan
+from tests.plans import book_query, epub_plan, replace_match
 
 
 def execute_checked(request: EditRequest) -> EditResult:
@@ -72,9 +70,9 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
     accepted, report = validate(source)
     assert accepted, report
     before = path_digest(source)
-    query = query_book(QueryRequest(source=str(source), resource="chapter.xhtml", text="Unchanged"))
+    query = book_query(source, resource="chapter.xhtml", text="Unchanged")
     match = query.matches[0]
-    entry = query_book(QueryRequest(source=str(source), kind="navigation")).navigation[0]
+    entry = book_query(source, "navigation").navigation[0]
     result = execute_checked(
         epub_plan(
             source,
@@ -88,14 +86,7 @@ def test_epub3_edit_with_real_validator(tmp_path: Path) -> None:
                 expected=entry.label,
                 value="New chapter",
             ),
-            TextReplace(
-                operation="content.replace_text",
-                target=match.target,
-                slot_sha256=match.slot_sha256,
-                offset=match.offset,
-                expected=match.expected,
-                value="Edited",
-            ),
+            replace_match(match, "Edited"),
             MetadataAdd(
                 operation="metadata.add", field="publisher", expected_count=0, value="Publisher"
             ),
@@ -167,9 +158,9 @@ def test_epub2_cover_with_real_validator(tmp_path: Path) -> None:
         archive.write(original_cover, "OPS/cover.png")
     accepted, report = validate(source)
     assert accepted, report
-    assert len(query_book(QueryRequest(source=str(source), text="Chapter")).matches) == 1
+    assert len(book_query(source, text="Chapter").matches) == 1
     before = path_digest(source)
-    entry = query_book(QueryRequest(source=str(source), kind="navigation")).navigation[0]
+    entry = book_query(source, "navigation").navigation[0]
     result = execute_checked(
         epub_plan(
             source,

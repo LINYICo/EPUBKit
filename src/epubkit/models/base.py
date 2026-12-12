@@ -9,22 +9,9 @@ class Contract(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
 
-MetadataField = Literal[
-    "title",
-    "creator",
-    "description",
-    "publisher",
-    "subject",
-    "rights",
-    "contributor",
-    "date",
-    "language",
-    "type",
-    "format",
-    "source",
-    "relation",
-    "coverage",
-]
+DescriptiveField = Literal["description", "publisher", "subject", "rights", "contributor", "date"]
+ResourceField = Literal["type", "format", "source", "relation", "coverage"]
+MetadataField = Literal["title", "creator", DescriptiveField, "language", ResourceField]
 SHA256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 NonNegativeInt = Annotated[int, Field(ge=0)]
 NonEmptyText = Annotated[str, Field(min_length=1, max_length=100_000)]
@@ -50,10 +37,14 @@ def require_target_digest(actual: str, expected: str, message: str) -> str:
 FieldPolicy = tuple[tuple[str, ...], tuple[str, ...]]
 
 
-def conditional_integer(flag: str, condition: JsonSchemaValue, field: str) -> JsonSchemaValue:
+def condition(field: str, constraint: JsonSchemaValue) -> JsonSchemaValue:
+    return {"properties": {field: constraint}, "required": [field]}
+
+
+def conditional_integer(flag: str, constraint: JsonSchemaValue, field: str) -> JsonSchemaValue:
     return {
-        "if": {"properties": {flag: condition}, "required": [flag]},
-        "then": {"required": [field], "properties": {field: {"type": "integer"}}},
+        "if": condition(flag, constraint),
+        "then": condition(field, {"type": "integer"}),
         "else": {"properties": {field: {"type": "null"}}},
     }
 
@@ -70,7 +61,7 @@ def field_constraints(policy: FieldPolicy) -> JsonSchemaValue:
 
 
 class ConditionalOperation(Contract):
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {}
+    field_policies: ClassVar[frozendict[str, FieldPolicy]] = frozendict()
     field_error: ClassVar[str] = "INVALID_TARGET"
 
     def check_fields(self) -> None:
@@ -90,10 +81,7 @@ class ConditionalOperation(Contract):
     ) -> JsonSchemaValue:
         schema = handler.resolve_ref_schema(handler(core_schema))
         schema["allOf"] = [
-            {
-                "if": {"properties": {"operation": {"const": tag}}, "required": ["operation"]},
-                "then": field_constraints(policy),
-            }
+            {"if": condition("operation", {"const": tag}), "then": field_constraints(policy)}
             for tag, policy in cls.field_policies.items()
         ]
         return schema

@@ -2,7 +2,16 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from epubkit.models.base import SHA256, BoundedText, Contract, NonEmptyText, ShortText, TitleText
+from epubkit.models.base import (
+    SHA256,
+    BoundedText,
+    Contract,
+    DescriptiveField,
+    NonEmptyText,
+    ResourceField,
+    ShortText,
+    TitleText,
+)
 
 
 class Viewport(Contract):
@@ -56,17 +65,8 @@ class CreateFont(Contract):
 
 class CreateMetadata(Contract):
     field: Literal[
-        "description",
-        "publisher",
-        "subject",
-        "rights",
-        "contributor",
-        "date",
-        "type",
-        "format",
-        "source",
-        "relation",
-        "coverage",
+        DescriptiveField,
+        ResourceField,
         "schema:accessMode",
         "schema:accessModeSufficient",
         "schema:accessibilityFeature",

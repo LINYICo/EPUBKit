@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from epubkit import models
 from epubkit.book.archive import has_member
 from epubkit.book.package import DC, OPF, Package, detach_node, parse_xml
-from epubkit.book.paths import is_http_link, resolve_resource
+from epubkit.book.paths import UNSAFE_HREF, is_http_link, resolve_resource
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import require_target_digest
 from epubkit.tools.content import document
@@ -66,7 +66,7 @@ def fragment(package: Package, markup: str) -> Any:
         href = root.get("href", "")
         if not href or not root.get("rel", "").strip() or (root.text or "").strip():
             raise EPUBError("INVALID_METADATA", "Expected an empty metadata link")
-        if any(ord(char) <= 32 or ord(char) == 127 for char in href):
+        if UNSAFE_HREF.search(href):
             raise EPUBError("INVALID_METADATA", "Unsafe metadata link URI")
         try:
             parsed = urlsplit(href)

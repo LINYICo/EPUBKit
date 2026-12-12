@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 from epubkit.book.archive import path_digest, read_xml
 from epubkit.book.package import etree
 from epubkit.cli import app
-from epubkit.engine import inspect_book, query_book
+from epubkit.engine import inspect_book
 from epubkit.models import (
     CreateChapter,
     CreateCover,
@@ -20,11 +20,11 @@ from epubkit.models import (
     CreateStylesheet,
     EPUBError,
     ExportRequest,
-    QueryRequest,
     Viewport,
 )
 from epubkit.publication.build import create
 from epubkit.publication.export import export
+from tests.plans import book_query
 
 XHTML = (
     '<?xml version="1.0" encoding="UTF-8"?>'
@@ -71,12 +71,12 @@ def test_create_with_epubcheck(tmp_path: Path) -> None:
     assert inspection.metadata["title"] == ["A & B"]
     assert inspection.metadata["creator"] == ["Author"]
     assert inspection.metadata["identifier"] == [request.identifier]
-    spine = query_book(QueryRequest(source=str(path), kind="spine")).spine
+    spine = book_query(path, "spine").spine
     assert [item.resource for item in spine] == [
         "EPUB/text/first.xhtml",
         "EPUB/text/chapter-0002.xhtml",
     ]
-    nav = query_book(QueryRequest(source=str(path), kind="navigation")).navigation
+    nav = book_query(path, "navigation").navigation
     assert [item.label for item in nav] == ["First", "Second"]
     with ZipFile(path) as archive:
         assert archive.infolist()[0].filename == "mimetype"
@@ -272,9 +272,9 @@ def test_illustrated_with_epubcheck(tmp_path: Path) -> None:
     path = Path(request.output)
     cover = inspect_book(path, cover_digest=True).cover
     assert cover is not None and cover.sha256 == request.images[0].sha256
-    spine = query_book(QueryRequest(source=str(path), kind="spine")).spine
+    spine = book_query(path, "spine").spine
     assert spine[0].resource == "EPUB/cover.xhtml"
-    nav = query_book(QueryRequest(source=str(path), kind="navigation")).navigation
+    nav = book_query(path, "navigation").navigation
     assert [entry.label for entry in nav] == ["Cover", "First", "HTML chapter"]
     with ZipFile(path) as archive:
         assert archive.read("EPUB/images/art.png") == Path(request.images[0].source).read_bytes()
@@ -359,9 +359,7 @@ def test_stylesheet_import_with_epubcheck(tmp_path: Path) -> None:
             archive.read("EPUB/styles/main.css") == Path(request.stylesheets[0].source).read_bytes()
         )
         assert b"../styles/main.css" in archive.read("EPUB/text/chapter-0002.xhtml")
-    references = query_book(
-        QueryRequest(source=request.output, kind="references", resource="EPUB/images/art.png")
-    )
+    references = book_query(request.output, "references", resource="EPUB/images/art.png")
     assert not references.issues
     assert any(ref.source == "EPUB/styles/main.css" for ref in references.references)
 
@@ -403,7 +401,7 @@ def test_fixed_json_with_epubcheck(tmp_path: Path) -> None:
     result = create(request)
     assert result.validated and result.published
     output = Path(request.output)
-    entries = query_book(QueryRequest(source=str(output), kind="navigation")).navigation
+    entries = book_query(output, "navigation").navigation
     assert [(row.label, row.depth) for row in entries] == [("First", 0), ("Second", 1)]
     with ZipFile(output) as archive:
         assert b'rendition:layout">pre-paginated' in archive.read("EPUB/book.opf")

@@ -1,7 +1,7 @@
 from hashlib import sha1, sha256
 from io import BytesIO
 from pathlib import Path
-from zipfile import ZIP_STORED, ZipFile
+from zipfile import ZipFile
 
 import pytest
 from fontTools.fontBuilder import FontBuilder
@@ -25,33 +25,11 @@ from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.tools.fonts.core import convert_font, inspect_font
 from epubkit.transaction import execute
 from epubkit.validation import validate
-from tests.plans import draft_plan, epub_plan
+from tests.books import single_chapter
+from tests.plans import book_query, epub_plan, resource_digest, run_draft, run_edits
 
 FONT = "OPS/fonts/test.ttf"
 CHAPTER = "OPS/chapter.xhtml"
-CONTAINER = (
-    '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
-    '<rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/>'
-    "</rootfiles></container>"
-)
-PACKAGE = (
-    '<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" '
-    'version="3.0" unique-identifier="uid" xml:lang="en">'
-    '<metadata><dc:identifier id="uid">urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13</dc:identifier>'
-    "<dc:title>Book</dc:title><dc:language>en</dc:language>"
-    '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>'
-    '<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
-    '<item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>'
-    '<item id="css" href="style.css" media-type="text/css"/>'
-    '<item id="font" href="fonts/test.ttf" media-type="font/ttf"/></manifest>'
-    '<spine><itemref idref="chapter"/></spine></package>'
-)
-NAV = (
-    '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" '
-    'xml:lang="en" lang="en"><head><title>Contents</title></head><body>'
-    '<nav epub:type="toc"><h1>Contents</h1><ol><li><a href="chapter.xhtml">Chapter</a></li>'
-    "</ol></nav></body></html>"
-)
 XHTML = (
     '<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">'
     '<head><title>Chapter</title><link rel="stylesheet" href="style.css"/></head>'
@@ -99,15 +77,13 @@ def synthetic_font(fs_type: int = 0) -> bytes:
 
 
 def make_book(path: Path, fs_type: int = 0, chapter: str = XHTML) -> Path:
-    with ZipFile(path, "w") as archive:
-        archive.writestr("mimetype", b"application/epub+zip", compress_type=ZIP_STORED)
-        archive.writestr("META-INF/container.xml", CONTAINER)
-        archive.writestr("OPS/book.opf", PACKAGE)
-        archive.writestr("OPS/nav.xhtml", NAV)
-        archive.writestr(CHAPTER, chapter)
-        archive.writestr("OPS/style.css", CSS)
-        archive.writestr(FONT, synthetic_font(fs_type))
-    return path
+    return single_chapter(
+        path,
+        "chapter.xhtml",
+        chapter,
+        '<item id="css" href="style.css" media-type="text/css"/><item id="font" href="fonts/test.ttf" media-type="font/ttf"/>',
+        {"OPS/style.css": CSS, FONT: synthetic_font(fs_type)},
+    )
 
 
 @pytest.fixture
@@ -116,7 +92,7 @@ def book(tmp_path: Path) -> Path:
 
 
 def test_font_query(book: Path) -> None:
-    result = query_book(QueryRequest(source=str(book), kind="fonts", characters="A猫🙂"))
+    result = book_query(book, "fonts", characters="A猫🙂")
     assert not result.issues
     row = result.fonts[0]
     assert row.family == "EPUBKit Test"
@@ -148,7 +124,7 @@ def replacement_file(tmp_path: Path, *, remove_character: bool = False, fs_type:
 
 
 def replacement_plan(book: Path, output: Path, font: Path) -> EditRequest:
-    row = query_book(QueryRequest(source=str(book), kind="fonts", resource=FONT)).fonts[0]
+    row = book_query(book, "fonts", resource=FONT).fonts[0]
     return epub_plan(
         book,
         output,
@@ -204,13 +180,6 @@ def test_font_conversion(flavor: str) -> None:
 
 
 def embed_plan(book: Path, output: Path, font: Path) -> EditRequest:
-    page = query_book(
-        QueryRequest(
-            source=str(book), kind="resources", resource="OPS/style.css", include_digest=True
-        )
-    )
-    stylesheet_digest = page.resources[0].sha256
-    assert stylesheet_digest is not None
     return epub_plan(
         book,
         output,
@@ -222,7 +191,7 @@ def embed_plan(book: Path, output: Path, font: Path) -> EditRequest:
             font_sha256=path_digest(font),
             format="woff2",
             stylesheet="OPS/style.css",
-            stylesheet_sha256=stylesheet_digest,
+            stylesheet_sha256=resource_digest(book, "OPS/style.css"),
             family="New Family",
             weight=400,
             style="normal",
@@ -242,9 +211,7 @@ def test_embed_with_epubcheck(book: Path, tmp_path: Path) -> None:
     assert result.validated
     assert path_digest(book) == before
     resource = "OPS/fonts/new font.woff2"
-    row = query_book(
-        QueryRequest(source=str(output), kind="fonts", resource=resource, characters="ABC猫")
-    ).fonts[0]
+    row = book_query(output, "fonts", resource=resource, characters="ABC猫").fonts[0]
     assert row.format == "woff2" and not row.missing_characters
     with ZipFile(book) as original, ZipFile(output) as archive:
         assert archive.read(CHAPTER) == original.read(CHAPTER)
@@ -300,7 +267,7 @@ def test_idpf_obfuscation(book: Path, tmp_path: Path) -> None:
     source, output = tmp_path / "obfuscated.epub", tmp_path / "decoded.epub"
     original, encoded, xml = obfuscated_book(book, source)
     before = path_digest(source)
-    result = query_book(QueryRequest(source=str(source), kind="fonts", characters="A猫"))
+    result = book_query(source, "fonts", characters="A猫")
     assert not result.issues and result.fonts[0].obfuscation == "idpf"
     assert result.fonts[0].sha256 == sha256(encoded).hexdigest()
     assert result.encryption_sha256 == sha256(xml).hexdigest()
@@ -328,17 +295,15 @@ def test_unknown_encryption_rejected(book: Path, tmp_path: Path) -> None:
         book, source, algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"
     )
     with pytest.raises(EPUBError, match="Only standard IDPF"):
-        execute(
-            epub_plan(
-                source,
-                output,
-                FontDeobfuscate(
-                    operation="font.deobfuscate",
-                    encryption_sha256=sha256(xml).hexdigest(),
-                    fonts={FONT: sha256(encoded).hexdigest()},
-                    license_confirmed=True,
-                ),
-            )
+        run_edits(
+            source,
+            output,
+            FontDeobfuscate(
+                operation="font.deobfuscate",
+                encryption_sha256=sha256(xml).hexdigest(),
+                fonts={FONT: sha256(encoded).hexdigest()},
+                license_confirmed=True,
+            ),
         )
     assert not output.exists()
 
@@ -462,7 +427,6 @@ def test_draft_font_and_metadata_publication(tmp_path: Path, accept_candidate: N
         DraftPublish,
         DraftQuery,
         create_draft,
-        edit_draft,
         publish_draft,
         query_draft,
     )
@@ -484,31 +448,29 @@ def test_draft_font_and_metadata_publication(tmp_path: Path, accept_candidate: N
             ),
         )
     )
-    edit_draft(
-        draft_plan(
-            source,
-            0,
-            DraftChapterPut(
-                operation="draft.chapter_put",
-                id="first",
-                chapter=CreateChapter(
-                    source=str(chapter),
-                    sha256=path_digest(chapter),
-                    filename="first.xhtml",
-                    title="First",
-                    format="txt",
-                ),
+    run_draft(
+        source,
+        0,
+        DraftChapterPut(
+            operation="draft.chapter_put",
+            id="first",
+            chapter=CreateChapter(
+                source=str(chapter),
+                sha256=path_digest(chapter),
+                filename="first.xhtml",
+                title="First",
+                format="txt",
             ),
-            DraftAssetPut(
-                operation="draft.asset_put",
-                asset=CreateFont(
-                    source=str(font),
-                    sha256=path_digest(font),
-                    filename="test.ttf",
-                    license_confirmed=True,
-                ),
+        ),
+        DraftAssetPut(
+            operation="draft.asset_put",
+            asset=CreateFont(
+                source=str(font),
+                sha256=path_digest(font),
+                filename="test.ttf",
+                license_confirmed=True,
             ),
-        )
+        ),
     )
     original = font.read_bytes()
     font.unlink()

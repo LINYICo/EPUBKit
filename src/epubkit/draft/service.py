@@ -26,8 +26,6 @@ def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
                     text_edits = None
                     if text_digests is not None:
                         text_digests.clear()
-                elif text_edits is not None and text_edits.resource != operation.target.resource:
-                    text_edits = None
                 if isinstance(operation, contracts.DraftChapterPut):
                     put_chapter(connection, book, operation)
                 elif isinstance(operation, contracts.DraftAssetPut):
@@ -92,33 +90,19 @@ def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
                 tags.append(operation.operation)
                 store.check_limits(connection)
             except EPUBError as exc:
-                operation_error(exc, index, operation, draft=True)
-                if exc.code == "STALE_TARGET" and isinstance(
-                    operation,
-                    (
-                        contracts.DraftChapterPut,
-                        contracts.DraftChapterRemove,
-                        contracts.DraftAssetPut,
-                        contracts.DraftAssetRemove,
-                        edit.ChapterSplit,
-                        edit.ChapterMerge,
-                    ),
-                ):
-                    exc.details = {
-                        **(exc.details or {}),
-                        "recovery": {
-                            "action": "review_and_requery",
-                            "source_kind": "draft",
-                            "prefix_count": index,
-                            "query": {
-                                "kind": "resources"
-                                if isinstance(
-                                    operation, (contracts.DraftAssetPut, contracts.DraftAssetRemove)
-                                )
-                                else "chapters"
-                            },
-                        },
-                    }
+                match operation:
+                    case contracts.DraftAssetPut() | contracts.DraftAssetRemove():
+                        kind = "resources"
+                    case (
+                        contracts.DraftChapterPut()
+                        | contracts.DraftChapterRemove()
+                        | edit.ChapterSplit()
+                        | edit.ChapterMerge()
+                    ):
+                        kind = "chapters"
+                    case _:
+                        kind = "native"
+                operation_error(exc, index, operation, draft=kind)
                 raise
         revision = request.expected_revision + 1
         connection.execute("UPDATE book SET revision=? WHERE id=1", (revision,))

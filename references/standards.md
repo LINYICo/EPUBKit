@@ -28,6 +28,8 @@ EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introd
 - [lxml elements](https://lxml.de/tutorial.html) support child slicing for chapter splits. [XPath](https://lxml.de/xpathxslt.html) checks document-wide base declarations before reference traversal.
 - Use [tracing](https://docs.python.org/3.15/library/profiling.html) for CPU attribution and Memray for allocations. Keep [lazy imports](https://docs.python.org/3.15/reference/simple_stmts.html#the-import-statement) explicit. Evaluate [free threading](https://docs.python.org/3.15/howto/free-threading-python.html) only with measured parallel workloads and compatible extensions.
 - [Locked sync](https://docs.astral.sh/uv/concepts/projects/sync/) rejects stale dependency resolutions before development or testing.
+- Reference scanning uses [lxml element iteration and attributes](https://lxml.de/apidoc/lxml.etree.html#lxml.etree._Element.iter) with a wildcard for elements across namespaces. Check processing instructions separately. A [compiled pattern](https://docs.python.org/3.15/library/re.html#re.Pattern.search) rejects ASCII controls, DEL and literal spaces in raw links. Decoded paths allow escaped spaces.
+- Keep conditional field policies in immutable [Pydantic class variables](https://docs.pydantic.dev/latest/concepts/models/#class-variables) shared by schema generation and validation.
 
 ## Dependency APIs
 

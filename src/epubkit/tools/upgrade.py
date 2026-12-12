@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from epubkit.book.archive import MAX_XML_BYTES, has_member
 from epubkit.book.package import DC, OPF, Package, etree, read_resource_xml, xml_parser
-from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
+from epubkit.book.paths import UNSAFE_HREF, decode_fragment, relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
 from epubkit.tools.content.document import XHTML, read_document
 from epubkit.tools.navigation import EPUB_TYPE, NCX
@@ -37,7 +37,7 @@ def identifier(package: Package, prefix: str) -> str:
 
 def local_link(package: Package, source: str, destination: str, href: str) -> str:
     try:
-        if any(ord(char) <= 32 or ord(char) == 127 for char in href):
+        if UNSAFE_HREF.search(href):
             raise ValueError("Whitespace or control character")
         parsed = urlsplit(href)
         if parsed.scheme or parsed.netloc or parsed.query or not parsed.path:

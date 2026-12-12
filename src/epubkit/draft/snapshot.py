@@ -153,11 +153,10 @@ def edit_structure(
                 "UNSUPPORTED_NAVIGATION",
                 "Draft split and merge require reflowable chapters with a flat TOC and no cover",
             )
-        if operation.expected_order != [row["id"] for row in rows]:
+        order = [row["id"] for row in rows]
+        if operation.expected_order != order:
             raise EPUBError(
-                "STALE_TARGET",
-                "Draft chapter order differs",
-                {"actual": {"expected_order": [row["id"] for row in rows]}},
+                "STALE_TARGET", "Draft chapter order differs", {"actual": {"expected_order": order}}
             )
         if isinstance(operation, models.ChapterMerge):
             if operation.following not in by_path:
@@ -167,7 +166,7 @@ def edit_structure(
                     "UNSUPPORTED_NAVIGATION", "Draft merge cannot retain fragment-level TOC entries"
                 )
         else:
-            if operation.id in {row["id"] for row in rows}:
+            if operation.id in order:
                 raise EPUBError("OUTPUT_CONFLICT", "Draft chapter ID already exists")
             filename = operation.destination.rsplit("/", 1)[-1]
             if operation.destination != "EPUB/text/" + filename:

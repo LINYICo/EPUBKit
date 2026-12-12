@@ -100,8 +100,8 @@ class QueryOptions(Contract):
         cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
         schema = handler.resolve_ref_schema(handler(core_schema))
-        schema["allOf"] = (
-            [
+        schema["allOf"] = [
+            *(
                 {
                     "if": {
                         "properties": {"kind": {"enum": list(kinds)}},
@@ -110,32 +110,27 @@ class QueryOptions(Contract):
                     "else": {"properties": {name: {"const": default}}},
                 }
                 for name, kinds, default, _ in QUERY_FIELDS
-            ]
-            + [
+            ),
+            *(
                 {
-                    "if": {"properties": {"kind": {"const": kind}}, "required": ["kind"]},
+                    "if": base.condition("kind", {"const": kind}),
                     "then": base.field_constraints((required, ())),
                 }
                 for kind, required in QUERY_REQUIRED_FIELDS.items()
-            ]
-            + [
-                {
-                    "if": {
-                        "properties": {"count_only": {"const": True}},
-                        "required": ["count_only"],
-                    },
-                    "then": {"properties": {"offset": {"const": 0}}},
-                },
-                {
-                    "if": {"properties": {"path": {"const": []}}, "required": ["path"]},
-                    "then": {"properties": {"kind": {"const": "package"}}, "required": ["kind"]},
-                },
-                {
-                    "if": {"properties": {"xpath": {"type": "string"}}, "required": ["xpath"]},
-                    "then": {"properties": {"path": {"type": "null"}}},
-                },
-            ]
-        )
+            ),
+            {
+                "if": base.condition("count_only", {"const": True}),
+                "then": {"properties": {"offset": {"const": 0}}},
+            },
+            {
+                "if": base.condition("path", {"const": []}),
+                "then": base.condition("kind", {"const": "package"}),
+            },
+            {
+                "if": base.condition("xpath", {"type": "string"}),
+                "then": {"properties": {"path": {"type": "null"}}},
+            },
+        ]
         return schema
 
 
@@ -153,30 +148,21 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
             QueryOptions(kind="nodes", resource=operation.resource, path=operation.container_path)
         ]
     if isinstance(operation, (edit.NodeEdit, edit.AttributeEdit, edit.InlineDeclarationEdit)):
+        scope = "body" if isinstance(operation, edit.InlineDeclarationEdit) else operation.scope
         return [
             QueryOptions(
-                kind="nodes",
-                resource=operation.resource,
-                path=operation.path,
-                node_scope=(
-                    operation.scope
-                    if isinstance(operation, (edit.NodeEdit, edit.AttributeEdit))
-                    else "body"
-                ),
+                kind="nodes", resource=operation.resource, path=operation.path, node_scope=scope
             )
         ]
     if isinstance(operation, (edit.NodeTransfer, edit.NodeMoveBetween)):
+        destination = (
+            operation.destination
+            if isinstance(operation, edit.NodeMoveBetween)
+            else operation.resource
+        )
         return [
             QueryOptions(kind="nodes", resource=operation.resource, path=operation.path),
-            QueryOptions(
-                kind="nodes",
-                resource=(
-                    operation.destination
-                    if isinstance(operation, edit.NodeMoveBetween)
-                    else operation.resource
-                ),
-                path=operation.parent_path,
-            ),
+            QueryOptions(kind="nodes", resource=destination, path=operation.parent_path),
         ]
     if isinstance(operation, (edit.RuleEdit, edit.DeclarationEdit)):
         return [
@@ -219,7 +205,11 @@ TARGET_FIELDS = base.name_set(
 
 
 def operation_error(
-    exc: EPUBError, index: int, operation: Contract, *, draft: bool = False
+    exc: EPUBError,
+    index: int,
+    operation: Contract,
+    *,
+    draft: Literal["chapters", "resources", "native"] | None = None,
 ) -> None:
     data = operation.model_dump()
     target = {name: value for name, value in data.items() if name in TARGET_FIELDS}
@@ -231,13 +221,17 @@ def operation_error(
     }
     recovery: dict[str, object] = {}
     if exc.code == "STALE_TARGET":
-        queries = recovery_queries(operation)
-        if queries:
+        lookup: dict[str, object] = {}
+        if draft in ("chapters", "resources"):
+            lookup["query"] = {"kind": draft}
+        elif queries := recovery_queries(operation):
+            lookup["queries"] = [query.model_dump(exclude_unset=True) for query in queries]
+        if lookup:
             recovery["recovery"] = {
                 "action": "review_and_requery",
                 "source_kind": "draft" if draft else "epub",
                 "prefix_count": index,
-                "queries": [query.model_dump(exclude_unset=True) for query in queries],
+                **lookup,
             }
     expected_key = "target_expected" if "expected" in (exc.details or {}) else "expected"
     exc.details = {

@@ -10,8 +10,7 @@ import pytest
 from epubkit.book.package import etree
 from epubkit.models import MetadataReplace
 from epubkit.samples import sample_root
-from epubkit.transaction import execute
-from tests.plans import epub_plan
+from tests.plans import run_edits
 
 OPF = "{http://www.idpf.org/2007/opf}"
 DC = "{http://purl.org/dc/elements/1.1/}"
@@ -445,7 +444,7 @@ def test_title_may_only_copy_registered_authored_label() -> None:
 def test_kb_migration_preserves_publication(tmp_path: Path) -> None:
     source = sample_root() / "epub2/kb-text-image.epub"
     output = tmp_path / "result.epub"
-    execute(epub_plan(source, output))
+    run_edits(source, output)
     package = "OEBPS/content.opf"
     nav = "OEBPS/epubkit-nav.xhtml"
     original, candidate = members(source), members(output)
@@ -490,12 +489,8 @@ def test_epub3_package_changes_only_title_and_timestamp(tmp_path: Path) -> None:
         before = archive.read(name)
     title = "Minimal EPUB 3.0"
     output = tmp_path / "edited.epub"
-    execute(
-        epub_plan(
-            source,
-            output,
-            MetadataReplace(field="title", expected=title, value=title + " (edited)"),
-        )
+    run_edits(
+        source, output, MetadataReplace(field="title", expected=title, value=title + " (edited)")
     )
     with ZipFile(output) as archive:
         after = archive.read(name)

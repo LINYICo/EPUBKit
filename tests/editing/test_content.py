@@ -29,7 +29,7 @@ from epubkit.tools.content.document import (
     slot_digest,
 )
 from epubkit.transaction import execute
-from tests.plans import epub_plan
+from tests.plans import book_query, epub_plan, replace_match, run_edits
 
 CONTAINER = (
     b'<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
@@ -75,17 +75,6 @@ def find(source: Path, text: str = "猫", **kwargs: object) -> QueryResult:
     return query_book(QueryRequest.model_validate({"source": str(source), "text": text, **kwargs}))
 
 
-def operation(match: TextMatch, value: str) -> TextReplace:
-    return TextReplace(
-        operation="content.replace_text",
-        target=match.target,
-        slot_sha256=match.slot_sha256,
-        offset=match.offset,
-        expected=match.expected,
-        value=value,
-    )
-
-
 def test_query_pagination_and_order(publication: Path) -> None:
     first = find(publication, limit=2, include_digest=True)
     assert first.source_sha256 == path_digest(publication)
@@ -102,11 +91,11 @@ def test_query_pagination_and_order(publication: Path) -> None:
 
 
 def test_manifest_listing(publication: Path) -> None:
-    result = query_book(QueryRequest(source=str(publication), limit=1))
+    result = book_query(publication, limit=1)
     assert result.documents[0].resource == RESOURCE
     assert result.next_offset == 1
     with pytest.raises(EPUBError, match="declared XHTML"):
-        query_book(QueryRequest(source=str(publication), resource="OPS/book.opf"))
+        book_query(publication, resource="OPS/book.opf")
 
 
 def test_batch_preserves_markup_and_other_resources(
@@ -115,15 +104,13 @@ def test_batch_preserves_markup_and_other_resources(
     matches = find(publication, resource=RESOURCE).matches
     before = path_digest(publication)
     output = tmp_path / "output.epub"
-    result = execute(
-        epub_plan(
-            publication,
-            output,
-            operation(matches[0], "bird"),
-            operation(matches[2], "<literal>"),
-            operation(matches[3], ""),
-            digest=before,
-        )
+    result = run_edits(
+        publication,
+        output,
+        replace_match(matches[0], "bird"),
+        replace_match(matches[2], "<literal>"),
+        replace_match(matches[3], ""),
+        digest=before,
     )
     assert result.validated
     assert len([change for change in result.changes if change.field != "dcterms:modified"]) == 3
@@ -148,14 +135,12 @@ def test_stale_slot_aborts_entire_batch(publication: Path, tmp_path: Path) -> No
     output = tmp_path / "output.epub"
     before = path_digest(publication)
     with pytest.raises(EPUBError, match="Text slot digest"):
-        execute(
-            epub_plan(
-                publication,
-                output,
-                operation(matches[0], "bird"),
-                operation(matches[1], "dog"),
-                digest=before,
-            )
+        run_edits(
+            publication,
+            output,
+            replace_match(matches[0], "bird"),
+            replace_match(matches[1], "dog"),
+            digest=before,
         )
     assert not output.exists()
     assert path_digest(publication) == before
@@ -166,10 +151,10 @@ def test_current_slot_allows_sequential_edit(
 ) -> None:
     matches = find(publication, resource=RESOURCE).matches
     output = tmp_path / "output.epub"
-    updated = operation(matches[1], "dog").model_copy(
+    updated = replace_match(matches[1], "dog").model_copy(
         update={"slot_sha256": slot_digest("bird猫"), "offset": 4}
     )
-    execute(epub_plan(publication, output, operation(matches[0], "bird"), updated))
+    run_edits(publication, output, replace_match(matches[0], "bird"), updated)
     assert len(find(output, text="birddog", resource=RESOURCE).matches) == 1
 
 
@@ -178,19 +163,17 @@ def test_reject_script_location(publication: Path, tmp_path: Path) -> None:
     target = match.target.model_copy(update={"path": [2, 2], "slot": "text"})
     output = tmp_path / "output.epub"
     with pytest.raises(EPUBError, match="outside editable"):
-        execute(
-            epub_plan(
-                publication,
-                output,
-                TextReplace(
-                    operation="content.replace_text",
-                    target=target,
-                    slot_sha256=slot_digest("猫"),
-                    offset=0,
-                    expected="猫",
-                    value="bad",
-                ),
-            )
+        run_edits(
+            publication,
+            output,
+            TextReplace(
+                operation="content.replace_text",
+                target=target,
+                slot_sha256=slot_digest("猫"),
+                offset=0,
+                expected="猫",
+                value="bad",
+            ),
         )
     assert not output.exists()
 
@@ -221,7 +204,7 @@ def test_unsafe_dtd_rejected(publication: Path) -> None:
 def test_noop_text_edit(publication: Path, tmp_path: Path) -> None:
     output = tmp_path / "output.epub"
     match = find(publication, resource=RESOURCE).matches[0]
-    result = execute(epub_plan(publication, output, operation(match, match.expected)))
+    result = run_edits(publication, output, replace_match(match, match.expected))
     assert not result.changed
     assert not result.validated
     assert not output.exists()
@@ -250,7 +233,7 @@ def range_operation(publication: Path) -> TextRangeReplace:
 def test_cross_node_text_range(publication: Path, tmp_path: Path, accept_candidate: None) -> None:
     original = path_digest(publication)
     output = tmp_path / "range.epub"
-    result = execute(epub_plan(publication, output, range_operation(publication), digest=original))
+    result = run_edits(publication, output, range_operation(publication), digest=original)
     assert result.validated and path_digest(publication) == original
     with ZipFile(output) as archive:
         root = etree.fromstring(
@@ -278,13 +261,11 @@ def test_cross_node_text_range_rejects_stale(
     output = tmp_path / "range.epub"
     original = path_digest(publication)
     with pytest.raises(EPUBError, match=message):
-        execute(
-            epub_plan(
-                publication,
-                output,
-                range_operation(publication).model_copy(update=updates),
-                digest=original,
-            )
+        run_edits(
+            publication,
+            output,
+            range_operation(publication).model_copy(update=updates),
+            digest=original,
         )
     assert not output.exists() and path_digest(publication) == original
 
@@ -427,14 +408,12 @@ def test_operation_failure_reports_staged_actual(publication: Path, tmp_path: Pa
     output = tmp_path / "failed.epub"
     source_digest = path_digest(publication)
     with pytest.raises(EPUBError) as failure:
-        execute(
-            epub_plan(
-                publication,
-                output,
-                operation(match, "A"),
-                operation(match, "B"),
-                digest=source_digest,
-            )
+        run_edits(
+            publication,
+            output,
+            replace_match(match, "A"),
+            replace_match(match, "B"),
+            digest=source_digest,
         )
     details = failure.value.details
     assert details is not None
@@ -465,13 +444,13 @@ def test_staged_text_digest_binding(
     before = path_digest(publication)
     dependent = TextReplace.model_validate(
         {
-            **operation(matches[1], "dog").model_dump(),
+            **replace_match(matches[1], "dog").model_dump(),
             "slot_sha256": {"operation_index": binding},
             "offset": 4,
         }
     )
     request = epub_plan(
-        publication, output, operation(matches[0], "bird"), dependent, digest=before
+        publication, output, replace_match(matches[0], "bird"), dependent, digest=before
     )
     if binding == 0:
         result = execute(request)
@@ -493,9 +472,9 @@ def test_staged_text_digest_rejects_other_slot(publication: Path, tmp_path: Path
     request = epub_plan(
         publication,
         output,
-        operation(matches[0], "bird"),
+        replace_match(matches[0], "bird"),
         TextReplace.model_validate(
-            {**operation(matches[2], "dog").model_dump(), "slot_sha256": {"operation_index": 0}}
+            {**replace_match(matches[2], "dog").model_dump(), "slot_sha256": {"operation_index": 0}}
         ),
         digest=before,
     )
@@ -582,5 +561,5 @@ def test_query_detects_source_replacement(
 ) -> None:
     monkeypatch.setattr("epubkit.engine.path_digest", lambda path: "0" * 64)
     with pytest.raises(EPUBError, match="Source changed during query") as error:
-        query_book(QueryRequest(source=str(publication), include_digest=True))
+        book_query(publication, include_digest=True)
     assert error.value.code == "STALE_SOURCE"

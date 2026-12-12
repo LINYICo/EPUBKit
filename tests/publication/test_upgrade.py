@@ -11,7 +11,7 @@ from epubkit.book.archive import (
     write_candidate,
 )
 from epubkit.book.package import etree
-from epubkit.engine import inspect_book, query_book
+from epubkit.engine import inspect_book
 from epubkit.models import (
     ChapterMerge,
     ChapterSplit,
@@ -20,13 +20,12 @@ from epubkit.models import (
     IdentifierReplace,
     MetadataNodeEdit,
     NodeInfo,
-    QueryRequest,
     TextLocation,
     TextRangeReplace,
 )
 from epubkit.tools.content.document import node_sha256
 from epubkit.transaction import execute
-from tests.plans import epub_plan
+from tests.plans import book_query, epub_plan, run_edits
 
 CONTAINER = b'<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
 OPF = b'<package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" unique-identifier="uid"><metadata><dc:identifier id="uid">urn:uuid:53c87610-2edb-4f2f-8800-693b3f040e13</dc:identifier><dc:title>Book</dc:title><dc:language>en</dc:language><dc:creator opf:role="aut" opf:file-as="Author, A">A Author</dc:creator></metadata><manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="ncx"><itemref idref="chapter"/></spine></package>'
@@ -74,7 +73,7 @@ def test_upgrade_with_real_epubcheck(tmp_path: Path, bad_mime: bool) -> None:
         assert b'property="role"' in archive.read("OPS/book.opf")
         assert b'property="file-as"' in archive.read("OPS/book.opf")
         assert b"chapter.xhtml#section" in archive.read("OPS/epubkit-nav.xhtml")
-    entries = query_book(QueryRequest(source=str(output), kind="navigation")).navigation
+    entries = book_query(output, "navigation").navigation
     assert [(entry.label, entry.depth) for entry in entries if entry.format == "nav"] == [
         ("Chapter", 0),
         ("Section", 1),
@@ -110,13 +109,13 @@ def test_disable_container_repair(tmp_path: Path) -> None:
 
 
 def metadata_nodes(source: Path) -> list[NodeInfo]:
-    return query_book(QueryRequest(source=str(source), kind="metadata", limit=100)).nodes
+    return book_query(source, "metadata", limit=100).nodes
 
 
 def apply_metadata(
     source: Path, output: Path, operation: MetadataNodeEdit | IdentifierReplace
 ) -> Path:
-    result = execute(epub_plan(source, output, operation))
+    result = run_edits(source, output, operation)
     assert result.validated and result.published
     return output
 
@@ -369,7 +368,7 @@ def test_dual_navigation_chapter_split_merge(tmp_path: Path, auxiliary: bool) ->
             ],
         )
     ).validated
-    entries = query_book(QueryRequest(source=str(split), kind="navigation")).navigation
+    entries = book_query(split, "navigation").navigation
     for kind in ("nav", "ncx"):
         assert [(entry.label, entry.depth) for entry in entries if entry.format == kind] == [
             ("Chapter", 0),
@@ -472,24 +471,22 @@ def test_text_range_with_real_epubcheck(tmp_path: Path) -> None:
         paragraph = root.xpath("//*[@id='section']")[0]
     output = tmp_path / "edited.epub"
     original = path_digest(modern)
-    result = execute(
-        epub_plan(
-            modern,
-            output,
-            TextRangeReplace(
-                operation="content.replace_range",
-                resource=resource,
-                container_path=[2, 2],
-                expected_sha256=node_sha256(paragraph),
-                start=TextLocation(resource=resource, path=[2, 2], slot="text"),
-                start_offset=0,
-                end=TextLocation(resource=resource, path=[2, 2, 1], slot="text"),
-                end_offset=3,
-                expected="One two",
-                value="New",
-            ),
-            digest=original,
-        )
+    result = run_edits(
+        modern,
+        output,
+        TextRangeReplace(
+            operation="content.replace_range",
+            resource=resource,
+            container_path=[2, 2],
+            expected_sha256=node_sha256(paragraph),
+            start=TextLocation(resource=resource, path=[2, 2], slot="text"),
+            start_offset=0,
+            end=TextLocation(resource=resource, path=[2, 2, 1], slot="text"),
+            end_offset=3,
+            expected="One two",
+            value="New",
+        ),
+        digest=original,
     )
     assert result.validated and path_digest(modern) == original
     with ZipFile(output) as archive:

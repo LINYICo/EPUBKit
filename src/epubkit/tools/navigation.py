@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from epubkit import models
 from epubkit.book.archive import read_xml
 from epubkit.book.package import Package, detach_node, etree, parse_xml
-from epubkit.book.paths import decode_fragment, resolve_resource
+from epubkit.book.paths import UNSAFE_HREF, decode_fragment, resolve_resource
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import require_target_digest
 from epubkit.models.query import page_items
@@ -212,7 +212,7 @@ def edit_tree(edits: ContentEdits, operation: models.NavigationTreeEdit) -> Chan
 
     def href_value() -> str:
         href = operation.href
-        if not href or any(ord(char) <= 32 or ord(char) == 127 for char in href):
+        if not href or UNSAFE_HREF.search(href):
             raise EPUBError("INVALID_TARGET", "Expected an explicit local href")
         try:
             parsed = urlsplit(href)
