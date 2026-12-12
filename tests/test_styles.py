@@ -20,7 +20,16 @@ from epubkit.models import (
 )
 from epubkit.tools.css.selectors import compile_static
 from epubkit.tools.css.styles import Stylesheet
-from epubkit.tools.css.syntax import css, parse_declarations, parse_rules
+from epubkit.tools.css.syntax import (
+    CASCADE_GROUPS,
+    DEPENDENCY_GROUPS,
+    GROUP_RULES,
+    REFERENCE_GROUPS,
+    css,
+    parse_declarations,
+    parse_rules,
+    walk_rules,
+)
 from epubkit.transaction import execute
 from epubkit.validation import validate
 
@@ -131,6 +140,25 @@ def test_style_query(book: Path) -> None:
     assert len(remaining.styles) == 1
     assert remaining.styles[0].important
     assert remaining.next_offset is None
+
+
+@pytest.mark.parametrize(
+    ("groups", "nested"),
+    [
+        (GROUP_RULES, {"media", "keyframes", "-webkit-keyframes"}),
+        (REFERENCE_GROUPS, {"media", "starting-style"}),
+        (CASCADE_GROUPS, {"media", "scope"}),
+        (DEPENDENCY_GROUPS, {"media", "scope", "starting-style"}),
+    ],
+)
+def test_css_group_traversal_policy(groups: set[str], nested: set[str]) -> None:
+    names = ("media", "keyframes", "-webkit-keyframes", "scope", "starting-style")
+    rules = css.parse_stylesheet("".join(f"@{name} {{p {{color:red}}}}" for name in names))
+    rows = list(walk_rules(rules, groups))
+    assert [address for _, address, _ in rows] == [
+        (index, 0) if name in nested else (index,)
+        for index, name in enumerate(names)
+    ]
 
 
 def test_static_selector_pseudo_policy() -> None:

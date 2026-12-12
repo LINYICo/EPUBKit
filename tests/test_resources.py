@@ -9,6 +9,7 @@ from PIL import Image
 
 from epubkit.book.archive import member_digest, path_digest, write_candidate
 from epubkit.book.package import Package
+from epubkit.book.paths import relative_href
 from epubkit.engine import query_batch, query_book
 from epubkit.models import (
     AnchorRename,
@@ -73,6 +74,18 @@ def book(tmp_path: Path) -> Path:
         archive.writestr("OPS/Styles/main.css", CSS)
         archive.writestr(IMAGE, data.getvalue())
     return source
+
+
+@pytest.mark.parametrize(
+    ("fragment", "expected"),
+    [
+        (None, "../Art/new%20cover.png"),
+        ("", "../Art/new%20cover.png#"),
+        ("a%20b", "../Art/new%20cover.png#a%20b"),
+    ],
+)
+def test_relative_href_fragment(fragment: str | None, expected: str) -> None:
+    assert relative_href("OPS/Text/chapter.xhtml", DESTINATION, fragment) == expected
 
 
 def test_reference_coverage_guard(book: Path) -> None:

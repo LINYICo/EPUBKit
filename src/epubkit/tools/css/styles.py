@@ -362,6 +362,15 @@ class StylesheetData:
             declaration=operation.declaration,
         )
 
+    def apply(
+        self, operation: StyleReplace | RuleEdit | DeclarationEdit
+    ) -> Change | None:
+        return (
+            self.replace(operation)
+            if isinstance(operation, StyleReplace)
+            else self.edit(operation)
+        )
+
     def snapshot(self) -> str:
         self.synchronize()
         return slot_digest(css.serialize(self.rules))
@@ -428,11 +437,7 @@ class StyleEdits:
                 self.package, operation.resource
             )
         sheet = self.sheets[operation.resource]
-        change = (
-            sheet.replace(operation)
-            if isinstance(operation, StyleReplace)
-            else sheet.edit(operation)
-        )
+        change = sheet.apply(operation)
         self.reference_free = change is None or sheet.reference_free
         return change
 

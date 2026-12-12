@@ -125,11 +125,7 @@ def edit_native(
         if row["media_type"] != "text/css":
             raise EPUBError("INVALID_TARGET", "Expected a draft stylesheet")
         sheet = StylesheetData(resource, row["data"])
-        change = (
-            sheet.replace(operation)
-            if isinstance(operation, StyleReplace)
-            else sheet.edit(operation)
-        )
+        change = sheet.apply(operation)
         if change is not None:
             put_resource(
                 connection, resource, "text/css", sheet.serialize(), row["sha256"]
