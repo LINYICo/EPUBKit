@@ -1,6 +1,8 @@
 from collections.abc import Iterable, Iterator
 from typing import Any
 
+lazy import cssselect2
+
 from epubkit import models
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import Package
@@ -256,7 +258,7 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
     if request.selector is None:
         raise EPUBError("INVALID_QUERY", "Selector query requires selector")
     try:
-        compiled = syntax.selectors.compile_selector_list(
+        compiled = cssselect2.compile_selector_list(
             request.selector,
             namespaces={
                 None: "http://www.w3.org/1999/xhtml",
@@ -264,7 +266,7 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
                 "svg": "http://www.w3.org/2000/svg",
             },
         )
-    except syntax.selectors.SelectorError as exc:
+    except cssselect2.SelectorError as exc:
         raise EPUBError("INVALID_SELECTOR", str(exc)) from exc
     if any(item.pseudo_element is not None for item in compiled):
         raise EPUBError("UNSUPPORTED_SELECTOR", "Pseudo-elements are not actual DOM elements")
@@ -272,7 +274,7 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
 
     def matching_nodes() -> Iterator[tuple[str, Any]]:
         for doc in documents:
-            root = syntax.selectors.ElementWrapper.from_xml_root(
+            root = cssselect2.ElementWrapper.from_xml_root(
                 document.read_document(package, doc.resource).getroot()
             )
             for element in root.iter_subtree():

@@ -1,13 +1,11 @@
 from collections.abc import Iterator
-from importlib import import_module
 from typing import Any
+
+lazy import tinycss2 as css
+lazy from tinycss2.ast import ParseError
 
 from epubkit.book.archive import MAX_XML_BYTES
 from epubkit.models import EPUBError
-
-css: Any = import_module("tinycss2")
-selectors: Any = import_module("cssselect2")
-
 
 COMMON_GROUPS = {"media", "supports", "layer", "container"}
 GROUP_RULES = COMMON_GROUPS | {"keyframes", "-webkit-keyframes"}
@@ -48,7 +46,7 @@ def parse_blocks(
     )
     for index, item in enumerate(items):
         if item.type == excluded:
-            items[index] = css.ast.ParseError(
+            items[index] = ParseError(
                 item.source_line, item.source_column, "invalid", "Unsupported CSS block"
             )
     return items

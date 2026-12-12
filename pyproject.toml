@@ -37,10 +37,11 @@ build-backend = "uv_build"
 python-preference = "only-managed"
 required-version = ">=0.13.14"
 
-[tool.pytest.ini_options]
+[tool.pytest]
 testpaths = ["tests"]
-pythonpath = ["."]
-addopts = "--strict-markers -ra"
+addopts = ["--import-mode=importlib", "-ra"]
+strict = true
+filterwarnings = ["error::DeprecationWarning", "error::FutureWarning"]
 markers = [
     "epubcheck: requires the official EPUBCheck executable",
 ]

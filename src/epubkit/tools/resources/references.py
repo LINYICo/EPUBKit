@@ -1,9 +1,10 @@
 import posixpath
 import re
 from collections.abc import Callable
-from importlib import import_module
 from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
+
+lazy from tinycss2 import serializer as css_serializer
 
 from epubkit import models
 from epubkit.book.archive import check_name, has_member, member_digest, read_xml
@@ -32,7 +33,6 @@ from epubkit.tools.css.syntax import (
     stylesheet_bytes,
 )
 
-css_serializer: Any = import_module("tinycss2.serializer")
 XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
 XHTML = "http://www.w3.org/1999/xhtml"
 SVG = "http://www.w3.org/2000/svg"

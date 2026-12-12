@@ -27,8 +27,8 @@ export UV_PYTHON_BIN_DIR="$PWD/.python-bin"
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
 export UV_CACHE_DIR="$PWD/.uv-cache"
 
-uv python install 3.15.3 || UV_PYTHON_DOWNLOADS_JSON_URL="$PWD/.github/python-downloads.json" uv python install 3.15.3
-uv sync --python 3.15.3 --no-dev --upgrade
+uv python install 3.15.3 || UV_PYTHON_DOWNLOADS_JSON_URL="$PWD/references/python-downloads.json" uv python install 3.15.3
+uv sync --python 3.15.3 --no-dev
 .venv/bin/epubkit doctor --smoke
 ```
 
@@ -98,7 +98,7 @@ Use the live schemas for creation, export, previews and draft operations. The [t
 
 The agent inspects the publication, plans edits and binds current preconditions. The engine stages ordered changes to native ZIP, XML and CSS resources, then returns structured results. High-risk changes can be prepared for review.
 
-Existing EPUBs use native transactions; new books can use [SQLite drafts](docs/SQLite.md) with revision-bound edits. Publication requires the official stable EPUBCheck validator, subject to the documented, explicitly approved baseline exception. Source overwrites require explicit authorization and the current source digest.
+Existing EPUBs use native transactions; new books can use [SQLite drafts](references/drafts.md) with revision-bound edits. Publication requires the official stable EPUBCheck validator, subject to the documented, explicitly approved baseline exception. Source overwrites require explicit authorization and the current source digest.
 
 The agent handles typography, compatibility adaptations, accessibility evaluation and other editorial decisions. The engine exposes native facts and explicit edits, preserves ordinary external hyperlinks, and never fetches linked content. Incomplete reference coverage, unsupported structures, DRM and signatures may block unsafe edits.
 
@@ -108,26 +108,20 @@ The [sample library](src/epubkit/samples/README.md) provides pinned EPUB 2 and E
 
 ## Development
 
-Work directly on `main`. Complete Install first and reuse its project-local environment. In a new shell, restore the environment variables from Install before running uv.
+Develop and test locally on `main`. GitHub stores the synchronized repository. GitHub Actions is disabled. Restore the environment variables from Install in each new shell, then run the [local checks](tests/README.md).
 
 ```sh
 uv sync --python 3.15.3
 source .venv/bin/activate
-epubkit doctor --smoke
-```
-
-Format and check the code, run the full test suite with EPUBCheck, and build the distribution before committing:
-
-```sh
-ruff format
+uv pip check
 ruff format --check
 ruff check
 ty check
-pytest -q --require-epubcheck --durations=15
-uv build
+epubkit doctor --smoke
+pytest -q --require-epubcheck
 ```
 
-For a quick run without the external validator, use `pytest -q -m 'not epubcheck'`. The full suite with `--require-epubcheck` is the development acceptance check. Add regression tests for behavior changes, including invalid input, stale preconditions and rollback. Run [benchmarks](benchmarks/README.md) when changing performance-sensitive code. Review the diff before committing. Upgrade dependencies explicitly with `uv sync --python 3.15.3 --upgrade`.
+The suite builds and checks both distributions in a temporary directory. Review the diff before committing and pushing to GitHub. See [environment setup](references/environment.md) for dependency updates and offline builds.
 
 ## License
 

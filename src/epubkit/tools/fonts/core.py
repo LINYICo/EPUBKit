@@ -1,9 +1,12 @@
 import hashlib
-from importlib import import_module
 from io import BytesIO
 from math import isfinite
 from pathlib import Path
 from typing import Any, Literal
+
+lazy import tinycss2 as css
+lazy from fontTools.ttLib import TTFont
+lazy from tinycss2 import serializer
 
 from epubkit import models
 from epubkit.book.archive import has_member, read_input, read_xml
@@ -11,8 +14,6 @@ from epubkit.book.package import DC, FONT_FORMAT_MEDIA, FONT_MEDIA, OCF, Package
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.query import page_slice
-
-tt: Any = import_module("fontTools.ttLib")
 
 MAX_FONT_BYTES = 32 * 1024**2
 
@@ -28,7 +29,7 @@ def font_data(package: Package, resource: str) -> bytes:
     return data
 
 
-def open_font(data: bytes) -> Any:
+def open_font(data: bytes) -> TTFont:
     if data[:4] == b"ttcf":
         raise EPUBError("UNSUPPORTED_FONT", "Font collections are not supported")
     if data[:4] in {b"wOFF", b"wOF2"} and (
@@ -36,16 +37,16 @@ def open_font(data: bytes) -> Any:
     ):
         raise EPUBError("RESOURCE_LIMIT", "Expanded web font exceeds byte limit")
     try:
-        return tt.TTFont(BytesIO(data), lazy=True, recalcTimestamp=False)
+        return TTFont(BytesIO(data), lazy=True, recalcTimestamp=False)
     except Exception as exc:
         raise EPUBError("INVALID_FONT", "Cannot read font") from exc
 
 
-def font_format(font: Any) -> str:
+def font_format(font: TTFont) -> str:
     return font.flavor or ("otf" if font.sfntVersion == "OTTO" else "ttf")
 
 
-def outline_type(font: Any) -> Literal["truetype", "cff", "cff2", "unknown"]:
+def outline_type(font: TTFont) -> Literal["truetype", "cff", "cff2", "unknown"]:
     outlines = {"glyf", "CFF ", "CFF2"}.intersection(font.keys())
     if outlines == {"glyf"}:
         return "truetype"
@@ -56,13 +57,14 @@ def outline_type(font: Any) -> Literal["truetype", "cff", "cff2", "unknown"]:
     return "unknown"
 
 
-def variation_info(font: Any) -> tuple[list[models.FontAxisInfo], list[models.FontInstanceInfo]]:
+def variation_info(
+    font: TTFont, names: Any
+) -> tuple[list[models.FontAxisInfo], list[models.FontInstanceInfo]]:
     if "fvar" not in font:
         return [], []
     table = font["fvar"]
     if len(table.axes) > 64 or len(table.instances) > 4096:
         raise EPUBError("RESOURCE_LIMIT", "Font variation metadata exceeds limit")
-    names = font.get("name", None)
     axes = []
     bounds: dict[str, tuple[float, float]] = {}
     for axis in table.axes:
@@ -114,11 +116,11 @@ def inspect_font(
     try:
         with open_font(data) as font:
             cmap = font.getBestCmap() or {}
-            names = font.get("name", None)
-            metrics = font.get("OS/2", None)
+            names: Any = font.get("name")
+            metrics: Any = font.get("OS/2")
             requested = set(characters or "")
             missing = sorted(char for char in requested if ord(char) not in cmap)
-            axes, instances = variation_info(font)
+            axes, instances = variation_info(font, names)
             return models.FontInfo(
                 resource=resource,
                 media_type=media_type,
@@ -321,8 +323,8 @@ def external_font(path: str, expected: str) -> bytes:
     return data
 
 
-def require_embedding(font: Any) -> None:
-    if "OS/2" not in font or font["OS/2"].fsType not in {0, 8, 256, 264}:
+def require_embedding(font: TTFont) -> None:
+    if getattr(font.get("OS/2"), "fsType", None) not in {0, 8, 256, 264}:
         raise EPUBError("FONT_PERMISSION", "Font embedding permissions are unsupported")
     if "cmap" not in font or not font.getBestCmap():
         raise EPUBError("INVALID_FONT", "Font has no Unicode cmap")
@@ -434,8 +436,6 @@ def embed_font(
         raise EPUBError("STALE_TARGET", "Stylesheet digest differs from expectation")
     from epubkit.tools.css.syntax import meaningful
 
-    css: Any = import_module("tinycss2")
-    serializer: Any = import_module("tinycss2.serializer")
     rules, encoding = css.parse_stylesheet_bytes(stylesheet)
     if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
         raise EPUBError("UNSUPPORTED_CSS", "Embedding requires a valid UTF-8 stylesheet")

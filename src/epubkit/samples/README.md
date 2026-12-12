@@ -13,15 +13,15 @@ Read-only reference inputs for agents, users and regression tests. Copy a sample
 | [Children's Literature](epub3/childrens-literature.epub) | IDPF EPUB 3 Samples, 20230704 | Educational anthology, multiple metadata titles, navigation |
 | [Le Vrai Régime anti-cancer (Arabic sample)](epub3/regime-anticancer-arabic.epub) | IDPF EPUB 3 Samples, 20230704 | RTL, alternate-script metadata, cover, navigation |
 
-The EPUBCheck files are original binary conformance fixtures under the upstream [license](LICENSE-EPUBCheck.md), not full-length books. The W3C XHTML support test was repacked from pinned upstream members, with [license](LICENSE-W3C.md). The KB sample is an unmodified binary from the [pinned policy-test repository](https://github.com/KBNLresearch/epubPolicyTests/tree/85223c7afa75f09ce2f19559ebb2054dd07ce5a8), licensed CC BY-SA 3.0 unless otherwise noted. It contains Johan van der Knijff’s article and images, not a full-length novel. The upstream EPUBCheck 4 report identifies version 2.0.1 and well-formed status. The three IDPF books were downloaded as complete EPUB binaries from a pinned mirror of the [20230704 release](https://github.com/IDPF/epub3-samples/releases/tag/20230704); their sizes match the upstream release assets. The release API does not expose asset digests, so byte equality to the official release is not independently established. Their actual mirrored Git blob digests are recorded. The Waste Land and Arabic sample are CC BY-SA 3.0; Children's Literature declares public domain in the USA. Retain in-book attribution and rights. The project MIT license does not replace sample licenses. The Arabic sample is for layout testing, not medical guidance.
+The EPUBCheck files are original binary conformance fixtures under the upstream [license](LICENSE-EPUBCheck.md), not full-length books. The W3C XHTML support test was repacked from pinned upstream members, with [license](LICENSE-W3C.md). The KB sample is an unmodified binary from the [pinned policy-test repository](https://github.com/KBNLresearch/epubPolicyTests/tree/85223c7afa75f09ce2f19559ebb2054dd07ce5a8), licensed CC BY-SA 3.0 unless otherwise noted. It contains Johan van der Knijff’s article and images, not a full-length novel. The three IDPF books were downloaded as complete EPUB binaries from a pinned mirror of the [20230704 release](https://github.com/IDPF/epub3-samples/releases/tag/20230704); their sizes match the upstream release assets. The release API does not expose asset digests, so byte equality to the official release is not independently established. Their actual mirrored Git blob digests are recorded. The Waste Land and Arabic sample are CC BY-SA 3.0; Children's Literature declares public domain in the USA. Retain in-book attribution and rights. The project MIT license does not replace sample licenses. The Arabic sample is for layout testing, not medical guidance.
 
-EPUB 2 is a legacy input; EPUBKit targets [EPUB 3.3](https://www.w3.org/TR/epub-33/) for writing. EPUB 3.3 publications use OPF version 3.0; an OPF version alone does not prove conformance. Historical EPUB 3 samples are not certified EPUB 3.3 merely by provenance. The manifest records expected validation and source digests. The Linux workflow runs EPUBCheck 5.3.0 separately for the actual EPUB 3.3 rules; production validation still uses the latest stable version. See [EPUBCheck 5.3.0](https://github.com/w3c/epubcheck/releases/tag/v5.3.0).
+EPUB 2 is a legacy input; EPUBKit targets [EPUB 3.3](https://www.w3.org/TR/epub-33/) for writing. EPUB 3.3 publications use OPF version 3.0; an OPF version alone does not prove conformance. Historical EPUB 3 samples are not certified EPUB 3.3 merely by provenance. The manifest records expected validation and source digests. Use the current stable EPUBCheck for local validation.
 
 ```sh
 ROOT="$(python -c 'from epubkit.samples import sample_root; print(sample_root())')"
 epubkit inspect "$ROOT/epub3/wasteland.epub" --digest
 epubkit validate "$ROOT/epub3/wasteland.epub"
-.venv/bin/pytest tests/test_samples.py -q --require-epubcheck
+.venv/bin/pytest tests/publication/test_samples.py -q --require-epubcheck
 ```
 
 The authoritative sample directory lives inside the Python package and is included in both wheel and sdist. Use the same sample_root() API in a source checkout or an installed wheel. External Gutenberg samples are registered separately in external-manifest.json; retrieve only the pinned edition and preserve its license and trademark notices.
@@ -30,10 +30,10 @@ Never overwrite a bundled sample. Do not infer accessibility compliance from EPU
 
 ## Optional full-length EPUB 2 inputs
 
-The P3 evidence bundle contains the exact registered Gutenberg editions of Pride and Prejudice and Moby-Dick. Verify and copy them using:
+To verify an existing local copy of each registered Gutenberg edition, supply the directory containing both named files.
 
 ```sh
-.venv/bin/python -m benchmarks.external_samples --source-dir /path/to/evidence/samples/extra /tmp/epubkit-long-books
+.venv/bin/pytest tests/publication/test_samples.py -k external_manifest --sample-dir /path/to/editions
 ```
 
-Alternatively, use `--download` instead of `--source-dir`; this fails closed if Gutenberg has regenerated the files. The external entries are not yet bundled binaries and do not count toward the eight built-in samples. Their US public-domain and trademark terms must be preserved.
+The test checks sizes and SHA-256 digests without downloading or modifying the books. The external editions are separate from the bundled samples. Preserve the license and trademark notices.

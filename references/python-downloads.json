@@ -1,0 +1,36 @@
+{
+  "cpython-3.15.3-darwin-aarch64-none": {
+    "name": "cpython",
+    "arch": {
+      "family": "aarch64",
+      "variant": null
+    },
+    "os": "darwin",
+    "libc": "none",
+    "major": 3,
+    "minor": 15,
+    "patch": 3,
+    "prerelease": "",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3%2B20261208-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "sha256": "3ea2087f4c0a453f4978acebe3376e210fff5d43bda11d33e9d5fa32e24da7a0",
+    "variant": null,
+    "build": "20261208"
+  },
+  "cpython-3.15.3-darwin-x86_64-none": {
+    "name": "cpython",
+    "arch": {
+      "family": "x86_64",
+      "variant": null
+    },
+    "os": "darwin",
+    "libc": "none",
+    "major": 3,
+    "minor": 15,
+    "patch": 3,
+    "prerelease": "",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.15.3%2B20261208-x86_64-apple-darwin-install_only_stripped.tar.gz",
+    "sha256": "1aa9aff2eb71a11020169d61c14718560aad65560f4f2f0c723d5364c089bef9",
+    "variant": null,
+    "build": "20261208"
+  }
+}
