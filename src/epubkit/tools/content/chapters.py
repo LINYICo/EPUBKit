@@ -434,14 +434,12 @@ def remove_chapter(
 def chapter_target(
     package: Package, resource: str, expected_digest: str, order: list[str], spine: Any
 ) -> tuple[int, Any]:
-    matches = [item for item in package.resources() if item.resource == resource]
-    if (
-        len(matches) != 1
-        or matches[0].media_type != "application/xhtml+xml"
-        or matches[0].id not in order
-    ):
+    item = package.require_resource(
+        resource, "Expected one declared Spine chapter", {"application/xhtml+xml"}
+    )
+    identifier = item.id
+    if identifier not in order:
         raise EPUBError("INVALID_TARGET", "Expected one declared Spine chapter")
-    identifier = matches[0].id
     index = order.index(identifier)
     node = package.manifest_items()[identifier]
     if set(node.attrib) != {"id", "href", "media-type"} or len(node):

@@ -172,22 +172,19 @@ def set_cover(package: Package, operation: CoverSet) -> Change | None:
         )
     item = None
     if operation.resource is not None:
-        matches = [
-            entry
-            for entry in package.resources()
-            if entry.resource == operation.resource
-        ]
-        if len(matches) != 1 or matches[0].media_type not in set(
-            MEDIA_TYPES.values()
-        ) | {"image/svg+xml"}:
-            raise EPUBError("INVALID_COVER", "Cover must be a declared image")
+        declared = package.require_resource(
+            operation.resource,
+            "Cover must be a declared image",
+            set(MEDIA_TYPES.values()) | {"image/svg+xml"},
+            code="INVALID_COVER",
+        )
         if (
             operation.expected_sha256 is None
             or member_digest(package.archive, operation.resource)
             != operation.expected_sha256
         ):
             raise EPUBError("STALE_TARGET", "New cover digest differs")
-        item = package.manifest_items()[matches[0].id]
+        item = package.manifest_items()[declared.id]
     elif operation.expected_sha256 is not None:
         raise EPUBError("INVALID_COVER", "Removal does not accept a new image digest")
     if before == operation.resource:
@@ -218,11 +215,9 @@ def verify_lossless_pixels(source: Image.Image, decoded: Image.Image) -> None:
 def transform_image(
     package: Package, operation: ImageTransform, additions: dict[str, bytes]
 ) -> Change:
-    items = [
-        item for item in package.resources() if item.resource == operation.resource
-    ]
-    if len(items) != 1 or items[0].media_type not in MEDIA_TYPES.values():
-        raise EPUBError("INVALID_TARGET", "Expected one declared raster image")
+    item = package.require_resource(
+        operation.resource, "Expected one declared raster image", MEDIA_TYPES.values()
+    )
     package.require_available_resource_path(operation.destination)
     extensions = {"png": {".png"}, "jpeg": {".jpg", ".jpeg"}, "webp": {".webp"}}
     if Path(operation.destination).suffix.lower() not in extensions[operation.format]:
@@ -231,7 +226,7 @@ def transform_image(
     before = hashlib.sha256(data).hexdigest()
     if before != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Image digest differs from expectation")
-    verify_image(data, items[0].media_type)
+    verify_image(data, item.media_type)
     if (operation.width is None) != (operation.height is None):
         raise EPUBError("INVALID_TARGET", "Specify both dimensions or neither")
     lossy = (

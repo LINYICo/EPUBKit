@@ -37,11 +37,7 @@ def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
         raise EPUBError(
             "INVALID_TARGET", "Byte query requires an unprotected declared resource"
         )
-    matches = [
-        item for item in package.resources() if item.resource == request.resource
-    ]
-    if len(matches) != 1:
-        raise EPUBError("INVALID_TARGET", "Expected one declared resource")
+    package.require_resource(request.resource, "Expected one declared resource")
     info = package.archive.getinfo(request.resource)
     if request.byte_offset > info.file_size:
         raise EPUBError("INVALID_QUERY", "Byte offset exceeds resource size")
@@ -104,16 +100,12 @@ def edit_asset(
             or operation.expected_sha256 is None
         ):
             raise EPUBError("INVALID_TARGET", "Existing asset requires its digest")
-        matches = [item for item in package.resources() if item.resource == resource]
-        if len(matches) != 1 or (
-            matches[0].media_type not in ASSET_EXTENSIONS
-            and not (
-                operation.operation == "resource.remove"
-                and matches[0].media_type in FONT_MEDIA
-            )
-        ):
-            raise EPUBError("INVALID_TARGET", "Expected one supported declared asset")
-        item = matches[0]
+        media = set(ASSET_EXTENSIONS)
+        if operation.operation == "resource.remove":
+            media.update(FONT_MEDIA)
+        item = package.require_resource(
+            resource, "Expected one supported declared asset", media
+        )
         media_type = item.media_type
         node = package.manifest_items()[item.id]
         cover = package.cover()

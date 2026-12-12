@@ -1,4 +1,5 @@
 import json
+from collections.abc import Container
 from datetime import UTC, datetime
 from importlib import import_module
 from io import BytesIO
@@ -285,6 +286,21 @@ class Package:
                 )
             )
         return result
+
+    def require_resource(
+        self,
+        resource: str,
+        message: str,
+        media: Container[str] | None = None,
+        *,
+        code: str = "INVALID_TARGET",
+    ) -> ResourceInfo:
+        matches = [item for item in self.resources() if item.resource == resource]
+        if len(matches) != 1 or (
+            media is not None and matches[0].media_type not in media
+        ):
+            raise EPUBError(code, message)
+        return matches[0]
 
     def spine_node(self) -> Any:
         nodes = self.tree.getroot().findall(OPF + "spine")

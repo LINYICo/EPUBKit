@@ -966,14 +966,12 @@ def rename_resource(
 ) -> Change | None:
     source, destination = operation.resource, operation.destination
     check_name(destination)
-    matches = [item for item in package.resources() if item.resource == source]
-    if len(matches) != 1 or matches[0].media_type not in PASSIVE_MEDIA | XML_MEDIA | {
-        "text/css"
-    }:
-        raise EPUBError(
-            "UNSUPPORTED_TARGET",
-            "Only uniquely declared supported resources can be renamed",
-        )
+    package.require_resource(
+        source,
+        "Only uniquely declared supported resources can be renamed",
+        PASSIVE_MEDIA | XML_MEDIA | {"text/css"},
+        code="UNSUPPORTED_TARGET",
+    )
     if member_digest(package.archive, source) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
     if (

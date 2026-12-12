@@ -525,12 +525,6 @@ def retain_characters(package: Package, extra: str) -> set[int]:
     return result
 
 
-def require_font_resource(package: Package, resource: str, message: str) -> None:
-    items = [item for item in package.resources() if item.resource == resource]
-    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
-        raise EPUBError("INVALID_TARGET", message)
-
-
 def checked_font_data(
     package: Package, resource: str, expected: str
 ) -> tuple[bytes, str]:
@@ -550,8 +544,8 @@ def subset_font(
         raise EPUBError(
             "INVALID_TARGET", "Range synchronization requires reference count"
         )
-    require_font_resource(
-        package, operation.resource, "Expected one declared font resource"
+    package.require_resource(
+        operation.resource, "Expected one declared font resource", FONT_MEDIA
     )
     data, before = checked_font_data(
         package, operation.resource, operation.expected_sha256
@@ -695,8 +689,8 @@ def verify_embedding_font(data: bytes, format: str) -> None:
 def replace_font(
     package: Package, operation: FontReplace, overlay: dict[str, bytes]
 ) -> Change | None:
-    require_font_resource(
-        package, operation.resource, "Expected one declared font resource"
+    package.require_resource(
+        operation.resource, "Expected one declared font resource", FONT_MEDIA
     )
     original, before = checked_font_data(
         package, operation.resource, operation.expected_sha256
@@ -794,11 +788,9 @@ def embed_font(
         )
     if Path(operation.resource).suffix.lower() != "." + operation.format:
         raise EPUBError("INVALID_TARGET", "Font extension must match requested format")
-    items = [
-        item for item in package.resources() if item.resource == operation.stylesheet
-    ]
-    if len(items) != 1 or items[0].media_type != "text/css":
-        raise EPUBError("INVALID_TARGET", "Expected one declared external stylesheet")
+    package.require_resource(
+        operation.stylesheet, "Expected one declared external stylesheet", {"text/css"}
+    )
     stylesheet = read_xml(package.archive, operation.stylesheet)
     if hashlib.sha256(stylesheet).hexdigest() != operation.stylesheet_sha256:
         raise EPUBError("STALE_TARGET", "Stylesheet digest differs from expectation")
@@ -866,7 +858,9 @@ def convert_embedded_font(
     additions: dict[str, bytes],
     overlay: dict[str, bytes],
 ) -> Change:
-    require_font_resource(package, operation.resource, "Expected one declared font")
+    package.require_resource(
+        operation.resource, "Expected one declared font", FONT_MEDIA
+    )
     if Path(operation.destination).suffix.lower() != "." + operation.format:
         raise EPUBError("INVALID_TARGET", "Destination extension differs from format")
     package.require_available_resource_path(operation.destination)
