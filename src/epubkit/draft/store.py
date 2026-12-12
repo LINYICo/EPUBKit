@@ -181,6 +181,14 @@ def require_revision(book: sqlite3.Row, expected: int) -> None:
         )
 
 
+def sync_draft_result(output: Path, result: dict[str, object]) -> dict[str, object]:
+    try:
+        sync_directory(output.parent)
+    except OSError as exc:
+        result["durability_issue"] = str(exc)
+    return result
+
+
 def create_draft(request: DraftCreate) -> dict[str, object]:
     check_metadata(request.metadata)
     identifier = request.identifier or f"urn:uuid:{uuid4()}"
@@ -217,12 +225,7 @@ def create_draft(request: DraftCreate) -> dict[str, object]:
                 raise EPUBError("OUTPUT_CONFLICT", "Draft already exists") from exc
     except sqlite3.Error as exc:
         raise EPUBError("DRAFT_DATABASE", str(exc)) from exc
-    result: dict[str, object] = {"path": str(output), "revision": 0}
-    try:
-        sync_directory(output.parent)
-    except OSError as exc:
-        result["durability_issue"] = str(exc)
-    return result
+    return sync_draft_result(output, {"path": str(output), "revision": 0})
 
 
 def put_resource(
@@ -409,16 +412,14 @@ def backup_draft(request: DraftBackup) -> dict[str, object]:
                 ) from exc
     except sqlite3.Error as exc:
         raise EPUBError("DRAFT_DATABASE", str(exc)) from exc
-    result: dict[str, object] = {
-        "path": str(output),
-        "revision": request.expected_revision,
-        "sha256": backup_sha256,
-    }
-    try:
-        sync_directory(output.parent)
-    except OSError as exc:
-        result["durability_issue"] = str(exc)
-    return result
+    return sync_draft_result(
+        output,
+        {
+            "path": str(output),
+            "revision": request.expected_revision,
+            "sha256": backup_sha256,
+        },
+    )
 
 
 def undo_draft(request: DraftUndo) -> dict[str, object]:

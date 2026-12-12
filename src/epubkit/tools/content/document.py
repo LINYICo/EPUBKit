@@ -768,15 +768,15 @@ class DocumentEdits:
         if operation.expected == operation.value:
             return None
         if operation.name == "style" and operation.value is not None:
-            from epubkit.tools.css.syntax import parse_declarations, valid_tokens
+            from epubkit.tools.css.syntax import (
+                parse_declarations,
+                validate_declarations,
+            )
 
-            declarations = parse_declarations(operation.value)
-            if any(
-                item.type not in {"declaration", "comment", "whitespace"}
-                or (item.type == "declaration" and not valid_tokens(item.value))
-                for item in declarations
-            ):
-                raise EPUBError("INVALID_CSS", "Invalid inline style declaration list")
+            validate_declarations(
+                parse_declarations(operation.value),
+                "Invalid inline style declaration list",
+            )
         if operation.value is None:
             del node.attrib[operation.name]
         else:

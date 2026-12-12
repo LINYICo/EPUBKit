@@ -67,6 +67,15 @@ def valid_tokens(tokens: list[Any], depth: int = 0) -> bool:
     return True
 
 
+def validate_declarations(declarations: list[Any], message: str) -> None:
+    if any(
+        item.type not in {"declaration", "comment", "whitespace"}
+        or (item.type == "declaration" and not valid_tokens(item.value))
+        for item in declarations
+    ):
+        raise EPUBError("INVALID_CSS", message)
+
+
 def validate_stylesheet(data: bytes) -> None:
     try:
         data.decode("utf-8-sig")

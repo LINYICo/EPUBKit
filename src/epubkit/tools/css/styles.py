@@ -37,6 +37,7 @@ from epubkit.tools.css.syntax import (
     selectors,
     stylesheet_bytes,
     valid_tokens,
+    validate_declarations,
 )
 
 
@@ -202,6 +203,35 @@ def single_declaration(source: str, *, inline: bool = False) -> Any:
     return parsed[0]
 
 
+def edit_declarations(
+    declarations: list[Any], operation: DeclarationEdit | InlineDeclarationEdit
+) -> bool:
+    inline = isinstance(operation, InlineDeclarationEdit)
+    label = "inline declaration" if inline else "declaration"
+    index = operation.index
+    if operation.operation.endswith("_remove"):
+        if (
+            operation.css is not None
+            or index >= len(declarations)
+            or declarations[index].type != "declaration"
+        ):
+            raise EPUBError("INVALID_CSS", f"Expected existing {label}")
+        declarations.pop(index)
+    else:
+        if operation.css is None or index > len(declarations):
+            raise EPUBError("INVALID_CSS", f"Invalid {label} edit")
+        declaration = single_declaration(operation.css, inline=inline)
+        if operation.operation.endswith("_add"):
+            declarations.insert(index, declaration)
+        else:
+            if index >= len(declarations) or declarations[index].type != "declaration":
+                raise EPUBError("INVALID_CSS", f"Expected existing {label}")
+            previous = declarations[index]
+            declarations[index] = declaration
+            return not inline and reference_free_replacement(previous, declaration)
+    return False
+
+
 def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
     reference_free = False
     rules, parents = nested_rules(top, operation.parent_path)
@@ -240,29 +270,7 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
             for item in declarations
         ):
             raise EPUBError("INVALID_CSS", "Unsupported declaration list")
-        if operation.operation == "style.declaration_remove":
-            if (
-                operation.css is not None
-                or operation.index >= len(declarations)
-                or declarations[operation.index].type != "declaration"
-            ):
-                raise EPUBError("INVALID_CSS", "Expected existing declaration")
-            declarations.pop(operation.index)
-        else:
-            if operation.css is None or operation.index > len(declarations):
-                raise EPUBError("INVALID_CSS", "Invalid declaration edit")
-            declaration = single_declaration(operation.css)
-            if operation.operation == "style.declaration_add":
-                declarations.insert(operation.index, declaration)
-            else:
-                if (
-                    operation.index >= len(declarations)
-                    or declarations[operation.index].type != "declaration"
-                ):
-                    raise EPUBError("INVALID_CSS", "Expected existing declaration")
-                previous = declarations[operation.index]
-                reference_free = reference_free_replacement(previous, declaration)
-                declarations[operation.index] = declaration
+        reference_free = edit_declarations(declarations, operation)
         rule.content = css.parse_component_value_list(css.serialize(declarations))
     for parent, children in reversed(parents):
         parent.content = css.parse_component_value_list(css.serialize(children))
@@ -630,31 +638,8 @@ def edit_inline(
         raise EPUBError("STALE_TARGET", "Inline style node digest differs")
     before = node.get("style")
     declarations = parse_declarations(before or "")
-    if any(
-        item.type not in {"declaration", "comment", "whitespace"}
-        or (item.type == "declaration" and not valid_tokens(item.value))
-        for item in declarations
-    ):
-        raise EPUBError("INVALID_CSS", "Unsupported inline declaration list")
-    index = operation.index
-    if operation.operation == "style.inline_remove":
-        if (
-            operation.css is not None
-            or index >= len(declarations)
-            or declarations[index].type != "declaration"
-        ):
-            raise EPUBError("INVALID_CSS", "Expected existing inline declaration")
-        declarations.pop(index)
-    else:
-        if operation.css is None or index > len(declarations):
-            raise EPUBError("INVALID_CSS", "Invalid inline declaration edit")
-        declaration = single_declaration(operation.css, inline=True)
-        if operation.operation == "style.inline_add":
-            declarations.insert(index, declaration)
-        else:
-            if index >= len(declarations) or declarations[index].type != "declaration":
-                raise EPUBError("INVALID_CSS", "Expected existing inline declaration")
-            declarations[index] = declaration
+    validate_declarations(declarations, "Unsupported inline declaration list")
+    edit_declarations(declarations, operation)
     after = css.serialize(declarations) if declarations else None
     if after == before:
         return None
@@ -669,7 +654,7 @@ def edit_inline(
         after=after,
         resource=operation.resource,
         path=operation.path,
-        declaration=index,
+        declaration=operation.index,
     )
 
 
