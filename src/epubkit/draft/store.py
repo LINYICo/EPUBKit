@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from epubkit.book.archive import MAX_XML_BYTES, path_digest, require_source_digest
+from epubkit.book.package import FONT_FORMAT_MEDIA, IMAGE_TYPES
 from epubkit.draft.contracts import (
     DraftBackup,
     DraftCreate,
@@ -26,7 +27,6 @@ from epubkit.models import (
     Viewport,
 )
 from epubkit.publication.atomic import output_path, sync_directory
-from epubkit.publication.build import IMAGE_TYPES
 
 APPLICATION_ID = 0x45504B54
 SCHEMA_VERSION = 1
@@ -344,8 +344,6 @@ def asset_contract(
     ):
         return CreateImage.model_validate(fields)
     if resource == "EPUB/fonts/" + filename:
-        from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA
-
         matches = FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) == media
         if not integrity and not matches:
             raise EPUBError("INVALID_DRAFT", "Font media type differs")

@@ -6,7 +6,7 @@ from typing import Any
 from PIL import Image, ImageChops, UnidentifiedImageError
 
 from epubkit.book.archive import member_digest, read_input, read_xml
-from epubkit.book.package import Package, parse_xml
+from epubkit.book.package import ASSET_EXTENSIONS, Package, parse_xml
 from epubkit.models import Change, CoverReplace, CoverSet, EPUBError, ImageTransform
 from epubkit.models.base import require_target_digest
 
@@ -94,8 +94,6 @@ def replace_cover(
             raise EPUBError(
                 "INVALID_COVER", "New cover requires EPUB 3, path, ID and media type"
             )
-        from epubkit.tools.resources.assets import ASSET_EXTENSIONS
-
         if Path(destination).suffix.lower() not in ASSET_EXTENSIONS[media_type]:
             raise EPUBError(
                 "MEDIA_TYPE_MISMATCH", "Cover extension differs from format"

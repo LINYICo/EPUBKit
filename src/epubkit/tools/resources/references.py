@@ -6,7 +6,14 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
 from epubkit.book.archive import check_name, has_member, member_digest, read_xml
-from epubkit.book.package import FONT_MEDIA, Package, parse_xml, xml_bytes, xml_parser
+from epubkit.book.package import (
+    FONT_MEDIA,
+    IMAGE_MEDIA,
+    Package,
+    parse_xml,
+    xml_bytes,
+    xml_parser,
+)
 from epubkit.book.paths import (
     decode_fragment,
     is_http_link,
@@ -43,7 +50,6 @@ XHTML = "http://www.w3.org/1999/xhtml"
 SVG = "http://www.w3.org/2000/svg"
 XLINK = "{http://www.w3.org/1999/xlink}href"
 XML_MEDIA = {"application/xhtml+xml", "image/svg+xml", "application/x-dtbncx+xml"}
-IMAGE_MEDIA = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 PASSIVE_MEDIA = IMAGE_MEDIA | FONT_MEDIA
 URI_ATTRIBUTES = {
     "href",

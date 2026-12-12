@@ -3,7 +3,13 @@ from base64 import b64encode
 from pathlib import Path
 
 from epubkit.book.archive import MAX_XML_BYTES, member_digest, read_input
-from epubkit.book.package import FONT_MEDIA, Package, parse_xml
+from epubkit.book.package import (
+    ASSET_EXTENSIONS,
+    FONT_MEDIA,
+    IMAGE_MEDIA,
+    Package,
+    parse_xml,
+)
 from epubkit.models import (
     AssetEdit,
     Change,
@@ -16,22 +22,11 @@ from epubkit.models.base import require_target_digest
 from epubkit.tools.css.syntax import validate_stylesheet
 from epubkit.tools.resources.images import verify_image
 from epubkit.tools.resources.references import (
-    IMAGE_MEDIA,
     ReferenceScan,
     ordinary_manifest_item,
     package_id_references,
     remove_manifest_asset,
 )
-
-ASSET_EXTENSIONS = {
-    "image/png": {".png"},
-    "image/jpeg": {".jpg", ".jpeg"},
-    "image/gif": {".gif"},
-    "image/webp": {".webp"},
-    "image/svg+xml": {".svg"},
-    "text/css": {".css"},
-}
-
 
 def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or package.protected:

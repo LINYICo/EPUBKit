@@ -7,7 +7,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 from epubkit.book.archive import has_member, read_input, read_xml
-from epubkit.book.package import DC, FONT_MEDIA, OCF, Package, parse_xml
+from epubkit.book.package import (
+    DC,
+    FONT_FORMAT_MEDIA,
+    FONT_MEDIA,
+    OCF,
+    Package,
+    parse_xml,
+)
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
@@ -648,12 +655,6 @@ def subset_font(
     )
 
 
-FONT_FORMAT_MEDIA = {
-    "ttf": "font/ttf",
-    "otf": "font/otf",
-    "woff": "font/woff",
-    "woff2": "font/woff2",
-}
 CSS_FORMAT = {"ttf": "truetype", "otf": "opentype", "woff": "woff", "woff2": "woff2"}
 
 

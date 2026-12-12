@@ -13,7 +13,17 @@ from epubkit.book.archive import (
     verify_input_digests,
     write_candidate,
 )
-from epubkit.book.package import DC, OCF, OPF, Package, etree, parse_xml, xml_bytes
+from epubkit.book.package import (
+    DC,
+    FONT_FORMAT_MEDIA,
+    IMAGE_TYPES,
+    OCF,
+    OPF,
+    Package,
+    etree,
+    parse_xml,
+    xml_bytes,
+)
 from epubkit.models import (
     Change,
     ChapterJSON,
@@ -36,13 +46,6 @@ EPUB_NS = "http://www.idpf.org/2007/ops"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 PACKAGE_PATH = "EPUB/book.opf"
 MAX_IMPORT_BYTES = 128 * 1024**2
-IMAGE_TYPES = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-}
 HTML_TAGS = {
     "html",
     "head",
@@ -279,7 +282,7 @@ def validate_asset(
         verify_image(data, media)
         return "images/" + asset.filename, media
     if isinstance(asset, CreateFont):
-        from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA, verify_embedding_font
+        from epubkit.tools.fonts.core import verify_embedding_font
 
         format = Path(asset.filename).suffix[1:]
         verify_embedding_font(data, format)

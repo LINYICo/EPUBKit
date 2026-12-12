@@ -31,11 +31,25 @@ from epubkit.models import (
 OCF = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
 DC = "{http://purl.org/dc/elements/1.1/}"
-FONT_MEDIA = {
-    "font/ttf",
-    "font/otf",
-    "font/woff",
-    "font/woff2",
+FONT_FORMAT_MEDIA = {
+    "ttf": "font/ttf",
+    "otf": "font/otf",
+    "woff": "font/woff",
+    "woff2": "font/woff2",
+}
+IMAGE_TYPES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+IMAGE_MEDIA = set(IMAGE_TYPES.values())
+ASSET_EXTENSIONS = {
+    media: {suffix for suffix, value in IMAGE_TYPES.items() if value == media}
+    for media in IMAGE_MEDIA
+} | {"image/svg+xml": {".svg"}, "text/css": {".css"}}
+FONT_MEDIA = set(FONT_FORMAT_MEDIA.values()) | {
     "application/font-woff",
     "application/vnd.ms-opentype",
     "application/x-font-ttf",
