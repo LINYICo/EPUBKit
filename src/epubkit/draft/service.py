@@ -331,12 +331,12 @@ def execute_draft(request: DraftRequest) -> object:
 def draft_specs(schema: bool, operation: str | None = None) -> dict[str, object]:
     models = get_args(DraftRequest)
     models = (*models[:3], DraftQuery, *models[3:])
-    edit_models = get_args(get_args(DraftOperation)[0])
+    groups = {
+        "draft_operations": models,
+        "draft_edit_operations": get_args(get_args(DraftOperation)[0]),
+    }
     if operation is not None:
-        for key, group in (
-            ("draft_operations", models),
-            ("draft_edit_operations", edit_models),
-        ):
+        for key, group in groups.items():
             for model in group:
                 if operation not in operation_tags(model):
                     continue
@@ -356,10 +356,8 @@ def draft_specs(schema: bool, operation: str | None = None) -> dict[str, object]
                 return selected
         raise EPUBError("INVALID_QUERY", "Unknown draft operation")
     result: dict[str, object] = {
-        "draft_operations": [tag for model in models for tag in operation_tags(model)],
-        "draft_edit_operations": [
-            tag for model in edit_models for tag in operation_tags(model)
-        ],
+        key: [tag for model in group for tag in operation_tags(model)]
+        for key, group in groups.items()
     }
     if schema:
         result["draft_request_schema"] = TypeAdapter(DraftRequest).json_schema()
