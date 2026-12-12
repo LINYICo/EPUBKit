@@ -23,7 +23,6 @@ from epubkit.draft.store import (
     checksum,
     metadata_for,
     put_resource,
-    require_revision,
     resource_for,
     workspace,
 )
@@ -300,8 +299,7 @@ def query_draft_references(
 def publish_draft(request: DraftPublish) -> EditResult:
     with TemporaryDirectory(prefix="epubkit-draft-publish-") as temp:
         with workspace(request.source) as connection:
-            book = book_for(connection)
-            require_revision(book, request.expected_revision)
+            book = book_for(connection, request.expected_revision)
             plan = snapshot_plan(connection, book, Path(temp), request.output)
             if request.prepare:
                 source = Path(request.source).absolute()

@@ -54,6 +54,7 @@ def test_page_items(
 def test_page_slice(
     offset: int, limit: int, expected: list[int], next_offset: int | None
 ) -> None:
-    assert page_slice(
-        list(range(5)), QueryOptions(offset=offset, limit=limit)
-    ) == (expected, next_offset)
+    assert page_slice(list(range(5)), QueryOptions(offset=offset, limit=limit)) == (
+        expected,
+        next_offset,
+    )

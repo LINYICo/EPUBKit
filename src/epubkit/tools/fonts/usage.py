@@ -270,7 +270,7 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
         combined_covered_characters=len(union),
         combined_missing_characters=sorted(sample_chars - union),
         coverage_scope=(
-            "all_faces" if request.offset == 0 and end >= len(faces) else "page"
+            "all_faces" if request.offset == 0 and next_offset is None else "page"
         ),
         status=(
             "partial"

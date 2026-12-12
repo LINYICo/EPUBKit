@@ -339,6 +339,7 @@ def execute(
                             from epubkit.tools.css.styles import StyleEdits
 
                             styles = StyleEdits(package)
+                        assert styles is not None
                         change = styles.replace(operation)
                         if not styles.reference_free:
                             structural = True
@@ -348,9 +349,7 @@ def execute(
                         change = edit_package(package, operation)
                     elif isinstance(operation, SpineReorder):
                         change = package.reorder(operation)
-                    elif isinstance(
-                        operation, (NavigationTreeEdit, NavigationRename)
-                    ):
+                    elif isinstance(operation, (NavigationTreeEdit, NavigationRename)):
                         from epubkit.tools.navigation import edit_tree, rename
 
                         change = (

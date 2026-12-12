@@ -14,7 +14,6 @@ from epubkit.draft.contracts import (
     DraftEdit,
     DraftMetadataSet,
     DraftOperation,
-    DraftPublish,
     DraftQuery,
     DraftRecover,
     DraftReorder,
@@ -27,13 +26,14 @@ from epubkit.draft.store import (
     SCHEMA_VERSION,
     backup_draft,
     book_for,
+    chapter_details,
+    chapter_row,
     check_integrity,
     check_limits,
     check_metadata,
     create_draft,
     metadata_for,
     recover_draft,
-    require_revision,
     resource_for,
     undo_draft,
     workspace,
@@ -57,8 +57,7 @@ from epubkit.tools.content.editing import text_bindings
 
 def edit_draft(request: DraftEdit) -> dict[str, object]:
     with workspace(request.source, write=True) as connection:
-        book = book_for(connection)
-        require_revision(book, request.expected_revision)
+        book = book_for(connection, request.expected_revision)
         tags = []
         text_digests = text_bindings(request.operations)
         text_edits = None
@@ -131,25 +130,12 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                         (cover.model_dump_json() if cover is not None else None,),
                     )
                 elif isinstance(operation, DraftChapterRemove):
-                    row = connection.execute(
-                        "SELECT resource, sha256 FROM chapters JOIN resources "
-                        "ON resource=path WHERE chapters.id=?",
-                        (operation.id,),
-                    ).fetchone()
+                    row = chapter_row(connection, operation.id)
                     if row is None or row["sha256"] != operation.expected_sha256:
                         raise EPUBError(
                             "STALE_TARGET",
                             "Chapter digest differs",
-                            {
-                                "actual": {
-                                    "resource": (
-                                        row["resource"] if row is not None else None
-                                    ),
-                                    "expected_sha256": (
-                                        row["sha256"] if row is not None else None
-                                    ),
-                                }
-                            },
+                            chapter_details(row),
                         )
                     connection.execute(
                         "DELETE FROM chapters WHERE id=?", (operation.id,)

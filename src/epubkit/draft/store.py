@@ -156,10 +156,19 @@ def metadata_for(connection: sqlite3.Connection) -> DraftMetadata:
     return DraftMetadata.model_validate_json(row["value"])
 
 
-def book_for(connection: sqlite3.Connection) -> sqlite3.Row:
+def book_for(
+    connection: sqlite3.Connection,
+    expected_revision: int | None = None,
+    *,
+    integrity: bool = False,
+) -> sqlite3.Row:
     row = connection.execute("SELECT * FROM book WHERE id=1").fetchone()
     if row is None:
         raise EPUBError("INVALID_DRAFT", "Missing draft book")
+    if expected_revision is not None:
+        require_revision(row, expected_revision)
+    if integrity:
+        check_integrity(connection, row)
     return row
 
 
@@ -226,6 +235,23 @@ def create_draft(request: DraftCreate) -> dict[str, object]:
     except sqlite3.Error as exc:
         raise EPUBError("DRAFT_DATABASE", str(exc)) from exc
     return sync_draft_result(output, {"path": str(output), "revision": 0})
+
+
+def chapter_row(connection: sqlite3.Connection, identifier: str) -> sqlite3.Row | None:
+    return connection.execute(
+        "SELECT resource, sha256 FROM chapters JOIN resources "
+        "ON resource=path WHERE chapters.id=?",
+        (identifier,),
+    ).fetchone()
+
+
+def chapter_details(row: sqlite3.Row | None) -> dict[str, object]:
+    return {
+        "actual": {
+            "resource": row["resource"] if row is not None else None,
+            "expected_sha256": row["sha256"] if row is not None else None,
+        }
+    }
 
 
 def put_resource(
@@ -392,9 +418,7 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
 
 def recover_draft(request: DraftRecover) -> dict[str, object]:
     with workspace(request.source, write=True) as connection:
-        book = book_for(connection)
-        require_revision(book, request.expected_revision)
-        check_integrity(connection, book)
+        book_for(connection, request.expected_revision, integrity=True)
     return {
         "path": request.source,
         "revision": request.expected_revision,
@@ -408,18 +432,14 @@ def backup_draft(request: DraftBackup) -> dict[str, object]:
         with TemporaryDirectory(dir=output.parent, prefix=".epubkit-backup-") as temp:
             candidate = Path(temp) / "backup.epubkit"
             with workspace(request.source) as source:
-                book = book_for(source)
-                require_revision(book, request.expected_revision)
-                check_integrity(source, book)
+                book_for(source, request.expected_revision, integrity=True)
                 destination = connect(candidate, "rwc")
                 try:
                     source.backup(destination)
                 finally:
                     destination.close()
             with workspace(str(candidate)) as copied:
-                book = book_for(copied)
-                require_revision(book, request.expected_revision)
-                check_integrity(copied, book)
+                book_for(copied, request.expected_revision, integrity=True)
             candidate.chmod(0o600)
             with candidate.open("rb") as stream:
                 os.fsync(stream.fileno())
@@ -454,13 +474,9 @@ def undo_draft(request: DraftUndo) -> dict[str, object]:
     ):
         raise EPUBError("INVALID_CHECKPOINT", "Expected a distinct earlier checkpoint")
     with workspace(request.source, write=True) as connection:
-        book = book_for(connection)
-        require_revision(book, request.expected_revision)
-        check_integrity(connection, book)
+        book = book_for(connection, request.expected_revision, integrity=True)
         with workspace(request.checkpoint) as saved:
-            old = book_for(saved)
-            require_revision(old, request.checkpoint_revision)
-            check_integrity(saved, old)
+            old = book_for(saved, request.checkpoint_revision, integrity=True)
             if (
                 old["identifier"] != book["identifier"]
                 or old["layout"] != book["layout"]

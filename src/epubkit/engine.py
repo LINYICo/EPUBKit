@@ -38,7 +38,6 @@ from epubkit.models.query import (
     query_schema,
     validate_query,
 )
-
 from epubkit.models.results import PREVIEW_MODELS, PUBLICATION_MODELS
 
 if TYPE_CHECKING:
@@ -412,14 +411,10 @@ def tool_specs(
         ],
         "implemented_fields": list(get_args(MetadataField)),
         "publication_operations": [
-            tag
-            for model in PUBLICATION_MODELS
-            for tag in operation_tags(model)
+            tag for model in PUBLICATION_MODELS for tag in operation_tags(model)
         ],
         "transaction_operations": [
-            tag
-            for model in PREVIEW_MODELS
-            for tag in operation_tags(model)
+            tag for model in PREVIEW_MODELS for tag in operation_tags(model)
         ],
     }
     if schema:

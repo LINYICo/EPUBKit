@@ -8,7 +8,13 @@ from epubkit.draft.contracts import (
     DraftAssetPut,
     DraftChapterPut,
 )
-from epubkit.draft.store import metadata_for, put_resource, resource_for
+from epubkit.draft.store import (
+    chapter_details,
+    chapter_row,
+    metadata_for,
+    put_resource,
+    resource_for,
+)
 from epubkit.models import (
     DeclarationEdit,
     EPUBError,
@@ -49,21 +55,12 @@ def put_chapter(
             "INVALID_VIEWPORT", "Chapter viewport differs from draft layout"
         )
     path = "EPUB/text/" + chapter.filename
-    row = connection.execute(
-        "SELECT resource, sha256 FROM chapters JOIN resources "
-        "ON resource=path WHERE chapters.id=?",
-        (operation.id,),
-    ).fetchone()
+    row = chapter_row(connection, operation.id)
     if (row is None) != (operation.expected_sha256 is None):
         raise EPUBError(
             "STALE_TARGET",
             "Chapter existence differs from expectation",
-            {
-                "actual": {
-                    "resource": row["resource"] if row is not None else None,
-                    "expected_sha256": row["sha256"] if row is not None else None,
-                }
-            },
+            chapter_details(row),
         )
     if row is not None and row["resource"] != path:
         raise EPUBError("INVALID_TARGET", "Chapter replacement must preserve its path")
