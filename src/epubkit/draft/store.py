@@ -3,7 +3,7 @@ import json
 import os
 import sqlite3
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -96,8 +96,7 @@ def workspace(source: str, *, write: bool = False) -> Generator[sqlite3.Connecti
     if path.stat().st_size > MAX_DATABASE_BYTES:
         raise EPUBError("RESOURCE_LIMIT", "Draft database exceeds byte limit")
     try:
-        connection = connect(path, "rw" if write else "ro")
-        try:
+        with closing(connect(path, "rw" if write else "ro")) as connection:
             if write:
                 page_size = connection.execute("PRAGMA page_size").fetchone()[0]
                 pages = MAX_DATABASE_BYTES // page_size
@@ -122,8 +121,6 @@ def workspace(source: str, *, write: bool = False) -> Generator[sqlite3.Connecti
                 raise EPUBError("INVALID_DRAFT", "Unexpected draft schema")
             yield connection
             connection.execute("COMMIT")
-        finally:
-            connection.close()
     except sqlite3.Error as exc:
         name = getattr(exc, "sqlite_errorname", "")
         if name == "SQLITE_READONLY_ROLLBACK":
@@ -192,8 +189,7 @@ def create_draft(request: DraftCreate) -> dict[str, object]:
     try:
         with TemporaryDirectory(dir=output.parent, prefix=".epubkit-draft-") as temp:
             candidate = Path(temp) / "draft.epubkit"
-            connection = connect(candidate, "rwc")
-            try:
+            with closing(connect(candidate, "rwc")) as connection:
                 connection.execute("PRAGMA journal_mode=DELETE")
                 connection.execute("BEGIN IMMEDIATE")
                 connection.execute(f"PRAGMA application_id={APPLICATION_ID}")
@@ -208,8 +204,6 @@ def create_draft(request: DraftCreate) -> dict[str, object]:
                 )
                 connection.execute("INSERT INTO revisions VALUES (0, '[]')")
                 connection.execute("COMMIT")
-            finally:
-                connection.close()
             candidate.chmod(0o600)
             try:
                 os.link(candidate, output, follow_symlinks=False)
@@ -289,13 +283,16 @@ def check_limits(connection: sqlite3.Connection) -> None:
         raise EPUBError("RESOURCE_LIMIT", "Draft chapter count exceeds limit")
 
 
-def chapter_contract(chapter: sqlite3.Row, source: str, digest: str) -> models.CreateChapter:
+def chapter_contract(chapter: sqlite3.Row, source: str) -> models.CreateChapter:
+    folder, _, filename = chapter["resource"].rpartition("/")
+    if folder != "EPUB/text" or chapter["media_type"] != "application/xhtml+xml":
+        raise EPUBError("INVALID_DRAFT", "Invalid chapter resource path")
     return models.CreateChapter(
         title=chapter["title"],
         source=source,
-        sha256=digest,
+        sha256=chapter["sha256"],
         format="xhtml",
-        filename=chapter["resource"].rsplit("/", 1)[-1],
+        filename=filename,
         nav_depth=chapter["nav_depth"],
         viewport=(
             models.Viewport.model_validate(load_json(chapter["viewport"]))
@@ -350,34 +347,36 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
     ).fetchone()
     if (count, low, high) != (book["revision"] + 1, 0, book["revision"]):
         raise EPUBError("INVALID_DRAFT", "Draft revision history is inconsistent")
-    chapters = {row["resource"]: row for row in connection.execute("SELECT * FROM chapters")}
-    if len({row["position"] for row in chapters.values()}) != len(chapters):
-        raise EPUBError("INVALID_DRAFT", "Duplicate chapter positions")
     cover = cover_for(book)
-    paths: set[str] = set()
-    for row in connection.execute("SELECT path, path_key, media_type, data, sha256 FROM resources"):
+    cover_path = "EPUB/images/" + cover.filename if cover else None
+    cover_media = None
+    positions: set[int] = set()
+    rows = connection.execute(
+        "SELECT resources.*, chapters.* FROM resources LEFT JOIN chapters ON path=resource"
+    )
+    for row in rows:
         resource = row["path"]
-        filename = resource.rsplit("/", 1)[-1]
-        if resource.casefold() != row["path_key"] or row["path_key"] in paths:
+        if resource.casefold() != row["path_key"]:
             raise EPUBError("INVALID_DRAFT", "Invalid resource path key")
-        paths.add(row["path_key"])
         verified_resource_data(row, f"Resource digest mismatch: {resource}")
-        media = row["media_type"]
-        if media == "application/xhtml+xml" and resource == "EPUB/text/" + filename:
-            chapter = chapters.pop(resource, None)
-            if chapter is None:
-                raise EPUBError("INVALID_DRAFT", "Unassociated chapter resource")
-            contract = chapter_contract(chapter, resource, row["sha256"])
+        if resource == cover_path:
+            cover_media = row["media_type"]
+        if row["resource"] is not None:
+            if row["position"] in positions:
+                raise EPUBError("INVALID_DRAFT", "Duplicate chapter positions")
+            positions.add(row["position"])
+            contract = chapter_contract(row, resource)
             if (contract.viewport is not None) != (book["layout"] == "pre-paginated"):
                 raise EPUBError("INVALID_DRAFT", "Chapter viewport differs from layout")
+        elif row["media_type"] == "application/xhtml+xml":
+            raise EPUBError("INVALID_DRAFT", "Unassociated chapter resource")
         else:
             asset_contract(row, resource, integrity=True)
-    if chapters:
-        raise EPUBError("INVALID_DRAFT", "Missing chapter resources")
     if cover is not None:
-        row = resource_for(connection, "EPUB/images/" + cover.filename)
-        if not row["media_type"].startswith("image/") or (
-            (cover.viewport is not None) != (book["layout"] == "pre-paginated")
+        if cover_media is None:
+            raise EPUBError("INVALID_TARGET", "Draft resource does not exist")
+        if not cover_media.startswith("image/") or (cover.viewport is not None) != (
+            book["layout"] == "pre-paginated"
         ):
             raise EPUBError("INVALID_DRAFT", "Invalid cover declaration")
 
@@ -395,11 +394,8 @@ def backup_draft(request: DraftBackup) -> dict[str, object]:
             candidate = Path(temp) / "backup.epubkit"
             with workspace(request.source) as source:
                 book_for(source, request.expected_revision, integrity=True)
-                destination = connect(candidate, "rwc")
-                try:
+                with closing(connect(candidate, "rwc")) as destination:
                     source.backup(destination)
-                finally:
-                    destination.close()
             with workspace(str(candidate)) as copied:
                 book_for(copied, request.expected_revision, integrity=True)
             candidate.chmod(0o600)

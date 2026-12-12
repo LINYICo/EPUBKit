@@ -30,6 +30,8 @@ EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introd
 - [Locked sync](https://docs.astral.sh/uv/concepts/projects/sync/) rejects stale dependency resolutions before development or testing.
 - Reference scanning uses [lxml element iteration and attributes](https://lxml.de/apidoc/lxml.etree.html#lxml.etree._Element.iter) with a wildcard for elements across namespaces. Check processing instructions separately. A [compiled pattern](https://docs.python.org/3.15/library/re.html#re.Pattern.search) rejects ASCII controls, DEL and literal spaces in raw links. Decoded paths allow escaped spaces.
 - Keep conditional field policies in immutable [Pydantic class variables](https://docs.pydantic.dev/latest/concepts/models/#class-variables) shared by schema generation and validation.
+- [lxml tree traversal](https://lxml.de/apidoc/lxml.etree.html#lxml.etree._Element.itersiblings) counts element siblings only. Use [plain XPath strings](https://lxml.de/xpathxslt.html#xpath-return-values) for ID comparisons and [tree serialization](https://lxml.de/apidoc/lxml.etree.html#lxml.etree.tostring) after viewport edits. Preserve original XHTML bytes for unchanged publication inputs.
+- Draft integrity checks run [foreign key checks](https://www.sqlite.org/pragma.html#pragma_foreign_key_check) before a [left join](https://www.sqlite.org/lang_select.html#determination_of_input_data_from_clause_processing) from resources to chapters. This retains orphan XHTML resources for explicit rejection.
 
 ## Dependency APIs
 

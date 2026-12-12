@@ -2,6 +2,7 @@ from collections.abc import Iterable
 
 from epubkit import models
 from epubkit.models import Change, Contract
+from epubkit.models.base import ConditionalOperation
 from epubkit.tools.content.document import DocumentEdits
 lazy from epubkit.tools.css.styles import edit_embedded, edit_inline
 
@@ -27,6 +28,13 @@ def text_bindings(operations: Iterable[Contract]) -> TextBindings | None:
         )
         else None
     )
+
+
+def prepare_edit(operation: Contract, staged: TextBindings | None) -> None:
+    if isinstance(operation, ConditionalOperation):
+        operation.check_fields()
+    if staged is not None and not isinstance(operation, models.TextReplace):
+        staged.clear()
 
 
 def apply_document_edit(

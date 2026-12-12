@@ -83,8 +83,7 @@ def import_html(data: bytes, title: str, language: str) -> bytes:
         node.tag = XHTML + node.tag
     root = etree.Element(XHTML + "html", nsmap={None: XHTML[1:-1]}, attrib=dict(tree.attrib))
     root.text = tree.text
-    for child in list(tree):
-        root.append(child)
+    root.extend(list(tree))
     root.set("lang", root.get("lang") or language)
     root.set(XML_LANG, root.get("lang"))
     heads = root.findall(XHTML + "head")
@@ -105,39 +104,58 @@ def import_html(data: bytes, title: str, language: str) -> bytes:
     return package.xml_bytes(root)
 
 
-def import_chapter(chapter: models.CreateChapter, data: bytes, language: str) -> bytes:
+def import_chapter(
+    chapter: models.CreateChapter | models.ChapterAdd,
+    data: bytes,
+    language: str,
+    *,
+    normalize: bool = False,
+) -> bytes:
+    viewport = chapter.viewport if isinstance(chapter, models.CreateChapter) else None
+    if chapter.format == "xhtml":
+        tree = parse_document(data)
+        if tree.docinfo.doctype and (tree.docinfo.public_id or tree.docinfo.system_url):
+            raise EPUBError(
+                "UNSUPPORTED_XML", "EPUB 3 creation does not import legacy external DTDs"
+            )
+        if tree.xpath("boolean(//processing-instruction())"):
+            raise EPUBError("UNSUPPORTED_XML", "Processing instructions are unsupported")
+    else:
+        data = render_chapter(chapter, data, language)
+        if not normalize and viewport is None:
+            return data
+        tree = parse_document(data)
+    if viewport is not None and add_viewport(tree.getroot(), viewport):
+        return package.xml_bytes(tree)
+    return package.xml_bytes(tree) if normalize else data
+
+
+def render_chapter(
+    chapter: models.CreateChapter | models.ChapterAdd, data: bytes, language: str
+) -> bytes:
+    if chapter.format == "html":
+        return import_html(data, chapter.title, language)
+    root, body = document(chapter.title, language)
     if chapter.format == "json":
         try:
             content = models.ChapterJSON.model_validate(load_json(data.decode("utf-8")))
         except ValueError as exc:
             raise EPUBError("INVALID_JSON_CONTENT", "Expected explicit text blocks") from exc
-        root, body = document(chapter.title, language)
         for block in content.blocks:
             element(body, XHTML + block.tag, block.text)
-        return package.xml_bytes(root)
-    if chapter.format == "txt":
+    else:
         try:
             text = data.decode("utf-8-sig")
         except UnicodeError as exc:
             raise EPUBError("INVALID_TEXT", "Text input must be UTF-8") from exc
-        root, body = document(chapter.title, language)
         element(body, XHTML + "h1", chapter.title)
         for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
             element(body, XHTML + "p", line)
-        return package.xml_bytes(root)
-    if chapter.format == "html":
-        return import_html(data, chapter.title, language)
-    tree = parse_document(data)
-    if tree.docinfo.doctype and (tree.docinfo.public_id or tree.docinfo.system_url):
-        raise EPUBError("UNSUPPORTED_XML", "EPUB 3 creation does not import legacy external DTDs")
-    if tree.xpath("//processing-instruction()"):
-        raise EPUBError("UNSUPPORTED_XML", "Processing instructions are unsupported")
-    return data
+    return package.xml_bytes(root)
 
 
-def add_viewport(data: bytes, viewport: models.Viewport) -> bytes:
-    tree = package.parse_xml(data, xhtml=True)
-    heads = tree.getroot().findall(XHTML + "head")
+def add_viewport(root: Any, viewport: models.Viewport) -> bool:
+    heads = root.findall(XHTML + "head")
     if len(heads) != 1:
         raise EPUBError("INVALID_XHTML", "Fixed-layout XHTML requires one head")
     head = heads[0]
@@ -157,9 +175,9 @@ def add_viewport(data: bytes, viewport: models.Viewport) -> bytes:
             raise EPUBError(
                 "INVALID_VIEWPORT", "Existing viewport differs from explicit dimensions"
             )
-        return data
+        return False
     element(head, XHTML + "meta", name="viewport", content=content)
-    return package.xml_bytes(tree)
+    return True
 
 
 def validate_asset(
@@ -241,14 +259,15 @@ def publication_resources(
     if fixed:
         element(metadata, OPF + "meta", "pre-paginated", property="rendition:layout")
     manifest = element(root, OPF + "manifest")
-    element(
-        manifest,
-        OPF + "item",
-        id="nav",
-        href="nav.xhtml",
-        properties="nav",
-        **{"media-type": "application/xhtml+xml"},
-    )
+
+    def manifest_item(
+        identifier: str, href: str, media: str = "application/xhtml+xml", **properties: str
+    ) -> Any:
+        return element(
+            manifest, OPF + "item", id=identifier, href=href, **properties, **{"media-type": media}
+        )
+
+    manifest_item("nav", "nav.xhtml", properties="nav")
     spine = element(root, OPF + "spine")
     nav_root, nav_body = document(request.title, request.language, nav=True)
     nav = element(nav_body, XHTML + "nav", **{f"{{{EPUB_NS}}}type": "toc"})
@@ -256,8 +275,22 @@ def publication_resources(
     ordered = element(nav, XHTML + "ol")
     resources: dict[str, bytes] = {}
     inputs: list[tuple[Path, str]] = []
-    filenames: set[str] = set()
     total = 0
+
+    def track(source: Path, digest: str, size: int) -> None:
+        nonlocal total
+        total += size
+        if total > MAX_IMPORT_BYTES:
+            raise EPUBError("RESOURCE_LIMIT", "Publication import exceeds byte limit")
+        inputs.append((source, digest))
+
+    def page(identifier: str, href: str, data: bytes, title: str, parent: Any) -> None:
+        resources["EPUB/" + href] = data
+        manifest_item(identifier, href)
+        element(spine, OPF + "itemref", idref=identifier)
+        item = element(parent, XHTML + "li")
+        element(item, XHTML + "a", title, href=href)
+
     for label, assets, limit in (
         ("Image", request.images, MAX_IMAGE_BYTES),
         ("Stylesheet", request.stylesheets, MAX_XML_BYTES),
@@ -271,24 +304,14 @@ def publication_resources(
             names.add(key)
             source, data = reader(asset.source, asset.sha256, limit, label)
             href, media = validate_asset(asset, data)
-            total += len(data)
-            if total > MAX_IMPORT_BYTES:
-                raise EPUBError("RESOURCE_LIMIT", "Publication import exceeds byte limit")
-            inputs.append((source, asset.sha256))
-            properties = (
-                {"properties": "cover-image"}
-                if isinstance(asset, models.CreateImage)
-                and request.cover is not None
+            track(source, asset.sha256, len(data))
+            entry = manifest_item(f"{label.lower()}-{index}", href, media)
+            if (
+                isinstance(asset, models.CreateImage)
+                and request.cover
                 and request.cover.filename == asset.filename
-                else {}
-            )
-            element(
-                manifest,
-                OPF + "item",
-                id=f"{label.lower()}-{index}",
-                href=href,
-                **{"media-type": media, **properties},
-            )
+            ):
+                entry.set("properties", "cover-image")
             resources["EPUB/" + href] = data
     if request.cover is not None:
         cover = request.cover
@@ -298,22 +321,11 @@ def publication_resources(
             raise EPUBError("INVALID_METADATA", "Cover title must not be blank")
         cover_root, cover_body = document(cover.title, request.language)
         element(cover_body, XHTML + "img", src="images/" + cover.filename, alt=cover.alt)
-        cover_data = package.xml_bytes(cover_root)
         if cover.viewport is not None:
-            cover_data = add_viewport(cover_data, cover.viewport)
-        resources["EPUB/cover.xhtml"] = cover_data
-        element(
-            manifest,
-            OPF + "item",
-            id="cover-page",
-            href="cover.xhtml",
-            **{"media-type": "application/xhtml+xml"},
-        )
-        element(spine, OPF + "itemref", idref="cover-page")
-        item = element(ordered, XHTML + "li")
-        element(item, XHTML + "a", cover.title, href="cover.xhtml")
+            add_viewport(cover_root, cover.viewport)
+        page("cover-page", "cover.xhtml", package.xml_bytes(cover_root), cover.title, ordered)
+    filenames: set[str] = set()
     nav_lists = [ordered]
-    previous_items: list[Any] = []
     for index, chapter in enumerate(request.chapters, 1):
         if not chapter.title.strip():
             raise EPUBError("INVALID_METADATA", "Chapter title must not be blank")
@@ -323,32 +335,13 @@ def publication_resources(
         filenames.add(filename.casefold())
         source, data = reader(chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter")
         imported = import_chapter(chapter, data, request.language)
-        if chapter.viewport is not None:
-            imported = add_viewport(imported, chapter.viewport)
-        total += len(data) + len(imported)
-        if total > MAX_IMPORT_BYTES:
-            raise EPUBError("RESOURCE_LIMIT", "Publication import exceeds byte limit")
-        inputs.append((source, chapter.sha256))
-        href = f"text/{filename}"
-        identifier = f"chapter-{index}"
-        resources[f"EPUB/{href}"] = imported
-        element(
-            manifest,
-            OPF + "item",
-            id=identifier,
-            href=href,
-            **{"media-type": "application/xhtml+xml"},
-        )
-        element(spine, OPF + "itemref", idref=identifier)
+        track(source, chapter.sha256, len(data) + len(imported))
         depth = chapter.nav_depth
         if depth == len(nav_lists):
-            nav_lists.append(element(previous_items[-1], XHTML + "ol"))
+            nav_lists.append(element(nav_lists[-1][-1], XHTML + "ol"))
         else:
-            nav_lists = nav_lists[: depth + 1]
-        previous_items = previous_items[:depth]
-        item = element(nav_lists[depth], XHTML + "li")
-        element(item, XHTML + "a", chapter.title, href=href)
-        previous_items.append(item)
+            del nav_lists[depth + 1 :]
+        page(f"chapter-{index}", f"text/{filename}", imported, chapter.title, nav_lists[-1])
     resources["META-INF/container.xml"] = package.xml_bytes(container)
     resources[PACKAGE_PATH] = package.xml_bytes(root)
     resources["EPUB/nav.xhtml"] = package.xml_bytes(nav_root)

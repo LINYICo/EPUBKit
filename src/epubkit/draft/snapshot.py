@@ -49,14 +49,8 @@ def snapshot_plan(
         "SELECT chapters.*, data, sha256, media_type FROM chapters "
         "JOIN resources ON resource=path ORDER BY position, id"
     ):
-        filename = row["resource"].rsplit("/", 1)[-1]
-        if (
-            row["resource"] != "EPUB/text/" + filename
-            or row["media_type"] != "application/xhtml+xml"
-        ):
-            raise EPUBError("INVALID_DRAFT", "Invalid chapter resource path")
         source = materialize(row, f"chapter-{len(chapters)}", "Chapter")
-        chapters.append(store.chapter_contract(row, source, row["sha256"]))
+        chapters.append(store.chapter_contract(row, source))
     for index, row in enumerate(
         connection.execute(
             "SELECT * FROM resources WHERE media_type != 'application/xhtml+xml' ORDER BY path"
@@ -136,7 +130,9 @@ def edit_structure(
     from epubkit.tools.resources.references import check_references
 
     book = store.book_for(connection)
-    rows = connection.execute("SELECT * FROM chapters ORDER BY position, id").fetchall()
+    rows = connection.execute(
+        "SELECT resource, id, nav_depth, position FROM chapters ORDER BY position, id"
+    )
     by_path = {row["resource"]: row for row in rows}
     if operation.resource not in by_path:
         raise EPUBError("INVALID_TARGET", "Expected a draft chapter")
@@ -147,13 +143,13 @@ def edit_structure(
         if (
             book["layout"] != "reflowable"
             or book["cover"] is not None
-            or any(row["nav_depth"] != 0 for row in rows)
+            or any(row["nav_depth"] != 0 for row in by_path.values())
         ):
             raise EPUBError(
                 "UNSUPPORTED_NAVIGATION",
                 "Draft split and merge require reflowable chapters with a flat TOC and no cover",
             )
-        order = [row["id"] for row in rows]
+        order = [row["id"] for row in by_path.values()]
         if operation.expected_order != order:
             raise EPUBError(
                 "STALE_TARGET", "Draft chapter order differs", {"actual": {"expected_order": order}}

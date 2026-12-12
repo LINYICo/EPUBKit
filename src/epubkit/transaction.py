@@ -13,11 +13,15 @@ from epubkit.book.archive import (
 )
 from epubkit.book.package import Package
 from epubkit.models import Change, EPUBError
-from epubkit.models.base import ConditionalOperation
 from epubkit.models.query import QueryOptions, operation_error
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import ContentEdits
-from epubkit.tools.content.editing import DocumentOperation, apply_document_edit, text_bindings
+from epubkit.tools.content.editing import (
+    DocumentOperation,
+    apply_document_edit,
+    prepare_edit,
+    text_bindings,
+)
 lazy from epubkit import engine, preview
 lazy from epubkit.tools import metadata, navigation
 lazy from epubkit.tools.content import chapters
@@ -83,25 +87,25 @@ def execute(
                     )
                 )
             structural = stage_edits(request, package, view, changes, inputs)
-            staged_results = None
-            if staged_queries:
-                staged_results = engine.query_many(package, staged_queries, source=request.source)
+            result = models.EditResult(
+                path=str(output if changes else source),
+                version=package.version,
+                changed=bool(changes),
+                changes=changes,
+                validated=False,
+                staged_results=engine.query_many(package, staged_queries, source=request.source)
+                if staged_queries
+                else None,
+            )
             if not changes:
                 verify_source()
-                return models.EditResult(
-                    path=str(source),
-                    version=package.version,
-                    changed=False,
-                    changes=[],
-                    validated=False,
-                    staged_results=staged_results,
-                )
+                return result
 
             if package.dirty or package.version == "3.0":
                 data, modified = package.serialize_changed()
                 view.apply({package.path: data}, {}, {}, set())
                 if modified is not None:
-                    changes.append(modified)
+                    result.changes.append(modified)
             with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
                 candidate = Path(temporary) / "candidate.epub"
                 view.write(candidate)
@@ -109,14 +113,6 @@ def execute(
                     check_archive(changed_archive)
                     if structural:
                         references.check_references(Package(changed_archive))
-                result = models.EditResult(
-                    path=str(output),
-                    version=package.version,
-                    changed=True,
-                    changes=changes,
-                    validated=False,
-                    staged_results=staged_results,
-                )
                 if prepare:
                     verify_source()
                     return preview.store_preview(
@@ -145,13 +141,12 @@ StructuralResource = (
     | models.ResourceRename
     | models.ImageTransform
 )
-StructuralDocument = (
-    models.RuleEdit
-    | models.InlineDeclarationEdit
-    | models.AttributeEdit
-    | models.NodeTransfer
-    | models.NodeEdit
-    | models.NavigationTreeEdit
+ResourceOperation = (
+    StructuralResource
+    | models.CoverReplace
+    | models.CoverSet
+    | models.FontEmbed
+    | models.FontReplace
 )
 
 
@@ -193,26 +188,11 @@ def stage_edits(
     text_digests = text_bindings(request.operations)
     for index, operation in enumerate(request.operations):
         try:
-            if isinstance(operation, ConditionalOperation):
-                operation.check_fields()
-            if text_digests is not None and not isinstance(operation, models.TextReplace):
-                text_digests.clear()
-            structural_resource = isinstance(operation, StructuralResource)
-            resource_operation = structural_resource or isinstance(
-                operation,
-                (models.CoverReplace, models.CoverSet, models.FontEmbed, models.FontReplace),
-            )
-            structural = (
-                structural
-                or structural_resource
-                or isinstance(operation, StructuralDocument)
-                or (isinstance(operation, models.DeclarationEdit) and operation.path is not None)
-                or (
-                    isinstance(operation, models.CoverReplace) and operation.destination is not None
-                )
-            )
+            prepare_edit(operation, text_digests)
+            resource_operation = isinstance(operation, ResourceOperation)
             if resource_operation:
                 flush()
+                structural |= isinstance(operation, StructuralResource)
             if isinstance(operation, models.FontDeobfuscate):
                 if index != 0 or request.allow_existing_errors:
                     raise EPUBError(
@@ -233,6 +213,7 @@ def stage_edits(
             elif isinstance(operation, models.CoverSet):
                 change = images.set_cover(package, operation)
             elif isinstance(operation, models.CoverReplace):
+                structural |= operation.destination is not None
                 change = images.replace_cover(package, overlay, operation, additions)
                 inputs.append((Path(operation.image).absolute(), operation.image_sha256))
             elif isinstance(operation, models.ChapterAdd):
@@ -269,18 +250,20 @@ def stage_edits(
                     styles = stylesheets.StyleEdits(package)
                 assert styles is not None
                 change, reference_free = styles.replace(operation)
-                structural = structural or not reference_free
+                structural |= isinstance(operation, models.RuleEdit) or not reference_free
             elif isinstance(operation, (models.PackageAttribute, models.SpineItemEdit)):
                 change = edit_package(package, operation)
             elif isinstance(operation, models.SpineReorder):
                 change = package.reorder(operation)
-            elif isinstance(operation, (models.NavigationTreeEdit, models.NavigationRename)):
-                change = (
-                    navigation.edit_tree(document_edits(), operation)
-                    if isinstance(operation, models.NavigationTreeEdit)
-                    else navigation.rename(document_edits(), operation)
-                )
+            elif isinstance(operation, models.NavigationTreeEdit):
+                structural = True
+                change = navigation.edit_tree(document_edits(), operation)
+            elif isinstance(operation, models.NavigationRename):
+                change = navigation.rename(document_edits(), operation)
             elif isinstance(operation, DocumentOperation):
+                structural |= not isinstance(
+                    operation, (models.TextReplace, models.TextRangeReplace)
+                )
                 change = apply_document_edit(document_edits(), operation, text_digests, index)
             else:
                 change = package.replace(operation)

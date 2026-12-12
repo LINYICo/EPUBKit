@@ -140,16 +140,15 @@ def execute(request: Path) -> None:
             return apply(EditRequest.model_validate(payload))
         if not isinstance(operation, str):
             raise EPUBError("INVALID_INPUT", "Request operation must be a string")
-        contracts = {
-            tag: model
-            for model in (*PUBLICATION_MODELS, *PREVIEW_MODELS, *get_args(draft.DraftRequest))
-            for tag in operation_tags(model)
-        }
-        contract = contracts.get(operation)
+        is_draft = operation.startswith("draft.")
+        contracts = (
+            get_args(draft.DraftRequest) if is_draft else (*PUBLICATION_MODELS, *PREVIEW_MODELS)
+        )
+        contract = next((model for model in contracts if operation in operation_tags(model)), None)
         if contract is None:
             raise ValueError(f"Unknown execute operation: {operation}")
         submitted = contract.model_validate(payload)
-        if isinstance(submitted, draft.DraftRequest):
+        if is_draft and isinstance(submitted, draft.DraftRequest):
             return draft.execute_draft(submitted)
         if isinstance(submitted, ExportRequest):
             return export(submitted)

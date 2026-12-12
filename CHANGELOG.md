@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep Draft dependencies out of ordinary publication dispatch. Share edit preconditions and XML ID checks across editing paths.
+- Parse fixed-layout XHTML once during Draft insertion and reuse the validated document for viewport edits.
+- Build cover and chapter navigation through the same page writer. Verify Draft chapter associations and cover metadata during the resource scan.
+
 - Precompute reference page bounds and share URI character checks across navigation, metadata, migration and scanning.
 - Share stale-target recovery details across Draft and EPUB edits. Keep operation field policies immutable.
 

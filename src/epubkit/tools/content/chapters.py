@@ -26,6 +26,7 @@ from epubkit.tools.content.document import (
     node_sha256,
     read_document,
     transfer_nodes,
+    unique_ids,
 )
 from epubkit.tools.navigation import (
     EPUB_TYPE,
@@ -172,8 +173,7 @@ def linked_ncx(
 
 
 def ncx_targets(tree: Any) -> list[Any]:
-    tags = {NCX + name for name in ("navPoint", "pageTarget", "navTarget")}
-    return [node for node in tree.getroot().iter() if node.tag in tags]
+    return list(tree.iter(NCX + "navPoint", NCX + "pageTarget", NCX + "navTarget"))
 
 
 def sync_ncx_order(tree: Any, resource: str, package: Package, chapters: dict[str, Any]) -> None:
@@ -250,10 +250,8 @@ def split_ncx(tree: Any, resource: str, primary: Any, operation: models.ChapterS
         ):
             break
         moved.append(child)
-    for child in reversed(moved):
-        point.append(child)
-    parent = primary.getparent()
-    parent.insert(parent.index(primary) + 1, point)
+    point.extend(reversed(moved))
+    primary.addnext(point)
 
 
 def guarded_chapter_navigation(
@@ -290,13 +288,7 @@ def add_chapter(
     if not operation.title.strip() or not operation.language.strip():
         raise EPUBError("INVALID_METADATA", "Chapter title and language must not be blank")
     source, data = read_input(operation.source, operation.sha256, MAX_XML_BYTES, "Chapter")
-    chapter = models.CreateChapter(
-        title=operation.title,
-        source=operation.source,
-        sha256=operation.sha256,
-        format=operation.format,
-    )
-    imported = import_chapter(chapter, data, operation.language)
+    imported = import_chapter(operation, data, operation.language)
     package.add_manifest_resource(operation.resource, operation.id, "application/xhtml+xml")
     spine.insert(operation.position, etree.Element(OPF + "itemref", idref=operation.id))
     item = chapter_toc_item(nav_resource, operation.resource, operation.title)
@@ -443,12 +435,8 @@ def anchor_ids(node: Any) -> set[str]:
     return set(node.xpath("descendant-or-self::*/@id | descendant-or-self::*/@xml:id"))
 
 
-def unique_ids(tree: Any, message: str) -> set[str]:
-    ids = tree.xpath("//@id | //@xml:id")
-    known = set(ids)
-    if len(known) != len(ids):
-        raise EPUBError("DUPLICATE_ID", message)
-    return known
+def block_children(body: Any) -> bool:
+    return all(isinstance(child.tag, str) and not (child.tail or "").strip() for child in body)
 
 
 def fragment_id(fragment: str, known: set[str]) -> str:
@@ -567,7 +555,7 @@ def move_split_navigation_children(
         return
     ordered = lists[0]
     moved = []
-    for child in reversed(list(ordered)):
+    for child in reversed(ordered):
         links = list(child.iter(XHTML + "a"))
         if not links:
             break
@@ -581,8 +569,7 @@ def move_split_navigation_children(
         moved.append(child)
     if moved:
         nested = etree.SubElement(item, XHTML + "ol")
-        for child in reversed(moved):
-            nested.append(child)
+        nested.extend(reversed(moved))
         if not len(ordered):
             primary.remove(ordered)
 
@@ -635,9 +622,7 @@ def split_chapter(
     check_name(operation.destination)
     package.require_available_resource_path(operation.destination)
     body = tree.getroot().find(XHTML + "body")
-    if operation.boundary >= len(body) or any(
-        not isinstance(child.tag, str) or (child.tail or "").strip() for child in body
-    ):
+    if operation.boundary >= len(body) or not block_children(body):
         raise EPUBError("INVALID_BOUNDARY", "Split boundary must divide top-level body elements")
     ncx_resource, ncx_tree, ncx_primary = linked_ncx(package, operation)
     if operation.migrate_references:
@@ -674,8 +659,7 @@ def split_chapter(
     if operation.migrate_references:
         primary = ordered[index]
         move_split_navigation_children(primary, item, nav_resource, operation.destination)
-        parent = primary.getparent()
-        parent.insert(parent.index(primary) + 1, item)
+        primary.addnext(item)
     else:
         ordered.insert(index + 1, item)
     if ncx_resource is not None:
@@ -732,17 +716,16 @@ def merge_chapters(
         root.attrib != other.attrib
         or body.attrib != next_body.attrib
         or (not operation.migrate_references and head_signature(first) != head_signature(second))
-        or any(
-            not isinstance(child.tag, str) or (child.tail or "").strip()
-            for child in [*body, *next_body]
-        )
+        or not block_children(body)
+        or not block_children(next_body)
     ):
         raise EPUBError(
             "UNSUPPORTED_TARGET", "Chapter heads and body attributes must be compatible"
         )
-    ids = root.xpath("//@id | //@xml:id") + other.xpath("//@id | //@xml:id")
-    if len(ids) != len(set(ids)):
-        raise EPUBError("DUPLICATE_ID", "Merged chapter would contain duplicate IDs")
+    conflict = "Merged chapter would contain duplicate IDs"
+    following_ids = unique_ids(second, conflict)
+    if not unique_ids(first, conflict).isdisjoint(following_ids):
+        raise EPUBError("DUPLICATE_ID", conflict)
     ncx_resource, ncx_tree, _ = linked_ncx(package, operation)
     if operation.migrate_references:
         boundary = next_body[0].get("id") if len(next_body) else None
@@ -754,7 +737,6 @@ def merge_chapters(
         trees = {operation.resource: first, operation.following: second, nav_resource: nav_tree}
         if ncx_resource is not None:
             trees[ncx_resource] = ncx_tree
-        following_ids = anchor_ids(other)
         scan = references.check_references(
             package,
             relocate=merge_relocator(
@@ -810,10 +792,10 @@ def move_between(
     if any(not eligible(child) for child in moved_nodes):
         raise EPUBError("UNSUPPORTED_TARGET", "Transferred subtree contains unsupported markup")
     moved = anchor_ids(node)
-    known = unique_ids(first, "Transfer contains duplicate or conflicting IDs")
-    dest_ids = unique_ids(second, "Transfer contains duplicate or conflicting IDs")
-    if moved & dest_ids:
-        raise EPUBError("DUPLICATE_ID", "Transfer contains duplicate or conflicting IDs")
+    conflict = "Transfer contains duplicate or conflicting IDs"
+    known, dest_ids = unique_ids(first, conflict), unique_ids(second, conflict)
+    if not moved.isdisjoint(dest_ids):
+        raise EPUBError("DUPLICATE_ID", conflict)
 
     def relocate(
         resource: str, attribute: str, href: str, target: str, fragment: str | None, origin: Any

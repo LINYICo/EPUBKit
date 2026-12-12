@@ -36,13 +36,15 @@ ELEMENT_ATTRIBUTES = frozendict(
         XHTML + "label": ("for",),
     }
 )
-EXCLUDED = {"script", "style", "textarea", "template", "noscript"}
+EXCLUDED = name_set("script style textarea template noscript")
+UNSUPPORTED_FRAGMENT = EXCLUDED | name_set("html head body iframe object embed base")
 
 
 def xhtml_tags(names: str) -> set[str]:
     return {XHTML + name for name in names.split()}
 
 
+HEAD_CHILDREN = xhtml_tags("title meta link style")
 RANGE_CONTAINERS = xhtml_tags("p h1 h2 h3 h4 h5 h6 li dt dd div blockquote")
 RANGE_INLINE = xhtml_tags(
     "span em strong b i u s sub sup small mark abbr cite q code kbd samp var time bdi bdo a del ins"
@@ -92,7 +94,7 @@ def scoped_node(node: Any, scope: Literal["head", "body"]) -> bool:
     return (
         parent is not None
         and parent.tag == XHTML + "head"
-        and node.tag in {XHTML + name for name in ("title", "meta", "link", "style")}
+        and node.tag in HEAD_CHILDREN
         and len(node) == 0
     )
 
@@ -132,12 +134,7 @@ def search_slots(tree: Any) -> Iterator[tuple[list[int], Literal["text", "tail"]
 def element_path(node: Any) -> list[int]:
     path = []
     while node.getparent() is not None:
-        path.append(
-            1
-            + sum(
-                1 for sibling in node.itersiblings(preceding=True) if isinstance(sibling.tag, str)
-            )
-        )
+        path.append(1 + sum(1 for _ in node.itersiblings("*", preceding=True)))
         node = node.getparent()
     return list(reversed(path))
 
@@ -162,7 +159,8 @@ def locate(tree: Any, target: models.TextLocation) -> Any:
     return node
 
 
-RANGE_PARENTS = xhtml_tags("body section article div blockquote aside main ol ul dl li dt dd")
+BLOCK_PARENTS = xhtml_tags("body section article div blockquote aside main ol ul dl")
+RANGE_PARENTS = BLOCK_PARENTS | xhtml_tags("li dt dd")
 
 
 def nested_range_blocks(
@@ -209,21 +207,7 @@ def range_blocks(
         if container.tag not in RANGE_CONTAINERS:
             raise EPUBError("INVALID_TARGET", "Expected an editable text container")
         return [container]
-    if container.tag not in {
-        XHTML + name
-        for name in (
-            "body",
-            "section",
-            "article",
-            "div",
-            "blockquote",
-            "aside",
-            "main",
-            "ol",
-            "ul",
-            "dl",
-        )
-    }:
+    if container.tag not in BLOCK_PARENTS:
         raise EPUBError("INVALID_TARGET", "Expected a block range parent")
 
     def block(node: Any, slot: str) -> Any:
@@ -239,7 +223,7 @@ def range_blocks(
     begin, finish = container.index(first), container.index(last)
     if finish <= begin:
         raise EPUBError("INVALID_TARGET", "Expected distinct ordered sibling blocks")
-    selected = list(container)[begin : finish + 1]
+    selected = container[begin : finish + 1]
     if any(child.tag not in RANGE_CONTAINERS for child in selected) or any(
         (child.tail or "").strip() for child in selected[:-1]
     ):
@@ -253,6 +237,34 @@ def node_markup(node: Any) -> str:
 
 def node_sha256(node: Any) -> str:
     return slot_digest(node_markup(node))
+
+
+def unique_ids(tree: Any, message: str) -> set[str]:
+    ids = tree.xpath("//@id | //@xml:id", smart_strings=False)
+    known = set(ids)
+    if len(known) != len(ids):
+        raise EPUBError("DUPLICATE_ID", message)
+    return known
+
+
+def node_change(
+    tree: Any,
+    operation: models.NodeEdit | models.MetadataNodeEdit,
+    resource: str,
+    before: str,
+    after: str | None,
+) -> Change | None:
+    kind = "Metadata" if isinstance(operation, models.MetadataNodeEdit) else "Node"
+    unique_ids(tree, f"{kind} edit introduces duplicate IDs")
+    if before == after:
+        return None
+    return Change(
+        field=operation.operation,
+        before=operation.expected_sha256,
+        after=slot_digest(after) if after is not None else None,
+        resource=resource,
+        path=operation.path,
+    )
 
 
 def transfer_nodes(
@@ -355,7 +367,7 @@ def head_fragment(markup: str) -> Any:
     if (
         root.getprevious() is not None
         or root.getnext() is not None
-        or root.tag not in {XHTML + name for name in ("title", "meta", "link", "style")}
+        or root.tag not in HEAD_CHILDREN
         or len(root)
     ):
         raise EPUBError("INVALID_NODE", "Expected one static head element")
@@ -385,15 +397,7 @@ def parse_fragment(markup: str) -> Any:
             if isinstance(node, etree._Comment):
                 continue
             raise EPUBError("INVALID_NODE", "Unsupported fragment node")
-        if not node.tag.startswith(XHTML) or node.tag[len(XHTML) :] in EXCLUDED | {
-            "html",
-            "head",
-            "body",
-            "iframe",
-            "object",
-            "embed",
-            "base",
-        }:
+        if not node.tag.startswith(XHTML) or node.tag[len(XHTML) :] in UNSUPPORTED_FRAGMENT:
             raise EPUBError("INVALID_NODE", "Unsupported fragment element")
         if any(key.rsplit("}", 1)[-1].lower().startswith("on") for key in node.attrib):
             raise EPUBError("INVALID_NODE", "Event handlers are unsupported")
@@ -675,13 +679,13 @@ class DocumentEdits:
                     "DUPLICATE_ID", "Copying identified nodes requires explicit new IDs"
                 )
             moved = deepcopy(node)
+            moved.tail = None
         else:
             parent = node.getparent()
             if parent is destination and parent.index(node) < position:
                 position -= 1
             detach_node(node)
             moved = node
-        moved.tail = None
         destination.insert(position, moved)
         self.dirty.add(operation.resource)
         return Change(
@@ -698,8 +702,7 @@ class DocumentEdits:
         if not scoped_node(node, operation.scope):
             raise EPUBError("STALE_TARGET", "Node is ineligible or digest differs")
         before = node_markup(node)
-        before_digest = slot_digest(before)
-        require_target_digest(before_digest, operation.expected_sha256, "Node digest differs")
+        require_target_digest(slot_digest(before), operation.expected_sha256, "Node digest differs")
         parent = node.getparent()
         parse = head_fragment if operation.scope == "head" else parse_fragment
         if operation.operation == "content.node_add":
@@ -730,19 +733,10 @@ class DocumentEdits:
                     raise EPUBError("INVALID_NODE", "Removal cannot specify markup")
                 detach_node(node)
                 after = None
-        ids = tree.xpath("//@id | //@xml:id")
-        if len(ids) != len(set(ids)):
-            raise EPUBError("DUPLICATE_ID", "Node edit introduces duplicate IDs")
-        if before == after:
-            return None
-        self.dirty.add(operation.resource)
-        return Change(
-            field=operation.operation,
-            before=before_digest,
-            after=slot_digest(after) if after is not None else None,
-            resource=operation.resource,
-            path=operation.path,
-        )
+        change = node_change(tree, operation, operation.resource, before, after)
+        if change is not None:
+            self.dirty.add(operation.resource)
+        return change
 
     def flush(self, overlay: dict[str, bytes], *, release: bool = False) -> None:
         if release:

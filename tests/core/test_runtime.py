@@ -77,3 +77,18 @@ assert "epubkit.draft" not in sys.modules
 assert "epubkit.tools.css.styles" not in sys.modules
 """
     subprocess.run([sys.executable, "-c", probe], check=True)
+
+
+def test_publication_dispatch_does_not_load_drafts() -> None:
+    probe = """
+import sys
+from unittest.mock import patch
+from epubkit import cli
+from typer.testing import CliRunner
+
+with patch.object(cli, "request_object", return_value={"operation": "publication.create"}):
+    result = CliRunner().invoke(cli.app, ["execute", "plan.json"])
+    assert result.exit_code == 1 and "INVALID_INPUT" in result.stdout
+assert "epubkit.draft" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", probe], check=True)

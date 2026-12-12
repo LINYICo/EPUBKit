@@ -9,7 +9,7 @@ from epubkit.draft.snapshot import edit_structure, publish_draft, query_draft_re
 from epubkit.jsonio import load_json
 from epubkit.models import EPUBError, base, edit
 from epubkit.models.query import operation_error
-from epubkit.tools.content.editing import text_bindings
+from epubkit.tools.content.editing import prepare_edit, text_bindings
 
 
 def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
@@ -20,12 +20,9 @@ def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
         text_edits = None
         for index, operation in enumerate(request.operations):
             try:
-                if isinstance(operation, base.ConditionalOperation):
-                    operation.check_fields()
+                prepare_edit(operation, text_digests)
                 if not isinstance(operation, edit.TextReplace):
                     text_edits = None
-                    if text_digests is not None:
-                        text_digests.clear()
                 if isinstance(operation, contracts.DraftChapterPut):
                     put_chapter(connection, book, operation)
                 elif isinstance(operation, contracts.DraftAssetPut):

@@ -137,19 +137,10 @@ def edit_metadata(package: Package, operation: models.MetadataNodeEdit) -> Chang
                 raise EPUBError("REQUIRED_METADATA", "Cannot remove last required metadata")
             detach_node(node)
             after = None
-    ids = package.tree.xpath("//@id | //@xml:id")
-    if len(ids) != len(set(ids)):
-        raise EPUBError("DUPLICATE_ID", "Metadata edit introduces duplicate IDs")
-    if after == before:
-        return None
-    package.dirty = True
-    return Change(
-        field=operation.operation,
-        before=operation.expected_sha256,
-        after=document.slot_digest(after) if after is not None else None,
-        path=operation.path,
-        resource=package.path,
-    )
+    change = document.node_change(package.tree, operation, package.path, before, after)
+    if change is not None:
+        package.dirty = True
+    return change
 
 
 def replace_identifier(

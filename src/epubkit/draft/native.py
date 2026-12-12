@@ -2,12 +2,11 @@ import sqlite3
 from dataclasses import dataclass
 
 from epubkit.book.archive import MAX_XML_BYTES, read_input
-from epubkit.book.package import xml_bytes
 from epubkit.draft import store
 from epubkit.draft.contracts import DRAFT_NATIVE_QUERY_KINDS, DraftAssetPut, DraftChapterPut
 from epubkit.models import DeclarationEdit, EPUBError, QueryRequest, RuleEdit, TextReplace
 from epubkit.models.query import validate_query
-from epubkit.publication.build import add_viewport, import_chapter, validate_asset
+from epubkit.publication.build import import_chapter, validate_asset
 from epubkit.tools.content.document import (
     DocumentEdits,
     parse_document,
@@ -36,11 +35,7 @@ def put_chapter(
     if row is not None and row["resource"] != path:
         raise EPUBError("INVALID_TARGET", "Chapter replacement must preserve its path")
     _, raw = read_input(chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter")
-    data = xml_bytes(
-        parse_document(import_chapter(chapter, raw, store.metadata_for(connection).language))
-    )
-    if chapter.viewport is not None:
-        data = add_viewport(data, chapter.viewport)
+    data = import_chapter(chapter, raw, store.metadata_for(connection).language, normalize=True)
     store.put_resource(connection, path, "application/xhtml+xml", data, operation.expected_sha256)
     viewport = chapter.viewport.model_dump_json() if chapter.viewport else None
     if row is None:
