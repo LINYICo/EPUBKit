@@ -51,6 +51,7 @@ from epubkit.models.base import (
     operation_error,
     operation_schema,
     operation_tags,
+    require_target_digest,
 )
 from epubkit.tools.content.editing import text_bindings
 
@@ -84,12 +85,9 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                         raise EPUBError(
                             "INVALID_TARGET", "Use chapter removal for XHTML"
                         )
-                    if row["sha256"] != operation.expected_sha256:
-                        raise EPUBError(
-                            "STALE_TARGET",
-                            "Asset digest differs",
-                            {"actual": {"expected_sha256": row["sha256"]}},
-                        )
+                    require_target_digest(
+                        row["sha256"], operation.expected_sha256, "Asset digest differs"
+                    )
                     cover = connection.execute(
                         "SELECT cover FROM book WHERE id=1"
                     ).fetchone()[0]

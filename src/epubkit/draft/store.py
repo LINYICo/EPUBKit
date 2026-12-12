@@ -294,14 +294,20 @@ def put_resource(
     return digest
 
 
+def verified_resource_data(row: sqlite3.Row, message: str) -> bytes:
+    data = row["data"]
+    if checksum(data) != row["sha256"]:
+        raise EPUBError("INVALID_DRAFT", message)
+    return data
+
+
 def resource_for(connection: sqlite3.Connection, resource: str) -> sqlite3.Row:
     row = connection.execute(
         "SELECT * FROM resources WHERE path=?", (resource,)
     ).fetchone()
     if row is None:
         raise EPUBError("INVALID_TARGET", "Draft resource does not exist")
-    if checksum(row["data"]) != row["sha256"]:
-        raise EPUBError("INVALID_DRAFT", "Resource digest mismatch")
+    verified_resource_data(row, "Resource digest mismatch")
     return row
 
 
@@ -359,12 +365,16 @@ def asset_contract(
     raise EPUBError("INVALID_DRAFT", message)
 
 
+def check_foreign_keys(connection: sqlite3.Connection) -> None:
+    if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
+
+
 def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
     check_limits(connection)
     if connection.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
         raise EPUBError("INVALID_DRAFT", "SQLite integrity check failed")
-    if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
-        raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
+    check_foreign_keys(connection)
     check_metadata(metadata_for(connection))
     if not book["identifier"].strip():
         raise EPUBError("INVALID_DRAFT", "Missing book identifier")
@@ -392,8 +402,7 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
         if resource.casefold() != row["path_key"] or row["path_key"] in paths:
             raise EPUBError("INVALID_DRAFT", "Invalid resource path key")
         paths.add(row["path_key"])
-        if checksum(row["data"]) != row["sha256"]:
-            raise EPUBError("INVALID_DRAFT", f"Resource digest mismatch: {resource}")
+        verified_resource_data(row, f"Resource digest mismatch: {resource}")
         media = row["media_type"]
         if media == "application/xhtml+xml" and resource == "EPUB/text/" + filename:
             chapter = chapters.pop(resource, None)

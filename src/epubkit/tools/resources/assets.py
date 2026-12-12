@@ -28,6 +28,7 @@ from epubkit.tools.resources.references import (
     remove_manifest_asset,
 )
 
+
 def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or package.protected:
         raise EPUBError(

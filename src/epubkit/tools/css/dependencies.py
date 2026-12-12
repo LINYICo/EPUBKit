@@ -11,35 +11,7 @@ from epubkit.tools.content.document import read_document
 from epubkit.tools.css.selectors import compile_static, namespace_bindings
 from epubkit.tools.css.styles import selector_match, stylesheet_snapshot
 from epubkit.tools.css.syntax import DEPENDENCY_GROUPS, css, selectors, walk_rules
-from epubkit.tools.resources.references import ReferenceScan
-
-def stylesheet_documents(
-    package: Package, resource: str
-) -> tuple[list[str], list[str]]:
-    paths = package.resource_paths({"text/css"})
-    documents = package.document_paths()
-    scan = ReferenceScan(package, count_targets=paths)
-    scan.run()
-    issues = list(scan.issues)
-    pending = [resource]
-    visited: set[str] = set()
-    owners: set[str] = set()
-    while pending:
-        path = pending.pop()
-        if path in visited:
-            continue
-        visited.add(path)
-        links = scan.stylesheet_links.get(path, [])
-        if scan.counts[path] != len(links) + 1:
-            issues.append(f"{path}: other stylesheet references require review")
-        for source in links:
-            if source in documents:
-                owners.add(source)
-            elif source in paths:
-                pending.append(source)
-            else:
-                issues.append(f"{source}: unsupported stylesheet owner")
-    return sorted(owners), list(dict.fromkeys(issues))[:100]
+from epubkit.tools.resources.references import stylesheet_documents
 
 
 def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:

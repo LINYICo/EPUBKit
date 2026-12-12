@@ -217,6 +217,10 @@ class ReferenceScan:
         if message not in self.issues and len(self.issues) < MAX_ISSUES:
             self.issues.append(message)
 
+    def stylesheet_sources(self, path: str) -> tuple[list[str], bool]:
+        links = self.stylesheet_links.get(path, [])
+        return links, self.counts[path] == len(links) + 1
+
     def require_complete(
         self,
         message: str,
@@ -875,6 +879,35 @@ def check_references(
     return scan
 
 
+def stylesheet_documents(
+    package: Package, resource: str
+) -> tuple[list[str], list[str]]:
+    paths = package.resource_paths({"text/css"})
+    documents = package.document_paths()
+    scan = ReferenceScan(package, count_targets=paths)
+    scan.run()
+    issues = list(scan.issues)
+    pending = [resource]
+    visited: set[str] = set()
+    owners: set[str] = set()
+    while pending:
+        path = pending.pop()
+        if path in visited:
+            continue
+        visited.add(path)
+        links, complete = scan.stylesheet_sources(path)
+        if not complete:
+            issues.append(f"{path}: other stylesheet references require review")
+        for source in links:
+            if source in documents:
+                owners.add(source)
+            elif source in paths:
+                pending.append(source)
+            else:
+                issues.append(f"{source}: unsupported stylesheet owner")
+    return sorted(owners), list(dict.fromkeys(issues))[:100]
+
+
 def stylesheet_scope(
     package: Package, owner: str | None
 ) -> tuple[dict[str, str], dict[str, set[str]]]:
@@ -887,11 +920,11 @@ def stylesheet_scope(
     inventory.run()
     if inventory.issues:
         return {}, {}
-    pending = {
-        target: set(links)
-        for target, links in inventory.stylesheet_links.items()
-        if links and inventory.counts[target] == len(links) + 1
-    }
+    pending = {}
+    for target in inventory.stylesheet_links:
+        links, complete = inventory.stylesheet_sources(target)
+        if links and complete:
+            pending[target] = set(links)
     scopes: dict[str, set[str]] = {
         document: {document} for document in inventory.document_ids
     }

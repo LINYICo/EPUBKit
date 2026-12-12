@@ -558,11 +558,9 @@ def split_relocator(
                     "Split requires explicit CSS fragment analysis",
                 )
             if value in moved:
-                return relative_href(source, destination) + "#" + fragment
+                return relative_href(source, destination, fragment)
         if source == resource and not urlsplit(href).path:
-            return relative_href(source, resource) + (
-                "#" + fragment if fragment is not None else ""
-            )
+            return relative_href(source, resource, fragment)
         return href
 
     return relocate
@@ -582,9 +580,7 @@ def rebase_chapter(package: Package, tree: Any, source: str, destination: str) -
     ) -> str:
         if not urlsplit(href).path:
             return href
-        return relative_href(destination, target) + (
-            "#" + fragment if fragment is not None else ""
-        )
+        return relative_href(destination, target, fragment)
 
     scan = ReferenceScan(
         package,
@@ -618,9 +614,7 @@ def merge_relocator(
                 and posixpath.dirname(source) != posixpath.dirname(new_source)
                 and urlsplit(href).path
             ):
-                return relative_href(new_source, target) + (
-                    "#" + fragment if fragment is not None else ""
-                )
+                return relative_href(new_source, target, fragment)
             return href
         if source == package_path and fragment is None:
             raise EPUBError(
@@ -639,7 +633,7 @@ def merge_relocator(
                     "Whole-document non-link reference cannot merge",
                 )
             fragment = quote(boundary, safe="-._~")
-        return relative_href(new_source, resource) + "#" + fragment
+        return relative_href(new_source, resource, fragment)
 
     return relocate
 
@@ -1044,9 +1038,7 @@ def move_between(
             return href
         if new_source == new_target and not urlsplit(href).path and fragment:
             return href
-        return relative_href(new_source, new_target) + (
-            "#" + fragment if fragment is not None else ""
-        )
+        return relative_href(new_source, new_target, fragment)
 
     trees = {source: first, destination: second}
     ncx = next((path for path, kind in navigation.items() if kind == "ncx"), None)

@@ -61,9 +61,7 @@ def local_link(package: Package, source: str, destination: str, href: str) -> st
         stage="navigation",
         resource=source,
     )
-    return relative_href(destination, target) + (
-        "#" + parsed.fragment if parsed.fragment else ""
-    )
+    return relative_href(destination, target, parsed.fragment or None)
 
 
 def nav_label(point: Any) -> str:

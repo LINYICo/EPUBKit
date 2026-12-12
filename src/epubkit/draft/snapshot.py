@@ -19,11 +19,13 @@ from epubkit.draft.store import (
     asset_contract,
     book_for,
     chapter_contract,
+    check_foreign_keys,
     check_limits,
     checksum,
     metadata_for,
     put_resource,
     resource_for,
+    verified_resource_data,
     workspace,
 )
 from epubkit.models import (
@@ -58,8 +60,7 @@ def snapshot_plan(
             materials[target] = data
 
     check_limits(connection)
-    if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
-        raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
+    check_foreign_keys(connection)
     metadata = metadata_for(connection)
     chapters = []
     images = []
@@ -76,9 +77,7 @@ def snapshot_plan(
         ):
             raise EPUBError("INVALID_DRAFT", "Invalid chapter resource path")
         target = directory / f"chapter-{len(chapters)}"
-        data = row["data"]
-        if checksum(data) != row["sha256"]:
-            raise EPUBError("INVALID_DRAFT", "Chapter digest mismatch")
+        data = verified_resource_data(row, "Chapter digest mismatch")
         store(target, data)
         chapters.append(chapter_contract(row, str(target), row["sha256"]))
     for index, row in enumerate(
@@ -88,9 +87,7 @@ def snapshot_plan(
         )
     ):
         target = directory / f"asset-{index}"
-        data = row["data"]
-        if checksum(data) != row["sha256"]:
-            raise EPUBError("INVALID_DRAFT", "Asset digest mismatch")
+        data = verified_resource_data(row, "Asset digest mismatch")
         asset = asset_contract(row, str(target))
         if isinstance(asset, CreateStylesheet):
             stylesheets.append(asset)

@@ -57,9 +57,10 @@ def resolve_resource(base: str, href: str) -> str:
         ) from exc
 
 
-def relative_href(base: str, resource: str) -> str:
+def relative_href(base: str, resource: str, fragment: str | None = None) -> str:
     check_name(base)
     check_name(resource)
-    return quote(
+    href = quote(
         posixpath.relpath(resource, posixpath.dirname(base) or "."), safe="/-._~"
     )
+    return href + ("#" + fragment if fragment is not None else "")
