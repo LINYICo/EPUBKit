@@ -35,9 +35,7 @@ NavigationPath = Annotated[list[Annotated[int, Field(ge=1)]], Field(max_length=1
 
 
 class EPUBError(Exception):
-    def __init__(
-        self, code: str, message: str, details: dict[str, object] | None = None
-    ):
+    def __init__(self, code: str, message: str, details: dict[str, object] | None = None):
         super().__init__(message)
         self.code = code
         self.details = details
@@ -45,24 +43,17 @@ class EPUBError(Exception):
 
 def require_target_digest(actual: str, expected: str, message: str) -> str:
     if actual != expected:
-        raise EPUBError(
-            "STALE_TARGET", message, {"actual": {"expected_sha256": actual}}
-        )
+        raise EPUBError("STALE_TARGET", message, {"actual": {"expected_sha256": actual}})
     return actual
 
 
 FieldPolicy = tuple[tuple[str, ...], tuple[str, ...]]
 
 
-def conditional_integer(
-    flag: str, condition: JsonSchemaValue, field: str
-) -> JsonSchemaValue:
+def conditional_integer(flag: str, condition: JsonSchemaValue, field: str) -> JsonSchemaValue:
     return {
         "if": {"properties": {flag: condition}, "required": [flag]},
-        "then": {
-            "required": [field],
-            "properties": {field: {"type": "integer"}},
-        },
+        "then": {"required": [field], "properties": {field: {"type": "integer"}}},
         "else": {"properties": {field: {"type": "null"}}},
     }
 
@@ -100,10 +91,7 @@ class ConditionalOperation(Contract):
         schema = handler.resolve_ref_schema(handler(core_schema))
         schema["allOf"] = [
             {
-                "if": {
-                    "properties": {"operation": {"const": tag}},
-                    "required": ["operation"],
-                },
+                "if": {"properties": {"operation": {"const": tag}}, "required": ["operation"]},
                 "then": field_constraints(policy),
             }
             for tag, policy in cls.field_policies.items()
@@ -124,9 +112,7 @@ def require_schema_fields(schema: JsonSchemaValue, required: tuple[str, ...]) ->
         prop.update(next(item for item in variants if item != {"type": "null"}))
 
 
-def operation_schema(
-    model: type[Contract], operation: str | None = None
-) -> JsonSchemaValue:
+def operation_schema(model: type[Contract], operation: str | None = None) -> JsonSchemaValue:
     schema = model.model_json_schema()
     if operation is not None:
         field = schema["properties"]["operation"]

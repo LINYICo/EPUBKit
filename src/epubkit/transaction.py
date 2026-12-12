@@ -55,21 +55,14 @@ from epubkit.models.base import ConditionalOperation
 from epubkit.models.query import QueryOptions, operation_error
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import ContentEdits
-from epubkit.tools.content.editing import (
-    DocumentOperation,
-    apply_document_edit,
-    text_bindings,
-)
+from epubkit.tools.content.editing import DocumentOperation, apply_document_edit, text_bindings
 
 if TYPE_CHECKING:
     from epubkit.tools.css.styles import StyleEdits
 
 
 def execute(
-    request: EditRequest,
-    *,
-    prepare: bool = False,
-    staged_queries: list[QueryOptions] | None = None,
+    request: EditRequest, *, prepare: bool = False, staged_queries: list[QueryOptions] | None = None
 ) -> EditResult:
     if staged_queries and (not prepare or len(staged_queries) > 20):
         raise EPUBError("INVALID_QUERY", "Staged queries require an edit preview")
@@ -79,17 +72,14 @@ def execute(
         source.is_symlink() or source.resolve() != Path(request.output).resolve()
     ):
         raise EPUBError(
-            "INVALID_OUTPUT",
-            "Overwrite authorization is restricted to the original source path",
+            "INVALID_OUTPUT", "Overwrite authorization is restricted to the original source path"
         )
     output = output_path(request.output, overwrite_sha256)
 
     inputs: list[tuple[Path, str]] = []
 
     def verify_source() -> None:
-        verify_input_digests(
-            [(source, request.source_sha256)], "Source changed during execution"
-        )
+        verify_input_digests([(source, request.source_sha256)], "Source changed during execution")
         verify_input_digests(inputs, "Chapter input changed during execution")
 
     with open_regular(source) as stream:
@@ -101,18 +91,13 @@ def execute(
             view = ArchiveView(archive)
             package = Package(view)
             if package.protected and not (
-                request.operations
-                and isinstance(request.operations[0], FontDeobfuscate)
+                request.operations and isinstance(request.operations[0], FontDeobfuscate)
             ):
-                raise EPUBError(
-                    "PROTECTED_BOOK", "Signed or encrypted book is not editable yet"
-                )
+                raise EPUBError("PROTECTED_BOOK", "Signed or encrypted book is not editable yet")
             upgrading = package.version == "2.0"
             if upgrading and staged_queries:
                 raise EPUBError("INVALID_QUERY", "Migrate before staged queries")
-            if (
-                upgrading or container_issue is not None
-            ) and request.allow_existing_errors:
+            if (upgrading or container_issue is not None) and request.allow_existing_errors:
                 raise EPUBError(
                     "UPGRADE_REQUIRED_REPAIR",
                     "Migration or container repair requires strict EPUB 3.3 validation",
@@ -159,9 +144,7 @@ def execute(
                 try:
                     if isinstance(operation, ConditionalOperation):
                         operation.check_fields()
-                    if text_digests is not None and not isinstance(
-                        operation, TextReplace
-                    ):
+                    if text_digests is not None and not isinstance(operation, TextReplace):
                         text_digests.clear()
                     structural_resource = isinstance(
                         operation,
@@ -181,8 +164,7 @@ def execute(
                         ),
                     )
                     resource_operation = structural_resource or isinstance(
-                        operation,
-                        (CoverReplace, CoverSet, FontEmbed, FontReplace),
+                        operation, (CoverReplace, CoverSet, FontEmbed, FontReplace)
                     )
                     structural = (
                         structural
@@ -198,10 +180,7 @@ def execute(
                                 NavigationTreeEdit,
                             ),
                         )
-                        or (
-                            isinstance(operation, DeclarationEdit)
-                            and operation.path is not None
-                        )
+                        or (isinstance(operation, DeclarationEdit) and operation.path is not None)
                         or (
                             isinstance(operation, CoverReplace)
                             and operation.destination is not None
@@ -217,9 +196,7 @@ def execute(
                                 "PROTECTED_BOOK",
                                 "Obfuscation removal must be first and strictly validated",
                             )
-                        changes.extend(
-                            remove_obfuscation(package, operation, overlay, deletions)
-                        )
+                        changes.extend(remove_obfuscation(package, operation, overlay, deletions))
                         flush()
                         package.protected = False
                         continue
@@ -243,12 +220,9 @@ def execute(
                         from epubkit.tools.resources.images import replace_cover
 
                         change = replace_cover(package, overlay, operation, additions)
-                        inputs.append(
-                            (Path(operation.image).absolute(), operation.image_sha256)
-                        )
+                        inputs.append((Path(operation.image).absolute(), operation.image_sha256))
                     elif isinstance(
-                        operation,
-                        (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge),
+                        operation, (ChapterAdd, ChapterRemove, ChapterSplit, ChapterMerge)
                     ):
                         from epubkit.tools.content.chapters import (
                             add_chapter,
@@ -258,21 +232,13 @@ def execute(
                         )
 
                         if isinstance(operation, ChapterAdd):
-                            change = add_chapter(
-                                package, operation, overlay, additions, inputs
-                            )
+                            change = add_chapter(package, operation, overlay, additions, inputs)
                         elif isinstance(operation, ChapterSplit):
-                            change = split_chapter(
-                                package, operation, overlay, additions
-                            )
+                            change = split_chapter(package, operation, overlay, additions)
                         elif isinstance(operation, ChapterMerge):
-                            change = merge_chapters(
-                                package, operation, overlay, deletions
-                            )
+                            change = merge_chapters(package, operation, overlay, deletions)
                         else:
-                            change = remove_chapter(
-                                package, operation, overlay, deletions
-                            )
+                            change = remove_chapter(package, operation, overlay, deletions)
                     elif isinstance(operation, AssetEdit):
                         from epubkit.tools.resources.assets import edit_asset
 
@@ -306,16 +272,12 @@ def execute(
                             change = embed_font(package, operation, overlay, additions)
                         else:
                             change = replace_font(package, operation, overlay)
-                        inputs.append(
-                            (Path(operation.font).absolute(), operation.font_sha256)
-                        )
+                        inputs.append((Path(operation.font).absolute(), operation.font_sha256))
                     elif isinstance(operation, ImageTransform):
                         from epubkit.tools.resources.images import transform_image
 
                         change = transform_image(package, operation, additions)
-                    elif isinstance(
-                        operation, (StyleReplace, RuleEdit, DeclarationEdit)
-                    ) and (
+                    elif isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)) and (
                         isinstance(operation, StyleReplace) or operation.path is None
                     ):
                         if styles is None:
@@ -364,9 +326,7 @@ def execute(
                 from epubkit.engine import query_many
 
                 flush()
-                staged_results = query_many(
-                    package, staged_queries, source=request.source
-                )
+                staged_results = query_many(package, staged_queries, source=request.source)
             if not changes:
                 verify_source()
                 return EditResult(
@@ -407,10 +367,7 @@ def execute(
 
                     verify_source()
                     return store_preview(
-                        candidate,
-                        result,
-                        request,
-                        [(source, request.source_sha256), *inputs],
+                        candidate, result, request, [(source, request.source_sha256), *inputs]
                     )
                 report = validate_and_publish(
                     candidate,

@@ -80,9 +80,7 @@ def static_selector(tokens: list[Any], depth: int = 0) -> bool:
             continue
         if pseudo.type == "function":
             name = pseudo.lower_name
-            if name in STATIC_FUNCTIONS and static_selector(
-                pseudo.arguments, depth + 1
-            ):
+            if name in STATIC_FUNCTIONS and static_selector(pseudo.arguments, depth + 1):
                 continue
             if name in NTH_FUNCTIONS and nth.parse_nth(pseudo.arguments) is not None:
                 continue
@@ -90,10 +88,7 @@ def static_selector(tokens: list[Any], depth: int = 0) -> bool:
     return True
 
 
-def compile_static(
-    tokens: list[Any],
-    namespaces: dict[str | None, str],
-) -> tuple[list[Any], bool]:
+def compile_static(tokens: list[Any], namespaces: dict[str | None, str]) -> tuple[list[Any], bool]:
     try:
         items = selectors.compile_selector_list(tokens, namespaces=namespaces)
     except selectors.SelectorError, RecursionError:

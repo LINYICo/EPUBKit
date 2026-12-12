@@ -159,20 +159,14 @@ def check_mimetype_header(archive: ZipFile, mime: ZipInfo, *, strict: bool) -> N
         if len(header) != 30 or header[:4] != b"PK\x03\x04":
             raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype header")
         flags, compression = unpack("<HH", header[6:10])
-        if strict and (
-            flags != mime.flag_bits or flags & 9 or compression != ZIP_STORED
-        ):
-            raise EPUBError(
-                "INVALID_MIMETYPE", "Invalid local mimetype flags or compression"
-            )
+        if strict and (flags != mime.flag_bits or flags & 9 or compression != ZIP_STORED):
+            raise EPUBError("INVALID_MIMETYPE", "Invalid local mimetype flags or compression")
         if (strict or not flags & 8) and unpack("<III", header[14:26]) != (
             mime.CRC,
             mime.compress_size,
             mime.file_size,
         ):
-            raise EPUBError(
-                "INVALID_MIMETYPE", "Inconsistent local mimetype sizes or CRC"
-            )
+            raise EPUBError("INVALID_MIMETYPE", "Inconsistent local mimetype sizes or CRC")
         name_length, extra_length = unpack("<HH", header[26:30])
         if (
             flags != mime.flag_bits
@@ -206,12 +200,7 @@ def read_bounded(stream: BufferedReader, limit: int, label: str) -> bytes:
 
 
 def read_input(
-    path: str,
-    expected: str,
-    limit: int,
-    label: str,
-    *,
-    stale_code: str = "STALE_SOURCE",
+    path: str, expected: str, limit: int, label: str, *, stale_code: str = "STALE_SOURCE"
 ) -> tuple[Path, bytes]:
     source = Path(path).absolute()
     with open_regular(source) as stream:
@@ -236,9 +225,7 @@ def read_xml(archive: ZipFile | ArchiveView, name: str) -> bytes:
     return data
 
 
-def has_member(
-    archive: ZipFile | ArchiveView, name: str, *, file_only: bool = False
-) -> bool:
+def has_member(archive: ZipFile | ArchiveView, name: str, *, file_only: bool = False) -> bool:
     try:
         info = archive.getinfo(name)
     except KeyError:
@@ -269,8 +256,7 @@ def write_candidate(
     entries = [
         item
         for item in (archive.infolist() if archive is not None else ())
-        if item.filename != "mimetype"
-        and (deletions is None or item.filename not in deletions)
+        if item.filename != "mimetype" and (deletions is None or item.filename not in deletions)
     ]
     extra = additions or {}
     names = {"mimetype"}
@@ -281,15 +267,11 @@ def write_candidate(
         if name in names:
             raise EPUBError("OUTPUT_CONFLICT", "Duplicate candidate resource")
         names.add(name)
-        total += (
-            len(overlay[item.filename]) if item.filename in overlay else item.file_size
-        )
+        total += len(overlay[item.filename]) if item.filename in overlay else item.file_size
     for name, data in extra.items():
         check_name(name)
         if name in names or name.endswith("/"):
-            raise EPUBError(
-                "OUTPUT_CONFLICT", "New resource collides with archive member"
-            )
+            raise EPUBError("OUTPUT_CONFLICT", "New resource collides with archive member")
         names.add(name)
         total += len(data)
     if len(names) > MAX_ENTRIES or total > MAX_TOTAL_BYTES:
@@ -301,9 +283,7 @@ def write_candidate(
         if archive is not None:
             output.comment = archive.comment
         for item in entries:
-            name = (
-                renames.get(item.filename, item.filename) if renames else item.filename
-            )
+            name = renames.get(item.filename, item.filename) if renames else item.filename
             info = ZipInfo(name, item.date_time)
             info.compress_type = item.compress_type
             info.external_attr = item.external_attr
@@ -323,9 +303,7 @@ class ArchiveView:
     def __init__(self, source: ZipFile | None):
         self.source = source
         self._entries = (
-            {info.filename: info for info in source.infolist()}
-            if source is not None
-            else {}
+            {info.filename: info for info in source.infolist()} if source is not None else {}
         )
         self.origins: dict[str, str | None] = {name: name for name in self._entries}
         self.data: dict[str, bytes] = {}
@@ -385,13 +363,9 @@ class ArchiveView:
             self.origins[name] = None
             self.data[name] = data
         if sum(map(len, self.data.values())) > MAX_STAGED_BYTES:
-            raise EPUBError(
-                "RESOURCE_LIMIT", "Staged resource bytes exceed transaction limit"
-            )
+            raise EPUBError("RESOURCE_LIMIT", "Staged resource bytes exceed transaction limit")
         if len(self._entries) > MAX_ENTRIES:
-            raise EPUBError(
-                "ARCHIVE_LIMIT", "Staged archive member count exceeds limit"
-            )
+            raise EPUBError("ARCHIVE_LIMIT", "Staged archive member count exceeds limit")
 
     def write(self, candidate: Path) -> None:
         overlay = {}

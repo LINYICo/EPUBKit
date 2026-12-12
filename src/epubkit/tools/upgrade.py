@@ -16,11 +16,7 @@ SVG = "{http://www.w3.org/2000/svg}"
 
 
 def require(
-    condition: bool,
-    message: str,
-    *,
-    stage: str | None = None,
-    resource: str | None = None,
+    condition: bool, message: str, *, stage: str | None = None, resource: str | None = None
 ) -> None:
     if not condition:
         details: dict[str, object] = {
@@ -66,9 +62,7 @@ def local_link(package: Package, source: str, destination: str, href: str) -> st
 def nav_label(point: Any) -> str:
     labels = point.findall(f"{NCX}navLabel/{NCX}text")
     require(
-        len(labels) == 1
-        and len(labels[0]) == 0
-        and bool((labels[0].text or "").strip()),
+        len(labels) == 1 and len(labels[0]) == 0 and bool((labels[0].text or "").strip()),
         "Legacy navigation requires a single plain label",
     )
     return labels[0].text
@@ -89,14 +83,11 @@ def append_points(
     for point in points:
         contents = point.findall(NCX + "content")
         require(
-            len(contents) == 1 and bool(contents[0].get("src")),
-            "Ambiguous legacy navigation link",
+            len(contents) == 1 and bool(contents[0].get("src")), "Ambiguous legacy navigation link"
         )
         item = etree.SubElement(ordered, XHTML + "li")
         anchor = etree.SubElement(
-            item,
-            XHTML + "a",
-            href=local_link(package, source, destination, contents[0].get("src")),
+            item, XHTML + "a", href=local_link(package, source, destination, contents[0].get("src"))
         )
         anchor.text = nav_label(point)
         if point.findall(NCX + "navPoint"):
@@ -128,18 +119,12 @@ def migrate_metadata_type(package: Package, node: Any) -> None:
             node.set("id", identifier(package, "legacy-meta"))
         for prop, content in (("authority", "LCC"), ("term", text)):
             refinement = etree.SubElement(
-                package.metadata,
-                OPF + "meta",
-                property=prop,
-                refines="#" + node.get("id"),
+                package.metadata, OPF + "meta", property=prop, refines="#" + node.get("id")
             )
             refinement.text = content
     elif node.tag == DC + "subject" and local == "LCSH":
         typed = etree.SubElement(
-            package.metadata,
-            OPF + "meta",
-            property="dcterms:subject",
-            scheme="dcterms:LCSH",
+            package.metadata, OPF + "meta", property="dcterms:subject", scheme="dcterms:LCSH"
         )
         typed.text = text
         if node.get(XML_LANG) is not None:
@@ -167,10 +152,7 @@ def migrate_metadata(package: Package) -> None:
     require(bool(uid) and len(ids) == 1, "Missing or ambiguous unique identifier")
     for field in ("title", "language"):
         require(
-            any(
-                (node.text or "").strip()
-                for node in package.metadata.findall(DC + field)
-            ),
+            any((node.text or "").strip() for node in package.metadata.findall(DC + field)),
             f"Required legacy metadata missing: {field}",
         )
     cover = package.cover()
@@ -184,9 +166,7 @@ def migrate_metadata(package: Package) -> None:
         item = matching[0]
         item.set(
             "properties",
-            " ".join(
-                dict.fromkeys([*item.get("properties", "").split(), "cover-image"])
-            ),
+            " ".join(dict.fromkeys([*item.get("properties", "").split(), "cover-image"])),
         )
     legacy_source_id = None
     for node in list(package.metadata):
@@ -202,25 +182,15 @@ def migrate_metadata(package: Package) -> None:
                 if node.get("id") is None:
                     node.set("id", identifier(package, "legacy-meta"))
                 refinement = etree.SubElement(
-                    package.metadata,
-                    OPF + "meta",
-                    property=local,
-                    refines="#" + node.get("id"),
+                    package.metadata, OPF + "meta", property=local, refines="#" + node.get("id")
                 )
                 if local == "role":
                     refinement.set("scheme", "marc:relators")
                 refinement.text = value
+            elif local == "event" and node.tag == DC + "date" and value == "publication":
+                require(bool((node.text or "").strip()), "Empty legacy publication date")
             elif (
-                local == "event" and node.tag == DC + "date" and value == "publication"
-            ):
-                require(
-                    bool((node.text or "").strip()),
-                    "Empty legacy publication date",
-                )
-            elif (
-                local == "event"
-                and node.tag == DC + "date"
-                and value in {"creation", "conversion"}
+                local == "event" and node.tag == DC + "date" and value in {"creation", "conversion"}
             ):
                 require(
                     bool((node.text or "").strip()) and len(node) == 0,
@@ -228,18 +198,14 @@ def migrate_metadata(package: Package) -> None:
                 )
                 node.tag = OPF + "meta"
                 node.set("property", "dcterms:created")
-            elif (
-                local == "event" and node.tag == DC + "date" and value == "modification"
-            ):
+            elif local == "event" and node.tag == DC + "date" and value == "modification":
                 require(
                     bool((node.text or "").strip()) and len(node) == 0,
                     "Invalid legacy modification date",
                 )
                 if legacy_source_id is None:
                     legacy_source_id = identifier(package, "legacy-source")
-                    source = etree.SubElement(
-                        package.metadata, DC + "source", id=legacy_source_id
-                    )
+                    source = etree.SubElement(package.metadata, DC + "source", id=legacy_source_id)
                     source.text = ids[0].text
                 node.tag = OPF + "meta"
                 node.set("property", "schema:dateModified")
@@ -253,10 +219,7 @@ def migrate_metadata(package: Package) -> None:
                 if node.get("id") is None:
                     node.set("id", identifier(package, "legacy-meta"))
                 digits = (
-                    (node.text or "")
-                    .removeprefix("urn:isbn:")
-                    .replace("-", "")
-                    .replace(" ", "")
+                    (node.text or "").removeprefix("urn:isbn:").replace("-", "").replace(" ", "")
                 )
                 require(
                     (
@@ -308,8 +271,7 @@ def migrate_metadata(package: Package) -> None:
                 )
             del node.attrib[attribute]
     modified = package.metadata.xpath(
-        "./opf:meta[@property='dcterms:modified' and not(@refines)]",
-        namespaces={"opf": OPF[1:-1]},
+        "./opf:meta[@property='dcterms:modified' and not(@refines)]", namespaces={"opf": OPF[1:-1]}
     )
     require(len(modified) <= 1, "Ambiguous modification timestamp")
     if not modified:
@@ -346,10 +308,7 @@ def normalize_xhtml(
             root.set("lang", language)
             changes.append(
                 Change(
-                    field="publication.xhtml_lang",
-                    before=None,
-                    after=language,
-                    resource=resource,
+                    field="publication.xhtml_lang", before=None, after=language, resource=resource
                 )
             )
         elif html_language is not None and language is None:
@@ -381,10 +340,7 @@ def normalize_xhtml(
             title_nodes[0].text = title
             changes.append(
                 Change(
-                    field="publication.xhtml_title",
-                    before=before,
-                    after=title,
-                    resource=resource,
+                    field="publication.xhtml_title", before=before, after=title, resource=resource
                 )
             )
             changed = True
@@ -454,17 +410,12 @@ def upgrade(
         return []
     require(not package.protected, "Protected legacy publication")
     require(not package.tree.xpath("//@xml:base"), "Legacy package uses xml:base")
-    require(
-        not any(item.issue for item in package.resources()),
-        "Unresolved legacy manifest",
-    )
+    require(not any(item.issue for item in package.resources()), "Unresolved legacy manifest")
     spine = package.spine_node()
     items = package.manifest_items()
     toc = spine.get("toc")
     require(
-        bool(toc)
-        and toc in items
-        and items[toc].get("media-type") == "application/x-dtbncx+xml",
+        bool(toc) and toc in items and items[toc].get("media-type") == "application/x-dtbncx+xml",
         "Legacy publication requires a declared NCX",
         stage="package",
         resource=package.path,
@@ -482,12 +433,7 @@ def upgrade(
         resource=source,
     )
     maps = tree.getroot().findall(NCX + "navMap")
-    require(
-        len(maps) == 1,
-        "Legacy NCX requires one navMap",
-        stage="navigation",
-        resource=source,
-    )
+    require(len(maps) == 1, "Legacy NCX requires one navMap", stage="navigation", resource=source)
     require(
         not any("nav" in item.get("properties", "").split() for item in items.values()),
         "Ambiguous existing navigation document",
@@ -510,11 +456,7 @@ def upgrade(
     try:
         migrate_metadata(package)
     except EPUBError as exc:
-        exc.details = {
-            "stage": "metadata",
-            "resource": package.path,
-            **(exc.details or {}),
-        }
+        exc.details = {"stage": "metadata", "resource": package.path, **(exc.details or {})}
         raise
     directory = posixpath.dirname(source)
     index = 1
@@ -524,9 +466,7 @@ def upgrade(
         index += 1
         destination = posixpath.join(directory, f"epubkit-nav-{index}.xhtml")
     language = next(
-        node.text
-        for node in package.metadata.findall(DC + "language")
-        if (node.text or "").strip()
+        node.text for node in package.metadata.findall(DC + "language") if (node.text or "").strip()
     )
     root = etree.Element(
         XHTML + "html", nsmap={None: XHTML[1:-1], "epub": EPUB_TYPE[1:].split("}")[0]}
@@ -538,20 +478,10 @@ def upgrade(
     body = etree.SubElement(root, XHTML + "body")
     nav = etree.SubElement(body, XHTML + "nav", attrib={EPUB_TYPE: "toc"})
     append_points(
-        package,
-        source,
-        destination,
-        maps[0],
-        etree.SubElement(nav, XHTML + "ol"),
-        "navPoint",
+        package, source, destination, maps[0], etree.SubElement(nav, XHTML + "ol"), "navPoint"
     )
     pages = tree.getroot().findall(NCX + "pageList")
-    require(
-        len(pages) <= 1,
-        "Ambiguous legacy page list",
-        stage="navigation",
-        resource=source,
-    )
+    require(len(pages) <= 1, "Ambiguous legacy page list", stage="navigation", resource=source)
     if pages:
         nav = etree.SubElement(body, XHTML + "nav", attrib={EPUB_TYPE: "page-list"})
         append_points(
@@ -585,9 +515,7 @@ def upgrade(
             for ref in references:
                 kind = mapping.get(ref.get("type"))
                 require(
-                    kind is not None
-                    and bool(ref.get("title"))
-                    and bool(ref.get("href")),
+                    kind is not None and bool(ref.get("title")) and bool(ref.get("href")),
                     "Guide entry requires explicit landmark mapping",
                 )
                 item = etree.SubElement(ordered, XHTML + "li")
@@ -596,29 +524,20 @@ def upgrade(
                     XHTML + "a",
                     attrib={
                         EPUB_TYPE: kind,
-                        "href": local_link(
-                            package, package.path, destination, ref.get("href")
-                        ),
+                        "href": local_link(package, package.path, destination, ref.get("href")),
                     },
                 )
                 link.text = ref.get("title")
     nav_id = identifier(package, "epubkit-nav")
     package.add_manifest_resource(destination, nav_id, "application/xhtml+xml")
     package.manifest_items()[nav_id].set("properties", "nav")
-    data = etree.tostring(
-        root, encoding="UTF-8", xml_declaration=True, doctype="<!DOCTYPE html>"
-    )
+    data = etree.tostring(root, encoding="UTF-8", xml_declaration=True, doctype="<!DOCTYPE html>")
     require(len(data) <= MAX_XML_BYTES, "Migrated navigation exceeds XML limit")
     additions[destination] = data
     package.tree.getroot().set("version", "3.0")
     package.version = "3.0"
     package.dirty = True
     changes.append(
-        Change(
-            field="publication.upgrade",
-            before="EPUB 2",
-            after="EPUB 3.3",
-            resource=destination,
-        )
+        Change(field="publication.upgrade", before="EPUB 2", after="EPUB 3.3", resource=destination)
     )
     return changes

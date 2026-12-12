@@ -6,14 +6,7 @@ from sys import maxsize
 from typing import Any, Literal
 
 from epubkit.book.archive import read_xml
-from epubkit.book.package import (
-    Package,
-    detach_node,
-    etree,
-    parse_xml,
-    xml_bytes,
-    xml_parser,
-)
+from epubkit.book.package import Package, detach_node, etree, parse_xml, xml_bytes, xml_parser
 from epubkit.models import (
     AttributeEdit,
     Change,
@@ -36,20 +29,7 @@ XHTML = "{http://www.w3.org/1999/xhtml}"
 EXCLUDED = {"script", "style", "textarea", "template", "noscript"}
 RANGE_CONTAINERS = {
     XHTML + name
-    for name in (
-        "p",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "li",
-        "dt",
-        "dd",
-        "div",
-        "blockquote",
-    )
+    for name in ("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "div", "blockquote")
 }
 RANGE_INLINE = {
     XHTML + name
@@ -96,10 +76,7 @@ def read_document(package: Package, resource: str, parser: Any = None) -> Any:
 
 def parse_document(data: bytes, parser: Any = None) -> Any:
     tree = parse_xml(data, xhtml=True, parser=parser)
-    if (
-        tree.getroot().tag != XHTML + "html"
-        or len(tree.getroot().findall(XHTML + "body")) != 1
-    ):
+    if tree.getroot().tag != XHTML + "html" or len(tree.getroot().findall(XHTML + "body")) != 1:
         raise EPUBError("INVALID_XHTML", "Expected XHTML html and one body")
     return tree
 
@@ -133,9 +110,7 @@ def scoped_node(node: Any, scope: Literal["head", "body"]) -> bool:
     )
 
 
-def search_slots(
-    tree: Any,
-) -> Iterator[tuple[list[int], Literal["text", "tail"], str]]:
+def search_slots(tree: Any) -> Iterator[tuple[list[int], Literal["text", "tail"], str]]:
     body = tree.getroot().find(XHTML + "body")
     path = element_path(body)
     counts: list[int] = []
@@ -153,9 +128,7 @@ def search_slots(
                 editable = node.getparent().tag == XHTML + "html"
             else:
                 editable = (
-                    allowed[-1]
-                    and tag.startswith(XHTML)
-                    and tag[len(XHTML) :] not in EXCLUDED
+                    allowed[-1] and tag.startswith(XHTML) and tag[len(XHTML) :] not in EXCLUDED
                 )
             allowed.append(editable)
             if editable and node.text:
@@ -175,9 +148,7 @@ def element_path(node: Any) -> list[int]:
         path.append(
             1
             + sum(
-                1
-                for sibling in node.itersiblings(preceding=True)
-                if isinstance(sibling.tag, str)
+                1 for sibling in node.itersiblings(preceding=True) if isinstance(sibling.tag, str)
             )
         )
         node = node.getparent()
@@ -200,9 +171,7 @@ def locate(tree: Any, target: TextLocation) -> Any:
     node = locate_element(tree, target.path)
     owner = node if target.slot == "text" else node.getparent()
     if owner is None or not eligible(owner):
-        raise EPUBError(
-            "INVALID_TARGET", "Text slot is outside editable XHTML body content"
-        )
+        raise EPUBError("INVALID_TARGET", "Text slot is outside editable XHTML body content")
     return node
 
 
@@ -255,15 +224,11 @@ def nested_range_blocks(
 
     first, last = index(start, operation.start.slot), index(end, operation.end.slot)
     if first < 0 or last <= first:
-        raise EPUBError(
-            "INVALID_TARGET", "Expected distinct ordered nested text blocks"
-        )
+        raise EPUBError("INVALID_TARGET", "Expected distinct ordered nested text blocks")
     return blocks[first : last + 1]
 
 
-def range_blocks(
-    container: Any, start: Any, end: Any, operation: TextRangeReplace
-) -> list[Any]:
+def range_blocks(container: Any, start: Any, end: Any, operation: TextRangeReplace) -> list[Any]:
     if operation.nested_blocks:
         if not operation.across_blocks or container.tag not in RANGE_PARENTS:
             raise EPUBError("INVALID_TARGET", "Nested range requires a block parent")
@@ -319,21 +284,15 @@ def node_sha256(node: Any) -> str:
 
 
 def query_nodes(
-    package: Package,
-    request: QueryRequest,
-    reader: Callable[[str], Any] | None = None,
+    package: Package, request: QueryRequest, reader: Callable[[str], Any] | None = None
 ) -> QueryResult:
     if request.resource is None:
         raise EPUBError("INVALID_QUERY", "Node query requires a resource")
     if reader is not None:
         if request.resource not in package.document_paths():
-            raise EPUBError(
-                "INVALID_TARGET", "Resource is not a declared XHTML document"
-            )
+            raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
         return query_document_nodes(reader(request.resource), request)
-    return query_document_nodes(
-        ContentEdits(package).document(request.resource), request
-    )
+    return query_document_nodes(ContentEdits(package).document(request.resource), request)
 
 
 def query_document_nodes(tree: Any, request: QueryRequest) -> QueryResult:
@@ -343,9 +302,7 @@ def query_document_nodes(tree: Any, request: QueryRequest) -> QueryResult:
         if sum(1 for _ in tree.iter()) > 100_000:
             raise EPUBError("RESOURCE_LIMIT", "XPath document exceeds element limit")
         try:
-            expression = etree.XPath(
-                request.xpath, namespaces={"h": XHTML[1:-1]}, regexp=False
-            )
+            expression = etree.XPath(request.xpath, namespaces={"h": XHTML[1:-1]}, regexp=False)
             selected = expression(tree)
         except etree.XPathError as exc:
             raise EPUBError("INVALID_QUERY", str(exc)) from exc
@@ -362,24 +319,14 @@ def query_document_nodes(tree: Any, request: QueryRequest) -> QueryResult:
             else tree.getroot().find(XHTML + request.node_scope)
         )
         if parent is None or not scoped_node(parent, request.node_scope):
-            raise EPUBError(
-                "INVALID_TARGET", "Expected a node in the selected editable scope"
-            )
-        nodes = (
-            iter((parent,))
-            if request.path
-            else chain((parent,), parent.iterdescendants())
-        )
+            raise EPUBError("INVALID_TARGET", "Expected a node in the selected editable scope")
+        nodes = iter((parent,)) if request.path else chain((parent,), parent.iterdescendants())
     return query_node_rows(
-        request.resource,
-        (node for node in nodes if scoped_node(node, request.node_scope)),
-        request,
+        request.resource, (node for node in nodes if scoped_node(node, request.node_scope)), request
     )
 
 
-def query_node_rows(
-    resource: str, nodes: Iterable[Any], request: QueryRequest
-) -> QueryResult:
+def query_node_rows(resource: str, nodes: Iterable[Any], request: QueryRequest) -> QueryResult:
     remaining_markup = 1024 * 1024
 
     def project(node: Any) -> NodeInfo:
@@ -461,16 +408,12 @@ def query_documents(package: Package, resource: str | None) -> list[DocumentInfo
     if resource is not None:
         documents = [doc for doc in documents if doc.resource == resource]
         if not documents:
-            raise EPUBError(
-                "INVALID_TARGET", "Resource is not a declared XHTML document"
-            )
+            raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
     return documents
 
 
 def query_content(
-    package: Package,
-    request: QueryRequest,
-    reader: Callable[[str], Any] | None = None,
+    package: Package, request: QueryRequest, reader: Callable[[str], Any] | None = None
 ) -> QueryResult:
     documents = query_documents(package, request.resource)
     if request.text is None:
@@ -519,16 +462,12 @@ def query_document_matches(
             if position == -1:
                 continue
             if len(matches) == request.limit:
-                return QueryResult(
-                    matches=matches, next_offset=request.offset + request.limit
-                )
+                return QueryResult(matches=matches, next_offset=request.offset + request.limit)
             location = TextLocation(resource=resource, path=path.copy(), slot=slot)
             checksum = slot_digest(value)
             while position != -1:
                 if len(matches) == request.limit:
-                    return QueryResult(
-                        matches=matches, next_offset=request.offset + request.limit
-                    )
+                    return QueryResult(matches=matches, next_offset=request.offset + request.limit)
                 start = position + width
                 matches.append(
                     TextMatch(
@@ -553,9 +492,7 @@ class DocumentEdits:
 
     def document(self, resource: str) -> Any:
         if resource not in self.documents:
-            raise EPUBError(
-                "INVALID_TARGET", "Resource is not a declared XHTML document"
-            )
+            raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
         if resource not in self.trees:
             self.trees[resource] = parse_document(self.read(resource), self.parser)
         return self.trees[resource]
@@ -568,25 +505,16 @@ class DocumentEdits:
     ) -> Change | None:
         expected_digest = operation.slot_sha256
         if not isinstance(expected_digest, str):
-            prior = (
-                staged.get(expected_digest.operation_index)
-                if staged is not None
-                else None
-            )
+            prior = staged.get(expected_digest.operation_index) if staged is not None else None
             if prior is None or prior[0] != operation.target:
-                raise EPUBError(
-                    "INVALID_BINDING", "Expected an earlier text edit of the same slot"
-                )
+                raise EPUBError("INVALID_BINDING", "Expected an earlier text edit of the same slot")
             expected_digest = prior[1]
         resource = operation.target.resource
         node = locate(self.document(resource), operation.target)
         value = getattr(node, operation.target.slot) or ""
         end = operation.offset + len(operation.expected)
         actual_digest = slot_digest(value)
-        if (
-            actual_digest != expected_digest
-            or value[operation.offset : end] != operation.expected
-        ):
+        if actual_digest != expected_digest or value[operation.offset : end] != operation.expected:
             raise EPUBError(
                 "STALE_TARGET",
                 "Text slot digest or expected text differs",
@@ -624,9 +552,7 @@ class DocumentEdits:
         if not eligible(container):
             raise EPUBError("INVALID_TARGET", "Expected an editable text container")
         require_target_digest(
-            node_sha256(container),
-            operation.expected_sha256,
-            "Text container digest differs",
+            node_sha256(container), operation.expected_sha256, "Text container digest differs"
         )
         start = locate(tree, operation.start)
         end = locate(tree, operation.end)
@@ -636,9 +562,7 @@ class DocumentEdits:
             for block in blocks
             for node in block.iterdescendants()
         ):
-            raise EPUBError(
-                "UNSUPPORTED_TARGET", "Text container includes non-inline content"
-            )
+            raise EPUBError("UNSUPPORTED_TARGET", "Text container includes non-inline content")
         parts: list[tuple[Any, Literal["text", "tail"], str, int]] = []
         for index, block in enumerate(blocks):
             for event, node in etree.iterwalk(block, events=("start", "end")):
@@ -706,10 +630,7 @@ class DocumentEdits:
 
     def edit_attribute(self, operation: AttributeEdit) -> Change | None:
         node = locate_element(self.document(operation.resource), operation.path)
-        if (
-            not scoped_node(node, operation.scope)
-            or node_sha256(node) != operation.expected_sha256
-        ):
+        if not scoped_node(node, operation.scope) or node_sha256(node) != operation.expected_sha256:
             raise EPUBError(
                 "STALE_TARGET",
                 "Node digest differs or node is ineligible",
@@ -753,8 +674,7 @@ class DocumentEdits:
             allowed.add("for")
         if operation.name not in allowed:
             raise EPUBError(
-                "UNSUPPORTED_TARGET",
-                "Attribute requires a specialized or explicit node operation",
+                "UNSUPPORTED_TARGET", "Attribute requires a specialized or explicit node operation"
             )
         if node.get(operation.name) != operation.expected:
             raise EPUBError(
@@ -765,14 +685,10 @@ class DocumentEdits:
         if operation.expected == operation.value:
             return None
         if operation.name == "style" and operation.value is not None:
-            from epubkit.tools.css.syntax import (
-                parse_declarations,
-                validate_declarations,
-            )
+            from epubkit.tools.css.syntax import parse_declarations, validate_declarations
 
             validate_declarations(
-                parse_declarations(operation.value),
-                "Invalid inline style declaration list",
+                parse_declarations(operation.value), "Invalid inline style declaration list"
             )
         if operation.value is None:
             del node.attrib[operation.name]
@@ -798,9 +714,7 @@ class DocumentEdits:
             or node_sha256(node) != operation.expected_sha256
             or node_sha256(destination) != operation.parent_sha256
         ):
-            raise EPUBError(
-                "STALE_TARGET", "Node transfer digest differs or target is ineligible"
-            )
+            raise EPUBError("STALE_TARGET", "Node transfer digest differs or target is ineligible")
         if (
             node is destination
             or node in destination.iterancestors()
@@ -838,9 +752,7 @@ class DocumentEdits:
             raise EPUBError("STALE_TARGET", "Node is ineligible or digest differs")
         before = node_markup(node)
         before_digest = slot_digest(before)
-        require_target_digest(
-            before_digest, operation.expected_sha256, "Node digest differs"
-        )
+        require_target_digest(before_digest, operation.expected_sha256, "Node digest differs")
         parent = node.getparent()
         parse = head_fragment if operation.scope == "head" else parse_fragment
         if operation.operation == "content.node_add":
@@ -850,20 +762,14 @@ class DocumentEdits:
                 or operation.position is None
                 or operation.position > len(node)
             ):
-                raise EPUBError(
-                    "INVALID_NODE", "Insertion requires markup and child position"
-                )
+                raise EPUBError("INVALID_NODE", "Insertion requires markup and child position")
             fragment = parse(operation.markup)
             node.insert(operation.position, fragment)
             after = node_markup(node)
         else:
-            if (
-                node.tag in {XHTML + "body", XHTML + "head"}
-                or operation.position is not None
-            ):
+            if node.tag in {XHTML + "body", XHTML + "head"} or operation.position is not None:
                 raise EPUBError(
-                    "INVALID_NODE",
-                    "Cannot replace or remove body/head or specify position",
+                    "INVALID_NODE", "Cannot replace or remove body/head or specify position"
                 )
             if operation.operation == "content.node_replace":
                 if operation.markup is None:
@@ -906,6 +812,5 @@ class ContentEdits(DocumentEdits):
     def __init__(self, package: Package):
         self.package = package
         super().__init__(
-            package.document_paths(),
-            lambda resource: read_xml(package.archive, resource),
+            package.document_paths(), lambda resource: read_xml(package.archive, resource)
         )

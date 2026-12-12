@@ -40,10 +40,7 @@ def text_bindings(operations: Iterable[Contract]) -> TextBindings | None:
 
 
 def apply_document_edit(
-    edits: DocumentEdits,
-    operation: DocumentOperation,
-    staged: TextBindings | None,
-    index: int,
+    edits: DocumentEdits, operation: DocumentOperation, staged: TextBindings | None, index: int
 ) -> Change | None:
     if isinstance(operation, TextReplace):
         return edits.replace(operation, staged, index)

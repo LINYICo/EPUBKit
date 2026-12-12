@@ -35,9 +35,7 @@ def query_package_nodes(package: Package, request: QueryRequest) -> QueryResult:
 
 
 def guard(node: Any, expected: str) -> str:
-    return require_target_digest(
-        node_sha256(node), expected, "Package node digest differs"
-    )
+    return require_target_digest(node_sha256(node), expected, "Package node digest differs")
 
 
 def check_fallbacks(package: Package) -> None:
@@ -60,9 +58,7 @@ def check_spine(package: Package) -> None:
         raise EPUBError("INVALID_SPINE", "At least one linear item is required")
 
 
-def edit_package(
-    package: Package, operation: PackageAttribute | SpineItemEdit
-) -> Change | None:
+def edit_package(package: Package, operation: PackageAttribute | SpineItemEdit) -> Change | None:
     if package.version != "3.0":
         raise EPUBError("UNSUPPORTED_VERSION", "Migrate before package editing")
     root = package.tree.getroot()
@@ -78,18 +74,14 @@ def edit_package(
             allowed = {"page-progression-direction"}
         elif node.getparent() is spine and node.tag == OPF + "itemref":
             allowed = {"linear", "properties"}
-        elif node.tag == OPF + "item" and node.getparent() is root.find(
-            OPF + "manifest"
-        ):
+        elif node.tag == OPF + "item" and node.getparent() is root.find(OPF + "manifest"):
             allowed = {"properties", "fallback", "media-overlay"}
         if name not in allowed:
             raise EPUBError("INVALID_TARGET", "Attribute is not editable here")
         actual = node.get(name)
         if actual != operation.expected:
             raise EPUBError(
-                "STALE_TARGET",
-                "Package attribute differs",
-                {"actual": {"expected": actual}},
+                "STALE_TARGET", "Package attribute differs", {"actual": {"expected": actual}}
             )
         if actual == value:
             return None
@@ -102,9 +94,7 @@ def edit_package(
                 node.tag == OPF + "item"
                 and set(tokens) & special != set((actual or "").split()) & special
             ):
-                raise EPUBError(
-                    "INVALID_MANIFEST", "Duplicate or changed special properties"
-                )
+                raise EPUBError("INVALID_MANIFEST", "Duplicate or changed special properties")
         if name == "linear" and value not in {None, "yes", "no"}:
             raise EPUBError("INVALID_SPINE", "Expected yes or no")
         if name == "media-overlay" and value is not None:
@@ -160,18 +150,12 @@ def edit_package(
                 node.get("id") is not None
                 or node.get("{http://www.w3.org/XML/1998/namespace}id") is not None
             ):
-                raise EPUBError(
-                    "REFERENCED_RESOURCE", "Cannot remove identified itemref"
-                )
+                raise EPUBError("REFERENCED_RESOURCE", "Cannot remove identified itemref")
             path = element_path(node)
             detach_node(node)
             after = None
         check_spine(package)
     package.dirty = True
     return Change(
-        field=operation.operation,
-        before=before,
-        after=after,
-        resource=package.path,
-        path=path,
+        field=operation.operation, before=before, after=after, resource=package.path, path=path
     )

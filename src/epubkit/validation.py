@@ -31,17 +31,14 @@ def detected_epubcheck_version(output: str) -> str | None:
     candidates = [
         line.strip()
         for line in output.splitlines()
-        if EPUBCHECK_VERSION.fullmatch(line.strip())
-        or re.match(r"EPUBCheck\s+v?\d", line.strip())
+        if EPUBCHECK_VERSION.fullmatch(line.strip()) or re.match(r"EPUBCheck\s+v?\d", line.strip())
     ]
     if len(candidates) == 1 and supported_epubcheck(candidates[0]):
         return candidates[0]
     return None
 
 
-def diagnostic_counts(
-    checker: dict[str, Any], code: str
-) -> tuple[int | None, int | None]:
+def diagnostic_counts(checker: dict[str, Any], code: str) -> tuple[int | None, int | None]:
     counts: list[int | None] = []
     for key in ("nError", "nFatal"):
         count = checker.get(key)
@@ -68,13 +65,9 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
                 check=False,
             )
             with open_regular(report_path) as stream:
-                report: Any = load_json(
-                    read_bounded(stream, MAX_REPORT_BYTES, "Validation report")
-                )
+                report: Any = load_json(read_bounded(stream, MAX_REPORT_BYTES, "Validation report"))
         except (EPUBError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
-            raise EPUBError(
-                "VALIDATOR_FAILED", "EPUBCheck did not return a valid report"
-            ) from exc
+            raise EPUBError("VALIDATOR_FAILED", "EPUBCheck did not return a valid report") from exc
         if not isinstance(report, dict) or not isinstance(report.get("messages"), list):
             raise EPUBError("VALIDATOR_FAILED", "Unexpected EPUBCheck report format")
         checker = report.get("checker")
@@ -87,8 +80,7 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
             )
         messages = report["messages"]
         if any(
-            not isinstance(message, dict)
-            or not isinstance(message.get("severity"), str)
+            not isinstance(message, dict) or not isinstance(message.get("severity"), str)
             for message in messages
         ):
             raise EPUBError("VALIDATOR_FAILED", "Malformed EPUBCheck messages")
@@ -104,14 +96,10 @@ def validate(path: Path) -> tuple[bool, dict[str, object]]:
         return accepted, {"exit_code": process.returncode, "report": report}
 
 
-def existing_error_keys(
-    report: dict[str, object],
-) -> tuple[str, Counter[str], set[str]]:
+def existing_error_keys(report: dict[str, object]) -> tuple[str, Counter[str], set[str]]:
     payload = report.get("report")
     if report.get("exit_code") != 1 or not isinstance(payload, dict):
-        raise EPUBError(
-            "VALIDATION_FAILED", "Cannot compare nonstandard validator failure"
-        )
+        raise EPUBError("VALIDATION_FAILED", "Cannot compare nonstandard validator failure")
     checker = payload.get("checker")
     if not isinstance(checker, dict):
         raise EPUBError("VALIDATION_FAILED", "Validator version is unavailable")
@@ -143,8 +131,7 @@ def existing_error_keys(
             or message.get("additionalLocations", 0) != 0
         ):
             raise EPUBError(
-                "VALIDATION_FAILED",
-                "Diagnostic cannot be safely matched to an existing error",
+                "VALIDATION_FAILED", "Diagnostic cannot be safely matched to an existing error"
             )
         for location in locations:
             if (
@@ -156,9 +143,7 @@ def existing_error_keys(
                 or location["line"] < 1
                 or location["column"] < 1
             ):
-                raise EPUBError(
-                    "VALIDATION_FAILED", "Diagnostic location cannot be matched"
-                )
+                raise EPUBError("VALIDATION_FAILED", "Diagnostic location cannot be matched")
             paths.add(location["path"])
         occurrences += len(locations)
         keys[json.dumps(message, sort_keys=True, ensure_ascii=False)] += 1
@@ -170,17 +155,12 @@ def existing_error_keys(
 
 
 def compare_existing_errors(
-    source: Path,
-    candidate: Path,
-    baseline: dict[str, object],
-    report: dict[str, object],
+    source: Path, candidate: Path, baseline: dict[str, object], report: dict[str, object]
 ) -> dict[str, object]:
     old_version, old_keys, _ = existing_error_keys(baseline)
     new_version, new_keys, paths = existing_error_keys(report)
     if old_version != new_version or new_keys - old_keys:
-        raise EPUBError(
-            "VALIDATION_FAILED", "Candidate has new or changed diagnostics", report
-        )
+        raise EPUBError("VALIDATION_FAILED", "Candidate has new or changed diagnostics", report)
     with (
         open_regular(source) as source_stream,
         open_regular(candidate) as candidate_stream,

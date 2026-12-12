@@ -8,11 +8,7 @@ from tempfile import TemporaryDirectory
 from zipfile import BadZipFile
 
 from epubkit.models import EPUBError
-from epubkit.validation import (
-    EPUBCHECK_MIN_VERSION,
-    EPUBCHECK_POLICY,
-    detected_epubcheck_version,
-)
+from epubkit.validation import EPUBCHECK_MIN_VERSION, EPUBCHECK_POLICY, detected_epubcheck_version
 
 RUNTIME = {
     "pydantic": "pydantic",
@@ -47,10 +43,7 @@ def command_version(path: str | None, args: list[str]) -> dict[str, object]:
             text=True,
             errors="replace",
         )
-        return {
-            "available": result.returncode == 0,
-            "version": result.stdout.strip()[:2000],
-        }
+        return {"available": result.returncode == 0, "version": result.stdout.strip()[:2000]}
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"available": False, "error": str(exc)}
 
@@ -85,9 +78,7 @@ def smoke_test() -> dict[str, object]:
         inspection = inspect_book(output)
         query = query_book(QueryRequest(source=str(output), text="猫"))
         return {
-            "passed": result.validated
-            and inspection.version == "3.0"
-            and len(query.matches) == 1
+            "passed": result.validated and inspection.version == "3.0" and len(query.matches) == 1
         }
 
 
@@ -100,17 +91,13 @@ def doctor(smoke: bool = False) -> dict[str, object]:
             imports[name] = True
         except ImportError, OSError, RuntimeError, ValueError:
             imports[name] = False
-    commands = {
-        name: shutil.which(name) for name in ("brew", "uv", "epubcheck", "java")
-    }
+    commands = {name: shutil.which(name) for name in ("brew", "uv", "epubcheck", "java")}
     versions = {
         "uv": command_version(commands["uv"], ["--version"]),
         "epubcheck": command_version(commands["epubcheck"], ["--version"]),
         "java": command_version(commands["java"], ["-version"]),
     }
-    checker_version = detected_epubcheck_version(
-        str(versions["epubcheck"].get("version", ""))
-    )
+    checker_version = detected_epubcheck_version(str(versions["epubcheck"].get("version", "")))
     versions["epubcheck"]["detected_version"] = checker_version
     checker_ok = checker_version is not None
     python_ok = sys.version_info[:3] >= (3, 15, 3)

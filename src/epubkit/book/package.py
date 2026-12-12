@@ -6,13 +6,7 @@ from io import BytesIO
 from typing import Any
 from zipfile import ZipFile
 
-from epubkit.book.archive import (
-    MAX_XML_BYTES,
-    ArchiveView,
-    check_name,
-    has_member,
-    read_xml,
-)
+from epubkit.book.archive import MAX_XML_BYTES, ArchiveView, check_name, has_member, read_xml
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
@@ -73,26 +67,19 @@ def xml_parser() -> Any:
     )
 
 
-def parse_xml(
-    data: bytes, *, xhtml: bool = False, ncx: bool = False, parser: Any = None
-) -> Any:
+def parse_xml(data: bytes, *, xhtml: bool = False, ncx: bool = False, parser: Any = None) -> Any:
     if parser is None:
         parser = xml_parser()
     try:
         tree = etree.parse(BytesIO(data), parser)
     except etree.XMLSyntaxError as exc:
         line, column = exc.position
-        raise EPUBError(
-            "INVALID_XML", str(exc), {"line": line, "column": column}
-        ) from exc
+        raise EPUBError("INVALID_XML", str(exc), {"line": line, "column": column}) from exc
     if tree.docinfo.doctype:
         info = tree.docinfo
         allowed = {
             (None, None),
-            (
-                "-//W3C//DTD XHTML 1.1//EN",
-                "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd",
-            ),
+            ("-//W3C//DTD XHTML 1.1//EN", "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"),
             (
                 "-//W3C//DTD XHTML 1.0 Strict//EN",
                 "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd",
@@ -107,11 +94,7 @@ def parse_xml(
             system_url = "http://" + system_url.removeprefix("https://")
         if (
             not (
-                (
-                    xhtml
-                    and info.root_name == "html"
-                    and (info.public_id, system_url) in allowed
-                )
+                (xhtml and info.root_name == "html" and (info.public_id, system_url) in allowed)
                 or (
                     ncx
                     and info.root_name == "ncx"
@@ -137,9 +120,7 @@ def parse_xml(
     return tree
 
 
-def read_resource_xml(
-    archive: ZipFile | ArchiveView, resource: str, *, ncx: bool = False
-) -> Any:
+def read_resource_xml(archive: ZipFile | ArchiveView, resource: str, *, ncx: bool = False) -> Any:
     try:
         return parse_xml(read_xml(archive, resource), ncx=ncx)
     except EPUBError as exc:
@@ -183,14 +164,10 @@ class Package:
             raise EPUBError("INVALID_PACKAGE", "Invalid OPF package element")
         self.version = root.get("version", "")
         if self.version not in ("2.0", "3.0"):
-            raise EPUBError(
-                "UNSUPPORTED_VERSION", f"Unsupported OPF version: {self.version}"
-            )
+            raise EPUBError("UNSUPPORTED_VERSION", f"Unsupported OPF version: {self.version}")
         metadata = root.findall(OPF + "metadata")
         if len(metadata) != 1:
-            raise EPUBError(
-                "INVALID_PACKAGE", "Exactly one metadata element is required"
-            )
+            raise EPUBError("INVALID_PACKAGE", "Exactly one metadata element is required")
         self.metadata = metadata[0]
         self.archive = archive
         self.dirty = False
@@ -240,13 +217,9 @@ class Package:
                 or existing.startswith(candidate + "/")
                 or (not existing.endswith("/") and candidate.startswith(existing + "/"))
             ):
-                raise EPUBError(
-                    "OUTPUT_CONFLICT", "Destination conflicts with an archive member"
-                )
+                raise EPUBError("OUTPUT_CONFLICT", "Destination conflicts with an archive member")
 
-    def add_manifest_resource(
-        self, resource: str, identifier: str, media_type: str
-    ) -> None:
+    def add_manifest_resource(self, resource: str, identifier: str, media_type: str) -> None:
         check_name(resource)
         if not self.resource_path_allowed(resource):
             raise EPUBError("INVALID_TARGET", "Invalid new resource path")
@@ -312,9 +285,7 @@ class Package:
         code: str = "INVALID_TARGET",
     ) -> ResourceInfo:
         matches = [item for item in self.resources() if item.resource == resource]
-        if len(matches) != 1 or (
-            media is not None and matches[0].media_type not in media
-        ):
+        if len(matches) != 1 or (media is not None and matches[0].media_type not in media):
             raise EPUBError(code, message)
         return matches[0]
 
@@ -337,9 +308,7 @@ class Package:
         for node in self.spine_node().findall(OPF + "itemref"):
             identifier = node.get("idref")
             if identifier not in items:
-                raise EPUBError(
-                    "INVALID_SPINE", "Spine references an unknown manifest ID"
-                )
+                raise EPUBError("INVALID_SPINE", "Spine references an unknown manifest ID")
             resource = self.manifest_resource(items[identifier])
             linear = node.get("linear", "yes")
             if linear not in ("yes", "no"):
@@ -365,33 +334,22 @@ class Package:
         if len(set(current)) != len(current):
             raise EPUBError("AMBIGUOUS_SPINE", "Repeated spine IDs cannot be reordered")
         if len(operation.order) != len(current) or set(operation.order) != set(current):
-            raise EPUBError(
-                "INVALID_ORDER", "New spine order must be an exact permutation"
-            )
+            raise EPUBError("INVALID_ORDER", "New spine order must be an exact permutation")
         if current == operation.order:
             return None
         spine = self.spine_node()
         nodes = spine.findall(OPF + "itemref")
-        if any(
-            isinstance(child.tag, str) and child.tag != OPF + "itemref"
-            for child in spine
-        ):
+        if any(isinstance(child.tag, str) and child.tag != OPF + "itemref" for child in spine):
             raise EPUBError("UNSUPPORTED_SPINE", "Spine contains unknown elements")
-        if (spine.text or "").strip() or any(
-            (child.tail or "").strip() for child in spine
-        ):
+        if (spine.text or "").strip() or any((child.tail or "").strip() for child in spine):
             raise EPUBError("UNSUPPORTED_SPINE", "Spine contains non-whitespace text")
         by_id = {node.get("idref"): node for node in nodes}
         ordered = iter(by_id[identifier] for identifier in operation.order)
-        children = [
-            next(ordered) if child.tag == OPF + "itemref" else child for child in spine
-        ]
+        children = [next(ordered) if child.tag == OPF + "itemref" else child for child in spine]
         spine[:] = children
         self.dirty = True
         return Change(
-            field="spine.order",
-            before=json.dumps(current),
-            after=json.dumps(operation.order),
+            field="spine.order", before=json.dumps(current), after=json.dumps(operation.order)
         )
 
     def documents(self) -> list[DocumentInfo]:
@@ -404,9 +362,7 @@ class Package:
             resource = self.manifest_resource(item)
             identifier = item.get("id")
             if not identifier or identifier in ids or resource in paths:
-                raise EPUBError(
-                    "INVALID_MANIFEST", "Missing or duplicate XHTML manifest entry"
-                )
+                raise EPUBError("INVALID_MANIFEST", "Missing or duplicate XHTML manifest entry")
             ids.add(identifier)
             paths.add(resource)
             result.append(DocumentInfo(id=identifier, resource=resource))
@@ -419,25 +375,17 @@ class Package:
         items = self.tree.getroot().findall(f"{OPF}manifest/{OPF}item")
         if self.version == "3.0":
             matches = [
-                item
-                for item in items
-                if "cover-image" in item.get("properties", "").split()
+                item for item in items if "cover-image" in item.get("properties", "").split()
             ]
         else:
             declarations = [
-                node
-                for node in self.metadata.findall(OPF + "meta")
-                if node.get("name") == "cover"
+                node for node in self.metadata.findall(OPF + "meta") if node.get("name") == "cover"
             ]
             if not declarations:
                 return None
             if len(declarations) != 1 or not declarations[0].get("content"):
                 raise EPUBError("AMBIGUOUS_COVER", "Invalid EPUB 2 cover declaration")
-            matches = [
-                item
-                for item in items
-                if item.get("id") == declarations[0].get("content")
-            ]
+            matches = [item for item in items if item.get("id") == declarations[0].get("content")]
             if not matches:
                 raise EPUBError("INVALID_COVER", "Cover manifest item is missing")
         if not matches:
@@ -451,15 +399,11 @@ class Package:
         resource = self.manifest_resource(item)
         return CoverInfo(resource=resource, media_type=media_type)
 
-    def inspect(
-        self, sha256: str | None = None, cover_digest: bool = False
-    ) -> Inspection:
+    def inspect(self, sha256: str | None = None, cover_digest: bool = False) -> Inspection:
         fields: dict[str, list[str]] = {}
         for node in self.metadata:
             if isinstance(node.tag, str) and node.tag.startswith(DC):
-                fields.setdefault(node.tag[len(DC) :], []).append(
-                    "".join(node.itertext())
-                )
+                fields.setdefault(node.tag[len(DC) :], []).append("".join(node.itertext()))
         cover = None
         cover_issue = None
         try:
@@ -506,9 +450,7 @@ class Package:
             return None
         node.text = operation.value
         self.dirty = True
-        return Change(
-            field=operation.field, before=operation.expected, after=operation.value
-        )
+        return Change(field=operation.field, before=operation.expected, after=operation.value)
 
     def add(self, operation: MetadataAdd) -> Change:
         if operation.field in {"title", "language"} and not operation.value.strip():
@@ -523,9 +465,7 @@ class Package:
         if any("".join(node.itertext()) == operation.value for node in nodes):
             raise EPUBError("DUPLICATE_VALUE", "Metadata value already exists")
         dc_nodes = [
-            node
-            for node in self.metadata
-            if isinstance(node.tag, str) and node.tag.startswith(DC)
+            node for node in self.metadata if isinstance(node.tag, str) and node.tag.startswith(DC)
         ]
         position = self.metadata.index(dc_nodes[-1]) + 1 if dc_nodes else 0
         node = etree.Element(DC + operation.field)
@@ -547,9 +487,7 @@ class Package:
             operation.field in ("title", "language")
             and len(self.metadata.findall(DC + operation.field)) == 1
         ):
-            raise EPUBError(
-                "REQUIRED_METADATA", "Cannot remove the last required metadata value"
-            )
+            raise EPUBError("REQUIRED_METADATA", "Cannot remove the last required metadata value")
         detach_node(node)
         self.dirty = True
         return Change(field=operation.field, before=operation.expected, after=None)
@@ -562,9 +500,7 @@ class Package:
                 namespaces={"opf": OPF[1:-1]},
             )
             if len(nodes) != 1 or len(nodes[0]):
-                raise EPUBError(
-                    "INVALID_PACKAGE", "Expected one plain-text dcterms:modified"
-                )
+                raise EPUBError("INVALID_PACKAGE", "Expected one plain-text dcterms:modified")
             before = nodes[0].text or ""
             after = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             nodes[0].text = after

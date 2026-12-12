@@ -22,14 +22,7 @@ def run(operation: Callable[[], object]) -> None:
             if isinstance(result, BaseModel)
             else json.dumps(result, ensure_ascii=False)
         )
-    except (
-        EPUBError,
-        OSError,
-        ValueError,
-        KeyError,
-        BadZipFile,
-        ValidationError,
-    ) as exc:
+    except (EPUBError, OSError, ValueError, KeyError, BadZipFile, ValidationError) as exc:
         code = exc.code if isinstance(exc, EPUBError) else "INVALID_INPUT"
         error = {
             "code": code,
@@ -41,19 +34,11 @@ def run(operation: Callable[[], object]) -> None:
         if isinstance(exc, EPUBError) and exc.details is not None:
             payload["details"] = exc.details
         if isinstance(exc, ValidationError):
-            issues = exc.errors(
-                include_url=False, include_context=False, include_input=False
-            )
-            locations = [
-                ".".join(str(part) for part in issue["loc"])[:160]
-                for issue in issues[:3]
-            ]
+            issues = exc.errors(include_url=False, include_context=False, include_input=False)
+            locations = [".".join(str(part) for part in issue["loc"])[:160] for issue in issues[:3]]
             if locations:
                 error["message"] += ": " + "; ".join(locations)
-            details: dict[str, object] = {
-                "issues": issues[:20],
-                "issue_count": exc.error_count(),
-            }
+            details: dict[str, object] = {"issues": issues[:20], "issue_count": exc.error_count()}
             for field, key in (
                 ("operations", "operation_index"),
                 ("queries", "query_index"),
@@ -82,20 +67,14 @@ def doctor(smoke: bool = False) -> None:
     def check() -> dict[str, object]:
         report = detect(smoke)
         if not report["ready"]:
-            raise EPUBError(
-                "ENV_NOT_READY", "Runtime prerequisites or smoke test failed", report
-            )
+            raise EPUBError("ENV_NOT_READY", "Runtime prerequisites or smoke test failed", report)
         return report
 
     run(check)
 
 
 @app.command()
-def tools(
-    schema: bool = False,
-    category: str | None = None,
-    operation: str | None = None,
-) -> None:
+def tools(schema: bool = False, category: str | None = None, operation: str | None = None) -> None:
     from epubkit.engine import tool_specs
 
     run(lambda: tool_specs(schema, category, operation))
@@ -103,10 +82,7 @@ def tools(
 
 @app.command()
 def inspect(
-    source: Path,
-    digest: bool = False,
-    cover_digest: bool = False,
-    repairable: bool = False,
+    source: Path, digest: bool = False, cover_digest: bool = False, repairable: bool = False
 ) -> None:
     from epubkit.engine import inspect_book
 

@@ -58,15 +58,10 @@ def cleanup_after_failure(directory: Path, error: BaseException) -> None:
 
 
 def store_preview(
-    candidate: Path,
-    result: EditResult,
-    plan: Contract,
-    inputs: list[tuple[Path, str]],
+    candidate: Path, result: EditResult, plan: Contract, inputs: list[tuple[Path, str]]
 ) -> EditResult:
     overwrite = (
-        plan.source_sha256
-        if isinstance(plan, EditRequest) and plan.overwrite_source
-        else None
+        plan.source_sha256 if isinstance(plan, EditRequest) and plan.overwrite_source else None
     )
     baseline = (
         str(Path(plan.source).absolute())
@@ -120,11 +115,7 @@ def store_preview(
 
 def require_private_directory(directory: Path) -> None:
     info = directory.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-    ):
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise EPUBError("INVALID_PREVIEW", "Preview directory is not private")
 
 
@@ -142,9 +133,7 @@ def action(request: PreviewAction) -> EditResult:
         try:
             flock(stream.fileno(), LOCK_EX | LOCK_NB)
         except BlockingIOError as exc:
-            raise EPUBError(
-                "PREVIEW_BUSY", "Another process is using the preview"
-            ) from exc
+            raise EPUBError("PREVIEW_BUSY", "Another process is using the preview") from exc
         current = manifest_path.lstat()
         if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
             raise EPUBError("INVALID_PREVIEW", "Preview manifest changed")
@@ -166,18 +155,10 @@ def action(request: PreviewAction) -> EditResult:
         ):
             raise EPUBError("INVALID_PREVIEW", "Preview identity differs from request")
         candidate = directory / "candidate.epub"
-        if {item.name for item in directory.iterdir()} - {
-            "candidate.epub",
-            "manifest.json",
-        }:
-            raise EPUBError(
-                "INVALID_PREVIEW", "Preview directory contains unexpected files"
-            )
+        if {item.name for item in directory.iterdir()} - {"candidate.epub", "manifest.json"}:
+            raise EPUBError("INVALID_PREVIEW", "Preview directory contains unexpected files")
         if request.operation in {"transaction.abort", "transaction.prune"}:
-            if (
-                request.operation == "transaction.prune"
-                and time() < manifest.expires_at
-            ):
+            if request.operation == "transaction.prune" and time() < manifest.expires_at:
                 raise EPUBError("ACTIVE_PREVIEW", "Cannot prune an unexpired preview")
             cleanup(directory)
             return EditResult(
@@ -192,10 +173,7 @@ def action(request: PreviewAction) -> EditResult:
                 raise EPUBError("EXPIRED_PREVIEW", "Preview expired")
             output_path(str(output), manifest.overwrite_sha256)
             candidate_info = candidate.lstat()
-            if (
-                not stat.S_ISREG(candidate_info.st_mode)
-                or candidate_info.st_uid != os.getuid()
-            ):
+            if not stat.S_ISREG(candidate_info.st_mode) or candidate_info.st_uid != os.getuid():
                 raise EPUBError("INVALID_PREVIEW", "Invalid candidate file")
 
             def verify_inputs() -> None:

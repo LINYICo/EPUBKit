@@ -1,0 +1,8 @@
+target-version = "py315"
+line-length = 100
+
+[format]
+skip-magic-trailing-comma = true
+
+[lint.isort]
+split-on-trailing-comma = false

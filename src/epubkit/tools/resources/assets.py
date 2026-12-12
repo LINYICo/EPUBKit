@@ -12,28 +12,16 @@ from epubkit.book.package import (
     package_id_references,
     parse_xml,
 )
-from epubkit.models import (
-    AssetEdit,
-    Change,
-    EPUBError,
-    QueryRequest,
-    QueryResult,
-    ResourceBytes,
-)
+from epubkit.models import AssetEdit, Change, EPUBError, QueryRequest, QueryResult, ResourceBytes
 from epubkit.models.base import require_target_digest
 from epubkit.tools.css.syntax import validate_stylesheet
 from epubkit.tools.resources.images import verify_image
-from epubkit.tools.resources.references import (
-    ReferenceScan,
-    remove_manifest_asset,
-)
+from epubkit.tools.resources.references import ReferenceScan, remove_manifest_asset
 
 
 def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or package.protected:
-        raise EPUBError(
-            "INVALID_TARGET", "Byte query requires an unprotected declared resource"
-        )
+        raise EPUBError("INVALID_TARGET", "Byte query requires an unprotected declared resource")
     package.require_resource(request.resource, "Expected one declared resource")
     info = package.archive.getinfo(request.resource)
     if request.byte_offset > info.file_size:
@@ -84,9 +72,7 @@ def edit_asset(
             or operation.media_type is None
             or operation.expected_sha256 is not None
         ):
-            raise EPUBError(
-                "INVALID_TARGET", "Addition requires ID and media type only"
-            )
+            raise EPUBError("INVALID_TARGET", "Addition requires ID and media type only")
         package.require_available_resource_path(resource)
         media_type = operation.media_type
         before = None
@@ -100,18 +86,12 @@ def edit_asset(
         media = set(ASSET_EXTENSIONS)
         if operation.operation == "resource.remove":
             media.update(FONT_MEDIA)
-        item = package.require_resource(
-            resource, "Expected one supported declared asset", media
-        )
+        item = package.require_resource(resource, "Expected one supported declared asset", media)
         media_type = item.media_type
         node = package.manifest_items()[item.id]
         cover = package.cover()
-        if (
-            cover is not None and cover.resource == resource
-        ) or not ordinary_manifest_item(node):
-            raise EPUBError(
-                "UNSUPPORTED_TARGET", "Asset has special manifest or cover semantics"
-            )
+        if (cover is not None and cover.resource == resource) or not ordinary_manifest_item(node):
+            raise EPUBError("UNSUPPORTED_TARGET", "Asset has special manifest or cover semantics")
         before = member_digest(package.archive, resource)
         require_target_digest(
             before, operation.expected_sha256, "Asset digest differs from expectation"
@@ -119,12 +99,8 @@ def edit_asset(
         if operation.operation == "resource.remove":
             if operation.source is not None or operation.sha256 is not None:
                 raise EPUBError("INVALID_TARGET", "Removal cannot supply source bytes")
-            if item.id in package_id_references(
-                package, excluding=(node,), include_ids=True
-            ):
-                raise EPUBError(
-                    "REFERENCED_RESOURCE", "Asset has package ID references"
-                )
+            if item.id in package_id_references(package, excluding=(node,), include_ids=True):
+                raise EPUBError("REFERENCED_RESOURCE", "Asset has package ID references")
             scan = ReferenceScan(package, count_targets={resource})
             scan.run()
             scan.require_complete(
@@ -133,18 +109,12 @@ def edit_asset(
                 code="REFERENCED_RESOURCE",
             )
             remove_manifest_asset(package, resource, node, deletions)
-            return Change(
-                field=operation.operation, before=before, after=None, resource=resource
-            )
+            return Change(field=operation.operation, before=before, after=None, resource=resource)
     if Path(resource).suffix.lower() not in ASSET_EXTENSIONS[media_type]:
-        raise EPUBError(
-            "MEDIA_TYPE_MISMATCH", "Resource extension differs from media type"
-        )
+        raise EPUBError("MEDIA_TYPE_MISMATCH", "Resource extension differs from media type")
     if operation.source is None or operation.sha256 is None:
         raise EPUBError("INVALID_TARGET", "Asset write requires input path and digest")
-    source, data = read_input(
-        operation.source, operation.sha256, MAX_XML_BYTES, "Asset"
-    )
+    source, data = read_input(operation.source, operation.sha256, MAX_XML_BYTES, "Asset")
     verify_asset(data, media_type)
     inputs.append((source, operation.sha256))
     after = hashlib.sha256(data).hexdigest()

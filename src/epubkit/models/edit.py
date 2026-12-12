@@ -20,9 +20,7 @@ from epubkit.models.base import (
 XMLID = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]*$", max_length=128)]
 NonEmptyOrder = Annotated[list[str], Field(min_length=1, max_length=100_000)]
 ReferenceCount = Annotated[int, Field(ge=0, le=100_000)]
-ElementPath = Annotated[
-    list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-]
+ElementPath = Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)]
 
 
 def edit_fields(
@@ -60,12 +58,8 @@ class MetadataNodeEdit(ConditionalOperation):
     field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
         "metadata.node", "markup", ("position",)
     )
-    operation: Literal[
-        "metadata.node_add", "metadata.node_replace", "metadata.node_remove"
-    ]
-    path: Annotated[
-        list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=2)
-    ]
+    operation: Literal["metadata.node_add", "metadata.node_replace", "metadata.node_remove"]
+    path: Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=2)]
     expected_sha256: SHA256
     markup: BoundedText | None = None
     position: NonNegativeInt | None = None
@@ -87,8 +81,7 @@ class CoverReplace(Contract):
     destination: str | None = None
     id: XMLID | None = None
     media_type: (
-        Literal["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"]
-        | None
+        Literal["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"] | None
     ) = None
 
 
@@ -286,9 +279,7 @@ class NodeEdit(ConditionalOperation):
         "content.node", "markup", ("position",)
     )
     scope: Literal["body", "head"] = "body"
-    operation: Literal[
-        "content.node_add", "content.node_replace", "content.node_remove"
-    ]
+    operation: Literal["content.node_add", "content.node_replace", "content.node_remove"]
     resource: str
     path: ElementPath
     expected_sha256: SHA256
@@ -345,9 +336,7 @@ class RuleEdit(ConditionalOperation):
 
 class DeclarationEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
-        "style.declaration", "css"
-    )
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields("style.declaration", "css")
     operation: Literal[
         "style.declaration_add", "style.declaration_remove", "style.declaration_replace"
     ]
@@ -372,12 +361,8 @@ class StyleCopyBetween(Contract):
 
 class InlineDeclarationEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
-        "style.inline", "css"
-    )
-    operation: Literal[
-        "style.inline_add", "style.inline_replace", "style.inline_remove"
-    ]
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields("style.inline", "css")
+    operation: Literal["style.inline_add", "style.inline_replace", "style.inline_remove"]
     resource: str
     path: ElementPath
     expected_sha256: SHA256
@@ -387,32 +372,16 @@ class InlineDeclarationEdit(ConditionalOperation):
 
 class AssetEdit(ConditionalOperation):
     field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "resource.add": (
-            ("id", "media_type", "source", "sha256"),
-            ("expected_sha256",),
-        ),
-        "resource.replace": (
-            ("expected_sha256", "source", "sha256"),
-            ("id", "media_type"),
-        ),
-        "resource.remove": (
-            ("expected_sha256",),
-            ("id", "media_type", "source", "sha256"),
-        ),
+        "resource.add": (("id", "media_type", "source", "sha256"), ("expected_sha256",)),
+        "resource.replace": (("expected_sha256", "source", "sha256"), ("id", "media_type")),
+        "resource.remove": (("expected_sha256",), ("id", "media_type", "source", "sha256")),
     }
     operation: Literal["resource.add", "resource.replace", "resource.remove"]
     resource: str
     expected_sha256: SHA256 | None = None
     id: XMLID | None = None
     media_type: (
-        Literal[
-            "image/png",
-            "image/jpeg",
-            "image/gif",
-            "image/webp",
-            "image/svg+xml",
-            "text/css",
-        ]
+        Literal["image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml", "text/css"]
         | None
     ) = None
     source: str | None = None
@@ -454,15 +423,9 @@ class SpineItemEdit(ConditionalOperation):
 class NavigationTreeEdit(ConditionalOperation):
     field_policies: ClassVar[dict[str, FieldPolicy]] = {
         "navigation.node_add": (("label", "href", "position"), ("path",)),
-        "navigation.node_remove": (
-            ("path",),
-            ("label", "href", "position", "parent_path"),
-        ),
+        "navigation.node_remove": (("path",), ("label", "href", "position", "parent_path")),
         "navigation.node_move": (("path", "position"), ("label", "href")),
-        "navigation.target_replace": (
-            ("path", "href"),
-            ("label", "position", "parent_path"),
-        ),
+        "navigation.target_replace": (("path", "href"), ("label", "position", "parent_path")),
     }
     operation: Literal[
         "navigation.node_add",
@@ -524,8 +487,7 @@ class EditRequestFields(Contract):
     output: str
     source_sha256: SHA256 = Field(description="SHA-256 of the entire original EPUB.")
     overwrite_source: bool = Field(
-        default=False,
-        description="Requires explicit authorization to replace the source.",
+        default=False, description="Requires explicit authorization to replace the source."
     )
     allow_existing_errors: bool = Field(
         default=False,

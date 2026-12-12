@@ -34,12 +34,8 @@ ChapterID = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")]
 class DraftMetadata(Contract):
     title: TitleText
     language: ShortText
-    extra: Annotated[list[CreateMetadata], Field(max_length=1000)] = Field(
-        default_factory=list
-    )
-    creators: Annotated[list[TitleText], Field(max_length=100)] = Field(
-        default_factory=list
-    )
+    extra: Annotated[list[CreateMetadata], Field(max_length=1000)] = Field(default_factory=list)
+    creators: Annotated[list[TitleText], Field(max_length=100)] = Field(default_factory=list)
 
 
 class DraftCreate(Contract):
@@ -54,10 +50,7 @@ class DraftChapterPut(Contract):
     operation: Literal["draft.chapter_put"]
     id: ChapterID
     chapter: CreateChapter = Field(
-        json_schema_extra={
-            "required": ["filename"],
-            "properties": {"filename": {"type": "string"}},
-        }
+        json_schema_extra={"required": ["filename"], "properties": {"filename": {"type": "string"}}}
     )
     expected_sha256: SHA256 | None = None
 
@@ -141,10 +134,7 @@ class DraftQuery(Contract):
         json_schema_extra={
             "allOf": [
                 {
-                    "if": {
-                        "required": ["kind"],
-                        "properties": {"kind": {"const": "native"}},
-                    },
+                    "if": {"required": ["kind"], "properties": {"kind": {"const": "native"}}},
                     "then": {
                         "required": ["native"],
                         "properties": {
@@ -166,16 +156,13 @@ class DraftQuery(Contract):
                     "else": {"properties": {"native": {"type": "null"}}},
                 },
                 {
-                    "if": {
-                        "required": ["kind"],
-                        "properties": {"kind": {"const": "text"}},
-                    },
+                    "if": {"required": ["kind"], "properties": {"kind": {"const": "text"}}},
                     "then": {
                         "required": ["resource"],
                         "properties": {"resource": {"type": "string"}},
                     },
                 },
-            ],
+            ]
         }
     )
     operation: Literal["draft.query"]
@@ -230,6 +217,4 @@ class DraftUndo(Contract):
     checkpoint_sha256: SHA256
 
 
-DraftRequest = (
-    DraftCreate | DraftEdit | DraftPublish | DraftBackup | DraftRecover | DraftUndo
-)
+DraftRequest = DraftCreate | DraftEdit | DraftPublish | DraftBackup | DraftRecover | DraftUndo

@@ -10,13 +10,7 @@ from uuid import uuid4
 
 from epubkit.book.archive import MAX_XML_BYTES, path_digest, require_source_digest
 from epubkit.book.package import FONT_FORMAT_MEDIA, IMAGE_TYPES
-from epubkit.draft.contracts import (
-    DraftBackup,
-    DraftCreate,
-    DraftMetadata,
-    DraftRecover,
-    DraftUndo,
-)
+from epubkit.draft.contracts import DraftBackup, DraftCreate, DraftMetadata, DraftRecover, DraftUndo
 from epubkit.models import (
     CreateChapter,
     CreateCover,
@@ -118,10 +112,8 @@ def workspace(source: str, *, write: bool = False) -> Generator[sqlite3.Connecti
                 connection.execute("PRAGMA synchronous=FULL")
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             if (
-                connection.execute("PRAGMA application_id").fetchone()[0]
-                != APPLICATION_ID
-                or connection.execute("PRAGMA user_version").fetchone()[0]
-                != SCHEMA_VERSION
+                connection.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID
+                or connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION
             ):
                 raise EPUBError("INVALID_DRAFT", "Unsupported draft identity or schema")
             tables = {
@@ -157,10 +149,7 @@ def metadata_for(connection: sqlite3.Connection) -> DraftMetadata:
 
 
 def book_for(
-    connection: sqlite3.Connection,
-    expected_revision: int | None = None,
-    *,
-    integrity: bool = False,
+    connection: sqlite3.Connection, expected_revision: int | None = None, *, integrity: bool = False
 ) -> sqlite3.Row:
     row = connection.execute("SELECT * FROM book WHERE id=1").fetchone()
     if row is None:
@@ -216,12 +205,10 @@ def create_draft(request: DraftCreate) -> dict[str, object]:
                 for statement in SCHEMA.values():
                     connection.execute(statement)
                 connection.execute(
-                    "INSERT INTO book VALUES (1, ?, ?, 0, NULL)",
-                    (identifier, request.layout),
+                    "INSERT INTO book VALUES (1, ?, ?, 0, NULL)", (identifier, request.layout)
                 )
                 connection.execute(
-                    "INSERT INTO metadata VALUES (1, ?)",
-                    (request.metadata.model_dump_json(),),
+                    "INSERT INTO metadata VALUES (1, ?)", (request.metadata.model_dump_json(),)
                 )
                 connection.execute("INSERT INTO revisions VALUES (0, '[]')")
                 connection.execute("COMMIT")
@@ -239,8 +226,7 @@ def create_draft(request: DraftCreate) -> dict[str, object]:
 
 def chapter_row(connection: sqlite3.Connection, identifier: str) -> sqlite3.Row | None:
     return connection.execute(
-        "SELECT resource, sha256 FROM chapters JOIN resources "
-        "ON resource=path WHERE chapters.id=?",
+        "SELECT resource, sha256 FROM chapters JOIN resources ON resource=path WHERE chapters.id=?",
         (identifier,),
     ).fetchone()
 
@@ -255,15 +241,10 @@ def chapter_details(row: sqlite3.Row | None) -> dict[str, object]:
 
 
 def put_resource(
-    connection: sqlite3.Connection,
-    path: str,
-    media: str,
-    data: bytes,
-    expected: str | None,
+    connection: sqlite3.Connection, path: str, media: str, data: bytes, expected: str | None
 ) -> str:
     row = connection.execute(
-        "SELECT path, media_type, sha256 FROM resources WHERE path_key=?",
-        (path.casefold(),),
+        "SELECT path, media_type, sha256 FROM resources WHERE path_key=?", (path.casefold(),)
     ).fetchone()
     if row is not None and (row["path"] != path or row["media_type"] != media):
         raise EPUBError("OUTPUT_CONFLICT", "Draft resource path conflicts")
@@ -271,9 +252,7 @@ def put_resource(
     if expected != actual:
         raise EPUBError(
             "STALE_TARGET",
-            "Draft resource is missing"
-            if row is None
-            else "Draft resource digest differs",
+            "Draft resource is missing" if row is None else "Draft resource digest differs",
             {"actual": {"resource": path, "expected_sha256": actual}},
         )
     digest = checksum(data)
@@ -284,8 +263,7 @@ def put_resource(
         )
     else:
         connection.execute(
-            "UPDATE resources SET data=?, sha256=? WHERE path=?",
-            (data, digest, path),
+            "UPDATE resources SET data=?, sha256=? WHERE path=?", (data, digest, path)
         )
     return digest
 
@@ -298,9 +276,7 @@ def verified_resource_data(row: sqlite3.Row, message: str) -> bytes:
 
 
 def resource_for(connection: sqlite3.Connection, resource: str) -> sqlite3.Row:
-    row = connection.execute(
-        "SELECT * FROM resources WHERE path=?", (resource,)
-    ).fetchone()
+    row = connection.execute("SELECT * FROM resources WHERE path=?", (resource,)).fetchone()
     if row is None:
         raise EPUBError("INVALID_TARGET", "Draft resource does not exist")
     verified_resource_data(row, "Resource digest mismatch")
@@ -341,9 +317,7 @@ def asset_contract(
     fields = {"source": source, "sha256": row["sha256"], "filename": filename}
     if media == "text/css" and resource == "EPUB/styles/" + filename:
         return CreateStylesheet.model_validate(fields)
-    if resource == "EPUB/images/" + filename and (
-        IMAGE_TYPES.get(Path(filename).suffix) == media
-    ):
+    if resource == "EPUB/images/" + filename and (IMAGE_TYPES.get(Path(filename).suffix) == media):
         return CreateImage.model_validate(fields)
     if resource == "EPUB/fonts/" + filename:
         matches = FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) == media
@@ -353,11 +327,7 @@ def asset_contract(
         if not matches:
             raise EPUBError("INVALID_DRAFT", "Font media type differs")
         return font
-    message = (
-        "Invalid draft resource path or media"
-        if integrity
-        else "Unsupported draft resource"
-    )
+    message = "Invalid draft resource path or media" if integrity else "Unsupported draft resource"
     raise EPUBError("INVALID_DRAFT", message)
 
 
@@ -379,20 +349,12 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
     ).fetchone()
     if (count, low, high) != (book["revision"] + 1, 0, book["revision"]):
         raise EPUBError("INVALID_DRAFT", "Draft revision history is inconsistent")
-    chapters = {
-        row["resource"]: row for row in connection.execute("SELECT * FROM chapters")
-    }
+    chapters = {row["resource"]: row for row in connection.execute("SELECT * FROM chapters")}
     if len({row["position"] for row in chapters.values()}) != len(chapters):
         raise EPUBError("INVALID_DRAFT", "Duplicate chapter positions")
-    cover = (
-        CreateCover.model_validate_json(book["cover"])
-        if book["cover"] is not None
-        else None
-    )
+    cover = CreateCover.model_validate_json(book["cover"]) if book["cover"] is not None else None
     paths: set[str] = set()
-    for row in connection.execute(
-        "SELECT path, path_key, media_type, data, sha256 FROM resources"
-    ):
+    for row in connection.execute("SELECT path, path_key, media_type, data, sha256 FROM resources"):
         resource = row["path"]
         filename = resource.rsplit("/", 1)[-1]
         if resource.casefold() != row["path_key"] or row["path_key"] in paths:
@@ -422,11 +384,7 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
 def recover_draft(request: DraftRecover) -> dict[str, object]:
     with workspace(request.source, write=True) as connection:
         book_for(connection, request.expected_revision, integrity=True)
-    return {
-        "path": request.source,
-        "revision": request.expected_revision,
-        "accepted": True,
-    }
+    return {"path": request.source, "revision": request.expected_revision, "accepted": True}
 
 
 def backup_draft(request: DraftBackup) -> dict[str, object]:
@@ -450,18 +408,12 @@ def backup_draft(request: DraftBackup) -> dict[str, object]:
             try:
                 os.link(candidate, output, follow_symlinks=False)
             except FileExistsError as exc:
-                raise EPUBError(
-                    "OUTPUT_CONFLICT", "Backup output already exists"
-                ) from exc
+                raise EPUBError("OUTPUT_CONFLICT", "Backup output already exists") from exc
     except sqlite3.Error as exc:
         raise EPUBError("DRAFT_DATABASE", str(exc)) from exc
     return sync_draft_result(
         output,
-        {
-            "path": str(output),
-            "revision": request.expected_revision,
-            "sha256": backup_sha256,
-        },
+        {"path": str(output), "revision": request.expected_revision, "sha256": backup_sha256},
     )
 
 
@@ -480,10 +432,7 @@ def undo_draft(request: DraftUndo) -> dict[str, object]:
         book = book_for(connection, request.expected_revision, integrity=True)
         with workspace(request.checkpoint) as saved:
             old = book_for(saved, request.checkpoint_revision, integrity=True)
-            if (
-                old["identifier"] != book["identifier"]
-                or old["layout"] != book["layout"]
-            ):
+            if old["identifier"] != book["identifier"] or old["layout"] != book["layout"]:
                 raise EPUBError("INVALID_CHECKPOINT", "Checkpoint identity differs")
             require_source_digest(
                 request.checkpoint_sha256,
@@ -495,9 +444,7 @@ def undo_draft(request: DraftUndo) -> dict[str, object]:
             connection.execute("DELETE FROM resources")
             connection.executemany(
                 "INSERT INTO resources VALUES (?, ?, ?, ?, ?)",
-                saved.execute(
-                    "SELECT path, path_key, media_type, data, sha256 FROM resources"
-                ),
+                saved.execute("SELECT path, path_key, media_type, data, sha256 FROM resources"),
             )
             connection.executemany(
                 "INSERT INTO chapters VALUES (?, ?, ?, ?, ?, ?)",
@@ -506,13 +453,11 @@ def undo_draft(request: DraftUndo) -> dict[str, object]:
                 ),
             )
             connection.execute(
-                "UPDATE metadata SET value=? WHERE id=1",
-                (metadata_for(saved).model_dump_json(),),
+                "UPDATE metadata SET value=? WHERE id=1", (metadata_for(saved).model_dump_json(),)
             )
             revision = request.expected_revision + 1
             connection.execute(
-                "UPDATE book SET cover=?, revision=? WHERE id=1",
-                (old["cover"], revision),
+                "UPDATE book SET cover=?, revision=? WHERE id=1", (old["cover"], revision)
             )
             connection.execute(
                 "INSERT INTO revisions VALUES (?, ?)",

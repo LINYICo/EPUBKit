@@ -146,9 +146,7 @@ def document(title: str, language: str, *, nav: bool = False) -> tuple[Any, Any]
     ns = {None: XHTML[1:-1]}
     if nav:
         ns["epub"] = EPUB_NS
-    root = etree.Element(
-        XHTML + "html", nsmap=ns, attrib={XML_LANG: language, "lang": language}
-    )
+    root = etree.Element(XHTML + "html", nsmap=ns, attrib={XML_LANG: language, "lang": language})
     head = element(root, XHTML + "head")
     element(head, XHTML + "title", title)
     return root, element(root, XHTML + "body")
@@ -158,11 +156,7 @@ def import_html(data: bytes, title: str, language: str) -> bytes:
     try:
         text = data.decode("utf-8-sig")
         parser = etree.HTMLParser(
-            encoding="UTF-8",
-            no_network=True,
-            recover=False,
-            huge_tree=False,
-            remove_comments=False,
+            encoding="UTF-8", no_network=True, recover=False, huge_tree=False, remove_comments=False
         )
         tree = etree.fromstring(text.encode("utf-8"), parser)
     except (UnicodeError, etree.XMLSyntaxError) as exc:
@@ -182,9 +176,7 @@ def import_html(data: bytes, title: str, language: str) -> bytes:
         ):
             raise EPUBError("UNSUPPORTED_HTML", "Unsupported HTML attribute")
         node.tag = XHTML + node.tag
-    root = etree.Element(
-        XHTML + "html", nsmap={None: XHTML[1:-1]}, attrib=dict(tree.attrib)
-    )
+    root = etree.Element(XHTML + "html", nsmap={None: XHTML[1:-1]}, attrib=dict(tree.attrib))
     root.text = tree.text
     for child in list(tree):
         root.append(child)
@@ -215,9 +207,7 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
         try:
             content = ChapterJSON.model_validate_json(data)
         except ValidationError as exc:
-            raise EPUBError(
-                "INVALID_JSON_CONTENT", "Expected explicit text blocks"
-            ) from exc
+            raise EPUBError("INVALID_JSON_CONTENT", "Expected explicit text blocks") from exc
         root, body = document(chapter.title, language)
         for block in content.blocks:
             element(body, XHTML + block.tag, block.text)
@@ -236,9 +226,7 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
         return import_html(data, chapter.title, language)
     tree = parse_document(data)
     if tree.docinfo.doctype and (tree.docinfo.public_id or tree.docinfo.system_url):
-        raise EPUBError(
-            "UNSUPPORTED_XML", "EPUB 3 creation does not import legacy external DTDs"
-        )
+        raise EPUBError("UNSUPPORTED_XML", "EPUB 3 creation does not import legacy external DTDs")
     if tree.xpath("//processing-instruction()"):
         raise EPUBError("UNSUPPORTED_XML", "Processing instructions are unsupported")
     return data
@@ -262,10 +250,7 @@ def add_viewport(data: bytes, viewport: Viewport) -> bytes:
             tuple(part.strip() for part in item.split("=", 1))
             for item in existing[0].get("content", "").split(",")
         ]
-        if len(existing) != 1 or sorted(parts) != [
-            ("height", height),
-            ("width", width),
-        ]:
+        if len(existing) != 1 or sorted(parts) != [("height", height), ("width", width)]:
             raise EPUBError(
                 "INVALID_VIEWPORT", "Existing viewport differs from explicit dimensions"
             )
@@ -292,8 +277,7 @@ def validate_asset(
 
 
 def publication_resources(
-    request: CreateRequest,
-    reader: Callable[[str, str, int, str], tuple[Path, bytes]] = read_input,
+    request: CreateRequest, reader: Callable[[str, str, int, str], tuple[Path, bytes]] = read_input
 ) -> tuple[dict[str, bytes], list[tuple[Path, str]]]:
     if not request.title.strip() or not request.language.strip():
         raise EPUBError("INVALID_METADATA", "Title and language must not be blank")
@@ -313,36 +297,22 @@ def publication_resources(
     previous_depth = -1
     for chapter in request.chapters:
         if chapter.nav_depth > previous_depth + 1:
-            raise EPUBError(
-                "INVALID_NAVIGATION", "Navigation depth must increase by at most one"
-            )
+            raise EPUBError("INVALID_NAVIGATION", "Navigation depth must increase by at most one")
         previous_depth = chapter.nav_depth
     container = etree.Element(OCF + "container", nsmap={None: OCF[1:-1]}, version="1.0")
     roots = element(container, OCF + "rootfiles")
     element(
         roots,
         OCF + "rootfile",
-        **{
-            "full-path": PACKAGE_PATH,
-            "media-type": "application/oebps-package+xml",
-        },
+        **{"full-path": PACKAGE_PATH, "media-type": "application/oebps-package+xml"},
     )
     root = etree.Element(
         OPF + "package",
         nsmap={None: OPF[1:-1], "dc": DC[1:-1]},
-        attrib={
-            "version": "3.0",
-            "unique-identifier": "uid",
-            XML_LANG: request.language,
-        },
+        attrib={"version": "3.0", "unique-identifier": "uid", XML_LANG: request.language},
     )
     metadata = element(root, OPF + "metadata")
-    element(
-        metadata,
-        DC + "identifier",
-        request.identifier or f"urn:uuid:{uuid4()}",
-        id="uid",
-    )
+    element(metadata, DC + "identifier", request.identifier or f"urn:uuid:{uuid4()}", id="uid")
     element(metadata, DC + "title", request.title)
     element(metadata, DC + "language", request.language)
     for creator in request.creators:
@@ -389,17 +359,13 @@ def publication_resources(
         for index, asset in enumerate(assets, 1):
             key = asset.filename.casefold()
             if key in names:
-                raise EPUBError(
-                    "OUTPUT_CONFLICT", f"Duplicate {label.lower()} filename"
-                )
+                raise EPUBError("OUTPUT_CONFLICT", f"Duplicate {label.lower()} filename")
             names.add(key)
             source, data = reader(asset.source, asset.sha256, limit, label)
             href, media = validate_asset(asset, data)
             total += len(data)
             if total > MAX_IMPORT_BYTES:
-                raise EPUBError(
-                    "RESOURCE_LIMIT", "Publication import exceeds byte limit"
-                )
+                raise EPUBError("RESOURCE_LIMIT", "Publication import exceeds byte limit")
             inputs.append((source, asset.sha256))
             properties = (
                 {"properties": "cover-image"}
@@ -419,15 +385,11 @@ def publication_resources(
     if request.cover is not None:
         cover = request.cover
         if not any(image.filename == cover.filename for image in request.images):
-            raise EPUBError(
-                "INVALID_COVER", "Cover must name an imported image exactly"
-            )
+            raise EPUBError("INVALID_COVER", "Cover must name an imported image exactly")
         if not cover.title.strip():
             raise EPUBError("INVALID_METADATA", "Cover title must not be blank")
         cover_root, cover_body = document(cover.title, request.language)
-        element(
-            cover_body, XHTML + "img", src="images/" + cover.filename, alt=cover.alt
-        )
+        element(cover_body, XHTML + "img", src="images/" + cover.filename, alt=cover.alt)
         cover_data = xml_bytes(cover_root)
         if cover.viewport is not None:
             cover_data = add_viewport(cover_data, cover.viewport)
@@ -485,9 +447,7 @@ def publication_resources(
     return resources, inputs
 
 
-def build_publication(
-    request: CreateRequest, candidate: Path
-) -> list[tuple[Path, str]]:
+def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Path, str]]:
     resources, inputs = publication_resources(request)
     write_candidate(None, candidate, {}, additions=resources)
     return inputs
@@ -520,9 +480,7 @@ def create(
             changed=True,
             version="3.0",
             validated=False,
-            changes=[
-                Change(field="publication.create", before=None, after=request.title)
-            ],
+            changes=[Change(field="publication.create", before=None, after=request.title)],
         )
         if extra_change is not None:
             result.changes.append(extra_change)
@@ -535,6 +493,4 @@ def create(
                 verify_input_digests(fingerprints, "Draft changed during preparation")
                 return store_preview(candidate, result, plan, fingerprints)
             return store_preview(candidate, result, request, inputs)
-        return mark_published(
-            result, validate_and_publish(candidate, output, verify_inputs)
-        )
+        return mark_published(result, validate_and_publish(candidate, output, verify_inputs))

@@ -16,12 +16,7 @@ from epubkit.models import (
 )
 from epubkit.models.base import require_target_digest
 from epubkit.models.query import page_items
-from epubkit.tools.content.document import (
-    XHTML,
-    ContentEdits,
-    element_path,
-    node_sha256,
-)
+from epubkit.tools.content.document import XHTML, ContentEdits, element_path, node_sha256
 
 NCX = "{http://www.daisy.org/z3986/2005/ncx/}"
 EPUB_TYPE = "{http://www.idpf.org/2007/ops}type"
@@ -32,22 +27,15 @@ NAV_SECTIONS: tuple[NavSection, ...] = ("toc", "landmarks", "page-list")
 
 def navigation_resources(package: Package) -> dict[str, NavFormat]:
     items = package.manifest_items()
-    navs = [
-        item for item in items.values() if "nav" in item.get("properties", "").split()
-    ]
+    navs = [item for item in items.values() if "nav" in item.get("properties", "").split()]
     result: dict[str, NavFormat] = {}
     if package.version == "3.0":
         if len(navs) != 1 or navs[0].get("media-type") != "application/xhtml+xml":
-            raise EPUBError(
-                "INVALID_NAVIGATION", "Expected one EPUB 3 navigation document"
-            )
+            raise EPUBError("INVALID_NAVIGATION", "Expected one EPUB 3 navigation document")
         result[package.manifest_resource(navs[0])] = "nav"
     toc = package.spine_node().get("toc")
     if toc:
-        if (
-            toc not in items
-            or items[toc].get("media-type") != "application/x-dtbncx+xml"
-        ):
+        if toc not in items or items[toc].get("media-type") != "application/x-dtbncx+xml":
             raise EPUBError("INVALID_NAVIGATION", "Invalid NCX spine reference")
         resource = package.manifest_resource(items[toc])
         if resource in result:
@@ -71,11 +59,7 @@ def read_navigation(edits: ContentEdits, resource: str, format: NavFormat) -> An
 
 def section_list(tree: Any, section: NavSection) -> Any:
     body = tree.getroot().find(XHTML + "body")
-    tocs = [
-        node
-        for node in body.iter(XHTML + "nav")
-        if section in node.get(EPUB_TYPE, "").split()
-    ]
+    tocs = [node for node in body.iter(XHTML + "nav") if section in node.get(EPUB_TYPE, "").split()]
     if not tocs and section != "toc":
         return None
     if len(tocs) != 1:
@@ -86,18 +70,14 @@ def section_list(tree: Any, section: NavSection) -> Any:
     return lists[0]
 
 
-def nav_nodes(
-    tree: Any, section: NavSection = "toc"
-) -> Iterator[tuple[Any, str | None, int]]:
+def nav_nodes(tree: Any, section: NavSection = "toc") -> Iterator[tuple[Any, str | None, int]]:
     ordered = section_list(tree, section)
     if ordered is None:
         return
 
     def walk(ordered: Any, depth: int) -> Iterator[tuple[Any, str | None, int]]:
         for item in ordered.findall(XHTML + "li"):
-            labels = [
-                child for child in item if child.tag in (XHTML + "a", XHTML + "span")
-            ]
+            labels = [child for child in item if child.tag in (XHTML + "a", XHTML + "span")]
             nested = item.findall(XHTML + "ol")
             if len(labels) != 1 or len(nested) > 1:
                 raise EPUBError("INVALID_NAVIGATION", "Ambiguous toc list item")
@@ -182,9 +162,7 @@ def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
     resources = navigation_resources(edits.package)
     format = resources.get(operation.resource)
     if format is None:
-        raise EPUBError(
-            "INVALID_TARGET", "Resource is not a declared navigation document"
-        )
+        raise EPUBError("INVALID_TARGET", "Resource is not a declared navigation document")
     for entry, node in entries(edits, operation.resource, format, operation.section):
         if entry.path != operation.path:
             continue
@@ -195,9 +173,7 @@ def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
                 {"actual": {"expected_href": entry.href, "expected": entry.label}},
             )
         if not entry.editable:
-            raise EPUBError(
-                "UNSUPPORTED_TARGET", "Mixed markup navigation label is not editable"
-            )
+            raise EPUBError("UNSUPPORTED_TARGET", "Mixed markup navigation label is not editable")
         if entry.label == operation.value:
             return None
         node.text = operation.value
@@ -209,29 +185,20 @@ def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
             resource=operation.resource,
             path=entry.path,
         )
-    raise EPUBError(
-        "INVALID_TARGET", "Navigation path is not a label in the selected section"
-    )
+    raise EPUBError("INVALID_TARGET", "Navigation path is not a label in the selected section")
 
 
 def edit_tree(edits: ContentEdits, operation: NavigationTreeEdit) -> Change:
     package = edits.package
-    if package.version != "3.0" or navigation_resources(package) != {
-        operation.resource: "nav"
-    }:
+    if package.version != "3.0" or navigation_resources(package) != {operation.resource: "nav"}:
         raise EPUBError("UNSUPPORTED_TARGET", "Tree editing requires NAV without NCX")
     tree = edits.document(operation.resource)
     root = section_list(tree, operation.section)
     if root is None:
         raise EPUBError("INVALID_TARGET", "Navigation section does not exist")
     before = node_sha256(root)
-    require_target_digest(
-        before, operation.expected_sha256, "Navigation section digest differs"
-    )
-    labels = {
-        tuple(element_path(node)): node
-        for node, _, _ in nav_nodes(tree, operation.section)
-    }
+    require_target_digest(before, operation.expected_sha256, "Navigation section digest differs")
+    labels = {tuple(element_path(node)): node for node, _, _ in nav_nodes(tree, operation.section)}
 
     def target(path: list[int] | None) -> Any:
         label = labels.get(tuple(path or []))
@@ -264,9 +231,7 @@ def edit_tree(edits: ContentEdits, operation: NavigationTreeEdit) -> Change:
             if parsed.fragment:
                 anchor = decode_fragment(parsed.fragment)
                 target_tree = edits.document(resource)
-                anchors = target_tree.xpath(
-                    "//*[@id=$anchor or @xml:id=$anchor]", anchor=anchor
-                )
+                anchors = target_tree.xpath("//*[@id=$anchor or @xml:id=$anchor]", anchor=anchor)
                 if len(anchors) != 1:
                     raise ValueError("Target anchor is missing or ambiguous")
         except ValueError as exc:
@@ -286,9 +251,7 @@ def edit_tree(edits: ContentEdits, operation: NavigationTreeEdit) -> Change:
     def prune(ordered: Any) -> None:
         if ordered is not root and not ordered.findall(XHTML + "li"):
             if len(ordered) or ordered.attrib or (ordered.text or "").strip():
-                raise EPUBError(
-                    "UNSUPPORTED_TARGET", "Cannot discard nonempty list metadata"
-                )
+                raise EPUBError("UNSUPPORTED_TARGET", "Cannot discard nonempty list metadata")
             detach_node(ordered)
 
     if operation.operation == "navigation.node_add":

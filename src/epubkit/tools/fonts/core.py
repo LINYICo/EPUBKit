@@ -6,14 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from epubkit.book.archive import has_member, read_input, read_xml
-from epubkit.book.package import (
-    DC,
-    FONT_FORMAT_MEDIA,
-    FONT_MEDIA,
-    OCF,
-    Package,
-    parse_xml,
-)
+from epubkit.book.package import DC, FONT_FORMAT_MEDIA, FONT_MEDIA, OCF, Package, parse_xml
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import (
     Change,
@@ -84,11 +77,7 @@ def variation_info(font: Any) -> tuple[list[FontAxisInfo], list[FontInstanceInfo
     bounds: dict[str, tuple[float, float]] = {}
     for axis in table.axes:
         tag = str(axis.axisTag)
-        low, default, high = (
-            float(axis.minValue),
-            float(axis.defaultValue),
-            float(axis.maxValue),
-        )
+        low, default, high = (float(axis.minValue), float(axis.defaultValue), float(axis.maxValue))
         if (
             len(tag) != 4
             or tag in bounds
@@ -109,9 +98,7 @@ def variation_info(font: Any) -> tuple[list[FontAxisInfo], list[FontInstanceInfo
         )
     instances = []
     for instance in table.instances:
-        coordinates = {
-            str(tag): float(value) for tag, value in instance.coordinates.items()
-        }
+        coordinates = {str(tag): float(value) for tag, value in instance.coordinates.items()}
         if coordinates.keys() != bounds.keys() or any(
             not isfinite(value) or not bounds[tag][0] <= value <= bounds[tag][1]
             for tag, value in coordinates.items()
@@ -119,11 +106,7 @@ def variation_info(font: Any) -> tuple[list[FontAxisInfo], list[FontInstanceInfo
             raise EPUBError("INVALID_FONT", "Invalid named instance coordinates")
         instances.append(
             FontInstanceInfo(
-                name=(
-                    names.getDebugName(instance.subfamilyNameID)
-                    if names is not None
-                    else None
-                ),
+                name=(names.getDebugName(instance.subfamilyNameID) if names is not None else None),
                 postscript_name=(
                     names.getDebugName(instance.postscriptNameID)
                     if names is not None and instance.postscriptNameID != 0xFFFF
@@ -135,9 +118,7 @@ def variation_info(font: Any) -> tuple[list[FontAxisInfo], list[FontInstanceInfo
     return axes, instances
 
 
-def inspect_font(
-    resource: str, media_type: str, data: bytes, characters: str | None
-) -> FontInfo:
+def inspect_font(resource: str, media_type: str, data: bytes, characters: str | None) -> FontInfo:
     try:
         with open_font(data) as font:
             cmap = font.getBestCmap() or {}
@@ -155,9 +136,7 @@ def inspect_font(
                 family=names.getBestFamilyName() if names is not None else None,
                 subfamily=names.getBestSubFamilyName() if names is not None else None,
                 postscript_name=names.getDebugName(6) if names is not None else None,
-                license_description=names.getDebugName(13)
-                if names is not None
-                else None,
+                license_description=names.getDebugName(13) if names is not None else None,
                 license_url=names.getDebugName(14) if names is not None else None,
                 fs_type=metrics.fsType if metrics is not None else None,
                 weight=metrics.usWeightClass if metrics is not None else None,
@@ -201,9 +180,7 @@ def obfuscation_entries(package: Package) -> tuple[str, set[str]]:
     declared = package.resource_paths(FONT_MEDIA)
     resources: set[str] = set()
     if tree.xpath("//processing-instruction() | //comment()"):
-        raise EPUBError(
-            "PROTECTED_BOOK", "Encryption extensions require explicit analysis"
-        )
+        raise EPUBError("PROTECTED_BOOK", "Encryption extensions require explicit analysis")
     for entry in root:
         if (
             entry.tag != ENC + "EncryptedData"
@@ -216,9 +193,7 @@ def obfuscation_entries(package: Package) -> tuple[str, set[str]]:
             or entry[1].attrib
             or len(entry[1]) != 1
         ):
-            raise EPUBError(
-                "PROTECTED_BOOK", "Only standard IDPF font obfuscation is supported"
-            )
+            raise EPUBError("PROTECTED_BOOK", "Only standard IDPF font obfuscation is supported")
         reference = entry[1][0]
         if (
             reference.tag != ENC + "CipherReference"
@@ -228,13 +203,9 @@ def obfuscation_entries(package: Package) -> tuple[str, set[str]]:
             raise EPUBError("PROTECTED_BOOK", "Unknown encryption reference")
         resource = resolve_resource("container.xml", reference.get("URI"))
         if resource not in declared or resource in resources:
-            raise EPUBError(
-                "PROTECTED_BOOK", "Obfuscation must target unique declared fonts"
-            )
+            raise EPUBError("PROTECTED_BOOK", "Obfuscation must target unique declared fonts")
         resources.add(resource)
-    if any(
-        (node.text or "").strip() or (node.tail or "").strip() for node in tree.iter()
-    ):
+    if any((node.text or "").strip() or (node.tail or "").strip() for node in tree.iter()):
         raise EPUBError("PROTECTED_BOOK", "Unexpected encryption content")
     return hashlib.sha256(data).hexdigest(), resources
 
@@ -247,9 +218,7 @@ def idpf_key(package: Package) -> bytes:
         if node.get("id") == identifier and not len(node)
     ]
     if not identifier or len(nodes) != 1 or not nodes[0].text:
-        raise EPUBError(
-            "INVALID_METADATA", "Obfuscation requires one primary identifier"
-        )
+        raise EPUBError("INVALID_METADATA", "Obfuscation requires one primary identifier")
     value = nodes[0].text.translate(str.maketrans("", "", " \t\r\n"))
     if not value:
         raise EPUBError("INVALID_METADATA", "Empty obfuscation identifier")
@@ -259,18 +228,13 @@ def idpf_key(package: Package) -> bytes:
 def transform_obfuscation(data: bytes, key: bytes) -> bytes:
     boundary = min(1040, len(data))
     return (
-        bytes(
-            value ^ key[index % len(key)] for index, value in enumerate(data[:boundary])
-        )
+        bytes(value ^ key[index % len(key)] for index, value in enumerate(data[:boundary]))
         + data[boundary:]
     )
 
 
 def remove_obfuscation(
-    package: Package,
-    operation: FontDeobfuscate,
-    overlay: dict[str, bytes],
-    deletions: set[str],
+    package: Package, operation: FontDeobfuscate, overlay: dict[str, bytes], deletions: set[str]
 ) -> list[Change]:
     if not has_member(package.archive, ENCRYPTION):
         raise EPUBError("STALE_TARGET", "Missing font obfuscation declaration")
@@ -310,12 +274,7 @@ def remove_obfuscation(
         )
     deletions.add(ENCRYPTION)
     changes.append(
-        Change(
-            field="font.obfuscation_manifest",
-            before=checksum,
-            after=None,
-            resource=ENCRYPTION,
-        )
+        Change(field="font.obfuscation_manifest", before=checksum, after=None, resource=ENCRYPTION)
     )
     return changes
 
@@ -363,9 +322,7 @@ CSS_FORMAT = {"ttf": "truetype", "otf": "opentype", "woff": "woff", "woff2": "wo
 
 
 def external_font(path: str, expected: str) -> bytes:
-    _, data = read_input(
-        path, expected, MAX_FONT_BYTES, "External font", stale_code="STALE_FONT"
-    )
+    _, data = read_input(path, expected, MAX_FONT_BYTES, "External font", stale_code="STALE_FONT")
     return data
 
 
@@ -389,9 +346,7 @@ def verify_embedding_font(data: bytes, format: str) -> None:
 def replace_font(
     package: Package, operation: FontReplace, overlay: dict[str, bytes]
 ) -> Change | None:
-    package.require_resource(
-        operation.resource, "Expected one declared font resource", FONT_MEDIA
-    )
+    package.require_resource(operation.resource, "Expected one declared font resource", FONT_MEDIA)
     original = font_data(package, operation.resource)
     before = hashlib.sha256(original).hexdigest()
     if before != operation.expected_sha256:
@@ -400,13 +355,9 @@ def replace_font(
     try:
         with open_font(original) as old, open_font(data) as new:
             require_embedding(new)
-            if (
-                font_format(old) != font_format(new)
-                or old.sfntVersion != new.sfntVersion
-            ):
+            if font_format(old) != font_format(new) or old.sfntVersion != new.sfntVersion:
                 raise EPUBError(
-                    "MEDIA_TYPE_MISMATCH",
-                    "Replacement must preserve font format and outline type",
+                    "MEDIA_TYPE_MISMATCH", "Replacement must preserve font format and outline type"
                 )
             if not set(old.getBestCmap() or {}).issubset(new.getBestCmap() or {}):
                 raise EPUBError(
@@ -414,13 +365,10 @@ def replace_font(
                 )
             if any(table.format == 14 for table in old["cmap"].tables):
                 raise EPUBError(
-                    "UNSUPPORTED_FONT",
-                    "Variation sequence coverage needs separate analysis",
+                    "UNSUPPORTED_FONT", "Variation sequence coverage needs separate analysis"
                 )
             if ("fvar" in old) != ("fvar" in new) or "fvar" in old:
-                raise EPUBError(
-                    "UNSUPPORTED_FONT", "Variable font replacement is not supported"
-                )
+                raise EPUBError("UNSUPPORTED_FONT", "Variable font replacement is not supported")
     except EPUBError:
         raise
     except Exception as exc:
@@ -446,15 +394,11 @@ def convert_font(data: bytes, format: str) -> bytes:
                 return data
             outline = "otf" if font.sfntVersion == "OTTO" else "ttf"
             if format in {"ttf", "otf"} and format != outline:
-                raise EPUBError(
-                    "UNSUPPORTED_FONT", "Conversion cannot change outline type"
-                )
+                raise EPUBError("UNSUPPORTED_FONT", "Conversion cannot change outline type")
             if "DSIG" in font:
                 raise EPUBError("UNSUPPORTED_FONT", "Signed fonts cannot be converted")
             if "fvar" in font:
-                raise EPUBError(
-                    "UNSUPPORTED_FONT", "Variable font conversion is not supported"
-                )
+                raise EPUBError("UNSUPPORTED_FONT", "Variable font conversion is not supported")
             original_cmap = dict(font.getBestCmap() or {})
             glyph_count = len(font.getGlyphOrder())
             font.flavor = format if format in {"woff", "woff2"} else None
@@ -478,15 +422,10 @@ def convert_font(data: bytes, format: str) -> bytes:
 
 
 def embed_font(
-    package: Package,
-    operation: FontEmbed,
-    overlay: dict[str, bytes],
-    additions: dict[str, bytes],
+    package: Package, operation: FontEmbed, overlay: dict[str, bytes], additions: dict[str, bytes]
 ) -> Change:
     if package.version != "3.0":
-        raise EPUBError(
-            "UNSUPPORTED_VERSION", "Font embedding currently requires EPUB 3"
-        )
+        raise EPUBError("UNSUPPORTED_VERSION", "Font embedding currently requires EPUB 3")
     if Path(operation.resource).suffix.lower() != "." + operation.format:
         raise EPUBError("INVALID_TARGET", "Font extension must match requested format")
     package.require_resource(
@@ -501,9 +440,7 @@ def embed_font(
     serializer: Any = import_module("tinycss2.serializer")
     rules, encoding = css.parse_stylesheet_bytes(stylesheet)
     if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
-        raise EPUBError(
-            "UNSUPPORTED_CSS", "Embedding requires a valid UTF-8 stylesheet"
-        )
+        raise EPUBError("UNSUPPORTED_CSS", "Embedding requires a valid UTF-8 stylesheet")
     if not operation.family.strip() or any(
         ord(char) < 32 or ord(char) == 127 for char in operation.family
     ):

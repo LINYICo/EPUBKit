@@ -3,11 +3,7 @@ from dataclasses import dataclass
 
 from epubkit.book.archive import MAX_XML_BYTES, read_input
 from epubkit.book.package import xml_bytes
-from epubkit.draft.contracts import (
-    DRAFT_NATIVE_QUERY_KINDS,
-    DraftAssetPut,
-    DraftChapterPut,
-)
+from epubkit.draft.contracts import DRAFT_NATIVE_QUERY_KINDS, DraftAssetPut, DraftChapterPut
 from epubkit.draft.store import (
     chapter_details,
     chapter_row,
@@ -31,11 +27,7 @@ from epubkit.tools.content.document import (
     query_document_matches,
     query_document_nodes,
 )
-from epubkit.tools.content.editing import (
-    DocumentOperation,
-    TextBindings,
-    apply_document_edit,
-)
+from epubkit.tools.content.editing import DocumentOperation, TextBindings, apply_document_edit
 from epubkit.tools.css.styles import (
     StylesheetData,
     embedded_rules,
@@ -51,16 +43,12 @@ def put_chapter(
     if chapter.filename is None or not chapter.title.strip():
         raise EPUBError("INVALID_TARGET", "Chapter requires a filename and title")
     if (chapter.viewport is not None) != (book["layout"] == "pre-paginated"):
-        raise EPUBError(
-            "INVALID_VIEWPORT", "Chapter viewport differs from draft layout"
-        )
+        raise EPUBError("INVALID_VIEWPORT", "Chapter viewport differs from draft layout")
     path = "EPUB/text/" + chapter.filename
     row = chapter_row(connection, operation.id)
     if (row is None) != (operation.expected_sha256 is None):
         raise EPUBError(
-            "STALE_TARGET",
-            "Chapter existence differs from expectation",
-            chapter_details(row),
+            "STALE_TARGET", "Chapter existence differs from expectation", chapter_details(row)
         )
     if row is not None and row["resource"] != path:
         raise EPUBError("INVALID_TARGET", "Chapter replacement must preserve its path")
@@ -70,9 +58,7 @@ def put_chapter(
     )
     if chapter.viewport is not None:
         data = add_viewport(data, chapter.viewport)
-    put_resource(
-        connection, path, "application/xhtml+xml", data, operation.expected_sha256
-    )
+    put_resource(connection, path, "application/xhtml+xml", data, operation.expected_sha256)
     viewport = chapter.viewport.model_dump_json() if chapter.viewport else None
     if row is None:
         position = connection.execute(
@@ -114,9 +100,7 @@ def edit_native(
     previous: DraftTextEdits | None = None,
 ) -> DraftTextEdits | None:
     resource = (
-        operation.target.resource
-        if isinstance(operation, TextReplace)
-        else operation.resource
+        operation.target.resource if isinstance(operation, TextReplace) else operation.resource
     )
     if isinstance(operation, (StyleReplace, RuleEdit, DeclarationEdit)) and (
         isinstance(operation, StyleReplace) or operation.path is None
@@ -127,9 +111,7 @@ def edit_native(
         sheet = StylesheetData(resource, row["data"])
         change = sheet.apply(operation)
         if change is not None:
-            put_resource(
-                connection, resource, "text/css", sheet.serialize(), row["sha256"]
-            )
+            put_resource(connection, resource, "text/css", sheet.serialize(), row["sha256"])
         return None
     if (
         isinstance(operation, TextReplace)
@@ -160,14 +142,10 @@ def edit_native(
     return edits if isinstance(operation, TextReplace) else None
 
 
-def query_native(
-    connection: sqlite3.Connection, request: QueryRequest
-) -> dict[str, object]:
+def query_native(connection: sqlite3.Connection, request: QueryRequest) -> dict[str, object]:
     validate_query(request)
     if request.resource is None or request.kind not in DRAFT_NATIVE_QUERY_KINDS:
-        raise EPUBError(
-            "INVALID_QUERY", "Native draft query requires a supported resource"
-        )
+        raise EPUBError("INVALID_QUERY", "Native draft query requires a supported resource")
     row = resource_for(connection, request.resource)
     if row["media_type"] == "application/xhtml+xml":
         tree = parse_document(row["data"])

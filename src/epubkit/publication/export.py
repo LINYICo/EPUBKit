@@ -66,19 +66,13 @@ def select_resources(package: Package, request: ExportRequest) -> list[str]:
     declared = {doc.resource for doc in package.documents()}
     if request.resource is not None:
         if request.resource not in declared:
-            raise EPUBError(
-                "INVALID_TARGET", "Export requires a declared XHTML resource"
-            )
+            raise EPUBError("INVALID_TARGET", "Export requires a declared XHTML resource")
         return [request.resource]
     if request.format in {"html", "xhtml"}:
-        raise EPUBError(
-            "INVALID_TARGET", "Markup export requires one explicit XHTML resource"
-        )
+        raise EPUBError("INVALID_TARGET", "Markup export requires one explicit XHTML resource")
     resources = [entry.resource for entry in package.reading_order() if entry.linear]
     if not resources or any(resource not in declared for resource in resources):
-        raise EPUBError(
-            "UNSUPPORTED_TARGET", "Text export requires a linear XHTML spine"
-        )
+        raise EPUBError("UNSUPPORTED_TARGET", "Text export requires a linear XHTML spine")
     return [resource for resource in resources if resource is not None]
 
 
@@ -87,9 +81,7 @@ def ensure_static(package: Package, resource: str, tree: Any) -> None:
     scan.xml(resource, tree)
     scan.require_complete("Unsafe or unresolved export markup")
     if tree.xpath("//processing-instruction()"):
-        raise EPUBError(
-            "UNSUPPORTED_TARGET", "Processing instructions cannot be exported"
-        )
+        raise EPUBError("UNSUPPORTED_TARGET", "Processing instructions cannot be exported")
 
 
 def as_html(tree: Any) -> bytes:
@@ -98,8 +90,7 @@ def as_html(tree: Any) -> bytes:
             continue
         if not node.tag.startswith(XHTML):
             raise EPUBError(
-                "UNSUPPORTED_TARGET",
-                "HTML export currently supports XHTML elements only",
+                "UNSUPPORTED_TARGET", "HTML export currently supports XHTML elements only"
             )
         node.tag = node.tag[len(XHTML) :]
         language = node.attrib.pop(XML_LANG, None)
@@ -203,23 +194,17 @@ def export(request: ExportRequest) -> ExportResult:
     suffix = ".zip" if request.format == "bundle" else "." + request.format
     output = output_path(request.output, suffix=suffix)
     source = Path(request.source).absolute()
-    losses = [
-        "Linked images, fonts, stylesheets and other assets are not copied or rebased."
-    ]
+    losses = ["Linked images, fonts, stylesheets and other assets are not copied or rebased."]
     if request.format == "bundle":
         if request.resource is not None:
             raise EPUBError("INVALID_TARGET", "Bundle export includes the whole book")
-        losses = [
-            "ZIP member metadata and explicit directory entries are not retained."
-        ]
+        losses = ["ZIP member metadata and explicit directory entries are not retained."]
     elif request.format == "txt":
         losses = [
             "Only editable body text and block breaks are exported; markup, layout, metadata, links and non-text content are omitted."
         ]
     elif request.format == "json":
-        losses.append(
-            "Exports selected XHTML and text; not a lossless EPUB reconstruction format."
-        )
+        losses.append("Exports selected XHTML and text; not a lossless EPUB reconstruction format.")
     elif request.format == "html":
         losses.append(
             "XHTML is serialized as HTML; EPUB type becomes data-epub-type and XML language becomes lang."
@@ -227,23 +212,18 @@ def export(request: ExportRequest) -> ExportResult:
     with TemporaryDirectory(dir=output.parent, prefix=".epubkit-export-") as temporary:
         candidate = Path(temporary) / "export"
         with open_regular(source) as stream:
-            require_source_digest(
-                request.source_sha256, digest(stream), "Source digest differs"
-            )
+            require_source_digest(request.source_sha256, digest(stream), "Source digest differs")
             with ZipFile(stream) as archive:
                 check_archive(archive)
                 package = Package(archive)
                 if package.version != "3.0" or package.protected:
                     raise EPUBError(
-                        "UNSUPPORTED_TARGET",
-                        "Export requires an unprotected EPUB 3 publication",
+                        "UNSUPPORTED_TARGET", "Export requires an unprotected EPUB 3 publication"
                     )
                 if request.format == "bundle":
                     resources = write_bundle(archive, package, candidate)
                 else:
-                    resources = write_document_export(
-                        archive, package, request, candidate
-                    )
+                    resources = write_document_export(archive, package, request, candidate)
         require_source_digest(
             request.source_sha256, path_digest(source), "Source changed during export"
         )

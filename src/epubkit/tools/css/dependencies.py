@@ -1,12 +1,7 @@
 from typing import Any
 
 from epubkit.book.package import Package
-from epubkit.models import (
-    EPUBError,
-    QueryRequest,
-    QueryResult,
-    StyleDependency,
-)
+from epubkit.models import EPUBError, QueryRequest, QueryResult, StyleDependency
 from epubkit.tools.content.document import read_document
 from epubkit.tools.css.selectors import compile_static, namespace_bindings
 from epubkit.tools.css.styles import selector_match, stylesheet_snapshot
@@ -25,9 +20,7 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
         external_error=("INVALID_TARGET", "Expected declared stylesheet"),
     )
     documents, issues = (
-        stylesheet_documents(package, resource)
-        if request.path is None
-        else ([resource], [])
+        stylesheet_documents(package, resource) if request.path is None else ([resource], [])
     )
     namespaces, valid = namespace_bindings(rules)
     if not valid:
@@ -46,9 +39,7 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
         tree = read_document(package, document)
         elements += sum(1 for _ in tree.iter())
         if elements > 200_000:
-            raise EPUBError(
-                "RESOURCE_LIMIT", "Selector dependency element limit exceeded"
-            )
+            raise EPUBError("RESOURCE_LIMIT", "Selector dependency element limit exceeded")
         if tree.xpath("//processing-instruction()") or any(
             node.tag.rsplit("}", 1)[-1] == "script"
             or any(name.lower().startswith("on") for name in node.attrib)
@@ -96,9 +87,7 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
             for element in root.iter_subtree():
                 checked += max(1, len(compiled))
                 if checked > 1_000_000:
-                    raise EPUBError(
-                        "RESOURCE_LIMIT", "Selector dependency match limit exceeded"
-                    )
+                    raise EPUBError("RESOURCE_LIMIT", "Selector dependency match limit exceeded")
                 if not any(item.test(element) for item in compiled):
                     continue
                 count += 1

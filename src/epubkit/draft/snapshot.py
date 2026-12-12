@@ -81,8 +81,7 @@ def snapshot_plan(
         chapters.append(chapter_contract(row, str(target), row["sha256"]))
     for index, row in enumerate(
         connection.execute(
-            "SELECT * FROM resources WHERE media_type != 'application/xhtml+xml' "
-            "ORDER BY path"
+            "SELECT * FROM resources WHERE media_type != 'application/xhtml+xml' ORDER BY path"
         )
     ):
         target = directory / f"asset-{index}"
@@ -116,9 +115,7 @@ def snapshot_plan(
         images=images,
         stylesheets=stylesheets,
         cover=(
-            CreateCover.model_validate_json(book["cover"])
-            if book["cover"] is not None
-            else None
+            CreateCover.model_validate_json(book["cover"]) if book["cover"] is not None else None
         ),
     )
 
@@ -130,9 +127,7 @@ def snapshot_package(
     materials: dict[Path, tuple[bytes, str]] = {}
     plan = snapshot_plan(connection, book, Path("snapshot"), "", materials=materials)
 
-    def reader(
-        source: str, expected: str, limit: int, label: str
-    ) -> tuple[Path, bytes]:
+    def reader(source: str, expected: str, limit: int, label: str) -> tuple[Path, bytes]:
         path = Path(source)
         data, actual = materials.pop(path)
         if len(data) > limit:
@@ -161,14 +156,9 @@ def snapshot_package(
 
 
 def edit_structure(
-    connection: sqlite3.Connection,
-    operation: ChapterSplit | ChapterMerge | NodeMoveBetween,
+    connection: sqlite3.Connection, operation: ChapterSplit | ChapterMerge | NodeMoveBetween
 ) -> None:
-    from epubkit.tools.content.chapters import (
-        merge_chapters,
-        move_between,
-        split_chapter,
-    )
+    from epubkit.tools.content.chapters import merge_chapters, move_between, split_chapter
     from epubkit.tools.resources.references import check_references
 
     book = book_for(connection)
@@ -200,8 +190,7 @@ def edit_structure(
                 raise EPUBError("INVALID_TARGET", "Expected a following draft chapter")
             if operation.migrate_references:
                 raise EPUBError(
-                    "UNSUPPORTED_NAVIGATION",
-                    "Draft merge cannot retain fragment-level TOC entries",
+                    "UNSUPPORTED_NAVIGATION", "Draft merge cannot retain fragment-level TOC entries"
                 )
         else:
             if operation.id in {row["id"] for row in rows}:
@@ -210,11 +199,7 @@ def edit_structure(
             if operation.destination != "EPUB/text/" + filename:
                 raise EPUBError("INVALID_TARGET", "Draft chapter must use EPUB/text")
             CreateChapter(
-                title=operation.title,
-                source="",
-                sha256="0" * 64,
-                format="xhtml",
-                filename=filename,
+                title=operation.title, source="", sha256="0" * 64, format="xhtml", filename=filename
             )
     overlay: dict[str, bytes] = {}
     additions: dict[str, bytes] = {}
@@ -241,12 +226,8 @@ def edit_structure(
     if isinstance(operation, ChapterSplit):
         data = additions[operation.destination]
         position = by_path[operation.resource]["position"]
-        connection.execute(
-            "UPDATE chapters SET position=position+1 WHERE position>?", (position,)
-        )
-        put_resource(
-            connection, operation.destination, "application/xhtml+xml", data, None
-        )
+        connection.execute("UPDATE chapters SET position=position+1 WHERE position>?", (position,))
+        put_resource(connection, operation.destination, "application/xhtml+xml", data, None)
         connection.execute(
             "INSERT INTO chapters VALUES (?, ?, ?, ?, 0, NULL)",
             (operation.id, operation.destination, operation.title, position + 1),
@@ -254,9 +235,7 @@ def edit_structure(
     elif isinstance(operation, ChapterMerge):
         if deletions != {operation.following}:
             raise EPUBError("INVALID_DRAFT", "Unexpected chapter deletions")
-        connection.execute(
-            "DELETE FROM chapters WHERE resource=?", (operation.following,)
-        )
+        connection.execute("DELETE FROM chapters WHERE resource=?", (operation.following,))
         connection.execute("DELETE FROM resources WHERE path=?", (operation.following,))
     with snapshot_package(connection, book, disk_fallback=True) as package:
         check_references(package)

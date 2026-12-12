@@ -12,12 +12,7 @@ from epubkit.models.base import require_target_digest
 
 MAX_IMAGE_BYTES = 32 * 1024**2
 MAX_IMAGE_PIXELS = 40_000_000
-MEDIA_TYPES = {
-    "JPEG": "image/jpeg",
-    "PNG": "image/png",
-    "GIF": "image/gif",
-    "WEBP": "image/webp",
-}
+MEDIA_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "GIF": "image/gif", "WEBP": "image/webp"}
 
 
 def verify_image(data: bytes, expected_media: str) -> None:
@@ -33,18 +28,11 @@ def verify_image(data: bytes, expected_media: str) -> None:
             if image.width * image.height > MAX_IMAGE_PIXELS:
                 raise EPUBError("RESOURCE_LIMIT", "Image exceeds pixel limit")
             if getattr(image, "n_frames", 1) != 1:
-                raise EPUBError(
-                    "UNSUPPORTED_IMAGE", "Animated images are not supported"
-                )
+                raise EPUBError("UNSUPPORTED_IMAGE", "Animated images are not supported")
             image.verify()
         with Image.open(BytesIO(data)) as image:
             image.load()
-    except (
-        UnidentifiedImageError,
-        OSError,
-        ValueError,
-        Image.DecompressionBombError,
-    ) as exc:
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
         raise EPUBError("INVALID_IMAGE", "Invalid or unsafe image") from exc
 
 
@@ -91,13 +79,9 @@ def replace_cover(
             or identifier is None
             or additions is None
         ):
-            raise EPUBError(
-                "INVALID_COVER", "New cover requires EPUB 3, path, ID and media type"
-            )
+            raise EPUBError("INVALID_COVER", "New cover requires EPUB 3, path, ID and media type")
         if Path(destination).suffix.lower() not in ASSET_EXTENSIONS[media_type]:
-            raise EPUBError(
-                "MEDIA_TYPE_MISMATCH", "Cover extension differs from format"
-            )
+            raise EPUBError("MEDIA_TYPE_MISMATCH", "Cover extension differs from format")
         package.require_available_resource_path(destination)
     else:
         destination, media_type = cover.resource, cover.media_type
@@ -132,8 +116,7 @@ def replace_cover(
 def declare_cover(package: Package, item: Any) -> None:
     if any(node.get("name") == "cover" for node in package.metadata):
         raise EPUBError(
-            "UNSUPPORTED_TARGET",
-            "Legacy cover metadata requires explicit reconciliation",
+            "UNSUPPORTED_TARGET", "Legacy cover metadata requires explicit reconciliation"
         )
     for existing in package.manifest_items().values():
         properties = existing.get("properties", "").split()
@@ -144,24 +127,18 @@ def declare_cover(package: Package, item: Any) -> None:
             else:
                 del existing.attrib["properties"]
     if item is not None:
-        item.set(
-            "properties", " ".join([*item.get("properties", "").split(), "cover-image"])
-        )
+        item.set("properties", " ".join([*item.get("properties", "").split(), "cover-image"]))
     package.dirty = True
 
 
 def set_cover(package: Package, operation: CoverSet) -> Change | None:
     if package.version != "3.0":
-        raise EPUBError(
-            "UNSUPPORTED_VERSION", "Migrate to EPUB 3.3 before setting cover"
-        )
+        raise EPUBError("UNSUPPORTED_VERSION", "Migrate to EPUB 3.3 before setting cover")
     current = package.cover()
     before = current.resource if current is not None else None
     if before != operation.expected_resource:
         raise EPUBError(
-            "STALE_TARGET",
-            "Cover declaration differs",
-            {"actual": {"expected_resource": before}},
+            "STALE_TARGET", "Cover declaration differs", {"actual": {"expected_resource": before}}
         )
     item = None
     if operation.resource is not None:
@@ -173,8 +150,7 @@ def set_cover(package: Package, operation: CoverSet) -> Change | None:
         )
         if (
             operation.expected_sha256 is None
-            or member_digest(package.archive, operation.resource)
-            != operation.expected_sha256
+            or member_digest(package.archive, operation.resource) != operation.expected_sha256
         ):
             raise EPUBError("STALE_TARGET", "New cover digest differs")
         item = package.manifest_items()[declared.id]
@@ -200,9 +176,7 @@ def verify_lossless_pixels(source: Image.Image, decoded: Image.Image) -> None:
         ImageChops.difference(actual, expected) as difference,
     ):
         if difference.getbbox(alpha_only=False) is not None:
-            raise EPUBError(
-                "INVALID_IMAGE", "Lossless transform changed decoded pixels"
-            )
+            raise EPUBError("INVALID_IMAGE", "Lossless transform changed decoded pixels")
 
 
 def transform_image(
@@ -223,14 +197,11 @@ def transform_image(
     if (operation.width is None) != (operation.height is None):
         raise EPUBError("INVALID_TARGET", "Specify both dimensions or neither")
     lossy = (
-        operation.format == "jpeg"
-        or operation.quality is not None
-        or operation.width is not None
+        operation.format == "jpeg" or operation.quality is not None or operation.width is not None
     )
     if lossy and not operation.allow_lossy:
         raise EPUBError(
-            "LOSS_NOT_AUTHORIZED",
-            "Resize or lossy encoding requires explicit permission",
+            "LOSS_NOT_AUTHORIZED", "Resize or lossy encoding requires explicit permission"
         )
     if operation.format == "jpeg" and operation.quality is None:
         raise EPUBError("INVALID_TARGET", "JPEG encoding requires explicit quality")
@@ -239,10 +210,7 @@ def transform_image(
     losses = []
     try:
         with Image.open(BytesIO(data)) as source:
-            if (
-                source.mode not in {"RGB", "RGBA", "L"}
-                or source.width * source.height > 10000000
-            ):
+            if source.mode not in {"RGB", "RGBA", "L"} or source.width * source.height > 10000000:
                 raise EPUBError(
                     "UNSUPPORTED_IMAGE",
                     "Transform requires simple raster mode and at most ten million pixels",
@@ -251,27 +219,18 @@ def transform_image(
             if metadata:
                 if not operation.allow_metadata_loss:
                     raise EPUBError(
-                        "LOSS_NOT_AUTHORIZED",
-                        "Image metadata loss requires explicit permission",
+                        "LOSS_NOT_AUTHORIZED", "Image metadata loss requires explicit permission"
                     )
-                losses.append(
-                    "Ancillary metadata may be removed: " + ", ".join(sorted(metadata))
-                )
+                losses.append("Ancillary metadata may be removed: " + ", ".join(sorted(metadata)))
             if operation.format == "jpeg" and source.mode == "RGBA":
-                raise EPUBError(
-                    "UNSUPPORTED_IMAGE", "JPEG requires an explicitly flattened image"
-                )
+                raise EPUBError("UNSUPPORTED_IMAGE", "JPEG requires an explicitly flattened image")
             source.load()
             image = source.copy()
             image.info.clear()
             if operation.width is not None and operation.height is not None:
                 if operation.width * operation.height > 10000000:
-                    raise EPUBError(
-                        "RESOURCE_LIMIT", "Transformed image exceeds pixel limit"
-                    )
-                image = image.resize(
-                    (operation.width, operation.height), Image.Resampling.LANCZOS
-                )
+                    raise EPUBError("RESOURCE_LIMIT", "Transformed image exceeds pixel limit")
+                image = image.resize((operation.width, operation.height), Image.Resampling.LANCZOS)
                 losses.append("Raster dimensions explicitly changed")
             buffer = BytesIO()
             if operation.format == "png":

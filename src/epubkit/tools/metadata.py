@@ -33,10 +33,7 @@ def query_metadata(package: Package, request: QueryRequest) -> QueryResult:
     nodes = [package.metadata, *package.metadata.iterchildren(tag="*")]
     if request.path is not None:
         target = locate_element(package.tree, request.path)
-        if (
-            target is not package.metadata
-            and target.getparent() is not package.metadata
-        ):
+        if target is not package.metadata and target.getparent() is not package.metadata:
             raise EPUBError("INVALID_TARGET", "Expected metadata or direct child")
         nodes = [target]
     return query_node_rows(package.path, nodes, request)
@@ -54,9 +51,7 @@ def is_editable(node: Any) -> bool:
 
 def require_epub3(package: Package) -> None:
     if package.version != "3.0":
-        raise EPUBError(
-            "UNSUPPORTED_VERSION", "Migrate to EPUB 3.3 before metadata node editing"
-        )
+        raise EPUBError("UNSUPPORTED_VERSION", "Migrate to EPUB 3.3 before metadata node editing")
 
 
 def fragment(package: Package, markup: str) -> Any:
@@ -68,13 +63,9 @@ def fragment(package: Package, markup: str) -> Any:
         or root.get(XML_ID) is not None
         or root.get("{http://www.w3.org/XML/1998/namespace}base") is not None
     ):
-        raise EPUBError(
-            "INVALID_METADATA", "Expected one supported plain metadata element"
-        )
+        raise EPUBError("INVALID_METADATA", "Expected one supported plain metadata element")
     if root.tag == OPF + "meta" and (
-        not root.get("property")
-        or root.get("name") is not None
-        or root.get("content") is not None
+        not root.get("property") or root.get("name") is not None or root.get("content") is not None
     ):
         raise EPUBError("INVALID_METADATA", "Expected EPUB 3 property metadata")
     refines = root.get("refines")
@@ -83,10 +74,7 @@ def fragment(package: Package, markup: str) -> Any:
         or refines[1:] not in package.tree.xpath("//@id | //@xml:id")
         or refines[1:] == root.get("id")
     ):
-        raise EPUBError(
-            "INVALID_METADATA",
-            "Refines must target an existing distinct package ID",
-        )
+        raise EPUBError("INVALID_METADATA", "Refines must target an existing distinct package ID")
     if root.tag == OPF + "link":
         href = root.get("href", "")
         if not href or not root.get("rel", "").strip() or (root.text or "").strip():
@@ -122,8 +110,7 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
             or operation.position > len(node)
         ):
             raise EPUBError(
-                "INVALID_METADATA",
-                "Addition requires metadata parent, markup and position",
+                "INVALID_METADATA", "Addition requires metadata parent, markup and position"
             )
         node.insert(operation.position, fragment(package, operation.markup))
         after = node_markup(node)
@@ -133,9 +120,7 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
             or not is_editable(node)
             or operation.position is not None
         ):
-            raise EPUBError(
-                "INVALID_METADATA", "Expected editable direct metadata child"
-            )
+            raise EPUBError("INVALID_METADATA", "Expected editable direct metadata child")
         if operation.operation == "metadata.node_replace":
             if operation.markup is None:
                 raise EPUBError("INVALID_METADATA", "Replacement requires markup")
@@ -146,8 +131,7 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
                 or node.tag != new.tag
             ):
                 raise EPUBError(
-                    "REFERENCED_METADATA",
-                    "Replacement must preserve element type and ID",
+                    "REFERENCED_METADATA", "Replacement must preserve element type and ID"
                 )
             new.tail = node.tail
             package.metadata.replace(node, new)
@@ -158,16 +142,12 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
                 or node.get("id") is not None
                 or node.get(XML_ID) is not None
             ):
-                raise EPUBError(
-                    "REFERENCED_METADATA", "Cannot remove identified metadata"
-                )
+                raise EPUBError("REFERENCED_METADATA", "Cannot remove identified metadata")
             if (
                 node.tag in {DC + "title", DC + "language"}
                 and len(package.metadata.findall(node.tag)) == 1
             ):
-                raise EPUBError(
-                    "REQUIRED_METADATA", "Cannot remove last required metadata"
-                )
+                raise EPUBError("REQUIRED_METADATA", "Cannot remove last required metadata")
             detach_node(node)
             after = None
     ids = package.tree.xpath("//@id | //@xml:id")
@@ -185,9 +165,7 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
     )
 
 
-def replace_identifier(
-    edits: ContentEdits, operation: IdentifierReplace
-) -> Change | None:
+def replace_identifier(edits: ContentEdits, operation: IdentifierReplace) -> Change | None:
     package = edits.package
     require_epub3(package)
     matches = [
@@ -201,8 +179,7 @@ def replace_identifier(
         not operation.id
         or len(
             package.tree.xpath(
-                "//@id[.=$identifier] | //@xml:id[.=$identifier]",
-                identifier=operation.id,
+                "//@id[.=$identifier] | //@xml:id[.=$identifier]", identifier=operation.id
             )
         )
         != 1
@@ -212,10 +189,7 @@ def replace_identifier(
         raise EPUBError("INVALID_METADATA", "Identifier value cannot be blank")
     if operation.value == operation.expected:
         return None
-    if any(
-        node.text == operation.value
-        for node in package.metadata.findall(DC + "identifier")
-    ):
+    if any(node.text == operation.value for node in package.metadata.findall(DC + "identifier")):
         raise EPUBError("DUPLICATE_VALUE", "Identifier value already exists")
     if package.tree.getroot().get("unique-identifier") == operation.id:
         declared = {
@@ -224,9 +198,7 @@ def replace_identifier(
             if item.media_type == "application/x-dtbncx+xml"
         }
         ncx = {
-            resource
-            for resource, kind in navigation_resources(package).items()
-            if kind == "ncx"
+            resource for resource, kind in navigation_resources(package).items() if kind == "ncx"
         }
         if declared != ncx:
             raise EPUBError(
@@ -234,13 +206,9 @@ def replace_identifier(
             )
         for resource in ncx:
             tree = read_navigation(edits, resource, "ncx")
-            uid = tree.xpath(
-                "./n:head/n:meta[@name='dtb:uid']", namespaces={"n": NCX[1:-1]}
-            )
+            uid = tree.xpath("./n:head/n:meta[@name='dtb:uid']", namespaces={"n": NCX[1:-1]})
             if len(uid) != 1 or uid[0].get("content") != operation.expected:
-                raise EPUBError(
-                    "STALE_TARGET", "NCX UID differs from primary identifier"
-                )
+                raise EPUBError("STALE_TARGET", "NCX UID differs from primary identifier")
             uid[0].set("content", operation.value)
             edits.dirty.add(resource)
     matches[0].text = operation.value

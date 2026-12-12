@@ -16,11 +16,7 @@ DEPENDENCY_GROUPS = REFERENCE_GROUPS | {"scope"}
 
 
 def grouping_rule(rule: Any, groups: set[str]) -> bool:
-    return (
-        rule.type == "at-rule"
-        and rule.lower_at_keyword in groups
-        and rule.content is not None
-    )
+    return rule.type == "at-rule" and rule.lower_at_keyword in groups and rule.content is not None
 
 
 def value_text(declaration: Any) -> str:
@@ -74,27 +70,17 @@ def walk_rules(
     for index, rule in enumerate(rules):
         address = (*prefix, index)
         if grouping_rule(rule, groups):
-            label = (
-                "@" + rule.lower_at_keyword + " " + css.serialize(rule.prelude).strip()
-            )
-            yield from walk_rules(
-                parse_rules(rule.content), groups, address, (*conditions, label)
-            )
+            label = "@" + rule.lower_at_keyword + " " + css.serialize(rule.prelude).strip()
+            yield from walk_rules(parse_rules(rule.content), groups, address, (*conditions, label))
         else:
             yield rule, address, conditions
 
 
 def parse_declarations(
-    source: str | list[Any],
-    *,
-    skip_whitespace: bool = False,
-    skip_comments: bool = False,
+    source: str | list[Any], *, skip_whitespace: bool = False, skip_comments: bool = False
 ) -> list[Any]:
     return parse_blocks(
-        source,
-        "qualified-rule",
-        skip_whitespace=skip_whitespace,
-        skip_comments=skip_comments,
+        source, "qualified-rule", skip_whitespace=skip_whitespace, skip_comments=skip_comments
     )
 
 
@@ -118,9 +104,7 @@ def valid_tokens(tokens: list[Any], depth: int = 0) -> bool:
             return False
         if token.type == "function" and not valid_tokens(token.arguments, depth + 1):
             return False
-        if token.type in {"[] block", "() block"} and not valid_tokens(
-            token.content, depth + 1
-        ):
+        if token.type in {"[] block", "() block"} and not valid_tokens(token.content, depth + 1):
             return False
     return True
 

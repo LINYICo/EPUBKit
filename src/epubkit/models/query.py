@@ -70,12 +70,7 @@ QUERY_REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
 }
 
 QUERY_FIELDS = (
-    (
-        "count_only",
-        ("references",),
-        False,
-        "Count-only requires a reference query without offset",
-    ),
+    ("count_only", ("references",), False, "Count-only requires a reference query without offset"),
     ("byte_offset", ("bytes",), 0, "Byte ranges are only supported by byte queries"),
     ("byte_limit", ("bytes",), 65536, "Byte ranges are only supported by byte queries"),
     ("xpath", ("nodes",), None, "XPath requires a node query without path"),
@@ -87,30 +82,14 @@ QUERY_FIELDS = (
     ),
     (
         "path",
-        (
-            "nodes",
-            "metadata",
-            "package",
-            "rules",
-            "style_dependencies",
-        ),
+        ("nodes", "metadata", "package", "rules", "style_dependencies"),
         None,
         "Path requires a node, metadata or style query",
     ),
     ("node_scope", ("nodes",), "body", "Node scope requires node query"),
     ("rule_parent", ("rules",), [], "Rule parent requires rules query"),
-    (
-        "navigation_section",
-        ("navigation",),
-        "toc",
-        "Navigation section requires navigation query",
-    ),
-    (
-        "characters",
-        ("fonts",),
-        None,
-        "Characters are only supported by font queries",
-    ),
+    ("navigation_section", ("navigation",), "toc", "Navigation section requires navigation query"),
+    ("characters", ("fonts",), None, "Characters are only supported by font queries"),
     (
         "selector",
         ("styles", "style_inventory", "style_dependencies", "selector"),
@@ -169,10 +148,7 @@ class QueryOptions(Contract):
             ]
             + [
                 {
-                    "if": {
-                        "properties": {"kind": {"const": kind}},
-                        "required": ["kind"],
-                    },
+                    "if": {"properties": {"kind": {"const": kind}}, "required": ["kind"]},
                     "then": field_constraints((required, ())),
                 }
                 for kind, required in QUERY_REQUIRED_FIELDS.items()
@@ -186,20 +162,11 @@ class QueryOptions(Contract):
                     "then": {"properties": {"offset": {"const": 0}}},
                 },
                 {
-                    "if": {
-                        "properties": {"path": {"const": []}},
-                        "required": ["path"],
-                    },
-                    "then": {
-                        "properties": {"kind": {"const": "package"}},
-                        "required": ["kind"],
-                    },
+                    "if": {"properties": {"path": {"const": []}}, "required": ["path"]},
+                    "then": {"properties": {"kind": {"const": "package"}}, "required": ["kind"]},
                 },
                 {
-                    "if": {
-                        "properties": {"xpath": {"type": "string"}},
-                        "required": ["xpath"],
-                    },
+                    "if": {"properties": {"xpath": {"type": "string"}}, "required": ["xpath"]},
                     "then": {"properties": {"path": {"type": "null"}}},
                 },
             ]
@@ -210,23 +177,15 @@ class QueryOptions(Contract):
 def recovery_queries(operation: Contract) -> list[QueryOptions]:
     if isinstance(operation, TextReplace):
         target = operation.target
-        queries = [
-            QueryOptions(kind="nodes", resource=target.resource, path=target.path)
-        ]
+        queries = [QueryOptions(kind="nodes", resource=target.resource, path=target.path)]
         if 0 < len(operation.expected) <= 1000:
             queries.append(
-                QueryOptions(
-                    kind="content", resource=target.resource, text=operation.expected
-                )
+                QueryOptions(kind="content", resource=target.resource, text=operation.expected)
             )
         return queries
     if isinstance(operation, TextRangeReplace):
         return [
-            QueryOptions(
-                kind="nodes",
-                resource=operation.resource,
-                path=operation.container_path,
-            )
+            QueryOptions(kind="nodes", resource=operation.resource, path=operation.container_path)
         ]
     if isinstance(operation, (NodeEdit, AttributeEdit, InlineDeclarationEdit)):
         return [
@@ -235,17 +194,13 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
                 resource=operation.resource,
                 path=operation.path,
                 node_scope=(
-                    operation.scope
-                    if isinstance(operation, (NodeEdit, AttributeEdit))
-                    else "body"
+                    operation.scope if isinstance(operation, (NodeEdit, AttributeEdit)) else "body"
                 ),
             )
         ]
     if isinstance(operation, (NodeTransfer, NodeMoveBetween)):
         return [
-            QueryOptions(
-                kind="nodes", resource=operation.resource, path=operation.path
-            ),
+            QueryOptions(kind="nodes", resource=operation.resource, path=operation.path),
             QueryOptions(
                 kind="nodes",
                 resource=(
@@ -270,30 +225,22 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
             QueryOptions(
                 kind="styles",
                 resource=operation.resource,
-                selector=(
-                    operation.selector if 0 < len(operation.selector) <= 1000 else None
-                ),
+                selector=(operation.selector if 0 < len(operation.selector) <= 1000 else None),
             )
         ]
     if isinstance(operation, MetadataNodeEdit):
         return [QueryOptions(kind="metadata", path=operation.path)]
-    if isinstance(
-        operation, (MetadataAdd, MetadataRemove, MetadataReplace, IdentifierReplace)
-    ):
+    if isinstance(operation, (MetadataAdd, MetadataRemove, MetadataReplace, IdentifierReplace)):
         return [QueryOptions(kind="metadata")]
     if isinstance(operation, (NavigationRename, NavigationTreeEdit)):
         return [
             QueryOptions(
-                kind="navigation",
-                resource=operation.resource,
-                navigation_section=operation.section,
+                kind="navigation", resource=operation.resource, navigation_section=operation.section
             )
         ]
     if isinstance(operation, (AssetEdit, ResourceRemove, ResourceRename)):
         return [
-            QueryOptions(
-                kind="resources", resource=operation.resource, include_digest=True
-            ),
+            QueryOptions(kind="resources", resource=operation.resource, include_digest=True),
             QueryOptions(kind="references", resource=operation.resource),
         ]
     if isinstance(operation, PackageAttribute):
@@ -345,9 +292,7 @@ def operation_error(
                 "prefix_count": index,
                 "queries": [query.model_dump(exclude_unset=True) for query in queries],
             }
-    expected_key = (
-        "target_expected" if "expected" in (exc.details or {}) else "expected"
-    )
+    expected_key = "target_expected" if "expected" in (exc.details or {}) else "expected"
     exc.details = {
         "operation_index": index,
         "operation": data.get("operation"),
@@ -500,10 +445,7 @@ class NodeInfo(Contract):
 class RuleInfo(Contract):
     resource: str
     path: (
-        Annotated[
-            list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)
-        ]
-        | None
+        Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)] | None
     ) = None
     parent_path: RulePath = Field(default_factory=list)
     index: int
@@ -605,9 +547,7 @@ def validate_query(request: QueryOptions) -> None:
         if getattr(request, name) is None:
             raise EPUBError("INVALID_QUERY", f"{request.kind} query requires {name}")
     if request.count_only and request.offset != 0:
-        raise EPUBError(
-            "INVALID_QUERY", "Count-only requires a reference query without offset"
-        )
+        raise EPUBError("INVALID_QUERY", "Count-only requires a reference query without offset")
     if request.path == [] and request.kind != "package":
         raise EPUBError("INVALID_QUERY", "Empty path selects the package root only")
     if request.xpath is not None and request.path is not None:

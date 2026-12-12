@@ -70,10 +70,7 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                     text_edits = None
                     if text_digests is not None:
                         text_digests.clear()
-                elif (
-                    text_edits is not None
-                    and text_edits.resource != operation.target.resource
-                ):
+                elif text_edits is not None and text_edits.resource != operation.target.resource:
                     text_edits = None
                 if isinstance(operation, DraftChapterPut):
                     put_chapter(connection, book, operation)
@@ -82,24 +79,16 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                 elif isinstance(operation, DraftAssetRemove):
                     row = resource_for(connection, operation.resource)
                     if row["media_type"] == "application/xhtml+xml":
-                        raise EPUBError(
-                            "INVALID_TARGET", "Use chapter removal for XHTML"
-                        )
+                        raise EPUBError("INVALID_TARGET", "Use chapter removal for XHTML")
                     require_target_digest(
                         row["sha256"], operation.expected_sha256, "Asset digest differs"
                     )
-                    cover = connection.execute(
-                        "SELECT cover FROM book WHERE id=1"
-                    ).fetchone()[0]
+                    cover = connection.execute("SELECT cover FROM book WHERE id=1").fetchone()[0]
                     if cover is not None and operation.resource == (
                         "EPUB/images/" + CreateCover.model_validate_json(cover).filename
                     ):
-                        raise EPUBError(
-                            "INVALID_COVER", "Clear the cover declaration first"
-                        )
-                    connection.execute(
-                        "DELETE FROM resources WHERE path=?", (operation.resource,)
-                    )
+                        raise EPUBError("INVALID_COVER", "Clear the cover declaration first")
+                    connection.execute("DELETE FROM resources WHERE path=?", (operation.resource,))
                 elif isinstance(operation, DraftMetadataSet):
                     check_metadata(operation.metadata)
                     connection.execute(
@@ -114,15 +103,9 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                             ("EPUB/images/" + cover.filename,),
                         ).fetchone()
                         if row is None or not row["media_type"].startswith("image/"):
-                            raise EPUBError(
-                                "INVALID_COVER", "Cover image is not in draft"
-                            )
-                        if (cover.viewport is not None) != (
-                            book["layout"] == "pre-paginated"
-                        ):
-                            raise EPUBError(
-                                "INVALID_VIEWPORT", "Invalid cover viewport"
-                            )
+                            raise EPUBError("INVALID_COVER", "Cover image is not in draft")
+                        if (cover.viewport is not None) != (book["layout"] == "pre-paginated"):
+                            raise EPUBError("INVALID_VIEWPORT", "Invalid cover viewport")
                     connection.execute(
                         "UPDATE book SET cover=? WHERE id=1",
                         (cover.model_dump_json() if cover is not None else None,),
@@ -131,31 +114,18 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                     row = chapter_row(connection, operation.id)
                     if row is None or row["sha256"] != operation.expected_sha256:
                         raise EPUBError(
-                            "STALE_TARGET",
-                            "Chapter digest differs",
-                            chapter_details(row),
+                            "STALE_TARGET", "Chapter digest differs", chapter_details(row)
                         )
-                    connection.execute(
-                        "DELETE FROM chapters WHERE id=?", (operation.id,)
-                    )
-                    connection.execute(
-                        "DELETE FROM resources WHERE path=?", (row["resource"],)
-                    )
+                    connection.execute("DELETE FROM chapters WHERE id=?", (operation.id,))
+                    connection.execute("DELETE FROM resources WHERE path=?", (row["resource"],))
                 elif isinstance(operation, DraftReorder):
-                    ids = {
-                        row[0] for row in connection.execute("SELECT id FROM chapters")
-                    }
+                    ids = {row[0] for row in connection.execute("SELECT id FROM chapters")}
                     if len(operation.order) != len(ids) or set(operation.order) != ids:
-                        raise EPUBError(
-                            "INVALID_ORDER", "Expected an exact chapter order"
-                        )
+                        raise EPUBError("INVALID_ORDER", "Expected an exact chapter order")
                     connection.executemany(
-                        "UPDATE chapters SET position=? WHERE id=?",
-                        enumerate(operation.order),
+                        "UPDATE chapters SET position=? WHERE id=?", enumerate(operation.order)
                     )
-                elif isinstance(
-                    operation, (ChapterSplit, ChapterMerge, NodeMoveBetween)
-                ):
+                elif isinstance(operation, (ChapterSplit, ChapterMerge, NodeMoveBetween)):
                     edit_structure(connection, operation)
                 else:
                     text_edits = edit_native(
@@ -184,9 +154,7 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                             "prefix_count": index,
                             "query": {
                                 "kind": "resources"
-                                if isinstance(
-                                    operation, (DraftAssetPut, DraftAssetRemove)
-                                )
+                                if isinstance(operation, (DraftAssetPut, DraftAssetRemove))
                                 else "chapters"
                             },
                         },
@@ -194,10 +162,7 @@ def edit_draft(request: DraftEdit) -> dict[str, object]:
                 raise
         revision = request.expected_revision + 1
         connection.execute("UPDATE book SET revision=? WHERE id=1", (revision,))
-        connection.execute(
-            "INSERT INTO revisions VALUES (?, ?)",
-            (revision, json.dumps(tags)),
-        )
+        connection.execute("INSERT INTO revisions VALUES (?, ?)", (revision, json.dumps(tags)))
     return {"path": request.source, "revision": revision, "operations": tags}
 
 
@@ -207,15 +172,11 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
         result: dict[str, object] = {"revision": book["revision"]}
         if request.kind == "native":
             if request.native is None or request.native.source != request.source:
-                raise EPUBError(
-                    "INVALID_QUERY", "Native query must bind the draft source"
-                )
+                raise EPUBError("INVALID_QUERY", "Native query must bind the draft source")
             result.update(query_native(connection, request.native))
             return result
         if request.native is not None:
-            raise EPUBError(
-                "INVALID_QUERY", "Native request requires native query kind"
-            )
+            raise EPUBError("INVALID_QUERY", "Native request requires native query kind")
         if request.kind == "integrity":
             check_integrity(connection, book)
             result["accepted"] = True
@@ -233,22 +194,15 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
                     if book["cover"] is not None
                     else None
                 ),
-                chapter_count=connection.execute(
-                    "SELECT count(*) FROM chapters"
-                ).fetchone()[0],
-                resource_count=connection.execute(
-                    "SELECT count(*) FROM resources"
-                ).fetchone()[0],
+                chapter_count=connection.execute("SELECT count(*) FROM chapters").fetchone()[0],
+                resource_count=connection.execute("SELECT count(*) FROM resources").fetchone()[0],
             )
             return result
         if request.kind == "text":
             if request.resource is None:
                 raise EPUBError("INVALID_QUERY", "Text query requires a resource")
             row = resource_for(connection, request.resource)
-            if row["media_type"] not in {
-                "application/xhtml+xml",
-                "text/css",
-            }:
+            if row["media_type"] not in {"application/xhtml+xml", "text/css"}:
                 raise EPUBError("INVALID_TARGET", "Expected a textual draft resource")
             value = row["data"].decode("utf-8-sig")
             end = request.text_offset + request.text_limit
@@ -266,10 +220,7 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
                 (request.limit + 1, request.offset),
             ).fetchall()
             result["history"] = [
-                {
-                    "revision": row["revision"],
-                    "operations": json.loads(row["operations"]),
-                }
+                {"revision": row["revision"], "operations": json.loads(row["operations"])}
                 for row in rows[: request.limit]
             ]
         elif request.kind == "fonts":
@@ -348,9 +299,7 @@ def draft_specs(schema: bool, operation: str | None = None) -> dict[str, object]
                     if key == "draft_edit_operations":
                         selected["draft_edit_request_fields"] = {
                             name: field
-                            for name, field in DraftEdit.model_json_schema()[
-                                "properties"
-                            ].items()
+                            for name, field in DraftEdit.model_json_schema()["properties"].items()
                             if name != "operations"
                         }
                 return selected

@@ -2,14 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from epubkit.models.base import (
-    SHA256,
-    BoundedText,
-    Contract,
-    NonEmptyText,
-    ShortText,
-    TitleText,
-)
+from epubkit.models.base import SHA256, BoundedText, Contract, NonEmptyText, ShortText, TitleText
 
 
 class Viewport(Contract):
@@ -34,10 +27,7 @@ class CreateChapter(Contract):
     nav_depth: Annotated[int, Field(ge=0, le=32)] = 0
     viewport: Viewport | None = None
     filename: (
-        Annotated[
-            str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.xhtml$", max_length=128)
-        ]
-        | None
+        Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.xhtml$", max_length=128)] | None
     ) = None
 
 
@@ -45,31 +35,21 @@ class CreateImage(Contract):
     source: str
     sha256: SHA256
     filename: Annotated[
-        str,
-        Field(
-            pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(png|jpg|jpeg|gif|webp)$",
-            max_length=128,
-        ),
+        str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(png|jpg|jpeg|gif|webp)$", max_length=128)
     ]
 
 
 class CreateStylesheet(Contract):
     source: str
     sha256: SHA256
-    filename: Annotated[
-        str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.css$", max_length=128)
-    ]
+    filename: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.css$", max_length=128)]
 
 
 class CreateFont(Contract):
     source: str
     sha256: SHA256
     filename: Annotated[
-        str,
-        Field(
-            pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(ttf|otf|woff|woff2)$",
-            max_length=128,
-        ),
+        str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(ttf|otf|woff|woff2)$", max_length=128)
     ]
     license_confirmed: Literal[True]
 
@@ -112,20 +92,12 @@ class CreateRequest(Contract):
     title: TitleText
     language: ShortText
     identifier: TitleText | None = None
-    creators: Annotated[list[TitleText], Field(max_length=100)] = Field(
-        default_factory=list
-    )
+    creators: Annotated[list[TitleText], Field(max_length=100)] = Field(default_factory=list)
     chapters: Annotated[list[CreateChapter], Field(min_length=1, max_length=1000)]
-    images: Annotated[list[CreateImage], Field(max_length=1000)] = Field(
-        default_factory=list
-    )
+    images: Annotated[list[CreateImage], Field(max_length=1000)] = Field(default_factory=list)
     cover: CreateCover | None = None
-    metadata: Annotated[list[CreateMetadata], Field(max_length=1000)] = Field(
-        default_factory=list
-    )
-    fonts: Annotated[list[CreateFont], Field(max_length=1000)] = Field(
-        default_factory=list
-    )
+    metadata: Annotated[list[CreateMetadata], Field(max_length=1000)] = Field(default_factory=list)
+    fonts: Annotated[list[CreateFont], Field(max_length=1000)] = Field(default_factory=list)
     stylesheets: Annotated[list[CreateStylesheet], Field(max_length=1000)] = Field(
         default_factory=list
     )
