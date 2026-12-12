@@ -13,7 +13,11 @@ from epubkit.models import (
     QueryResult,
     StyleInventoryEntry,
 )
-from epubkit.models.query import CASCADE_INHERITED_PROPERTIES, CASCADE_PROPERTIES
+from epubkit.models.query import (
+    CASCADE_INHERITED_PROPERTIES,
+    CASCADE_PROPERTIES,
+    page_slice,
+)
 from epubkit.tools.content.document import (
     XHTML,
     element_path,
@@ -591,10 +595,10 @@ def query_cascade(package: Package, request: QueryRequest) -> QueryResult:
     scan.run()
     ranked = scan.ranked()
     winner = scan.winner(ranked)
-    end = request.offset + request.limit
+    page, next_offset = page_slice(ranked, request)
     return QueryResult(
         cascade=scan.info(winner),
-        cascade_candidates=ranked[request.offset : end],
-        next_offset=end if end < len(ranked) else None,
+        cascade_candidates=page,
+        next_offset=next_offset,
         issues=scan.issues,
     )

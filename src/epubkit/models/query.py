@@ -644,6 +644,11 @@ class QueryResult(Contract):
         )
 
 
+def page_slice[T](items: list[T], request: QueryOptions) -> tuple[list[T], int | None]:
+    end = request.offset + request.limit
+    return items[request.offset : end], end if end < len(items) else None
+
+
 def page_items[T, R](
     items: Iterable[T], request: QueryOptions, project: Callable[[T], R]
 ) -> tuple[list[R], int | None]:

@@ -3,7 +3,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from epubkit.book.archive import has_member
-from epubkit.book.package import FONT_MEDIA, Package
+from epubkit.book.package import Package
 from epubkit.book.paths import resolve_resource
 from epubkit.models import (
     EPUBError,
@@ -14,11 +14,12 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
 )
+from epubkit.models.query import page_slice
 from epubkit.tools.css.cascade import CascadeScan
 from epubkit.tools.css.selectors import css_uri, meaningful, selector_branches
 from epubkit.tools.css.styles import css, value_text
 from epubkit.tools.css.syntax import parse_declarations
-from epubkit.tools.fonts.core import inspect_fonts
+from epubkit.tools.fonts.core import font_resources, inspect_fonts
 from epubkit.tools.fonts.ranges import unicode_ranges
 
 WIDE = {"initial", "inherit", "unset", "revert", "revert-layer"}
@@ -61,11 +62,7 @@ class FontUsageScan(CascadeScan):
     ):
         super().__init__(package, resource, path, "font-family", request.media_context)
         self.faces: list[FontFaceInfo] = []
-        self.font_items = [
-            item
-            for item in package.resources()
-            if item.resource is not None and item.media_type in FONT_MEDIA
-        ]
+        self.font_items = font_resources(package, resolved=True)
         self.font_paths = {item.resource for item in self.font_items}
 
     def font_face(
@@ -187,11 +184,10 @@ def query_font_usage(package: Package, request: QueryRequest) -> QueryResult:
     if len(characters) > 10_000:
         raise EPUBError("RESOURCE_LIMIT", "Font sample character limit exceeded")
     issues = list(scan.issues)
-    end = request.offset + request.limit
-    page = faces[request.offset : end]
+    page, next_offset = page_slice(faces, request)
     result = QueryResult(
         font_faces=page,
-        next_offset=end if end < len(faces) else None,
+        next_offset=next_offset,
         issues=issues,
     )
     total = 0

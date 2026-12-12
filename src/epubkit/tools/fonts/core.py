@@ -25,6 +25,7 @@ from epubkit.models import (
     QueryResult,
     ResourceInfo,
 )
+from epubkit.models.query import page_slice
 
 tt: Any = import_module("fontTools.ttLib")
 subset: Any = import_module("fontTools.subset")
@@ -391,15 +392,25 @@ def remove_obfuscation(
     return changes
 
 
-def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
-    items = [item for item in package.resources() if item.media_type in FONT_MEDIA]
-    if request.resource is not None:
-        items = [item for item in items if item.resource == request.resource]
+def font_resources(
+    package: Package, resource: str | None = None, *, resolved: bool = False
+) -> list[ResourceInfo]:
+    items = [
+        item
+        for item in package.resources()
+        if item.media_type in FONT_MEDIA and (not resolved or item.resource is not None)
+    ]
+    if resource is not None:
+        items = [item for item in items if item.resource == resource]
         if not items:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
-    end = request.offset + request.limit
-    result = inspect_fonts(package, items[request.offset : end], request.characters)
-    result.next_offset = end if end < len(items) else None
+    return items
+
+
+def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
+    page, next_offset = page_slice(font_resources(package, request.resource), request)
+    result = inspect_fonts(package, page, request.characters)
+    result.next_offset = next_offset
     return result
 
 
@@ -446,15 +457,7 @@ def query_font_references(package: Package, request: QueryRequest) -> QueryResul
         package_id_references,
     )
 
-    items = [
-        item
-        for item in package.resources()
-        if item.media_type in FONT_MEDIA and item.resource is not None
-    ]
-    if request.resource is not None:
-        items = [item for item in items if item.resource == request.resource]
-        if not items:
-            raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
+    items = font_resources(package, request.resource, resolved=True)
     targets = {item.resource for item in items if item.resource is not None}
     scan = ReferenceScan(package, count_targets=targets)
     scan.run()
@@ -463,11 +466,9 @@ def query_font_references(package: Package, request: QueryRequest) -> QueryResul
         issues.append("Protected publication requires review")
     manifest = package.manifest_items()
     idrefs = package_id_references(package)
-    end = request.offset + request.limit
-    result = QueryResult(
-        font_references=[], issues=issues, next_offset=end if end < len(items) else None
-    )
-    for item in items[request.offset : end]:
+    page, next_offset = page_slice(items, request)
+    result = QueryResult(font_references=[], issues=issues, next_offset=next_offset)
+    for item in page:
         resource = item.resource
         assert resource is not None
         node = manifest[item.id]

@@ -24,6 +24,7 @@ from epubkit.models import (
     ResourceRemove,
     ResourceRename,
 )
+from epubkit.models.query import page_slice
 from epubkit.tools.css.syntax import (
     css,
     css_uri,
@@ -1066,8 +1067,7 @@ def query_unused(package: Package, request: QueryRequest) -> QueryResult:
     items, issues = unused_images(package)
     if request.resource is not None:
         items = [item for item in items if item.resource == request.resource]
-    end = request.offset + request.limit
-    page = items[request.offset : end]
+    page, next_offset = page_slice(items, request)
     if request.include_digest:
         for item in page:
             if item.resource is not None:
@@ -1075,7 +1075,7 @@ def query_unused(package: Package, request: QueryRequest) -> QueryResult:
     return QueryResult(
         resources=page,
         issues=issues,
-        next_offset=end if end < len(items) else None,
+        next_offset=next_offset,
     )
 
 

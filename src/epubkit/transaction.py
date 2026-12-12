@@ -330,21 +330,15 @@ def execute(
                         from epubkit.tools.fonts.core import subset_font
 
                         change = subset_font(package, operation, overlay)
-                    elif (
-                        isinstance(operation, (RuleEdit, DeclarationEdit))
-                        and operation.path is not None
-                    ):
-                        change = apply_document_edit(
-                            document_edits(), operation, text_digests, index
-                        )
                     elif isinstance(
                         operation, (StyleReplace, RuleEdit, DeclarationEdit)
+                    ) and (
+                        isinstance(operation, StyleReplace) or operation.path is None
                     ):
                         if styles is None:
                             from epubkit.tools.css.styles import StyleEdits
 
                             styles = StyleEdits(package)
-                        assert styles is not None
                         change = styles.replace(operation)
                         if not styles.reference_free:
                             structural = True
@@ -354,14 +348,16 @@ def execute(
                         change = edit_package(package, operation)
                     elif isinstance(operation, SpineReorder):
                         change = package.reorder(operation)
-                    elif isinstance(operation, NavigationTreeEdit):
-                        from epubkit.tools.navigation import edit_tree
+                    elif isinstance(
+                        operation, (NavigationTreeEdit, NavigationRename)
+                    ):
+                        from epubkit.tools.navigation import edit_tree, rename
 
-                        change = edit_tree(document_edits(), operation)
-                    elif isinstance(operation, NavigationRename):
-                        from epubkit.tools.navigation import rename
-
-                        change = rename(document_edits(), operation)
+                        change = (
+                            edit_tree(document_edits(), operation)
+                            if isinstance(operation, NavigationTreeEdit)
+                            else rename(document_edits(), operation)
+                        )
                     elif isinstance(operation, DocumentOperation):
                         change = apply_document_edit(
                             document_edits(), operation, text_digests, index

@@ -34,6 +34,7 @@ from epubkit.models.query import (
     QueryOptions,
     ResourceInfo,
     SpineEntry,
+    page_slice,
     query_schema,
     validate_query,
 )
@@ -73,15 +74,14 @@ def query_package(
 ) -> QueryResult:
     if request.kind == "spine":
         values = package.reading_order() if spine_rows is None else spine_rows
-        end = request.offset + request.limit
-        page = values[request.offset : end]
+        page, next_offset = page_slice(values, request)
         return QueryResult(
             spine=(
                 page
                 if spine_rows is None
                 else [row.model_copy(deep=True) for row in page]
             ),
-            next_offset=end if end < len(values) else None,
+            next_offset=next_offset,
         )
     if request.kind == "resources":
         resources = package.resources() if resource_rows is None else resource_rows
@@ -89,8 +89,7 @@ def query_package(
             resources = [
                 item for item in resources if item.resource == request.resource
             ]
-        end = request.offset + request.limit
-        resource_page = resources[request.offset : end]
+        resource_page, next_offset = page_slice(resources, request)
         if resource_rows is not None:
             resource_page = [row.model_copy(deep=True) for row in resource_page]
         if request.include_digest:
@@ -101,7 +100,7 @@ def query_package(
                     item.sha256 = member_digest(package.archive, item.resource)
         return QueryResult(
             resources=resource_page,
-            next_offset=end if end < len(resources) else None,
+            next_offset=next_offset,
         )
 
     if request.kind in ("content", "nodes"):
