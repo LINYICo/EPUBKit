@@ -289,6 +289,54 @@ def check_limits(connection: sqlite3.Connection) -> None:
         raise EPUBError("RESOURCE_LIMIT", "Draft chapter count exceeds limit")
 
 
+def chapter_contract(
+    chapter: sqlite3.Row, source: str, digest: str
+) -> CreateChapter:
+    return CreateChapter(
+        title=chapter["title"],
+        source=source,
+        sha256=digest,
+        format="xhtml",
+        filename=chapter["resource"].rsplit("/", 1)[-1],
+        nav_depth=chapter["nav_depth"],
+        viewport=(
+            Viewport.model_validate_json(chapter["viewport"])
+            if chapter["viewport"] is not None
+            else None
+        ),
+    )
+
+
+def asset_contract(
+    row: sqlite3.Row, source: str, *, integrity: bool = False
+) -> CreateStylesheet | CreateImage | CreateFont:
+    resource, media = row["path"], row["media_type"]
+    filename = resource.rsplit("/", 1)[-1]
+    fields = {"source": source, "sha256": row["sha256"], "filename": filename}
+    if media == "text/css" and resource == "EPUB/styles/" + filename:
+        return CreateStylesheet.model_validate(fields)
+    if resource == "EPUB/images/" + filename and (
+        IMAGE_TYPES.get(Path(filename).suffix) == media
+    ):
+        return CreateImage.model_validate(fields)
+    if resource == "EPUB/fonts/" + filename:
+        from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA
+
+        matches = FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) == media
+        if not integrity and not matches:
+            raise EPUBError("INVALID_DRAFT", "Font media type differs")
+        font = CreateFont.model_validate({**fields, "license_confirmed": True})
+        if not matches:
+            raise EPUBError("INVALID_DRAFT", "Font media type differs")
+        return font
+    message = (
+        "Invalid draft resource path or media"
+        if integrity
+        else "Unsupported draft resource"
+    )
+    raise EPUBError("INVALID_DRAFT", message)
+
+
 def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
     check_limits(connection)
     if connection.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
@@ -324,42 +372,16 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
         paths.add(row["path_key"])
         if checksum(row["data"]) != row["sha256"]:
             raise EPUBError("INVALID_DRAFT", f"Resource digest mismatch: {resource}")
-        fields = {"source": resource, "sha256": row["sha256"], "filename": filename}
         media = row["media_type"]
         if media == "application/xhtml+xml" and resource == "EPUB/text/" + filename:
             chapter = chapters.pop(resource, None)
             if chapter is None:
                 raise EPUBError("INVALID_DRAFT", "Unassociated chapter resource")
-            viewport = (
-                Viewport.model_validate_json(chapter["viewport"])
-                if chapter["viewport"] is not None
-                else None
-            )
-            CreateChapter.model_validate(
-                {
-                    **fields,
-                    "title": chapter["title"],
-                    "format": "xhtml",
-                    "nav_depth": chapter["nav_depth"],
-                    "viewport": viewport,
-                }
-            )
-            if (viewport is not None) != (book["layout"] == "pre-paginated"):
+            contract = chapter_contract(chapter, resource, row["sha256"])
+            if (contract.viewport is not None) != (book["layout"] == "pre-paginated"):
                 raise EPUBError("INVALID_DRAFT", "Chapter viewport differs from layout")
-        elif media == "text/css" and resource == "EPUB/styles/" + filename:
-            CreateStylesheet.model_validate(fields)
-        elif resource == "EPUB/images/" + filename and (
-            IMAGE_TYPES.get(Path(filename).suffix) == media
-        ):
-            CreateImage.model_validate(fields)
-        elif resource == "EPUB/fonts/" + filename:
-            from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA
-
-            CreateFont.model_validate({**fields, "license_confirmed": True})
-            if FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) != media:
-                raise EPUBError("INVALID_DRAFT", "Font media type differs")
         else:
-            raise EPUBError("INVALID_DRAFT", "Invalid draft resource path or media")
+            asset_contract(row, resource, integrity=True)
     if chapters:
         raise EPUBError("INVALID_DRAFT", "Missing chapter resources")
     if cover is not None:

@@ -338,11 +338,7 @@ def add_chapter(
         operation.resource, operation.id, "application/xhtml+xml"
     )
     spine.insert(operation.position, etree.Element(OPF + "itemref", idref=operation.id))
-    item = etree.Element(XHTML + "li")
-    anchor = etree.SubElement(
-        item, XHTML + "a", href=relative_href(nav_resource, operation.resource)
-    )
-    anchor.text = operation.title
+    item = chapter_toc_item(nav_resource, operation.resource, operation.title)
     if operation.navigation_sha256 is None:
         ordered.insert(operation.position, item)
     elif operation.position < len(ordered):
@@ -684,21 +680,38 @@ def move_split_navigation_children(
             primary.remove(ordered)
 
 
+def chapter_navigation_context(
+    package: Package, operation: ChapterSplit | ChapterMerge
+) -> tuple[Any, Any, str, Any, ReferenceScan | None]:
+    spine, ordered, nav_resource, nav_tree = flat_navigation(
+        package,
+        operation.expected_order,
+        complex_navigation=operation.migrate_references,
+    )
+    scan = None
+    if not operation.migrate_references:
+        targets = {operation.resource}
+        if isinstance(operation, ChapterMerge):
+            targets.add(operation.following)
+        scan = check_references(package, count_targets=targets)
+    return spine, ordered, nav_resource, nav_tree, scan
+
+
+def chapter_toc_item(resource: str, target: str, title: str) -> Any:
+    item = etree.Element(XHTML + "li")
+    anchor = etree.SubElement(item, XHTML + "a", href=relative_href(resource, target))
+    anchor.text = title
+    return item
+
+
 def split_chapter(
     package: Package,
     operation: ChapterSplit,
     overlay: dict[str, bytes],
     additions: dict[str, bytes],
 ) -> Change:
-    spine, ordered, nav_resource, nav_tree = flat_navigation(
-        package,
-        operation.expected_order,
-        complex_navigation=operation.migrate_references,
-    )
-    scan = (
-        None
-        if operation.migrate_references
-        else check_references(package, count_targets={operation.resource})
+    spine, ordered, nav_resource, nav_tree, scan = chapter_navigation_context(
+        package, operation
     )
     index, _, tree = plain_chapter(
         package,
@@ -782,11 +795,7 @@ def split_chapter(
         operation.destination, operation.id, "application/xhtml+xml"
     )
     spine.insert(index + 1, etree.Element(OPF + "itemref", idref=operation.id))
-    item = etree.Element(XHTML + "li")
-    anchor = etree.SubElement(
-        item, XHTML + "a", href=relative_href(nav_resource, operation.destination)
-    )
-    anchor.text = operation.title
+    item = chapter_toc_item(nav_resource, operation.destination, operation.title)
     if operation.migrate_references:
         primary = ordered[index]
         move_split_navigation_children(
@@ -831,17 +840,8 @@ def merge_chapters(
     overlay: dict[str, bytes],
     deletions: set[str],
 ) -> Change:
-    spine, ordered, nav_resource, nav_tree = flat_navigation(
-        package,
-        operation.expected_order,
-        complex_navigation=operation.migrate_references,
-    )
-    scan = (
-        None
-        if operation.migrate_references
-        else check_references(
-            package, count_targets={operation.resource, operation.following}
-        )
+    spine, ordered, nav_resource, nav_tree, scan = chapter_navigation_context(
+        package, operation
     )
     index, _, first = plain_chapter(
         package,

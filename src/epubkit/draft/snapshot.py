@@ -16,7 +16,9 @@ from epubkit.book.archive import (
 from epubkit.book.package import Package
 from epubkit.draft.contracts import DraftPublish, DraftQuery
 from epubkit.draft.store import (
+    asset_contract,
     book_for,
+    chapter_contract,
     check_limits,
     checksum,
     metadata_for,
@@ -31,7 +33,6 @@ from epubkit.models import (
     ChapterSplit,
     CreateChapter,
     CreateCover,
-    CreateFont,
     CreateImage,
     CreateRequest,
     CreateStylesheet,
@@ -39,9 +40,8 @@ from epubkit.models import (
     EPUBError,
     NodeMoveBetween,
     QueryRequest,
-    Viewport,
 )
-from epubkit.publication.build import IMAGE_TYPES, create, publication_resources
+from epubkit.publication.build import create, publication_resources
 
 
 def snapshot_plan(
@@ -81,21 +81,7 @@ def snapshot_plan(
         if checksum(data) != row["sha256"]:
             raise EPUBError("INVALID_DRAFT", "Chapter digest mismatch")
         store(target, data)
-        chapters.append(
-            CreateChapter(
-                title=row["title"],
-                source=str(target),
-                sha256=row["sha256"],
-                format="xhtml",
-                filename=filename,
-                nav_depth=row["nav_depth"],
-                viewport=(
-                    Viewport.model_validate_json(row["viewport"])
-                    if row["viewport"] is not None
-                    else None
-                ),
-            )
-        )
+        chapters.append(chapter_contract(row, str(target), row["sha256"]))
     for index, row in enumerate(
         connection.execute(
             "SELECT * FROM resources WHERE media_type != 'application/xhtml+xml' "
@@ -106,30 +92,13 @@ def snapshot_plan(
         data = row["data"]
         if checksum(data) != row["sha256"]:
             raise EPUBError("INVALID_DRAFT", "Asset digest mismatch")
-        filename = row["path"].rsplit("/", 1)[-1]
-        fields = {
-            "source": str(target),
-            "sha256": row["sha256"],
-            "filename": filename,
-        }
-        if row["media_type"] == "text/css" and row["path"] == (
-            "EPUB/styles/" + filename
-        ):
-            stylesheets.append(CreateStylesheet.model_validate(fields))
-        elif row["path"] == "EPUB/images/" + filename and (
-            IMAGE_TYPES.get(Path(filename).suffix) == row["media_type"]
-        ):
-            images.append(CreateImage.model_validate(fields))
-        elif row["path"] == "EPUB/fonts/" + filename:
-            from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA
-
-            if FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) != row["media_type"]:
-                raise EPUBError("INVALID_DRAFT", "Font media type differs")
-            fonts.append(
-                CreateFont.model_validate({**fields, "license_confirmed": True})
-            )
+        asset = asset_contract(row, str(target))
+        if isinstance(asset, CreateStylesheet):
+            stylesheets.append(asset)
+        elif isinstance(asset, CreateImage):
+            images.append(asset)
         else:
-            raise EPUBError("INVALID_DRAFT", "Unsupported draft resource")
+            fonts.append(asset)
         store(target, data)
     if (
         len(chapters) + len(images) + len(stylesheets) + len(fonts)
