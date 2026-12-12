@@ -169,7 +169,6 @@ class ReferenceScan:
         self,
         package: Package,
         rename: ResourceRename | None = None,
-        request: QueryRequest | None = None,
         collect_text: Callable[[str], None] | None = None,
         count_targets: set[str] | None = None,
         anchor: AnchorRename | None = None,
@@ -199,14 +198,12 @@ class ReferenceScan:
         self.document_ids: dict[str, set[str]] = {}
         self.collect_document_ids = collect_document_ids
         self.anchor_found = False
-        self.request = request
         self.collect_text = collect_text
         self.counts = dict.fromkeys(count_targets or (), 0)
         self.scanned_count = 0
         self.matched_count = 0
-        self.page_requests = (
-            page_requests if page_requests is not None else [request] if request else []
-        )
+        self.page_requests = page_requests or []
+        self.request = self.page_requests[0] if self.page_requests else None
         self.reference_pages: list[list[ReferenceInfo]] = [
             [] for _ in self.page_requests
         ]
@@ -370,11 +367,15 @@ class ReferenceScan:
             and decoded_fragment in self.affected_ids
         ):
             self.issue(source, "External CSS fragment has uncertain document scope")
-        if self.relocate is not None and status == "local" and target is not None:
-            if manifest_href:
-                return href
-            return self.relocate(source, attribute, href, target, fragment, origin)
-        if self.rename is not None and status == "local" and target is not None:
+        if status != "local" or target is None:
+            return href
+        if self.relocate is not None:
+            return (
+                href
+                if manifest_href
+                else self.relocate(source, attribute, href, target, fragment, origin)
+            )
+        if self.rename is not None:
             moving_target = target == self.rename.resource
             moving_source = source == self.rename.resource
             if moving_target:
@@ -857,14 +858,14 @@ def check_references(
     xml_trees: dict[str, Any] | None = None,
     relocating_ids: set[str] | None = None,
 ) -> ReferenceScan:
-    request = (
-        QueryRequest(source="", kind="references", resource=resource, limit=3)
+    pages = (
+        [QueryRequest(source="", kind="references", resource=resource, limit=3)]
         if resource is not None
         else None
     )
     scan = ReferenceScan(
         package,
-        request=request,
+        page_requests=pages,
         count_targets=count_targets,
         relocate=relocate,
         xml_trees=xml_trees,
@@ -962,7 +963,6 @@ def query_reference_pages(
     selectors, _ = stylesheet_scope(package, requests[0].resource)
     scan = ReferenceScan(
         package,
-        request=requests[0],
         external_selectors=selectors,
         page_requests=requests,
     )

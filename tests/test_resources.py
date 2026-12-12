@@ -7,8 +7,8 @@ from zipfile import ZIP_STORED, ZipFile
 import pytest
 from PIL import Image
 
-from epubkit.book.archive import member_digest, path_digest, write_candidate
-from epubkit.book.package import Package
+from epubkit.book.archive import has_member, member_digest, path_digest, write_candidate
+from epubkit.book.package import Package, package_id_references
 from epubkit.book.paths import relative_href
 from epubkit.engine import query_batch, query_book
 from epubkit.models import (
@@ -86,6 +86,22 @@ def book(tmp_path: Path) -> Path:
 )
 def test_relative_href_fragment(fragment: str | None, expected: str) -> None:
     assert relative_href("OPS/Text/chapter.xhtml", DESTINATION, fragment) == expected
+
+
+def test_package_reference_guards(book: Path) -> None:
+    with ZipFile(book) as archive:
+        package = Package(archive)
+        item = package.manifest_items()["chapter"]
+        spine_item = package.spine_node()[0]
+        assert "chapter" in package_id_references(package, include_ids=True)
+        assert "chapter" not in package_id_references(
+            package, excluding=(item, spine_item), include_ids=True
+        )
+        assert has_member(archive, IMAGE, file_only=True)
+        assert not has_member(archive, "absent", file_only=True)
+        assert not package.resource_path_allowed(package.path)
+        assert not package.resource_path_allowed("META-INF/example")
+        assert package.resource_path_allowed("OPS/text/chapter.xhtml")
 
 
 def test_reference_coverage_guard(book: Path) -> None:
