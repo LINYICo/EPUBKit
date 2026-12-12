@@ -19,7 +19,10 @@ from epubkit.models import (
     ChapterJSON,
     Contract,
     CreateChapter,
+    CreateFont,
+    CreateImage,
     CreateRequest,
+    CreateStylesheet,
     EditResult,
     EPUBError,
     Viewport,
@@ -268,6 +271,23 @@ def add_viewport(data: bytes, viewport: Viewport) -> bytes:
     return xml_bytes(tree)
 
 
+def validate_asset(
+    asset: CreateImage | CreateFont | CreateStylesheet, data: bytes
+) -> tuple[str, str]:
+    if isinstance(asset, CreateImage):
+        media = IMAGE_TYPES[Path(asset.filename).suffix]
+        verify_image(data, media)
+        return "images/" + asset.filename, media
+    if isinstance(asset, CreateFont):
+        from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA, verify_embedding_font
+
+        format = Path(asset.filename).suffix[1:]
+        verify_embedding_font(data, format)
+        return "fonts/" + asset.filename, FONT_FORMAT_MEDIA[format]
+    validate_stylesheet(data)
+    return "styles/" + asset.filename, "text/css"
+
+
 def publication_resources(
     request: CreateRequest,
     reader: Callable[[str, str, int, str], tuple[Path, bytes]] = read_input,
@@ -357,86 +377,45 @@ def publication_resources(
     inputs: list[tuple[Path, str]] = []
     filenames: set[str] = set()
     total = 0
-    image_names: dict[str, str] = {}
-    for image in request.images:
-        if image.filename.casefold() in image_names:
-            raise EPUBError("OUTPUT_CONFLICT", "Duplicate image filename")
-        image_names[image.filename.casefold()] = image.filename
-        source, data = reader(image.source, image.sha256, MAX_IMAGE_BYTES, "Image")
-        media = IMAGE_TYPES[Path(image.filename).suffix]
-        verify_image(data, media)
-        total += len(data)
-        if total > MAX_IMPORT_BYTES:
-            raise EPUBError("RESOURCE_LIMIT", "Publication import exceeds byte limit")
-        inputs.append((source, image.sha256))
-        href = "images/" + image.filename
-        properties = (
-            {"properties": "cover-image"}
-            if request.cover is not None and request.cover.filename == image.filename
-            else {}
-        )
-        element(
-            manifest,
-            OPF + "item",
-            id=f"image-{len(image_names)}",
-            href=href,
-            **{"media-type": media, **properties},
-        )
-        resources["EPUB/" + href] = data
-    if request.stylesheets:
-        stylesheet_names: set[str] = set()
-        for index, stylesheet in enumerate(request.stylesheets, 1):
-            if stylesheet.filename.casefold() in stylesheet_names:
-                raise EPUBError("OUTPUT_CONFLICT", "Duplicate stylesheet filename")
-            stylesheet_names.add(stylesheet.filename.casefold())
-            source, data = reader(
-                stylesheet.source, stylesheet.sha256, MAX_XML_BYTES, "Stylesheet"
-            )
-            validate_stylesheet(data)
+    for label, assets, limit in (
+        ("Image", request.images, MAX_IMAGE_BYTES),
+        ("Stylesheet", request.stylesheets, MAX_XML_BYTES),
+        ("Font", request.fonts, MAX_XML_BYTES),
+    ):
+        names: set[str] = set()
+        for index, asset in enumerate(assets, 1):
+            key = asset.filename.casefold()
+            if key in names:
+                raise EPUBError(
+                    "OUTPUT_CONFLICT", f"Duplicate {label.lower()} filename"
+                )
+            names.add(key)
+            source, data = reader(asset.source, asset.sha256, limit, label)
+            href, media = validate_asset(asset, data)
             total += len(data)
             if total > MAX_IMPORT_BYTES:
                 raise EPUBError(
                     "RESOURCE_LIMIT", "Publication import exceeds byte limit"
                 )
-            inputs.append((source, stylesheet.sha256))
-            href = "styles/" + stylesheet.filename
-            element(
-                manifest,
-                OPF + "item",
-                id=f"stylesheet-{index}",
-                href=href,
-                **{"media-type": "text/css"},
+            inputs.append((source, asset.sha256))
+            properties = (
+                {"properties": "cover-image"}
+                if isinstance(asset, CreateImage)
+                and request.cover is not None
+                and request.cover.filename == asset.filename
+                else {}
             )
-            resources["EPUB/" + href] = data
-    if request.fonts:
-        from epubkit.tools.fonts.core import FONT_FORMAT_MEDIA, verify_embedding_font
-
-        font_names: set[str] = set()
-        for index, font in enumerate(request.fonts, 1):
-            if font.filename.casefold() in font_names:
-                raise EPUBError("OUTPUT_CONFLICT", "Duplicate font filename")
-            font_names.add(font.filename.casefold())
-            source, data = reader(font.source, font.sha256, MAX_XML_BYTES, "Font")
-            format = Path(font.filename).suffix[1:]
-            verify_embedding_font(data, format)
-            total += len(data)
-            if total > MAX_IMPORT_BYTES:
-                raise EPUBError(
-                    "RESOURCE_LIMIT", "Publication import exceeds byte limit"
-                )
-            inputs.append((source, font.sha256))
-            href = "fonts/" + font.filename
             element(
                 manifest,
                 OPF + "item",
-                id=f"font-{index}",
+                id=f"{label.lower()}-{index}",
                 href=href,
-                **{"media-type": FONT_FORMAT_MEDIA[format]},
+                **{"media-type": media, **properties},
             )
             resources["EPUB/" + href] = data
     if request.cover is not None:
         cover = request.cover
-        if image_names.get(cover.filename.casefold()) != cover.filename:
+        if not any(image.filename == cover.filename for image in request.images):
             raise EPUBError(
                 "INVALID_COVER", "Cover must name an imported image exactly"
             )
