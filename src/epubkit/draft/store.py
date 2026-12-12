@@ -289,9 +289,7 @@ def check_limits(connection: sqlite3.Connection) -> None:
         raise EPUBError("RESOURCE_LIMIT", "Draft chapter count exceeds limit")
 
 
-def chapter_contract(
-    chapter: sqlite3.Row, source: str, digest: str
-) -> CreateChapter:
+def chapter_contract(chapter: sqlite3.Row, source: str, digest: str) -> CreateChapter:
     return CreateChapter(
         title=chapter["title"],
         source=source,

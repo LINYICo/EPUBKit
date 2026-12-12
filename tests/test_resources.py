@@ -1,3 +1,4 @@
+from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -72,6 +73,31 @@ def book(tmp_path: Path) -> Path:
         archive.writestr("OPS/Styles/main.css", CSS)
         archive.writestr(IMAGE, data.getvalue())
     return source
+
+
+def test_unique_manifest_resource(book: Path) -> None:
+    with ZipFile(book) as archive:
+        package = Package(archive)
+        assert (
+            package.require_resource(IMAGE, "Expected image", {"image/png"}).id
+            == "image"
+        )
+        with pytest.raises(EPUBError, match="Expected image") as failure:
+            package.require_resource(
+                IMAGE, "Expected image", {"text/css"}, code="INVALID_COVER"
+            )
+        assert failure.value.code == "INVALID_COVER"
+        with pytest.raises(EPUBError, match="Missing resource") as failure:
+            package.require_resource("missing.png", "Missing resource")
+        assert failure.value.code == "INVALID_TARGET"
+
+        original = package.manifest_items()["image"]
+        duplicate = deepcopy(original)
+        duplicate.set("id", "duplicate")
+        duplicate.set("media-type", "text/css")
+        original.getparent().append(duplicate)
+        with pytest.raises(EPUBError, match="Expected image"):
+            package.require_resource(IMAGE, "Expected image", {"image/png"})
 
 
 def plan(book: Path, output: Path) -> EditRequest:
