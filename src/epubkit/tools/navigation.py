@@ -14,6 +14,7 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
 )
+from epubkit.models.query import page_items
 from epubkit.tools.content.document import (
     XHTML,
     ContentEdits,
@@ -164,24 +165,15 @@ def query_navigation(package: Package, request: QueryRequest) -> QueryResult:
             raise EPUBError("INVALID_TARGET", "Unknown navigation resource")
         navs = {request.resource: navs[request.resource]}
     edits = ContentEdits(package)
-    matches = []
-    skipped = 0
-    more = False
-    for resource, format in navs.items():
-        for entry, _ in entries(edits, resource, format, request.navigation_section):
-            if skipped < request.offset:
-                skipped += 1
-                continue
-            if len(matches) == request.limit:
-                more = True
-                break
-            matches.append(entry)
-        if more:
-            break
-    return QueryResult(
-        navigation=matches,
-        next_offset=request.offset + request.limit if more else None,
+    matches, next_offset = page_items(
+        (
+            entry
+            for resource, format in navs.items()
+            for entry, _ in entries(edits, resource, format, request.navigation_section)
+        ),
+        request,
     )
+    return QueryResult(navigation=matches, next_offset=next_offset)
 
 
 def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:

@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from typing import Annotated, Literal, get_args
 
 from pydantic import Field, GetJsonSchemaHandler
@@ -641,6 +642,19 @@ class QueryResult(Contract):
         return self.model_dump(
             include=self.model_fields_set | populated | {"issues", "next_offset"}
         )
+
+
+def page_items[T](
+    items: Iterable[T], request: QueryOptions
+) -> tuple[list[T], int | None]:
+    page = []
+    end = request.offset + request.limit
+    for index, item in enumerate(items):
+        if index >= end:
+            return page, end
+        if index >= request.offset:
+            page.append(item)
+    return page, None
 
 
 def validate_query(request: QueryOptions) -> None:

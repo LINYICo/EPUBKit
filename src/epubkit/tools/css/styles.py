@@ -18,6 +18,7 @@ from epubkit.models import (
     StyleInventoryEntry,
     StyleReplace,
 )
+from epubkit.models.query import page_items
 from epubkit.tools.content.document import (
     XHTML,
     ContentEdits,
@@ -477,20 +478,10 @@ def query_styles(package: Package, request: QueryRequest) -> QueryResult:
 def query_style_rows(
     rows: Iterable[StyleDeclaration], request: QueryRequest
 ) -> QueryResult:
-    matches = []
-    skipped = 0
-    for row in rows:
-        if request.selector is not None and row.selector != request.selector:
-            continue
-        if skipped < request.offset:
-            skipped += 1
-            continue
-        if len(matches) == request.limit:
-            return QueryResult(
-                styles=matches, next_offset=request.offset + request.limit
-            )
-        matches.append(row)
-    return QueryResult(styles=matches)
+    matches, next_offset = page_items(
+        (row for row in rows if request.selector in (None, row.selector)), request
+    )
+    return QueryResult(styles=matches, next_offset=next_offset)
 
 
 def query_selector(package: Package, request: QueryRequest) -> QueryResult:
@@ -792,26 +783,17 @@ def query_style_inventory(package: Package, request: QueryRequest) -> QueryResul
                         path=element_path(node),
                     )
 
-    rows = []
-    matched = 0
-    for count, row in enumerate(entries()):
-        if count >= 100_000:
-            raise EPUBError(
-                "RESOURCE_LIMIT", "Style inventory exceeds declaration limit"
-            )
-        if request.selector is not None and row.selector != request.selector:
-            continue
-        if matched < request.offset:
-            matched += 1
-            continue
-        if len(rows) == request.limit:
-            return QueryResult(
-                style_inventory=rows,
-                issues=issues,
-                next_offset=request.offset + request.limit,
-            )
-        rows.append(row)
-    return QueryResult(style_inventory=rows, issues=issues)
+    def matching_entries() -> Iterator[StyleInventoryEntry]:
+        for count, row in enumerate(entries()):
+            if count >= 100_000:
+                raise EPUBError(
+                    "RESOURCE_LIMIT", "Style inventory exceeds declaration limit"
+                )
+            if request.selector in (None, row.selector):
+                yield row
+
+    rows, next_offset = page_items(matching_entries(), request)
+    return QueryResult(style_inventory=rows, issues=issues, next_offset=next_offset)
 
 
 def copy_style_between(
