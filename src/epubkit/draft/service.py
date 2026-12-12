@@ -48,11 +48,11 @@ from epubkit.models import (
 )
 from epubkit.models.base import (
     ConditionalOperation,
-    operation_error,
     operation_schema,
     operation_tags,
     require_target_digest,
 )
+from epubkit.models.query import operation_error
 from epubkit.tools.content.editing import text_bindings
 
 

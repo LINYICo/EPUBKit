@@ -349,6 +349,61 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
     return []
 
 
+def operation_error(
+    exc: EPUBError, index: int, operation: Contract, *, draft: bool = False
+) -> None:
+    data = operation.model_dump()
+    target = {
+        name: value
+        for name, value in data.items()
+        if name
+        in {
+            "resource",
+            "path",
+            "target",
+            "field",
+            "id",
+            "rule",
+            "index",
+            "declaration",
+            "container_path",
+            "destination",
+            "parent_path",
+            "section",
+            "offset",
+            "idref",
+            "name",
+        }
+    }
+    expected = {
+        name: value
+        for name, value in data.items()
+        if name.startswith("expected")
+        or name in {"slot_sha256", "parent_sha256", "navigation_sha256"}
+    }
+    recovery: dict[str, object] = {}
+    if exc.code == "STALE_TARGET":
+        queries = recovery_queries(operation)
+        if queries:
+            recovery["recovery"] = {
+                "action": "review_and_requery",
+                "source_kind": "draft" if draft else "epub",
+                "prefix_count": index,
+                "queries": [query.model_dump(exclude_unset=True) for query in queries],
+            }
+    expected_key = (
+        "target_expected" if "expected" in (exc.details or {}) else "expected"
+    )
+    exc.details = {
+        "operation_index": index,
+        "operation": data.get("operation"),
+        "target": target,
+        expected_key: expected,
+        **recovery,
+        **(exc.details or {}),
+    }
+
+
 class QueryRequest(QueryOptions):
     source: str
     repairable: bool = False

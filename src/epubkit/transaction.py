@@ -53,8 +53,8 @@ from epubkit.models import (
     StyleReplace,
     TextReplace,
 )
-from epubkit.models.base import ConditionalOperation, operation_error
-from epubkit.models.query import QueryOptions
+from epubkit.models.base import ConditionalOperation
+from epubkit.models.query import QueryOptions, operation_error
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import ContentEdits
 from epubkit.tools.content.editing import (

@@ -153,11 +153,12 @@ def test_style_query(book: Path) -> None:
 )
 def test_css_group_traversal_policy(groups: set[str], nested: set[str]) -> None:
     names = ("media", "keyframes", "-webkit-keyframes", "scope", "starting-style")
-    rules = css.parse_stylesheet("".join(f"@{name} {{p {{color:red}}}}" for name in names))
+    rules = css.parse_stylesheet(
+        "".join(f"@{name} {{p {{color:red}}}}" for name in names)
+    )
     rows = list(walk_rules(rules, groups))
     assert [address for _, address, _ in rows] == [
-        (index, 0) if name in nested else (index,)
-        for index, name in enumerate(names)
+        (index, 0) if name in nested else (index,) for index, name in enumerate(names)
     ]
 
 

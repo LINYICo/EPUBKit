@@ -76,6 +76,7 @@ def test_native_dependency_boundaries() -> None:
         ), module.__name__
     assert "epubkit.engine" not in imports_of(native)
     assert validate_query is query.validate_query
+    assert not imports_of(base)
     assert "epubkit.tools.resources.assets" not in imports_of(images)
     assert "epubkit.tools.css.styles" not in imports_of(migration)
     assert "epubkit.tools.css.styles" not in imports_of(usage)
@@ -255,7 +256,7 @@ def test_recovery_queries_are_valid_contracts() -> None:
         value="new",
     )
     error = base.EPUBError("STALE_TARGET", "Changed")
-    base.operation_error(error, 2, operation)
+    query.operation_error(error, 2, operation)
     assert error.details is not None
     recovery = error.details["recovery"]
     assert isinstance(recovery, dict)
@@ -277,7 +278,7 @@ def test_recovery_queries_are_valid_contracts() -> None:
     options = query.recovery_queries(style)
     assert len(options) == 1 and options[0].selector is None
     blocked = base.EPUBError("INVALID_BINDING", "Bad binding")
-    base.operation_error(blocked, 2, operation)
+    query.operation_error(blocked, 2, operation)
     assert blocked.details is not None and "recovery" not in blocked.details
 
 
