@@ -58,6 +58,10 @@ def parse_declarations(
     )
 
 
+def replace_rule_content(rule: Any, items: list[Any]) -> None:
+    rule.content = css.parse_component_value_list(css.serialize(items))
+
+
 def stylesheet_bytes(rules: list[Any], *, bom: bool = False) -> bytes:
     prefix = b"\xef\xbb\xbf" if bom else b""
     data = prefix + css.serialize(rules).encode("utf-8")

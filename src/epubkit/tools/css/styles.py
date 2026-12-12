@@ -36,6 +36,7 @@ from epubkit.tools.css.syntax import (
     css,
     parse_declarations,
     parse_rules,
+    replace_rule_content,
     selectors,
     stylesheet_bytes,
     valid_tokens,
@@ -269,9 +270,9 @@ def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
         ):
             raise EPUBError("INVALID_CSS", "Unsupported declaration list")
         reference_free = edit_declarations(declarations, operation)
-        rule.content = css.parse_component_value_list(css.serialize(declarations))
+        replace_rule_content(rule, declarations)
     for parent, children in reversed(parents):
-        parent.content = css.parse_component_value_list(css.serialize(children))
+        replace_rule_content(parent, children)
     return reference_free
 
 
@@ -403,8 +404,7 @@ class StylesheetData:
 
     def synchronize(self) -> None:
         for index in self.dirty:
-            self.rules[index].content = css.parse_component_value_list(
-                css.serialize(self.declarations.pop(index)),
+            replace_rule_content(self.rules[index], self.declarations.pop(index),
             )
         if self.dirty:
             self.structure_dirty = True

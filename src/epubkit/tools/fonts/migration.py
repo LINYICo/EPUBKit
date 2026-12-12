@@ -14,6 +14,7 @@ from epubkit.tools.css.syntax import (
     css,
     parse_declarations,
     parse_rules,
+    replace_rule_content,
     stylesheet_bytes,
 )
 from epubkit.tools.fonts.ranges import unicode_ranges
@@ -41,9 +42,7 @@ class FontFaceEditor:
             if rule.lower_at_keyword in GROUP_RULES:
                 children = parse_rules(rule.content)
                 if self.rules(resource, children, depth + 1):
-                    rule.content = css.parse_component_value_list(
-                        css.serialize(children)
-                    )
+                    replace_rule_content(rule, children)
                     changed = True
                 continue
             if rule.lower_at_keyword != "font-face":
@@ -55,9 +54,7 @@ class FontFaceEditor:
             ):
                 raise EPUBError("INVALID_CSS", "Unsupported font-face declaration")
             if self.edit_face(resource, declarations):
-                rule.content = css.parse_component_value_list(
-                    css.serialize(declarations)
-                )
+                replace_rule_content(rule, declarations)
                 changed = True
         return changed
 

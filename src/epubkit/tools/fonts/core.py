@@ -788,6 +788,8 @@ def embed_font(
     stylesheet = read_xml(package.archive, operation.stylesheet)
     if hashlib.sha256(stylesheet).hexdigest() != operation.stylesheet_sha256:
         raise EPUBError("STALE_TARGET", "Stylesheet digest differs from expectation")
+    from epubkit.tools.css.syntax import meaningful
+
     css: Any = import_module("tinycss2")
     serializer: Any = import_module("tinycss2.serializer")
     rules, encoding = css.parse_stylesheet_bytes(stylesheet)
@@ -821,10 +823,8 @@ def embed_font(
     )
     updated = stylesheet + rule.encode("utf-8")
     parsed, _ = css.parse_stylesheet_bytes(updated)
-    significant = [
-        item for item in parsed if item.type not in {"whitespace", "comment"}
-    ]
-    original = [item for item in rules if item.type not in {"whitespace", "comment"}]
+    significant = meaningful(parsed)
+    original = meaningful(rules)
     expected = css.parse_one_rule(rule.strip())
     if (
         len(significant) != len(original) + 1

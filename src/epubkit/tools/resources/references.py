@@ -30,6 +30,7 @@ from epubkit.tools.css.syntax import (
     meaningful,
     parse_declarations,
     parse_rules,
+    replace_rule_content,
     stylesheet_bytes,
 )
 
@@ -621,9 +622,7 @@ class ReferenceScan:
                             namespaces=namespaces,
                             depth=depth + 1,
                         ):
-                            rule.content = css.parse_component_value_list(
-                                css.serialize(nested)
-                            )
+                            replace_rule_content(rule, nested)
                             changed = True
                     else:
                         changed = (

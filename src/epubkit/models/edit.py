@@ -25,6 +25,16 @@ ElementPath = Annotated[
 ]
 
 
+def edit_fields(
+    prefix: str, payload: str, position: tuple[str, ...] = ()
+) -> dict[str, FieldPolicy]:
+    return {
+        prefix + "_add": ((payload, *position), ()),
+        prefix + "_replace": ((payload,), position),
+        prefix + "_remove": ((), (payload, *position)),
+    }
+
+
 class MetadataReplace(Contract):
     operation: Literal["metadata.replace"] = "metadata.replace"
     field: MetadataField
@@ -47,11 +57,9 @@ class MetadataRemove(Contract):
 
 class MetadataNodeEdit(ConditionalOperation):
     field_error = "INVALID_METADATA"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "metadata.node_add": (("markup", "position"), ()),
-        "metadata.node_replace": (("markup",), ("position",)),
-        "metadata.node_remove": ((), ("markup", "position")),
-    }
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
+        "metadata.node", "markup", ("position",)
+    )
     operation: Literal[
         "metadata.node_add", "metadata.node_replace", "metadata.node_remove"
     ]
@@ -306,11 +314,9 @@ class ResourceRemove(Contract):
 
 class NodeEdit(ConditionalOperation):
     field_error = "INVALID_NODE"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "content.node_add": (("markup", "position"), ()),
-        "content.node_replace": (("markup",), ("position",)),
-        "content.node_remove": ((), ("markup", "position")),
-    }
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
+        "content.node", "markup", ("position",)
+    )
     scope: Literal["body", "head"] = "body"
     operation: Literal[
         "content.node_add", "content.node_replace", "content.node_remove"
@@ -359,11 +365,9 @@ RulePath = Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=32)]
 
 class RuleEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "style.rule_add": (("css",), ()),
-        "style.rule_replace": (("css",), ()),
-        "style.rule_remove": ((), ("css",)),
-    }
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
+        "style.rule", "css"
+    )
     operation: Literal["style.rule_add", "style.rule_replace", "style.rule_remove"]
     parent_path: RulePath = Field(default_factory=list)
     resource: str
@@ -375,11 +379,9 @@ class RuleEdit(ConditionalOperation):
 
 class DeclarationEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "style.declaration_add": (("css",), ()),
-        "style.declaration_replace": (("css",), ()),
-        "style.declaration_remove": ((), ("css",)),
-    }
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
+        "style.declaration", "css"
+    )
     operation: Literal[
         "style.declaration_add", "style.declaration_remove", "style.declaration_replace"
     ]
@@ -404,11 +406,9 @@ class StyleCopyBetween(Contract):
 
 class InlineDeclarationEdit(ConditionalOperation):
     field_error = "INVALID_CSS"
-    field_policies: ClassVar[dict[str, FieldPolicy]] = {
-        "style.inline_add": (("css",), ()),
-        "style.inline_replace": (("css",), ()),
-        "style.inline_remove": ((), ("css",)),
-    }
+    field_policies: ClassVar[dict[str, FieldPolicy]] = edit_fields(
+        "style.inline", "css"
+    )
     operation: Literal[
         "style.inline_add", "style.inline_replace", "style.inline_remove"
     ]
