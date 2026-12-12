@@ -2,6 +2,7 @@ import json
 from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
+from typing import get_args
 from zipfile import BadZipFile
 
 import typer
@@ -155,15 +156,7 @@ def query(request: Path, compact: bool = False) -> None:
 
 @app.command()
 def execute(request: Path) -> None:
-    from epubkit.draft import (
-        DraftBackup,
-        DraftCreate,
-        DraftEdit,
-        DraftPublish,
-        DraftRecover,
-        DraftUndo,
-        execute_draft,
-    )
+    from epubkit.draft import DraftRequest, execute_draft
     from epubkit.models import (
         CreateRequest,
         EditRequest,
@@ -174,6 +167,7 @@ def execute(request: Path) -> None:
         PreviewRecover,
     )
     from epubkit.models.base import operation_tags
+    from epubkit.models.results import PREVIEW_MODELS, PUBLICATION_MODELS
     from epubkit.transaction import execute as apply
 
     def dispatch() -> object:
@@ -185,36 +179,14 @@ def execute(request: Path) -> None:
             raise EPUBError("INVALID_INPUT", "Request operation must be a string")
         contracts = {
             tag: model
-            for model in (
-                CreateRequest,
-                ExportRequest,
-                PreviewPrepare,
-                PreviewAction,
-                PreviewRecover,
-                DraftCreate,
-                DraftEdit,
-                DraftPublish,
-                DraftBackup,
-                DraftRecover,
-                DraftUndo,
-            )
+            for model in (*PUBLICATION_MODELS, *PREVIEW_MODELS, *get_args(DraftRequest))
             for tag in operation_tags(model)
         }
         contract = contracts.get(operation)
         if contract is None:
             raise ValueError(f"Unknown execute operation: {operation}")
         submitted = contract.model_validate(payload)
-        if isinstance(
-            submitted,
-            (
-                DraftCreate,
-                DraftEdit,
-                DraftPublish,
-                DraftBackup,
-                DraftRecover,
-                DraftUndo,
-            ),
-        ):
+        if isinstance(submitted, DraftRequest):
             return execute_draft(submitted)
         if isinstance(submitted, ExportRequest):
             from epubkit.publication.export import export
@@ -229,10 +201,10 @@ def execute(request: Path) -> None:
 
             return action(submitted)
         prepare = isinstance(submitted, PreviewPrepare)
-        plan = submitted.plan if isinstance(submitted, PreviewPrepare) else submitted
-        staged_queries = (
-            submitted.staged_queries if isinstance(submitted, PreviewPrepare) else None
-        )
+        if isinstance(submitted, PreviewPrepare):
+            plan, staged_queries = submitted.plan, submitted.staged_queries
+        else:
+            plan, staged_queries = submitted, None
         if isinstance(plan, CreateRequest):
             if staged_queries:
                 raise EPUBError("INVALID_QUERY", "Staged queries require an edit plan")

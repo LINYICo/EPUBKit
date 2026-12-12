@@ -345,15 +345,8 @@ def execute_draft(request: DraftRequest) -> object:
 
 
 def draft_specs(schema: bool, operation: str | None = None) -> dict[str, object]:
-    models = (
-        DraftCreate,
-        DraftEdit,
-        DraftPublish,
-        DraftQuery,
-        DraftBackup,
-        DraftRecover,
-        DraftUndo,
-    )
+    models = get_args(DraftRequest)
+    models = (*models[:3], DraftQuery, *models[3:])
     edit_models = get_args(get_args(DraftOperation)[0])
     if operation is not None:
         for key, group in (

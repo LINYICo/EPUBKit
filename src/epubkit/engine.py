@@ -39,6 +39,8 @@ from epubkit.models.query import (
     validate_query,
 )
 
+from epubkit.models.results import PREVIEW_MODELS, PUBLICATION_MODELS
+
 if TYPE_CHECKING:
     from epubkit.book.package import Package
 
@@ -361,8 +363,8 @@ def tool_specs(
         if category == "draft":
             return draft_specs(schema, operation)
         groups = {
-            "publication": (CreateRequest, ExportRequest),
-            "transaction": (PreviewPrepare, PreviewAction, PreviewRecover),
+            "publication": PUBLICATION_MODELS,
+            "transaction": PREVIEW_MODELS,
         }
         models = [
             model
@@ -411,23 +413,26 @@ def tool_specs(
         "implemented_fields": list(get_args(MetadataField)),
         "publication_operations": [
             tag
-            for model in (CreateRequest, ExportRequest)
+            for model in PUBLICATION_MODELS
             for tag in operation_tags(model)
         ],
         "transaction_operations": [
             tag
-            for model in (PreviewPrepare, PreviewAction, PreviewRecover)
+            for model in PREVIEW_MODELS
             for tag in operation_tags(model)
         ],
     }
     if schema:
-        result["request_schema"] = EditRequest.model_json_schema()
-        result["query_schema"] = QueryRequest.model_json_schema()
-        result["batch_query_schema"] = BatchQuery.model_json_schema()
-        result["create_schema"] = CreateRequest.model_json_schema()
-        result["export_schema"] = ExportRequest.model_json_schema()
-        result["prepare_schema"] = PreviewPrepare.model_json_schema()
-        result["preview_action_schema"] = PreviewAction.model_json_schema()
-        result["recover_schema"] = PreviewRecover.model_json_schema()
+        for name, model in (
+            ("request", EditRequest),
+            ("query", QueryRequest),
+            ("batch_query", BatchQuery),
+            ("create", CreateRequest),
+            ("export", ExportRequest),
+            ("prepare", PreviewPrepare),
+            ("preview_action", PreviewAction),
+            ("recover", PreviewRecover),
+        ):
+            result[name + "_schema"] = model.model_json_schema()
     result.update(draft_specs(schema))
     return result
