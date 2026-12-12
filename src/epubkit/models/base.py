@@ -130,3 +130,7 @@ def operation_schema(model: type[Contract], operation: str | None = None) -> Jso
                     "default": None,
                 }
     return schema
+
+
+def name_set(names: str) -> frozenset[str]:
+    return frozenset(names.split())

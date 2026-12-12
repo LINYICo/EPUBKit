@@ -5,21 +5,11 @@ from math import isfinite
 from pathlib import Path
 from typing import Any, Literal
 
+from epubkit import models
 from epubkit.book.archive import has_member, read_input, read_xml
 from epubkit.book.package import DC, FONT_FORMAT_MEDIA, FONT_MEDIA, OCF, Package, parse_xml
 from epubkit.book.paths import relative_href, resolve_resource
-from epubkit.models import (
-    Change,
-    EPUBError,
-    FontAxisInfo,
-    FontDeobfuscate,
-    FontEmbed,
-    FontInfo,
-    FontInstanceInfo,
-    FontReplace,
-    QueryRequest,
-    QueryResult,
-)
+from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.query import page_slice
 
 tt: Any = import_module("fontTools.ttLib")
@@ -66,7 +56,7 @@ def outline_type(font: Any) -> Literal["truetype", "cff", "cff2", "unknown"]:
     return "unknown"
 
 
-def variation_info(font: Any) -> tuple[list[FontAxisInfo], list[FontInstanceInfo]]:
+def variation_info(font: Any) -> tuple[list[models.FontAxisInfo], list[models.FontInstanceInfo]]:
     if "fvar" not in font:
         return [], []
     table = font["fvar"]
@@ -87,7 +77,7 @@ def variation_info(font: Any) -> tuple[list[FontAxisInfo], list[FontInstanceInfo
             raise EPUBError("INVALID_FONT", "Invalid variation axis")
         bounds[tag] = (low, high)
         axes.append(
-            FontAxisInfo(
+            models.FontAxisInfo(
                 tag=tag,
                 name=names.getDebugName(axis.axisNameID) if names is not None else None,
                 minimum=low,
@@ -105,7 +95,7 @@ def variation_info(font: Any) -> tuple[list[FontAxisInfo], list[FontInstanceInfo
         ):
             raise EPUBError("INVALID_FONT", "Invalid named instance coordinates")
         instances.append(
-            FontInstanceInfo(
+            models.FontInstanceInfo(
                 name=(names.getDebugName(instance.subfamilyNameID) if names is not None else None),
                 postscript_name=(
                     names.getDebugName(instance.postscriptNameID)
@@ -118,7 +108,9 @@ def variation_info(font: Any) -> tuple[list[FontAxisInfo], list[FontInstanceInfo
     return axes, instances
 
 
-def inspect_font(resource: str, media_type: str, data: bytes, characters: str | None) -> FontInfo:
+def inspect_font(
+    resource: str, media_type: str, data: bytes, characters: str | None
+) -> models.FontInfo:
     try:
         with open_font(data) as font:
             cmap = font.getBestCmap() or {}
@@ -127,7 +119,7 @@ def inspect_font(resource: str, media_type: str, data: bytes, characters: str | 
             requested = set(characters or "")
             missing = sorted(char for char in requested if ord(char) not in cmap)
             axes, instances = variation_info(font)
-            return FontInfo(
+            return models.FontInfo(
                 resource=resource,
                 media_type=media_type,
                 sha256=hashlib.sha256(data).hexdigest(),
@@ -234,7 +226,10 @@ def transform_obfuscation(data: bytes, key: bytes) -> bytes:
 
 
 def remove_obfuscation(
-    package: Package, operation: FontDeobfuscate, overlay: dict[str, bytes], deletions: set[str]
+    package: Package,
+    operation: models.FontDeobfuscate,
+    overlay: dict[str, bytes],
+    deletions: set[str],
 ) -> list[Change]:
     if not has_member(package.archive, ENCRYPTION):
         raise EPUBError("STALE_TARGET", "Missing font obfuscation declaration")
@@ -344,7 +339,7 @@ def verify_embedding_font(data: bytes, format: str) -> None:
 
 
 def replace_font(
-    package: Package, operation: FontReplace, overlay: dict[str, bytes]
+    package: Package, operation: models.FontReplace, overlay: dict[str, bytes]
 ) -> Change | None:
     package.require_resource(operation.resource, "Expected one declared font resource", FONT_MEDIA)
     original = font_data(package, operation.resource)
@@ -422,7 +417,10 @@ def convert_font(data: bytes, format: str) -> bytes:
 
 
 def embed_font(
-    package: Package, operation: FontEmbed, overlay: dict[str, bytes], additions: dict[str, bytes]
+    package: Package,
+    operation: models.FontEmbed,
+    overlay: dict[str, bytes],
+    additions: dict[str, bytes],
 ) -> Change:
     if package.version != "3.0":
         raise EPUBError("UNSUPPORTED_VERSION", "Font embedding currently requires EPUB 3")

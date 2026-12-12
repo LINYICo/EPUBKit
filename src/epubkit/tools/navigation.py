@@ -2,18 +2,11 @@ from collections.abc import Iterator
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from epubkit import models
 from epubkit.book.archive import read_xml
 from epubkit.book.package import Package, detach_node, etree, parse_xml
 from epubkit.book.paths import decode_fragment, resolve_resource
-from epubkit.models import (
-    Change,
-    EPUBError,
-    NavigationEntry,
-    NavigationRename,
-    NavigationTreeEdit,
-    QueryRequest,
-    QueryResult,
-)
+from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import require_target_digest
 from epubkit.models.query import page_items
 from epubkit.tools.content.document import XHTML, ContentEdits, element_path, node_sha256
@@ -114,7 +107,7 @@ def entries(
     resource: str,
     format: NavFormat,
     section: Literal["toc", "landmarks", "page-list", "all"] = "toc",
-) -> Iterator[tuple[NavigationEntry, Any]]:
+) -> Iterator[tuple[models.NavigationEntry, Any]]:
     tree = read_navigation(edits, resource, format)
     for part in NAV_SECTIONS if section == "all" else (section,):
         if format == "ncx" and part != "toc":
@@ -124,7 +117,7 @@ def entries(
         nodes = nav_nodes(tree, part) if format == "nav" else ncx_nodes(tree)
         for node, href, depth in nodes:
             yield (
-                NavigationEntry(
+                models.NavigationEntry(
                     resource=resource,
                     format=format,
                     section=part,
@@ -158,7 +151,7 @@ def query_navigation(package: Package, request: QueryRequest) -> QueryResult:
     return QueryResult(navigation=matches, next_offset=next_offset)
 
 
-def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
+def rename(edits: ContentEdits, operation: models.NavigationRename) -> Change | None:
     resources = navigation_resources(edits.package)
     format = resources.get(operation.resource)
     if format is None:
@@ -188,7 +181,7 @@ def rename(edits: ContentEdits, operation: NavigationRename) -> Change | None:
     raise EPUBError("INVALID_TARGET", "Navigation path is not a label in the selected section")
 
 
-def edit_tree(edits: ContentEdits, operation: NavigationTreeEdit) -> Change:
+def edit_tree(edits: ContentEdits, operation: models.NavigationTreeEdit) -> Change:
     package = edits.package
     if package.version != "3.0" or navigation_resources(package) != {operation.resource: "nav"}:
         raise EPUBError("UNSUPPORTED_TARGET", "Tree editing requires NAV without NCX")

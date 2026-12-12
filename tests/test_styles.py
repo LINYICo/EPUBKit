@@ -16,10 +16,8 @@ from epubkit.models import (
     StyleCopyBetween,
     StyleInventoryEntry,
 )
-from epubkit.tools.css.selectors import compile_static
 from epubkit.tools.css.styles import Stylesheet
 from epubkit.tools.css.syntax import (
-    DEPENDENCY_GROUPS,
     GROUP_RULES,
     REFERENCE_GROUPS,
     css,
@@ -143,7 +141,6 @@ def test_style_query(book: Path) -> None:
     [
         (GROUP_RULES, {"media", "keyframes", "-webkit-keyframes"}),
         (REFERENCE_GROUPS, {"media", "starting-style"}),
-        (DEPENDENCY_GROUPS, {"media", "scope", "starting-style"}),
     ],
 )
 def test_css_group_traversal_policy(groups: set[str], nested: set[str]) -> None:
@@ -155,12 +152,6 @@ def test_css_group_traversal_policy(groups: set[str], nested: set[str]) -> None:
     assert [address for _, address, _ in rows] == [
         (index, 0) if name in nested else (index,) for index, name in enumerate(names)
     ]
-
-
-def test_static_selector_pseudo_policy() -> None:
-    tokens = css.parse_component_value_list("p, p::before")
-    compiled, complete = compile_static(tokens, {})
-    assert len(compiled) == 1 and not complete
 
 
 def test_static_selector(book: Path) -> None:
@@ -477,7 +468,7 @@ def test_embedded_rule_crud(book: Path, tmp_path: Path) -> None:
     assert path_digest(tmp_path / "inventory.epub") == original
 
 
-def test_style_dependencies(book: Path, tmp_path: Path) -> None:
+def test_inventory_rule_conditions(book: Path, tmp_path: Path) -> None:
     source = tmp_path / "dependencies.epub"
     sheet = (
         b"p.lead { color: red; } .absent { color: blue; } "
@@ -486,77 +477,16 @@ def test_style_dependencies(book: Path, tmp_path: Path) -> None:
     )
     with ZipFile(book) as archive:
         write_candidate(archive, source, {RESOURCE: sheet})
-    request = QueryRequest(
-        source=str(source), kind="style_dependencies", resource=RESOURCE
-    )
-    result = query_book(request)
-    rows = result.style_dependencies
-    assert [row.status for row in rows] == [
-        "matched",
-        "unmatched",
-        "partial",
-        "partial",
-        "matched",
-    ]
-    assert rows[0].documents == [CHAPTER]
-    assert rows[0].match_count == 2
-    assert rows[0].examples[0].path == [2, 2]
-    assert rows[4].conditions == ["@media print"]
-    assert rows[2].issues and rows[3].issues
-    assert not rows[0].issues
-    assert query_book(request.model_copy(update={"limit": 1})).next_offset == 1
-    page = query_book(request.model_copy(update={"offset": 1, "limit": 1}))
-    assert page.style_dependencies == rows[1:2]
-    inventory = query_book(request.model_copy(update={"kind": "style_inventory"}))
-    assert [(row.rule_path, row.conditions) for row in inventory.style_inventory] == [
-        (row.rule_path, row.conditions) for row in rows
-    ]
-
-
-def test_embedded_dependencies(book: Path, tmp_path: Path) -> None:
-    source = inventory_book(book, tmp_path)
     inventory = query_book(
-        QueryRequest(source=str(source), kind="style_inventory", resource=CHAPTER)
+        QueryRequest(source=str(source), kind="style_inventory", resource=RESOURCE)
     )
-    row = next(row for row in inventory.style_inventory if row.origin == "embedded")
-    result = query_book(
-        QueryRequest(
-            source=str(source),
-            kind="style_dependencies",
-            resource=CHAPTER,
-            path=row.path,
-        )
-    )
-    assert result.style_dependencies[0].documents == [CHAPTER]
-    assert result.style_dependencies[0].match_count == 3
-
-
-@pytest.mark.parametrize("attached", [False, True])
-def test_dependency_import_scope(book: Path, tmp_path: Path, attached: bool) -> None:
-    source = tmp_path / "dependency-import.epub"
-    imported = "OPS/imported.css"
-    with ZipFile(book) as archive:
-        opf = archive.read("OPS/book.opf").replace(
-            b"</manifest>",
-            b'<item id="imported" href="imported.css" media-type="text/css"/>'
-            b"</manifest>",
-        )
-        write_candidate(
-            archive,
-            source,
-            {
-                "OPS/book.opf": opf,
-                RESOURCE: b'@import "imported.css";' if attached else b"",
-            },
-            additions={imported: b"p.lead { color: red; }"},
-        )
-    result = query_book(
-        QueryRequest(source=str(source), kind="style_dependencies", resource=imported)
-    )
-    row = result.style_dependencies[0]
-    assert row.status == ("matched" if attached else "unlinked")
-    assert row.documents == ([CHAPTER] if attached else [])
-    assert row.match_count == (2 if attached else 0)
+    assert [(row.rule_path, row.conditions) for row in inventory.style_inventory] == [
+        ([0], []),
+        ([2], []),
+        ([4], []),
+        ([6], []),
+        ([8, 1], ["@media print"]),
+    ]
 
 
 def test_embedded_rule_stale_digest(book: Path, tmp_path: Path) -> None:

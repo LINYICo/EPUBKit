@@ -5,40 +5,8 @@ from pydantic import Field, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
 
-from epubkit.models.base import (
-    SHA256,
-    Contract,
-    EPUBError,
-    NavigationPath,
-    NonNegativeInt,
-    TitleText,
-    field_constraints,
-    require_schema_fields,
-)
-from epubkit.models.edit import (
-    AssetEdit,
-    AttributeEdit,
-    DeclarationEdit,
-    IdentifierReplace,
-    InlineDeclarationEdit,
-    MetadataAdd,
-    MetadataNodeEdit,
-    MetadataRemove,
-    MetadataReplace,
-    NavigationRename,
-    NavigationTreeEdit,
-    NodeEdit,
-    NodeMoveBetween,
-    NodeTransfer,
-    PackageAttribute,
-    ResourceRename,
-    RuleEdit,
-    RulePath,
-    SpineReorder,
-    TextLocation,
-    TextRangeReplace,
-    TextReplace,
-)
+from epubkit.models import base, edit
+from epubkit.models.base import SHA256, Contract, EPUBError
 
 QueryKind = Literal[
     "content",
@@ -47,7 +15,6 @@ QueryKind = Literal[
     "resources",
     "references",
     "style_inventory",
-    "style_dependencies",
     "selector",
     "fonts",
     "unused",
@@ -63,7 +30,6 @@ QUERY_REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
     "nodes": ("resource",),
     "rules": ("resource",),
     "selector": ("selector",),
-    "style_dependencies": ("resource",),
 }
 
 QUERY_FIELDS = (
@@ -79,7 +45,7 @@ QUERY_FIELDS = (
     ),
     (
         "path",
-        ("nodes", "metadata", "package", "rules", "style_dependencies"),
+        ("nodes", "metadata", "package", "rules"),
         None,
         "Path requires a node, metadata or style query",
     ),
@@ -89,7 +55,7 @@ QUERY_FIELDS = (
     ("characters", ("fonts",), None, "Characters are only supported by font queries"),
     (
         "selector",
-        ("style_inventory", "style_dependencies", "selector"),
+        ("style_inventory", "selector"),
         None,
         "Selector is only supported by style queries",
     ),
@@ -106,15 +72,15 @@ QUERY_FIELDS = (
 class QueryOptions(Contract):
     kind: QueryKind = "content"
     resource: str | None = None
-    rule_parent: RulePath = Field(default_factory=list)
+    rule_parent: edit.RulePath = Field(default_factory=list)
     node_scope: Literal["body", "head"] = "body"
     navigation_section: Literal["toc", "landmarks", "page-list", "all"] = "toc"
-    selector: TitleText | None = None
+    selector: base.TitleText | None = None
     xpath: Annotated[str, Field(min_length=1, max_length=512)] | None = None
-    path: NavigationPath | None = None
+    path: base.NavigationPath | None = None
     characters: Annotated[str, Field(max_length=10_000)] | None = None
-    text: TitleText | None = None
-    offset: NonNegativeInt = 0
+    text: base.TitleText | None = None
+    offset: base.NonNegativeInt = 0
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     include_digest: bool = False
     include_markup: bool = Field(
@@ -124,7 +90,7 @@ class QueryOptions(Contract):
         default=False,
         description="Reference count without rows; usable only with complete coverage.",
     )
-    byte_offset: NonNegativeInt = 0
+    byte_offset: base.NonNegativeInt = 0
     byte_limit: Annotated[int, Field(ge=1, le=65536)] = 65536
 
     @classmethod
@@ -146,7 +112,7 @@ class QueryOptions(Contract):
             + [
                 {
                     "if": {"properties": {"kind": {"const": kind}}, "required": ["kind"]},
-                    "then": field_constraints((required, ())),
+                    "then": base.field_constraints((required, ())),
                 }
                 for kind, required in QUERY_REQUIRED_FIELDS.items()
             ]
@@ -172,7 +138,7 @@ class QueryOptions(Contract):
 
 
 def recovery_queries(operation: Contract) -> list[QueryOptions]:
-    if isinstance(operation, TextReplace):
+    if isinstance(operation, edit.TextReplace):
         target = operation.target
         queries = [QueryOptions(kind="nodes", resource=target.resource, path=target.path)]
         if 0 < len(operation.expected) <= 1000:
@@ -180,35 +146,37 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
                 QueryOptions(kind="content", resource=target.resource, text=operation.expected)
             )
         return queries
-    if isinstance(operation, TextRangeReplace):
+    if isinstance(operation, edit.TextRangeReplace):
         return [
             QueryOptions(kind="nodes", resource=operation.resource, path=operation.container_path)
         ]
-    if isinstance(operation, (NodeEdit, AttributeEdit, InlineDeclarationEdit)):
+    if isinstance(operation, (edit.NodeEdit, edit.AttributeEdit, edit.InlineDeclarationEdit)):
         return [
             QueryOptions(
                 kind="nodes",
                 resource=operation.resource,
                 path=operation.path,
                 node_scope=(
-                    operation.scope if isinstance(operation, (NodeEdit, AttributeEdit)) else "body"
+                    operation.scope
+                    if isinstance(operation, (edit.NodeEdit, edit.AttributeEdit))
+                    else "body"
                 ),
             )
         ]
-    if isinstance(operation, (NodeTransfer, NodeMoveBetween)):
+    if isinstance(operation, (edit.NodeTransfer, edit.NodeMoveBetween)):
         return [
             QueryOptions(kind="nodes", resource=operation.resource, path=operation.path),
             QueryOptions(
                 kind="nodes",
                 resource=(
                     operation.destination
-                    if isinstance(operation, NodeMoveBetween)
+                    if isinstance(operation, edit.NodeMoveBetween)
                     else operation.resource
                 ),
                 path=operation.parent_path,
             ),
         ]
-    if isinstance(operation, (RuleEdit, DeclarationEdit)):
+    if isinstance(operation, (edit.RuleEdit, edit.DeclarationEdit)):
         return [
             QueryOptions(
                 kind="rules",
@@ -217,24 +185,27 @@ def recovery_queries(operation: Contract) -> list[QueryOptions]:
                 rule_parent=operation.parent_path,
             )
         ]
-    if isinstance(operation, MetadataNodeEdit):
+    if isinstance(operation, edit.MetadataNodeEdit):
         return [QueryOptions(kind="metadata", path=operation.path)]
-    if isinstance(operation, (MetadataAdd, MetadataRemove, MetadataReplace, IdentifierReplace)):
+    if isinstance(
+        operation,
+        (edit.MetadataAdd, edit.MetadataRemove, edit.MetadataReplace, edit.IdentifierReplace),
+    ):
         return [QueryOptions(kind="metadata")]
-    if isinstance(operation, (NavigationRename, NavigationTreeEdit)):
+    if isinstance(operation, (edit.NavigationRename, edit.NavigationTreeEdit)):
         return [
             QueryOptions(
                 kind="navigation", resource=operation.resource, navigation_section=operation.section
             )
         ]
-    if isinstance(operation, (AssetEdit, ResourceRename)):
+    if isinstance(operation, (edit.AssetEdit, edit.ResourceRename)):
         return [
             QueryOptions(kind="resources", resource=operation.resource, include_digest=True),
             QueryOptions(kind="references", resource=operation.resource),
         ]
-    if isinstance(operation, PackageAttribute):
+    if isinstance(operation, edit.PackageAttribute):
         return [QueryOptions(kind="package", path=operation.path)]
-    if isinstance(operation, SpineReorder):
+    if isinstance(operation, edit.SpineReorder):
         return [QueryOptions(kind="spine")]
     return []
 
@@ -426,29 +397,15 @@ class RuleInfo(Contract):
     path: (
         Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=128)] | None
     ) = None
-    parent_path: RulePath = Field(default_factory=list)
+    parent_path: edit.RulePath = Field(default_factory=list)
     index: int
     type: str
     css: str | None = None
     stylesheet_sha256: SHA256
 
 
-class StyleDependency(Contract):
-    resource: str
-    path: list[int] | None = None
-    rule_path: list[int]
-    selector: str
-    conditions: list[str] = Field(default_factory=list)
-    expected_sha256: SHA256
-    status: Literal["matched", "unmatched", "partial", "unlinked"]
-    documents: list[str] = Field(default_factory=list)
-    match_count: int
-    examples: list[SelectorMatch] = Field(default_factory=list)
-    issues: list[str] = Field(default_factory=list)
-
-
 class TextMatch(Contract):
-    target: TextLocation
+    target: edit.TextLocation
     slot_sha256: SHA256
     offset: int
     expected: str
@@ -474,7 +431,6 @@ class QueryResult(Contract):
     navigation: list[NavigationEntry] = Field(default_factory=list)
     references: list[ReferenceInfo] = Field(default_factory=list)
     style_inventory: list[StyleInventoryEntry] = Field(default_factory=list)
-    style_dependencies: list[StyleDependency] = Field(default_factory=list)
     fonts: list[FontInfo] = Field(default_factory=list)
     selector_matches: list[SelectorMatch] = Field(default_factory=list)
     bytes: ResourceBytes | None = None
@@ -545,6 +501,6 @@ def query_schema(kind: str) -> JsonSchemaValue:
     for name, kinds, default, _ in QUERY_FIELDS:
         if kind not in kinds:
             schema["properties"][name] = {"const": default, "default": default}
-    require_schema_fields(schema, QUERY_REQUIRED_FIELDS.get(kind, ()))
+    base.require_schema_fields(schema, QUERY_REQUIRED_FIELDS.get(kind, ()))
     schema["allOf"] = schema["allOf"][len(QUERY_FIELDS) + len(QUERY_REQUIRED_FIELDS) :]
     return schema

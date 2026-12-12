@@ -5,6 +5,7 @@ from importlib import import_module
 from typing import Any, Literal
 from urllib.parse import quote, unquote, urlsplit
 
+from epubkit import models
 from epubkit.book.archive import check_name, has_member, member_digest, read_xml
 from epubkit.book.package import (
     FONT_MEDIA,
@@ -17,16 +18,8 @@ from epubkit.book.package import (
     xml_parser,
 )
 from epubkit.book.paths import decode_fragment, is_http_link, relative_href, resolve_resource
-from epubkit.models import (
-    AnchorRename,
-    Change,
-    EPUBError,
-    QueryRequest,
-    QueryResult,
-    ReferenceInfo,
-    ResourceInfo,
-    ResourceRename,
-)
+from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
+from epubkit.models.base import name_set
 from epubkit.tools.css.syntax import (
     REFERENCE_GROUPS,
     css,
@@ -46,30 +39,10 @@ SVG = "http://www.w3.org/2000/svg"
 XLINK = "{http://www.w3.org/1999/xlink}href"
 XML_MEDIA = {"application/xhtml+xml", "image/svg+xml", "application/x-dtbncx+xml"}
 PASSIVE_MEDIA = IMAGE_MEDIA | FONT_MEDIA
-URI_ATTRIBUTES = {
-    "href",
-    "src",
-    "data",
-    "poster",
-    "longdesc",
-    "cite",
-    "background",
-    "action",
-    "formaction",
-    "profile",
-    "usemap",
-    "manifest",
-    "icon",
-    "classid",
-    "codebase",
-    "archive",
-    "code",
-    "lowsrc",
-    "dynsrc",
-    "altimg",
-    "definitionURL",
-    XLINK,
-}
+URI_ATTRIBUTES = name_set(
+    "href src data poster longdesc cite background action formaction profile usemap "
+    "manifest icon classid codebase archive code lowsrc dynsrc altimg definitionURL"
+) | {XLINK}
 KNOWN_NAMESPACES = {
     XHTML,
     SVG,
@@ -81,37 +54,19 @@ KNOWN_NAMESPACES = {
 MAX_REFERENCES = 100_000
 MAX_SCAN_BYTES = 128 * 1024**2
 MAX_ISSUES = 200
-ARIA_IDREF_ATTRIBUTES = {
-    "aria-activedescendant",
-    "aria-controls",
-    "aria-describedby",
-    "aria-details",
-    "aria-errormessage",
-    "aria-flowto",
-    "aria-labelledby",
-    "aria-owns",
-}
+ARIA_IDREF_ATTRIBUTES = name_set(
+    "aria-activedescendant aria-controls aria-describedby aria-details "
+    "aria-errormessage aria-flowto aria-labelledby aria-owns"
+)
 XHTML_IDREF_ATTRIBUTES = {"for", "form", "headers", "itemref", "list"}
 
 
-SAFE_SELECTOR_ATTRIBUTES = {
-    "class",
-    "lang",
-    "dir",
-    "role",
-    "type",
-    "rel",
-    "media",
-    "title",
-    "alt",
-    "aria-label",
-    "aria-hidden",
-    "aria-level",
-    "aria-expanded",
-    "aria-current",
-    "aria-description",
-    "aria-roledescription",
-}
+type Relocator = Callable[[str, str, str, str, str | None, Any], str]
+IDREF_ATTRIBUTES = ARIA_IDREF_ATTRIBUTES | XHTML_IDREF_ATTRIBUTES
+SAFE_SELECTOR_ATTRIBUTES = name_set(
+    "class lang dir role type rel media title alt aria-label aria-hidden aria-level "
+    "aria-expanded aria-current aria-description aria-roledescription"
+)
 
 
 def independent_attribute_selector(
@@ -159,13 +114,12 @@ class ReferenceScan:
     def __init__(
         self,
         package: Package,
-        rename: ResourceRename | None = None,
-        collect_text: Callable[[str], None] | None = None,
+        rename: models.ResourceRename | None = None,
         count_targets: set[str] | None = None,
-        anchor: AnchorRename | None = None,
+        anchor: models.AnchorRename | None = None,
         external_selectors: dict[str, str] | None = None,
         shared_ids: dict[str, set[str]] | None = None,
-        relocate: Callable[[str, str, str, str, str | None, Any], str] | None = None,
+        relocate: Relocator | None = None,
         xml_trees: dict[str, Any] | None = None,
         virtual_resources: set[str] | None = None,
         collect_document_ids: bool = False,
@@ -187,13 +141,12 @@ class ReferenceScan:
         self.document_ids: dict[str, set[str]] = {}
         self.collect_document_ids = collect_document_ids
         self.anchor_found = False
-        self.collect_text = collect_text
         self.counts = dict.fromkeys(count_targets or (), 0)
         self.scanned_count = 0
         self.matched_count = 0
         self.page_requests = page_requests or []
         self.request = self.page_requests[0] if self.page_requests else None
-        self.reference_pages: list[list[ReferenceInfo]] = [[] for _ in self.page_requests]
+        self.reference_pages: list[list[models.ReferenceInfo]] = [[] for _ in self.page_requests]
         self.references = self.reference_pages[0] if self.reference_pages else []
         self.issues: list[str] = []
         self.overlay: dict[str, bytes] = {}
@@ -304,7 +257,7 @@ class ReferenceScan:
                     and page.offset <= self.matched_count < page.offset + page.limit
                 ):
                     rows.append(
-                        ReferenceInfo(
+                        models.ReferenceInfo(
                             source=source,
                             attribute=attribute,
                             href=href,
@@ -409,10 +362,6 @@ class ReferenceScan:
                         changed = True
                 elif self.anchor is not None and token.value in self.anchor_ids:
                     self.issue(source, "CSS hash may depend on renamed anchor")
-            if self.collect_text is not None:
-                value = getattr(token, "value", None)
-                if isinstance(value, str):
-                    self.collect_text(value)
             if kind in {"whitespace", "comment"}:
                 continue
             if kind == "error":
@@ -631,11 +580,6 @@ class ReferenceScan:
             self.anchor_found = True
             changed = old != new
         for node in tree.iter():
-            if self.collect_text is not None:
-                if node.tail:
-                    self.collect_text(node.tail)
-                if isinstance(node.tag, str) and node.text:
-                    self.collect_text(node.text)
             if not isinstance(node.tag, str):
                 continue
             namespace, _, name = node.tag.lstrip("{").partition("}")
@@ -662,8 +606,6 @@ class ReferenceScan:
                         node.text = new
                         changed = True
             for attribute, value in list(node.attrib.items()):
-                if self.collect_text is not None:
-                    self.collect_text(value)
                 local = attribute.rsplit("}", 1)[-1].lower()
                 if local.startswith("on") or local in {
                     "srcset",
@@ -775,7 +717,7 @@ def check_references(
     resource: str | None = None,
     *,
     count_targets: set[str] | None = None,
-    relocate: Callable[[str, str, str, str, str | None, Any], str] | None = None,
+    relocate: Relocator | None = None,
     xml_trees: dict[str, Any] | None = None,
     relocating_ids: set[str] | None = None,
 ) -> ReferenceScan:
@@ -795,33 +737,6 @@ def check_references(
     scan.run()
     scan.require_complete("Operation requires complete static reference coverage")
     return scan
-
-
-def stylesheet_documents(package: Package, resource: str) -> tuple[list[str], list[str]]:
-    paths = package.resource_paths({"text/css"})
-    documents = package.document_paths()
-    scan = ReferenceScan(package, count_targets=paths)
-    scan.run()
-    issues = list(scan.issues)
-    pending = [resource]
-    visited: set[str] = set()
-    owners: set[str] = set()
-    while pending:
-        path = pending.pop()
-        if path in visited:
-            continue
-        visited.add(path)
-        links, complete = scan.stylesheet_sources(path)
-        if not complete:
-            issues.append(f"{path}: other stylesheet references require review")
-        for source in links:
-            if source in documents:
-                owners.add(source)
-            elif source in paths:
-                pending.append(source)
-            else:
-                issues.append(f"{source}: unsupported stylesheet owner")
-    return sorted(owners), list(dict.fromkeys(issues))[:100]
 
 
 def stylesheet_scope(
@@ -893,7 +808,10 @@ def query_references(package: Package, request: QueryRequest) -> QueryResult:
 
 
 def rename_resource(
-    package: Package, operation: ResourceRename, overlay: dict[str, bytes], renames: dict[str, str]
+    package: Package,
+    operation: models.ResourceRename,
+    overlay: dict[str, bytes],
+    renames: dict[str, str],
 ) -> Change | None:
     source, destination = operation.resource, operation.destination
     check_name(destination)
@@ -933,7 +851,7 @@ def rename_resource(
     )
 
 
-def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
+def unused_images(package: Package) -> tuple[list[models.ResourceInfo], list[str]]:
     if package.protected:
         return [], ["Signed or encrypted publication"]
     cover = package.cover()
@@ -961,7 +879,7 @@ def unused_images(package: Package) -> tuple[list[ResourceInfo], list[str]]:
 
 
 def rename_anchor(
-    package: Package, operation: AnchorRename, overlay: dict[str, bytes]
+    package: Package, operation: models.AnchorRename, overlay: dict[str, bytes]
 ) -> Change | None:
     if package.version != "3.0" or operation.resource not in package.document_paths():
         raise EPUBError("UNSUPPORTED_TARGET", "Anchor rename requires declared EPUB 3 XHTML")

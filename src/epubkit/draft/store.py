@@ -8,18 +8,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from epubkit import models
 from epubkit.book.archive import MAX_XML_BYTES, path_digest, require_source_digest
 from epubkit.book.package import FONT_FORMAT_MEDIA, IMAGE_TYPES
 from epubkit.draft.contracts import DraftBackup, DraftCreate, DraftMetadata, DraftRecover, DraftUndo
-from epubkit.models import (
-    CreateChapter,
-    CreateCover,
-    CreateFont,
-    CreateImage,
-    CreateStylesheet,
-    EPUBError,
-    Viewport,
-)
+from epubkit.models import EPUBError
 from epubkit.publication.atomic import output_path, sync_directory
 
 APPLICATION_ID = 0x45504B54
@@ -293,8 +286,8 @@ def check_limits(connection: sqlite3.Connection) -> None:
         raise EPUBError("RESOURCE_LIMIT", "Draft chapter count exceeds limit")
 
 
-def chapter_contract(chapter: sqlite3.Row, source: str, digest: str) -> CreateChapter:
-    return CreateChapter(
+def chapter_contract(chapter: sqlite3.Row, source: str, digest: str) -> models.CreateChapter:
+    return models.CreateChapter(
         title=chapter["title"],
         source=source,
         sha256=digest,
@@ -302,7 +295,7 @@ def chapter_contract(chapter: sqlite3.Row, source: str, digest: str) -> CreateCh
         filename=chapter["resource"].rsplit("/", 1)[-1],
         nav_depth=chapter["nav_depth"],
         viewport=(
-            Viewport.model_validate_json(chapter["viewport"])
+            models.Viewport.model_validate_json(chapter["viewport"])
             if chapter["viewport"] is not None
             else None
         ),
@@ -311,19 +304,19 @@ def chapter_contract(chapter: sqlite3.Row, source: str, digest: str) -> CreateCh
 
 def asset_contract(
     row: sqlite3.Row, source: str, *, integrity: bool = False
-) -> CreateStylesheet | CreateImage | CreateFont:
+) -> models.CreateStylesheet | models.CreateImage | models.CreateFont:
     resource, media = row["path"], row["media_type"]
     filename = resource.rsplit("/", 1)[-1]
     fields = {"source": source, "sha256": row["sha256"], "filename": filename}
     if media == "text/css" and resource == "EPUB/styles/" + filename:
-        return CreateStylesheet.model_validate(fields)
+        return models.CreateStylesheet.model_validate(fields)
     if resource == "EPUB/images/" + filename and (IMAGE_TYPES.get(Path(filename).suffix) == media):
-        return CreateImage.model_validate(fields)
+        return models.CreateImage.model_validate(fields)
     if resource == "EPUB/fonts/" + filename:
         matches = FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) == media
         if not integrity and not matches:
             raise EPUBError("INVALID_DRAFT", "Font media type differs")
-        font = CreateFont.model_validate({**fields, "license_confirmed": True})
+        font = models.CreateFont.model_validate({**fields, "license_confirmed": True})
         if not matches:
             raise EPUBError("INVALID_DRAFT", "Font media type differs")
         return font
@@ -334,6 +327,11 @@ def asset_contract(
 def check_foreign_keys(connection: sqlite3.Connection) -> None:
     if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
         raise EPUBError("INVALID_DRAFT", "Draft foreign key violation")
+
+
+def cover_for(book: sqlite3.Row) -> models.CreateCover | None:
+    cover = book["cover"]
+    return models.CreateCover.model_validate_json(cover) if cover is not None else None
 
 
 def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
@@ -352,7 +350,7 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
     chapters = {row["resource"]: row for row in connection.execute("SELECT * FROM chapters")}
     if len({row["position"] for row in chapters.values()}) != len(chapters):
         raise EPUBError("INVALID_DRAFT", "Duplicate chapter positions")
-    cover = CreateCover.model_validate_json(book["cover"]) if book["cover"] is not None else None
+    cover = cover_for(book)
     paths: set[str] = set()
     for row in connection.execute("SELECT path, path_key, media_type, data, sha256 FROM resources"):
         resource = row["path"]

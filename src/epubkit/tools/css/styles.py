@@ -1,49 +1,16 @@
 from collections.abc import Iterable, Iterator
 from typing import Any
 
+from epubkit import models
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import Package
-from epubkit.models import (
-    Change,
-    DeclarationEdit,
-    EPUBError,
-    InlineDeclarationEdit,
-    QueryRequest,
-    QueryResult,
-    RuleEdit,
-    RuleInfo,
-    SelectorMatch,
-    StyleCopyBetween,
-    StyleInventoryEntry,
-)
-from epubkit.models.base import require_target_digest
+from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
+from epubkit.models.base import name_set, require_target_digest
 from epubkit.models.query import page_items
-from epubkit.tools.content.document import (
-    XHTML,
-    ContentEdits,
-    DocumentEdits,
-    element_path,
-    locate_element,
-    node_sha256,
-    query_documents,
-    read_document,
-    scoped_node,
-    slot_digest,
-)
-from epubkit.tools.css.syntax import (
-    GROUP_RULES,
-    css,
-    grouping_rule,
-    parse_declarations,
-    parse_rules,
-    replace_rule_content,
-    selectors,
-    stylesheet_bytes,
-    valid_tokens,
-    validate_declarations,
-    value_text,
-    walk_rules,
-)
+from epubkit.tools.content import document
+from epubkit.tools.content.document import XHTML
+from epubkit.tools.css import syntax
+from epubkit.tools.css.syntax import css
 
 
 def stylesheet_paths(package: Package) -> set[str]:
@@ -67,13 +34,13 @@ def valid_rule(rule: Any, depth: int = 0) -> bool:
     if declaration_rule(rule):
         return (rule.type != "qualified-rule" or bool(css.serialize(rule.prelude).strip())) and all(
             item.type in {"comment", "whitespace"}
-            or (item.type == "declaration" and valid_tokens(item.value))
-            for item in parse_declarations(rule.content)
+            or (item.type == "declaration" and syntax.valid_tokens(item.value))
+            for item in syntax.parse_declarations(rule.content)
         )
-    if grouping_rule(rule, GROUP_RULES):
+    if syntax.grouping_rule(rule, syntax.GROUP_RULES):
         return all(
             child.type in {"whitespace", "comment"} or valid_rule(child, depth + 1)
-            for child in parse_rules(rule.content)
+            for child in syntax.parse_rules(rule.content)
         )
     return False
 
@@ -86,38 +53,21 @@ def nested_rules(
         if index >= len(rules):
             raise EPUBError("STALE_TARGET", "Nested CSS rule path differs")
         rule = rules[index]
-        if not grouping_rule(rule, GROUP_RULES):
+        if not syntax.grouping_rule(rule, syntax.GROUP_RULES):
             raise EPUBError("UNSUPPORTED_CSS", "Expected supported grouping rule")
-        rules = parse_rules(rule.content)
+        rules = syntax.parse_rules(rule.content)
         if any(child.type == "error" for child in rules):
             raise EPUBError("INVALID_CSS", "Nested CSS contains parse errors")
         parents.append((rule, rules))
     return rules, parents
 
 
-SCALAR_PROPERTIES = {
-    "color",
-    "background-color",
-    "font-family",
-    "font-size",
-    "font-style",
-    "font-weight",
-    "line-height",
-    "letter-spacing",
-    "word-spacing",
-    "text-align",
-    "text-indent",
-    "margin",
-    "margin-top",
-    "margin-bottom",
-    "margin-left",
-    "margin-right",
-    "padding",
-    "padding-top",
-    "padding-bottom",
-    "padding-left",
-    "padding-right",
-}
+SCALAR_PROPERTIES = name_set(
+    "color background-color font-family font-size font-style font-weight line-height "
+    "letter-spacing word-spacing text-align text-indent margin margin-top "
+    "margin-bottom margin-left margin-right padding padding-top padding-bottom "
+    "padding-left padding-right"
+)
 
 
 def scalar_declaration(item: Any) -> bool:
@@ -154,12 +104,12 @@ def reference_free_replacement(previous: Any, replacement: Any) -> bool:
 
 
 def single_declaration(source: str, *, inline: bool = False) -> Any:
-    parsed = parse_declarations(source, skip_whitespace=True, skip_comments=True)
+    parsed = syntax.parse_declarations(source, skip_whitespace=True, skip_comments=True)
     if (
         len(parsed) != 1
         or parsed[0].type != "declaration"
-        or (not value_text(parsed[0]) and (inline or not parsed[0].name.startswith("--")))
-        or not valid_tokens(parsed[0].value)
+        or (not syntax.value_text(parsed[0]) and (inline or not parsed[0].name.startswith("--")))
+        or not syntax.valid_tokens(parsed[0].value)
     ):
         raise EPUBError(
             "INVALID_CSS",
@@ -169,10 +119,11 @@ def single_declaration(source: str, *, inline: bool = False) -> Any:
 
 
 def edit_css_items(
-    items: list[Any], operation: RuleEdit | DeclarationEdit | InlineDeclarationEdit
+    items: list[Any],
+    operation: models.RuleEdit | models.DeclarationEdit | models.InlineDeclarationEdit,
 ) -> bool:
     index = operation.index
-    rule = isinstance(operation, RuleEdit)
+    rule = isinstance(operation, models.RuleEdit)
     adding = operation.operation.endswith("_add")
     if adding:
         if index > len(items):
@@ -196,30 +147,34 @@ def edit_css_items(
         if not valid_rule(new):
             raise EPUBError("UNSUPPORTED_CSS", "Expected supported declaration or grouping rule")
     else:
-        new = single_declaration(operation.css, inline=isinstance(operation, InlineDeclarationEdit))
+        new = single_declaration(
+            operation.css, inline=isinstance(operation, models.InlineDeclarationEdit)
+        )
     if adding:
         items.insert(index, new)
         return False
     previous = items[index]
     items[index] = new
-    return isinstance(operation, DeclarationEdit) and reference_free_replacement(previous, new)
+    return isinstance(operation, models.DeclarationEdit) and reference_free_replacement(
+        previous, new
+    )
 
 
-def edit_rules(top: list[Any], operation: RuleEdit | DeclarationEdit) -> bool:
+def edit_rules(top: list[Any], operation: models.RuleEdit | models.DeclarationEdit) -> bool:
     rules, parents = nested_rules(top, operation.parent_path)
-    if isinstance(operation, RuleEdit):
+    if isinstance(operation, models.RuleEdit):
         reference_free = edit_css_items(rules, operation)
     else:
         if operation.rule >= len(rules) or not declaration_rule(rules[operation.rule]):
             raise EPUBError("INVALID_CSS", "Expected existing declaration rule")
         rule = rules[operation.rule]
-        declarations = parse_declarations(rule.content)
+        declarations = syntax.parse_declarations(rule.content)
         if any(item.type not in {"declaration", "comment", "whitespace"} for item in declarations):
             raise EPUBError("INVALID_CSS", "Unsupported declaration list")
         reference_free = edit_css_items(declarations, operation)
-        replace_rule_content(rule, declarations)
+        syntax.replace_rule_content(rule, declarations)
     for parent, children in reversed(parents):
-        replace_rule_content(parent, children)
+        syntax.replace_rule_content(parent, children)
     return reference_free
 
 
@@ -232,15 +187,15 @@ class StylesheetData:
         self.dirty = False
         self.reference_free = False
 
-    def inventory(self, issues: list[str]) -> Iterator[StyleInventoryEntry]:
+    def inventory(self, issues: list[str]) -> Iterator[models.StyleInventoryEntry]:
         return inventory_rules(
             self.rules, issues, resource=self.resource, origin="external", checksum=self.snapshot()
         )
 
     def snapshot(self) -> str:
-        return slot_digest(css.serialize(self.rules))
+        return document.slot_digest(css.serialize(self.rules))
 
-    def edit(self, operation: RuleEdit | DeclarationEdit) -> Change | None:
+    def edit(self, operation: models.RuleEdit | models.DeclarationEdit) -> Change | None:
         if self.encoding != "utf-8" or any(rule.type == "error" for rule in self.rules):
             raise EPUBError("INVALID_CSS", "Expected valid UTF-8 stylesheet")
         before = self.snapshot()
@@ -253,7 +208,7 @@ class StylesheetData:
         return Change(field=operation.operation, before=before, after=after, resource=self.resource)
 
     def serialize(self) -> bytes:
-        return stylesheet_bytes(self.rules, bom=self.bom)
+        return syntax.stylesheet_bytes(self.rules, bom=self.bom)
 
 
 class Stylesheet(StylesheetData):
@@ -267,7 +222,9 @@ class StyleEdits:
         self.paths = stylesheet_paths(package)
         self.sheets: dict[str, Stylesheet] = {}
 
-    def replace(self, operation: RuleEdit | DeclarationEdit) -> tuple[Change | None, bool]:
+    def replace(
+        self, operation: models.RuleEdit | models.DeclarationEdit
+    ) -> tuple[Change | None, bool]:
         if operation.path is not None:
             raise EPUBError("INVALID_TARGET", "Embedded CSS requires a document node")
         if operation.resource not in self.paths:
@@ -285,10 +242,10 @@ class StyleEdits:
                 overlay[resource] = sheet.serialize()
 
 
-def selector_match(resource: str, node: Any) -> SelectorMatch:
-    return SelectorMatch(
+def selector_match(resource: str, node: Any) -> models.SelectorMatch:
+    return models.SelectorMatch(
         resource=resource,
-        path=element_path(node),
+        path=document.element_path(node),
         tag=node.tag,
         id=node.get("id"),
         classes=node.get("class", "").split(),
@@ -299,7 +256,7 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
     if request.selector is None:
         raise EPUBError("INVALID_QUERY", "Selector query requires selector")
     try:
-        compiled = selectors.compile_selector_list(
+        compiled = syntax.selectors.compile_selector_list(
             request.selector,
             namespaces={
                 None: "http://www.w3.org/1999/xhtml",
@@ -307,16 +264,16 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
                 "svg": "http://www.w3.org/2000/svg",
             },
         )
-    except selectors.SelectorError as exc:
+    except syntax.selectors.SelectorError as exc:
         raise EPUBError("INVALID_SELECTOR", str(exc)) from exc
     if any(item.pseudo_element is not None for item in compiled):
         raise EPUBError("UNSUPPORTED_SELECTOR", "Pseudo-elements are not actual DOM elements")
-    documents = query_documents(package, request.resource)
+    documents = document.query_documents(package, request.resource)
 
     def matching_nodes() -> Iterator[tuple[str, Any]]:
         for doc in documents:
-            root = selectors.ElementWrapper.from_xml_root(
-                read_document(package, doc.resource).getroot()
+            root = syntax.selectors.ElementWrapper.from_xml_root(
+                document.read_document(package, doc.resource).getroot()
             )
             for element in root.iter_subtree():
                 if any(item.test(element) for item in compiled):
@@ -327,18 +284,20 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
 
 
 def embedded_node(tree: Any, path: list[int]) -> Any:
-    node = locate_element(tree, path)
-    if node.tag != XHTML + "style" or not scoped_node(node, "head"):
+    node = document.locate_element(tree, path)
+    if node.tag != XHTML + "style" or not document.scoped_node(node, "head"):
         raise EPUBError("INVALID_TARGET", "Expected a static head style element")
     if node.get("type", "text/css").strip().lower() != "text/css":
         raise EPUBError("UNSUPPORTED_CSS", "Expected CSS style element")
     return node
 
 
-def edit_embedded(edits: DocumentEdits, operation: RuleEdit | DeclarationEdit) -> Change | None:
+def edit_embedded(
+    edits: document.DocumentEdits, operation: models.RuleEdit | models.DeclarationEdit
+) -> Change | None:
     assert operation.path is not None
     node = embedded_node(edits.document(operation.resource), operation.path)
-    before = node_sha256(node)
+    before = document.node_sha256(node)
     if before != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Embedded stylesheet node digest differs")
     rules = css.parse_stylesheet(node.text or "")
@@ -356,7 +315,7 @@ def edit_embedded(edits: DocumentEdits, operation: RuleEdit | DeclarationEdit) -
     return Change(
         field=operation.operation,
         before=before,
-        after=node_sha256(node),
+        after=document.node_sha256(node),
         resource=operation.resource,
         path=operation.path,
     )
@@ -364,32 +323,22 @@ def edit_embedded(edits: DocumentEdits, operation: RuleEdit | DeclarationEdit) -
 
 def embedded_rules(tree: Any, path: list[int]) -> tuple[list[Any], str]:
     node = embedded_node(tree, path)
-    return css.parse_stylesheet(node.text or ""), node_sha256(node)
-
-
-def stylesheet_snapshot(
-    package: Package, resource: str, path: list[int] | None, *, external_error: tuple[str, str]
-) -> tuple[list[Any], str]:
-    if path is not None:
-        if resource not in package.document_paths():
-            raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
-        return embedded_rules(read_document(package, resource), path)
-    if resource not in stylesheet_paths(package):
-        raise EPUBError(*external_error)
-    sheet = Stylesheet(package, resource)
-    return sheet.rules, sheet.snapshot()
+    return css.parse_stylesheet(node.text or ""), document.node_sha256(node)
 
 
 def query_rules(package: Package, request: QueryRequest) -> QueryResult:
-    if request.resource is None:
+    resource = request.resource
+    if resource is None:
         raise EPUBError("INVALID_QUERY", "Rule query requires a resource")
-    top, checksum = stylesheet_snapshot(
-        package,
-        request.resource,
-        request.path,
-        external_error=("INVALID_QUERY", "Rule query requires declared stylesheet"),
-    )
-    return query_rule_rows(top, checksum, request)
+    if request.path is not None:
+        if resource not in package.document_paths():
+            raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
+        rules, digest = embedded_rules(document.read_document(package, resource), request.path)
+        return query_rule_rows(rules, digest, request)
+    if resource not in stylesheet_paths(package):
+        raise EPUBError("INVALID_QUERY", "Rule query requires declared stylesheet")
+    sheet = Stylesheet(package, resource)
+    return query_rule_rows(sheet.rules, sheet.snapshot(), request)
 
 
 def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> QueryResult:
@@ -406,7 +355,7 @@ def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> Que
             continue
         text = css.serialize([rule])
         rows.append(
-            RuleInfo(
+            models.RuleInfo(
                 resource=request.resource,
                 path=request.path,
                 index=index,
@@ -421,13 +370,18 @@ def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> Que
     )
 
 
-def edit_inline(edits: DocumentEdits, operation: InlineDeclarationEdit) -> Change | None:
-    node = locate_element(edits.document(operation.resource), operation.path)
-    if not scoped_node(node, "body") or node_sha256(node) != operation.expected_sha256:
+def edit_inline(
+    edits: document.DocumentEdits, operation: models.InlineDeclarationEdit
+) -> Change | None:
+    node = document.locate_element(edits.document(operation.resource), operation.path)
+    if (
+        not document.scoped_node(node, "body")
+        or document.node_sha256(node) != operation.expected_sha256
+    ):
         raise EPUBError("STALE_TARGET", "Inline style node digest differs")
     before = node.get("style")
-    declarations = parse_declarations(before or "")
-    validate_declarations(declarations, "Unsupported inline declaration list")
+    declarations = syntax.parse_declarations(before or "")
+    syntax.validate_declarations(declarations, "Unsupported inline declaration list")
     edit_css_items(declarations, operation)
     after = css.serialize(declarations) if declarations else None
     if after == before:
@@ -458,15 +412,15 @@ def inventory_declarations(
     rule_path: list[int] | None = None,
     selector: str | None = None,
     conditions: list[str] | None = None,
-) -> Iterator[StyleInventoryEntry]:
+) -> Iterator[models.StyleInventoryEntry]:
     for index, item in enumerate(declarations):
         if item.type in {"whitespace", "comment"}:
             continue
-        if item.type != "declaration" or not valid_tokens(item.value):
+        if item.type != "declaration" or not syntax.valid_tokens(item.value):
             if len(issues) < 100:
                 issues.append(f"{resource}: unsupported declaration")
             continue
-        yield StyleInventoryEntry(
+        yield models.StyleInventoryEntry(
             resource=resource,
             origin=origin,
             path=path,
@@ -475,7 +429,7 @@ def inventory_declarations(
             conditions=conditions or [],
             index=index,
             property=item.name,
-            value=value_text(item),
+            value=syntax.value_text(item),
             important=item.important,
             expected_sha256=checksum,
         )
@@ -489,14 +443,14 @@ def inventory_rules(
     origin: Any,
     checksum: str,
     path: list[int] | None = None,
-) -> Iterator[StyleInventoryEntry]:
-    for rule, address, conditions in walk_rules(rules, GROUP_RULES):
+) -> Iterator[models.StyleInventoryEntry]:
+    for rule, address, conditions in syntax.walk_rules(rules, syntax.GROUP_RULES):
         if declaration_rule(rule):
             label = css.serialize(rule.prelude).strip()
             if rule.type == "at-rule":
                 label = "@" + rule.lower_at_keyword + " " + label
             yield from inventory_declarations(
-                parse_declarations(rule.content),
+                syntax.parse_declarations(rule.content),
                 issues,
                 resource=resource,
                 origin=origin,
@@ -517,7 +471,7 @@ def query_style_inventory(package: Package, request: QueryRequest) -> QueryResul
         raise EPUBError("INVALID_TARGET", "Expected declared CSS or XHTML resource")
     issues: list[str] = []
 
-    def entries() -> Iterator[StyleInventoryEntry]:
+    def entries() -> Iterator[models.StyleInventoryEntry]:
         total = 0
         for resource in sorted(paths | documents):
             if request.resource is not None and resource != request.resource:
@@ -528,7 +482,7 @@ def query_style_inventory(package: Package, request: QueryRequest) -> QueryResul
             if resource in paths:
                 yield from Stylesheet(package, resource).inventory(issues)
                 continue
-            tree = read_document(package, resource)
+            tree = document.read_document(package, resource)
             for node in tree.iter():
                 if node.tag == XHTML + "style":
                     yield from inventory_rules(
@@ -536,26 +490,26 @@ def query_style_inventory(package: Package, request: QueryRequest) -> QueryResul
                         issues,
                         resource=resource,
                         origin="embedded",
-                        checksum=node_sha256(node),
-                        path=element_path(node),
+                        checksum=document.node_sha256(node),
+                        path=document.element_path(node),
                     )
-                if scoped_node(node, "body") and node.get("style") is not None:
+                if document.scoped_node(node, "body") and node.get("style") is not None:
                     yield from inventory_declarations(
-                        parse_declarations(node.get("style")),
+                        syntax.parse_declarations(node.get("style")),
                         issues,
                         resource=resource,
                         origin="inline",
-                        checksum=node_sha256(node),
-                        path=element_path(node),
+                        checksum=document.node_sha256(node),
+                        path=document.element_path(node),
                     )
 
     return inventory_page(entries(), issues, request)
 
 
 def inventory_page(
-    entries: Iterable[StyleInventoryEntry], issues: list[str], request: QueryRequest
+    entries: Iterable[models.StyleInventoryEntry], issues: list[str], request: QueryRequest
 ) -> QueryResult:
-    def matching_entries() -> Iterator[StyleInventoryEntry]:
+    def matching_entries() -> Iterator[models.StyleInventoryEntry]:
         for count, row in enumerate(entries):
             if count >= 100_000:
                 raise EPUBError("RESOURCE_LIMIT", "Style inventory exceeds declaration limit")
@@ -567,7 +521,7 @@ def inventory_page(
 
 
 def copy_style_between(
-    package: Package, operation: StyleCopyBetween, overlay: dict[str, bytes]
+    package: Package, operation: models.StyleCopyBetween, overlay: dict[str, bytes]
 ) -> Change:
     from copy import deepcopy
     from urllib.parse import urlsplit
@@ -578,18 +532,21 @@ def copy_style_between(
     source, destination = operation.resource, operation.destination
     if source == destination or package.version != "3.0":
         raise EPUBError("INVALID_TARGET", "Expected distinct EPUB 3 documents")
-    edits = ContentEdits(package)
+    edits = document.ContentEdits(package)
     first = edits.document(source)
     second = edits.document(destination)
-    node = locate_element(first, operation.path)
+    node = document.locate_element(first, operation.path)
     head = second.getroot().find(XHTML + "head")
     if (
         head is None
-        or not scoped_node(node, "head")
+        or not document.scoped_node(node, "head")
         or node.tag not in {XHTML + "style", XHTML + "link"}
     ):
         raise EPUBError("INVALID_TARGET", "Expected static head stylesheet node")
-    if node_sha256(node) != operation.expected_sha256 or node_sha256(head) != operation.head_sha256:
+    if (
+        document.node_sha256(node) != operation.expected_sha256
+        or document.node_sha256(head) != operation.head_sha256
+    ):
         raise EPUBError("STALE_TARGET", "Stylesheet or destination head digest differs")
     if operation.position > len(head):
         raise EPUBError("INVALID_TARGET", "Stylesheet insertion position exceeds head")
@@ -645,7 +602,7 @@ def copy_style_between(
     return Change(
         field=operation.operation,
         before=operation.expected_sha256,
-        after=node_sha256(clone),
+        after=document.node_sha256(clone),
         resource=destination,
-        path=element_path(clone),
+        path=document.element_path(clone),
     )

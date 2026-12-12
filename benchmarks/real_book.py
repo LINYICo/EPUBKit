@@ -9,7 +9,6 @@ from time import perf_counter
 from zipfile import BadZipFile, ZipFile
 
 from epubkit.book.archive import check_archive, member_digest, path_digest
-from epubkit.book.package import Package
 from epubkit.engine import inspect_book, query_batch, query_book, tool_specs
 from epubkit.models import (
     EditRequest,
@@ -266,41 +265,6 @@ def profile(book: Path, sample_id: str | None = None) -> dict[str, object]:
             }
         except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
             metrics[kind] = failure(exc)
-    try:
-        with ZipFile(book) as archive:
-            stylesheets = sorted(
-                item.resource
-                for item in Package(archive).resources()
-                if item.media_type == "text/css" and item.resource is not None
-            )
-        if stylesheets:
-            start = perf_counter()
-            dependencies = query_book(
-                QueryRequest(
-                    source=str(book),
-                    repairable=True,
-                    kind="style_dependencies",
-                    resource=stylesheets[0],
-                    limit=20,
-                )
-            )
-            status_counts: dict[str, int] = {}
-            for row in dependencies.style_dependencies:
-                status_counts[row.status] = status_counts.get(row.status, 0) + 1
-            metrics["style_dependencies"] = {
-                "ok": True,
-                "seconds": perf_counter() - start,
-                "resource": stylesheets[0],
-                "rules_sampled": len(dependencies.style_dependencies),
-                "statuses": status_counts,
-                "next_offset": dependencies.next_offset,
-                "coverage_issues": len(dependencies.issues),
-                "issue_examples": dependencies.issues[:5],
-            }
-        else:
-            metrics["style_dependencies"] = {"skipped": "No declared external CSS"}
-    except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
-        metrics["style_dependencies"] = failure(exc)
     if not inspection.protected and (
         inspection.version == "2.0" or inspection.container_issue is not None
     ):

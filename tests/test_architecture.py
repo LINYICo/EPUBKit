@@ -641,7 +641,6 @@ def test_exact_query_schema(kind: str) -> None:
         ("nodes", {"resource"}),
         ("rules", {"resource"}),
         ("selector", {"selector"}),
-        ("style_dependencies", {"resource"}),
     ],
 )
 def test_query_schema_requires_non_null_query_inputs(

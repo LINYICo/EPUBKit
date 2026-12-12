@@ -1,26 +1,13 @@
 from typing import Any
 from urllib.parse import urlsplit
 
+from epubkit import models
 from epubkit.book.archive import has_member
 from epubkit.book.package import DC, OPF, Package, detach_node, parse_xml
 from epubkit.book.paths import is_http_link, resolve_resource
-from epubkit.models import (
-    Change,
-    EPUBError,
-    IdentifierReplace,
-    MetadataNodeEdit,
-    QueryRequest,
-    QueryResult,
-)
+from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import require_target_digest
-from epubkit.tools.content.document import (
-    ContentEdits,
-    element_path,
-    locate_element,
-    node_markup,
-    query_node_rows,
-    slot_digest,
-)
+from epubkit.tools.content import document
 from epubkit.tools.navigation import NCX, navigation_resources, read_navigation
 
 XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
@@ -32,11 +19,11 @@ def query_metadata(package: Package, request: QueryRequest) -> QueryResult:
         raise EPUBError("INVALID_TARGET", "Metadata belongs to the package resource")
     nodes = [package.metadata, *package.metadata.iterchildren(tag="*")]
     if request.path is not None:
-        target = locate_element(package.tree, request.path)
+        target = document.locate_element(package.tree, request.path)
         if target is not package.metadata and target.getparent() is not package.metadata:
             raise EPUBError("INVALID_TARGET", "Expected metadata or direct child")
         nodes = [target]
-    return query_node_rows(package.path, nodes, request)
+    return document.query_node_rows(package.path, nodes, request)
 
 
 def is_editable(node: Any) -> bool:
@@ -95,12 +82,12 @@ def fragment(package: Package, markup: str) -> Any:
     return root
 
 
-def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | None:
+def edit_metadata(package: Package, operation: models.MetadataNodeEdit) -> Change | None:
     require_epub3(package)
-    node = locate_element(package.tree, operation.path)
-    before = node_markup(node)
+    node = document.locate_element(package.tree, operation.path)
+    before = document.node_markup(node)
     require_target_digest(
-        slot_digest(before), operation.expected_sha256, "Metadata node digest differs"
+        document.slot_digest(before), operation.expected_sha256, "Metadata node digest differs"
     )
     if operation.operation == "metadata.node_add":
         if (
@@ -113,7 +100,7 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
                 "INVALID_METADATA", "Addition requires metadata parent, markup and position"
             )
         node.insert(operation.position, fragment(package, operation.markup))
-        after = node_markup(node)
+        after = document.node_markup(node)
     else:
         if (
             node.getparent() is not package.metadata
@@ -135,7 +122,7 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
                 )
             new.tail = node.tail
             package.metadata.replace(node, new)
-            after = node_markup(new)
+            after = document.node_markup(new)
         else:
             if (
                 operation.markup is not None
@@ -159,13 +146,15 @@ def edit_metadata(package: Package, operation: MetadataNodeEdit) -> Change | Non
     return Change(
         field=operation.operation,
         before=operation.expected_sha256,
-        after=slot_digest(after) if after is not None else None,
+        after=document.slot_digest(after) if after is not None else None,
         path=operation.path,
         resource=package.path,
     )
 
 
-def replace_identifier(edits: ContentEdits, operation: IdentifierReplace) -> Change | None:
+def replace_identifier(
+    edits: document.ContentEdits, operation: models.IdentifierReplace
+) -> Change | None:
     package = edits.package
     require_epub3(package)
     matches = [
@@ -218,5 +207,5 @@ def replace_identifier(edits: ContentEdits, operation: IdentifierReplace) -> Cha
         before=operation.expected,
         after=operation.value,
         resource=package.path,
-        path=element_path(matches[0]),
+        path=document.element_path(matches[0]),
     )

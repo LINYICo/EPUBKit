@@ -10,7 +10,7 @@ Discover operations with `epubkit tools`; use `--schema --operation OPERATION` f
 | Text, nodes, metadata, cover | [Content](content.md) |
 | Package, spine, navigation, chapters | [Structure](structure.md) |
 | Reference counts, assets, images | [Resources](resources.md) |
-| CSS rules, dependencies and declarations | [Styles](styles.md) |
+| CSS rules, selectors and declarations | [Styles](styles.md) |
 | Font coverage, license and embedding | [Fonts](fonts.md) |
 | Create and export | [Publication](publication.md) |
 | Accessibility facts and metadata | [Accessibility](accessibility.md) |

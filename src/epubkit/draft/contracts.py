@@ -2,28 +2,8 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, field_validator
 
-from epubkit.models import (
-    SHA256,
-    AttributeEdit,
-    ChapterMerge,
-    ChapterSplit,
-    Contract,
-    CreateChapter,
-    CreateCover,
-    CreateFont,
-    CreateImage,
-    CreateMetadata,
-    CreateStylesheet,
-    DeclarationEdit,
-    InlineDeclarationEdit,
-    NodeEdit,
-    NodeMoveBetween,
-    NodeTransfer,
-    QueryRequest,
-    RuleEdit,
-    TextRangeReplace,
-    TextReplace,
-)
+from epubkit import models
+from epubkit.models import SHA256, Contract, QueryRequest
 from epubkit.models.base import NonNegativeInt, ShortText, TitleText
 
 Revision = NonNegativeInt
@@ -33,7 +13,9 @@ ChapterID = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")]
 class DraftMetadata(Contract):
     title: TitleText
     language: ShortText
-    extra: Annotated[list[CreateMetadata], Field(max_length=1000)] = Field(default_factory=list)
+    extra: Annotated[list[models.CreateMetadata], Field(max_length=1000)] = Field(
+        default_factory=list
+    )
     creators: Annotated[list[TitleText], Field(max_length=100)] = Field(default_factory=list)
 
 
@@ -48,14 +30,14 @@ class DraftCreate(Contract):
 class DraftChapterPut(Contract):
     operation: Literal["draft.chapter_put"]
     id: ChapterID
-    chapter: CreateChapter = Field(
+    chapter: models.CreateChapter = Field(
         json_schema_extra={"required": ["filename"], "properties": {"filename": {"type": "string"}}}
     )
     expected_sha256: SHA256 | None = None
 
     @field_validator("chapter")
     @classmethod
-    def require_filename(cls, chapter: CreateChapter) -> CreateChapter:
+    def require_filename(cls, chapter: models.CreateChapter) -> models.CreateChapter:
         if chapter.filename is None:
             raise ValueError("Draft chapter requires an explicit filename")
         return chapter
@@ -79,7 +61,7 @@ class DraftMetadataSet(Contract):
 
 class DraftAssetPut(Contract):
     operation: Literal["draft.asset_put"]
-    asset: CreateImage | CreateStylesheet | CreateFont
+    asset: models.CreateImage | models.CreateStylesheet | models.CreateFont
     expected_sha256: SHA256 | None = None
 
 
@@ -91,7 +73,7 @@ class DraftAssetRemove(Contract):
 
 class DraftCoverSet(Contract):
     operation: Literal["draft.cover_set"]
-    cover: CreateCover | None
+    cover: models.CreateCover | None
 
 
 DraftOperation = Annotated[
@@ -102,17 +84,17 @@ DraftOperation = Annotated[
     | DraftAssetPut
     | DraftAssetRemove
     | DraftCoverSet
-    | TextReplace
-    | TextRangeReplace
-    | NodeEdit
-    | NodeMoveBetween
-    | ChapterSplit
-    | ChapterMerge
-    | NodeTransfer
-    | AttributeEdit
-    | RuleEdit
-    | DeclarationEdit
-    | InlineDeclarationEdit,
+    | models.TextReplace
+    | models.TextRangeReplace
+    | models.NodeEdit
+    | models.NodeMoveBetween
+    | models.ChapterSplit
+    | models.ChapterMerge
+    | models.NodeTransfer
+    | models.AttributeEdit
+    | models.RuleEdit
+    | models.DeclarationEdit
+    | models.InlineDeclarationEdit,
     Field(discriminator="operation"),
 ]
 

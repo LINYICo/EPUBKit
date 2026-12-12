@@ -3,14 +3,8 @@ from dataclasses import dataclass
 
 from epubkit.book.archive import MAX_XML_BYTES, read_input
 from epubkit.book.package import xml_bytes
+from epubkit.draft import store
 from epubkit.draft.contracts import DRAFT_NATIVE_QUERY_KINDS, DraftAssetPut, DraftChapterPut
-from epubkit.draft.store import (
-    chapter_details,
-    chapter_row,
-    metadata_for,
-    put_resource,
-    resource_for,
-)
 from epubkit.models import DeclarationEdit, EPUBError, QueryRequest, RuleEdit, TextReplace
 from epubkit.models.query import validate_query
 from epubkit.publication.build import add_viewport, import_chapter, validate_asset
@@ -34,20 +28,20 @@ def put_chapter(
     if (chapter.viewport is not None) != (book["layout"] == "pre-paginated"):
         raise EPUBError("INVALID_VIEWPORT", "Chapter viewport differs from draft layout")
     path = "EPUB/text/" + chapter.filename
-    row = chapter_row(connection, operation.id)
+    row = store.chapter_row(connection, operation.id)
     if (row is None) != (operation.expected_sha256 is None):
         raise EPUBError(
-            "STALE_TARGET", "Chapter existence differs from expectation", chapter_details(row)
+            "STALE_TARGET", "Chapter existence differs from expectation", store.chapter_details(row)
         )
     if row is not None and row["resource"] != path:
         raise EPUBError("INVALID_TARGET", "Chapter replacement must preserve its path")
     _, raw = read_input(chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter")
     data = xml_bytes(
-        parse_document(import_chapter(chapter, raw, metadata_for(connection).language))
+        parse_document(import_chapter(chapter, raw, store.metadata_for(connection).language))
     )
     if chapter.viewport is not None:
         data = add_viewport(data, chapter.viewport)
-    put_resource(connection, path, "application/xhtml+xml", data, operation.expected_sha256)
+    store.put_resource(connection, path, "application/xhtml+xml", data, operation.expected_sha256)
     viewport = chapter.viewport.model_dump_json() if chapter.viewport else None
     if row is None:
         position = connection.execute(
@@ -68,7 +62,7 @@ def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
     asset = operation.asset
     _, data = read_input(asset.source, asset.sha256, MAX_XML_BYTES, "Draft asset")
     href, media = validate_asset(asset, data)
-    put_resource(connection, "EPUB/" + href, media, data, operation.expected_sha256)
+    store.put_resource(connection, "EPUB/" + href, media, data, operation.expected_sha256)
 
 
 @dataclass(slots=True)
@@ -89,13 +83,13 @@ def edit_native(
         operation.target.resource if isinstance(operation, TextReplace) else operation.resource
     )
     if isinstance(operation, (RuleEdit, DeclarationEdit)) and operation.path is None:
-        row = resource_for(connection, resource)
+        row = store.resource_for(connection, resource)
         if row["media_type"] != "text/css":
             raise EPUBError("INVALID_TARGET", "Expected a draft stylesheet")
         sheet = StylesheetData(resource, row["data"])
         change = sheet.edit(operation)
         if change is not None:
-            put_resource(connection, resource, "text/css", sheet.serialize(), row["sha256"])
+            store.put_resource(connection, resource, "text/css", sheet.serialize(), row["sha256"])
         return None
     if (
         isinstance(operation, TextReplace)
@@ -104,7 +98,7 @@ def edit_native(
     ):
         edits = previous
     else:
-        row = resource_for(connection, resource)
+        row = store.resource_for(connection, resource)
         if row["media_type"] != "application/xhtml+xml":
             raise EPUBError("INVALID_TARGET", "Expected a draft XHTML document")
         edits = DraftTextEdits(
@@ -114,7 +108,7 @@ def edit_native(
     overlay: dict[str, bytes] = {}
     edits.document.flush(overlay)
     if edits.resource in overlay:
-        edits.digest = put_resource(
+        edits.digest = store.put_resource(
             connection,
             edits.resource,
             "application/xhtml+xml",
@@ -129,7 +123,7 @@ def query_native(connection: sqlite3.Connection, request: QueryRequest) -> dict[
     validate_query(request)
     if request.resource is None or request.kind not in DRAFT_NATIVE_QUERY_KINDS:
         raise EPUBError("INVALID_QUERY", "Native draft query requires a supported resource")
-    row = resource_for(connection, request.resource)
+    row = store.resource_for(connection, request.resource)
     if row["media_type"] == "application/xhtml+xml":
         tree = parse_document(row["data"])
         if request.kind == "content":

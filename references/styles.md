@@ -7,7 +7,6 @@
 | `rules` | Resource, optional head style path and `rule_parent`; raw CSS tokens and snapshot |
 | `selector` | Static CSS selector and optional XHTML resource |
 | `style_inventory` | External, embedded and inline declarations with conditions and locations |
-| `style_dependencies` | External resource or embedded style path; optional exact selector |
 
 ## Editing
 
@@ -17,7 +16,7 @@ Rule/declaration operations accept `parent_path` for supported nested rule lists
 
 Copy between attaches a selected static stylesheet link or head style element to another document, rebasing local references and reusing assets. It rejects duplicates and uncertain dependencies. The agent reviews scope and precedence.
 
-Static dependency analysis reports matched/unmatched/partial/unlinked, owner documents, conditions, rule locations and bounded examples. Unmatched does not imply safe deletion.
+Use `style_inventory` to locate rules and `selector` to check a selector in each relevant document. A missing match does not establish that a rule is safe to delete.
 
 Ordinary recognized attribute selectors and safe presence-only URI/IDREF selectors can be scanned; value-dependent URI/IDREF selectors and uncertain namespaces can block migration. Declaration replacement checks reference impact. A same-property reference-free scalar replacement can avoid unrelated whole-book reference scanning. For color and background-color, this includes RGB, HSL and color-only var() expressions with reference-free arguments. Reference-sensitive edits, including URLs in function arguments, require complete static reference coverage before publication.
 

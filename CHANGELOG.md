@@ -9,7 +9,8 @@ All entries describe development toward 0.1.0; no release date is implied.
 - Replace `styles` and `style.replace` with `style_inventory` and `style.declaration_replace` in EPUB and Draft requests. Regenerate previews that contain staged query results before committing. The inventory includes nested rules. Filter by resource and rule path, and use the latest digest for each edit.
 - Use `resource.remove` with a resource path and digest instead of `resource.remove_unused`. The `unused` query still lists conservative raster candidates. Removal independently checks the manifest, cover and references.
 
-- Retire `style_cascade`, `font_usage` and `font_references`. Use `style_inventory`, `selector`, `style_dependencies`, `fonts` and `references` to inspect authored declarations, coverage and links. Requests no longer accept `media_context` or `style_property`.
+- Retire `style_dependencies` and its result field. Inspect rule conditions via `style_inventory` and query `selector` per document. Automatic cross-document match summaries are no longer available.
+- Retire `style_cascade`, `font_usage` and `font_references`. Use `style_inventory`, `selector`, `fonts` and `references` to inspect authored declarations, coverage and links. Requests no longer accept `media_context` or `style_property`.
 - Remove `font.subset`, `font.convert`, their CSS migration options and the `subset_supported` result field. Prepare font files externally before embedding or replacing them. Existing EPUB resources are preserved.
 
 ### EPUB and Draft refactor

@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 from zipfile import ZipFile
 
+from epubkit import models
 from epubkit.book.archive import (
     MIMETYPE,
     ArchiveView,
@@ -14,33 +15,9 @@ from epubkit.book.archive import (
     write_candidate,
 )
 from epubkit.book.package import Package
+from epubkit.draft import store
 from epubkit.draft.contracts import DraftPublish, DraftQuery
-from epubkit.draft.store import (
-    asset_contract,
-    book_for,
-    chapter_contract,
-    check_foreign_keys,
-    check_limits,
-    metadata_for,
-    put_resource,
-    resource_for,
-    verified_resource_data,
-    workspace,
-)
-from epubkit.models import (
-    Change,
-    ChapterMerge,
-    ChapterSplit,
-    CreateChapter,
-    CreateCover,
-    CreateImage,
-    CreateRequest,
-    CreateStylesheet,
-    EditResult,
-    EPUBError,
-    NodeMoveBetween,
-    QueryRequest,
-)
+from epubkit.models import Change, EPUBError, QueryRequest
 from epubkit.publication.build import create, publication_resources
 
 
@@ -51,16 +28,19 @@ def snapshot_plan(
     output: str,
     *,
     materials: dict[Path, tuple[bytes, str]] | None = None,
-) -> CreateRequest:
-    def store(target: Path, data: bytes, digest: str) -> None:
+) -> models.CreateRequest:
+    def materialize(row: sqlite3.Row, name: str, kind: str) -> str:
+        data = store.verified_resource_data(row, f"{kind} digest mismatch")
+        target = directory / name
         if materials is None:
             target.write_bytes(data)
         else:
-            materials[target] = data, digest
+            materials[target] = data, row["sha256"]
+        return str(target)
 
-    check_limits(connection)
-    check_foreign_keys(connection)
-    metadata = metadata_for(connection)
+    store.check_limits(connection)
+    store.check_foreign_keys(connection)
+    metadata = store.metadata_for(connection)
     chapters = []
     images = []
     stylesheets = []
@@ -75,25 +55,20 @@ def snapshot_plan(
             or row["media_type"] != "application/xhtml+xml"
         ):
             raise EPUBError("INVALID_DRAFT", "Invalid chapter resource path")
-        target = directory / f"chapter-{len(chapters)}"
-        data = verified_resource_data(row, "Chapter digest mismatch")
-        store(target, data, row["sha256"])
-        chapters.append(chapter_contract(row, str(target), row["sha256"]))
+        source = materialize(row, f"chapter-{len(chapters)}", "Chapter")
+        chapters.append(store.chapter_contract(row, source, row["sha256"]))
     for index, row in enumerate(
         connection.execute(
             "SELECT * FROM resources WHERE media_type != 'application/xhtml+xml' ORDER BY path"
         )
     ):
-        target = directory / f"asset-{index}"
-        data = verified_resource_data(row, "Asset digest mismatch")
-        asset = asset_contract(row, str(target))
-        if isinstance(asset, CreateStylesheet):
+        asset = store.asset_contract(row, materialize(row, f"asset-{index}", "Asset"))
+        if isinstance(asset, models.CreateStylesheet):
             stylesheets.append(asset)
-        elif isinstance(asset, CreateImage):
+        elif isinstance(asset, models.CreateImage):
             images.append(asset)
         else:
             fonts.append(asset)
-        store(target, data, row["sha256"])
     if (
         len(chapters) + len(images) + len(stylesheets) + len(fonts)
         != connection.execute("SELECT count(*) FROM resources").fetchone()[0]
@@ -101,7 +76,7 @@ def snapshot_plan(
         raise EPUBError("INVALID_DRAFT", "Unassociated draft resources")
     if not chapters:
         raise EPUBError("INVALID_DRAFT", "Add a chapter before publication")
-    return CreateRequest(
+    return models.CreateRequest(
         operation="publication.create",
         output=output,
         identifier=book["identifier"],
@@ -114,9 +89,7 @@ def snapshot_plan(
         chapters=chapters,
         images=images,
         stylesheets=stylesheets,
-        cover=(
-            CreateCover.model_validate_json(book["cover"]) if book["cover"] is not None else None
-        ),
+        cover=store.cover_for(book),
     )
 
 
@@ -156,17 +129,18 @@ def snapshot_package(
 
 
 def edit_structure(
-    connection: sqlite3.Connection, operation: ChapterSplit | ChapterMerge | NodeMoveBetween
+    connection: sqlite3.Connection,
+    operation: models.ChapterSplit | models.ChapterMerge | models.NodeMoveBetween,
 ) -> None:
     from epubkit.tools.content.chapters import merge_chapters, move_between, split_chapter
     from epubkit.tools.resources.references import check_references
 
-    book = book_for(connection)
+    book = store.book_for(connection)
     rows = connection.execute("SELECT * FROM chapters ORDER BY position, id").fetchall()
     by_path = {row["resource"]: row for row in rows}
     if operation.resource not in by_path:
         raise EPUBError("INVALID_TARGET", "Expected a draft chapter")
-    if isinstance(operation, NodeMoveBetween):
+    if isinstance(operation, models.NodeMoveBetween):
         if operation.destination not in by_path:
             raise EPUBError("INVALID_TARGET", "Expected a destination draft chapter")
     else:
@@ -185,7 +159,7 @@ def edit_structure(
                 "Draft chapter order differs",
                 {"actual": {"expected_order": [row["id"] for row in rows]}},
             )
-        if isinstance(operation, ChapterMerge):
+        if isinstance(operation, models.ChapterMerge):
             if operation.following not in by_path:
                 raise EPUBError("INVALID_TARGET", "Expected a following draft chapter")
             if operation.migrate_references:
@@ -198,18 +172,18 @@ def edit_structure(
             filename = operation.destination.rsplit("/", 1)[-1]
             if operation.destination != "EPUB/text/" + filename:
                 raise EPUBError("INVALID_TARGET", "Draft chapter must use EPUB/text")
-            CreateChapter(
+            models.CreateChapter(
                 title=operation.title, source="", sha256="0" * 64, format="xhtml", filename=filename
             )
     overlay: dict[str, bytes] = {}
     additions: dict[str, bytes] = {}
     deletions: set[str] = set()
     with snapshot_package(connection, book, disk_fallback=True) as package:
-        if isinstance(operation, NodeMoveBetween):
+        if isinstance(operation, models.NodeMoveBetween):
             move_between(package, operation, overlay)
         else:
             order = [entry.idref for entry in package.reading_order()]
-            if isinstance(operation, ChapterSplit):
+            if isinstance(operation, models.ChapterSplit):
                 translated = operation.model_copy(
                     update={"expected_order": order, "id": "split-" + uuid4().hex}
                 )
@@ -219,20 +193,20 @@ def edit_structure(
                 merge_chapters(package, translated, overlay, deletions)
     del package
     for resource, data in overlay.items():
-        if resource == "EPUB/nav.xhtml" and not isinstance(operation, NodeMoveBetween):
+        if resource == "EPUB/nav.xhtml" and not isinstance(operation, models.NodeMoveBetween):
             continue
-        row = resource_for(connection, resource)
-        put_resource(connection, resource, row["media_type"], data, row["sha256"])
-    if isinstance(operation, ChapterSplit):
+        row = store.resource_for(connection, resource)
+        store.put_resource(connection, resource, row["media_type"], data, row["sha256"])
+    if isinstance(operation, models.ChapterSplit):
         data = additions[operation.destination]
         position = by_path[operation.resource]["position"]
         connection.execute("UPDATE chapters SET position=position+1 WHERE position>?", (position,))
-        put_resource(connection, operation.destination, "application/xhtml+xml", data, None)
+        store.put_resource(connection, operation.destination, "application/xhtml+xml", data, None)
         connection.execute(
             "INSERT INTO chapters VALUES (?, ?, ?, ?, 0, NULL)",
             (operation.id, operation.destination, operation.title, position + 1),
         )
-    elif isinstance(operation, ChapterMerge):
+    elif isinstance(operation, models.ChapterMerge):
         if deletions != {operation.following}:
             raise EPUBError("INVALID_DRAFT", "Unexpected chapter deletions")
         connection.execute("DELETE FROM chapters WHERE resource=?", (operation.following,))
@@ -269,10 +243,10 @@ def query_draft_references(
     return {"revision": book["revision"], **result.compact_dump()}
 
 
-def publish_draft(request: DraftPublish) -> EditResult:
+def publish_draft(request: DraftPublish) -> models.EditResult:
     with TemporaryDirectory(prefix="epubkit-draft-publish-") as temp:
-        with workspace(request.source) as connection:
-            book = book_for(connection, request.expected_revision)
+        with store.workspace(request.source) as connection:
+            book = store.book_for(connection, request.expected_revision)
             plan = snapshot_plan(connection, book, Path(temp), request.output)
             change = Change(
                 field="draft.publish",

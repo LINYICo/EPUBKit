@@ -17,28 +17,13 @@ from epubkit.book.archive import (
 )
 from epubkit.book.package import Package, etree
 from epubkit.models import EPUBError, ExportRequest, ExportResult
+from epubkit.models.base import name_set
 from epubkit.publication.atomic import output_path, sync_directory
 from epubkit.tools.content.document import XHTML, eligible, parse_document
 from epubkit.tools.resources.references import ReferenceScan
 
 MAX_EXPORT_BYTES = 128 * 1024**2
-BLOCKS = {
-    "p",
-    "div",
-    "section",
-    "article",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "li",
-    "pre",
-    "blockquote",
-    "tr",
-    "hr",
-}
+BLOCKS = name_set("p div section article h1 h2 h3 h4 h5 h6 li pre blockquote tr hr")
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 EPUB_TYPE = "{http://www.idpf.org/2007/ops}type"
 

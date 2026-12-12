@@ -5,61 +5,25 @@ from itertools import chain, islice
 from sys import maxsize
 from typing import Any, Literal
 
+from epubkit import models
 from epubkit.book.archive import read_xml
 from epubkit.book.package import Package, detach_node, etree, parse_xml, xml_bytes, xml_parser
-from epubkit.models import (
-    AttributeEdit,
-    Change,
-    DocumentInfo,
-    EPUBError,
-    NodeEdit,
-    NodeInfo,
-    NodeTransfer,
-    QueryRequest,
-    QueryResult,
-    TextLocation,
-    TextMatch,
-    TextRangeReplace,
-    TextReplace,
-)
+from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import require_target_digest
 from epubkit.models.query import page_items
 
 XHTML = "{http://www.w3.org/1999/xhtml}"
 EXCLUDED = {"script", "style", "textarea", "template", "noscript"}
-RANGE_CONTAINERS = {
-    XHTML + name
-    for name in ("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "div", "blockquote")
-}
-RANGE_INLINE = {
-    XHTML + name
-    for name in (
-        "span",
-        "em",
-        "strong",
-        "b",
-        "i",
-        "u",
-        "s",
-        "sub",
-        "sup",
-        "small",
-        "mark",
-        "abbr",
-        "cite",
-        "q",
-        "code",
-        "kbd",
-        "samp",
-        "var",
-        "time",
-        "bdi",
-        "bdo",
-        "a",
-        "del",
-        "ins",
-    )
-}
+
+
+def xhtml_tags(names: str) -> set[str]:
+    return {XHTML + name for name in names.split()}
+
+
+RANGE_CONTAINERS = xhtml_tags("p h1 h2 h3 h4 h5 h6 li dt dd div blockquote")
+RANGE_INLINE = xhtml_tags(
+    "span em strong b i u s sub sup small mark abbr cite q code kbd samp var time bdi bdo a del ins"
+)
 
 
 def slot_digest(value: str) -> str:
@@ -167,7 +131,7 @@ def locate_element(tree: Any, path: list[int]) -> Any:
     return node
 
 
-def locate(tree: Any, target: TextLocation) -> Any:
+def locate(tree: Any, target: models.TextLocation) -> Any:
     node = locate_element(tree, target.path)
     owner = node if target.slot == "text" else node.getparent()
     if owner is None or not eligible(owner):
@@ -175,28 +139,11 @@ def locate(tree: Any, target: TextLocation) -> Any:
     return node
 
 
-RANGE_PARENTS = {
-    XHTML + name
-    for name in (
-        "body",
-        "section",
-        "article",
-        "div",
-        "blockquote",
-        "aside",
-        "main",
-        "ol",
-        "ul",
-        "dl",
-        "li",
-        "dt",
-        "dd",
-    )
-}
+RANGE_PARENTS = xhtml_tags("body section article div blockquote aside main ol ul dl li dt dd")
 
 
 def nested_range_blocks(
-    container: Any, start: Any, end: Any, operation: TextRangeReplace
+    container: Any, start: Any, end: Any, operation: models.TextRangeReplace
 ) -> list[Any]:
     def leaves(node: Any) -> Iterator[Any]:
         if node.tag in RANGE_CONTAINERS and all(
@@ -228,7 +175,9 @@ def nested_range_blocks(
     return blocks[first : last + 1]
 
 
-def range_blocks(container: Any, start: Any, end: Any, operation: TextRangeReplace) -> list[Any]:
+def range_blocks(
+    container: Any, start: Any, end: Any, operation: models.TextRangeReplace
+) -> list[Any]:
     if operation.nested_blocks:
         if not operation.across_blocks or container.tag not in RANGE_PARENTS:
             raise EPUBError("INVALID_TARGET", "Nested range requires a block parent")
@@ -329,10 +278,10 @@ def query_document_nodes(tree: Any, request: QueryRequest) -> QueryResult:
 def query_node_rows(resource: str, nodes: Iterable[Any], request: QueryRequest) -> QueryResult:
     remaining_markup = 1024 * 1024
 
-    def project(node: Any) -> NodeInfo:
+    def project(node: Any) -> models.NodeInfo:
         nonlocal remaining_markup
         markup = node_markup(node)
-        info = NodeInfo(
+        info = models.NodeInfo(
             resource=resource,
             path=element_path(node),
             tag=node.tag,
@@ -400,7 +349,7 @@ def parse_fragment(markup: str) -> Any:
     return root
 
 
-def query_documents(package: Package, resource: str | None) -> list[DocumentInfo]:
+def query_documents(package: Package, resource: str | None) -> list[models.DocumentInfo]:
     documents = package.documents()
     if resource is not None:
         documents = [doc for doc in documents if doc.resource == resource]
@@ -460,14 +409,14 @@ def query_document_matches(
                 continue
             if len(matches) == request.limit:
                 return QueryResult(matches=matches, next_offset=request.offset + request.limit)
-            location = TextLocation(resource=resource, path=path.copy(), slot=slot)
+            location = models.TextLocation(resource=resource, path=path.copy(), slot=slot)
             checksum = slot_digest(value)
             while position != -1:
                 if len(matches) == request.limit:
                     return QueryResult(matches=matches, next_offset=request.offset + request.limit)
                 start = position + width
                 matches.append(
-                    TextMatch(
+                    models.TextMatch(
                         target=location,
                         slot_sha256=checksum,
                         offset=position,
@@ -496,8 +445,8 @@ class DocumentEdits:
 
     def replace(
         self,
-        operation: TextReplace,
-        staged: dict[int, tuple[TextLocation, str]] | None = None,
+        operation: models.TextReplace,
+        staged: dict[int, tuple[models.TextLocation, str]] | None = None,
         index: int = 0,
     ) -> Change | None:
         expected_digest = operation.slot_sha256
@@ -540,7 +489,7 @@ class DocumentEdits:
             offset=operation.offset,
         )
 
-    def replace_range(self, operation: TextRangeReplace) -> Change | None:
+    def replace_range(self, operation: models.TextRangeReplace) -> Change | None:
         resource = operation.resource
         if operation.start.resource != resource or operation.end.resource != resource:
             raise EPUBError("INVALID_TARGET", "Text range must stay in one document")
@@ -622,7 +571,7 @@ class DocumentEdits:
             offset=operation.start_offset,
         )
 
-    def edit_attribute(self, operation: AttributeEdit) -> Change | None:
+    def edit_attribute(self, operation: models.AttributeEdit) -> Change | None:
         node = locate_element(self.document(operation.resource), operation.path)
         if not scoped_node(node, operation.scope) or node_sha256(node) != operation.expected_sha256:
             raise EPUBError(
@@ -697,7 +646,7 @@ class DocumentEdits:
             path=operation.path,
         )
 
-    def transfer(self, operation: NodeTransfer) -> Change:
+    def transfer(self, operation: models.NodeTransfer) -> Change:
         tree = self.document(operation.resource)
         node = locate_element(tree, operation.path)
         destination = locate_element(tree, operation.parent_path)
@@ -739,7 +688,7 @@ class DocumentEdits:
             path=element_path(moved),
         )
 
-    def edit_node(self, operation: NodeEdit) -> Change | None:
+    def edit_node(self, operation: models.NodeEdit) -> Change | None:
         tree = self.document(operation.resource)
         node = locate_element(tree, operation.path)
         if not scoped_node(node, operation.scope):

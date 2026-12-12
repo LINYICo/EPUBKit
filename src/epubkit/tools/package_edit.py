@@ -1,21 +1,10 @@
 from typing import Any
 
+from epubkit import models
 from epubkit.book.package import OPF, Package, detach_node, etree
-from epubkit.models import (
-    Change,
-    EPUBError,
-    PackageAttribute,
-    QueryRequest,
-    QueryResult,
-    SpineItemEdit,
-)
+from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import require_target_digest
-from epubkit.tools.content.document import (
-    element_path,
-    locate_element,
-    node_sha256,
-    query_node_rows,
-)
+from epubkit.tools.content import document
 
 
 def query_package_nodes(package: Package, request: QueryRequest) -> QueryResult:
@@ -27,15 +16,17 @@ def query_package_nodes(package: Package, request: QueryRequest) -> QueryResult:
         if parent.tag in {OPF + "metadata", OPF + "manifest", OPF + "spine"}:
             nodes.extend(parent.iterchildren(tag="*"))
     if request.path is not None:
-        node = locate_element(package.tree, request.path)
+        node = document.locate_element(package.tree, request.path)
         if node not in nodes:
             raise EPUBError("INVALID_TARGET", "Expected a package structure node")
         nodes = [node]
-    return query_node_rows(package.path, nodes, request)
+    return document.query_node_rows(package.path, nodes, request)
 
 
 def guard(node: Any, expected: str) -> str:
-    return require_target_digest(node_sha256(node), expected, "Package node digest differs")
+    return require_target_digest(
+        document.node_sha256(node), expected, "Package node digest differs"
+    )
 
 
 def check_fallbacks(package: Package) -> None:
@@ -58,13 +49,15 @@ def check_spine(package: Package) -> None:
         raise EPUBError("INVALID_SPINE", "At least one linear item is required")
 
 
-def edit_package(package: Package, operation: PackageAttribute | SpineItemEdit) -> Change | None:
+def edit_package(
+    package: Package, operation: models.PackageAttribute | models.SpineItemEdit
+) -> Change | None:
     if package.version != "3.0":
         raise EPUBError("UNSUPPORTED_VERSION", "Migrate before package editing")
     root = package.tree.getroot()
     spine = package.spine_node()
-    if isinstance(operation, PackageAttribute):
-        node = locate_element(package.tree, operation.path)
+    if isinstance(operation, models.PackageAttribute):
+        node = document.locate_element(package.tree, operation.path)
         before = guard(node, operation.expected_sha256)
         name, value = operation.name, operation.value
         allowed = set()
@@ -109,7 +102,7 @@ def edit_package(package: Package, operation: PackageAttribute | SpineItemEdit) 
             check_fallbacks(package)
         if name == "linear":
             check_spine(package)
-        after = node_sha256(node)
+        after = document.node_sha256(node)
         path = operation.path
     else:
         entries = spine.findall(OPF + "itemref")
@@ -134,8 +127,8 @@ def edit_package(package: Package, operation: PackageAttribute | SpineItemEdit) 
                 spine.append(node)
             else:
                 entries[operation.position].addprevious(node)
-            path = element_path(node)
-            after = node_sha256(node)
+            path = document.element_path(node)
+            after = document.node_sha256(node)
         else:
             if (
                 len(matches) != 1
@@ -151,7 +144,7 @@ def edit_package(package: Package, operation: PackageAttribute | SpineItemEdit) 
                 or node.get("{http://www.w3.org/XML/1998/namespace}id") is not None
             ):
                 raise EPUBError("REFERENCED_RESOURCE", "Cannot remove identified itemref")
-            path = element_path(node)
+            path = document.element_path(node)
             detach_node(node)
             after = None
         check_spine(package)

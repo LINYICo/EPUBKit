@@ -6,23 +6,9 @@ from pathlib import Path
 from time import time
 from uuid import uuid4
 
-from epubkit.book.archive import (
-    path_digest,
-    read_bounded,
-    require_source_digest,
-    verify_input_digests,
-)
-from epubkit.models import (
-    Contract,
-    EditRequest,
-    EditResult,
-    EPUBError,
-    InputFingerprint,
-    PreviewAction,
-    PreviewInfo,
-    PreviewManifest,
-    PreviewRecover,
-)
+from epubkit import models
+from epubkit.book import archive
+from epubkit.models import Contract, EPUBError
 from epubkit.publication.atomic import (
     mark_published,
     output_path,
@@ -58,27 +44,29 @@ def cleanup_after_failure(directory: Path, error: BaseException) -> None:
 
 
 def store_preview(
-    candidate: Path, result: EditResult, plan: Contract, inputs: list[tuple[Path, str]]
-) -> EditResult:
+    candidate: Path, result: models.EditResult, plan: Contract, inputs: list[tuple[Path, str]]
+) -> models.EditResult:
     overwrite = (
-        plan.source_sha256 if isinstance(plan, EditRequest) and plan.overwrite_source else None
+        plan.source_sha256
+        if isinstance(plan, models.EditRequest) and plan.overwrite_source
+        else None
     )
     baseline = (
         str(Path(plan.source).absolute())
-        if isinstance(plan, EditRequest) and plan.allow_existing_errors
+        if isinstance(plan, models.EditRequest) and plan.allow_existing_errors
         else None
     )
     output = output_path(result.path, overwrite)
     token = uuid4().hex
     directory = preview_directory(output, token)
     stored = directory / "candidate.epub"
-    manifest = PreviewManifest(
+    manifest = models.PreviewManifest(
         token=token,
         plan_sha256=sha256(plan.model_dump_json().encode()),
-        candidate_sha256=path_digest(candidate),
+        candidate_sha256=archive.path_digest(candidate),
         expires_at=int(time()) + TTL_SECONDS,
         inputs=[
-            InputFingerprint(path=str(path), sha256=expected)
+            models.InputFingerprint(path=str(path), sha256=expected)
             for path, expected in dict.fromkeys(inputs)
         ],
         result=result,
@@ -102,7 +90,7 @@ def store_preview(
     except BaseException as exc:
         cleanup_after_failure(directory, exc)
         raise
-    result.preview = PreviewInfo(
+    result.preview = models.PreviewInfo(
         token=token,
         manifest_sha256=sha256(data),
         candidate_sha256=manifest.candidate_sha256,
@@ -119,7 +107,7 @@ def require_private_directory(directory: Path) -> None:
         raise EPUBError("INVALID_PREVIEW", "Preview directory is not private")
 
 
-def action(request: PreviewAction) -> EditResult:
+def action(request: models.PreviewAction) -> models.EditResult:
     raw = Path(request.output).absolute()
     output = raw.parent.resolve(strict=True) / raw.name
     directory = preview_directory(output, request.token)
@@ -137,14 +125,14 @@ def action(request: PreviewAction) -> EditResult:
         current = manifest_path.lstat()
         if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
             raise EPUBError("INVALID_PREVIEW", "Preview manifest changed")
-        data = read_bounded(stream, MAX_MANIFEST_BYTES, "Preview manifest")
-        require_source_digest(
+        data = archive.read_bounded(stream, MAX_MANIFEST_BYTES, "Preview manifest")
+        archive.require_source_digest(
             request.manifest_sha256,
             sha256(data),
             "Preview manifest digest differs from approval",
             stale_code="STALE_PREVIEW",
         )
-        manifest = PreviewManifest.model_validate_json(data)
+        manifest = models.PreviewManifest.model_validate_json(data)
         if (
             manifest.token != request.token
             or manifest.result.path != str(output)
@@ -161,7 +149,7 @@ def action(request: PreviewAction) -> EditResult:
             if request.operation == "transaction.prune" and time() < manifest.expires_at:
                 raise EPUBError("ACTIVE_PREVIEW", "Cannot prune an unexpired preview")
             cleanup(directory)
-            return EditResult(
+            return models.EditResult(
                 path=str(output),
                 version=manifest.result.version,
                 changed=False,
@@ -177,7 +165,7 @@ def action(request: PreviewAction) -> EditResult:
                 raise EPUBError("INVALID_PREVIEW", "Invalid candidate file")
 
             def verify_inputs() -> None:
-                verify_input_digests(
+                archive.verify_input_digests(
                     ((Path(item.path), item.sha256) for item in manifest.inputs),
                     "Preview input changed after preparation",
                 )
@@ -206,27 +194,27 @@ def action(request: PreviewAction) -> EditResult:
         return manifest.result
 
 
-def recover(request: PreviewRecover) -> EditResult:
+def recover(request: models.PreviewRecover) -> models.EditResult:
     from epubkit.engine import inspect_book
 
     output = Path(request.output).absolute()
     if output.is_symlink():
         raise EPUBError("STALE_OUTPUT", "Output does not match approved candidate")
-    require_source_digest(
+    archive.require_source_digest(
         request.candidate_sha256,
-        path_digest(output),
+        archive.path_digest(output),
         "Output does not match approved candidate",
         stale_code="STALE_OUTPUT",
     )
     inspection = inspect_book(output)
     accepted, report = validate(output)
-    require_source_digest(
+    archive.require_source_digest(
         request.candidate_sha256,
-        path_digest(output),
+        archive.path_digest(output),
         "Output changed during recovery verification",
         stale_code="STALE_OUTPUT",
     )
-    return EditResult(
+    return models.EditResult(
         path=str(output),
         version=inspection.version,
         changed=True,

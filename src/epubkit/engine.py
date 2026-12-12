@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, get_args
 from zipfile import ZipFile
 
+from epubkit import models
 from epubkit.book.archive import (
     MAX_XML_BYTES,
     check_archive,
@@ -14,39 +15,16 @@ from epubkit.book.archive import (
     path_digest,
     require_source_digest,
 )
-from epubkit.models import (
-    CreateRequest,
-    EditRequest,
-    EPUBError,
-    ExportRequest,
-    Inspection,
-    MetadataField,
-    Operation,
-    PreviewAction,
-    PreviewPrepare,
-    PreviewRecover,
-    QueryRequest,
-    QueryResult,
-)
+from epubkit.models import EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import operation_schema, operation_tags
 from epubkit.models.edit import EditRequestFields
-from epubkit.models.query import (
-    BatchQuery,
-    QueryKind,
-    QueryOptions,
-    ResourceInfo,
-    SpineEntry,
-    page_slice,
-    query_schema,
-    validate_query,
-)
+from epubkit.models.query import BatchQuery, QueryKind, page_slice, query_schema, validate_query
 from epubkit.models.results import PREVIEW_MODELS, PUBLICATION_MODELS
 lazy from epubkit import draft
 lazy from epubkit.book.package import Package
 lazy from epubkit.tools import metadata, navigation
 lazy from epubkit.tools.content import document
 lazy from epubkit.tools.css import styles
-lazy from epubkit.tools.css.dependencies import query_dependencies
 lazy from epubkit.tools.fonts import core as fonts
 lazy from epubkit.tools.package_edit import query_package_nodes
 lazy from epubkit.tools.resources import references
@@ -55,7 +33,7 @@ lazy from epubkit.tools.resources.assets import query_bytes
 
 def inspect_book(
     source: Path, include_digest: bool = False, cover_digest: bool = False, repairable: bool = False
-) -> Inspection:
+) -> models.Inspection:
     with open_package(source, repairable, include_digest, "inspection") as (package, sha256, issue):
         result = package.inspect(sha256, cover_digest)
         result.container_issue = issue
@@ -83,8 +61,8 @@ def query_package(
     request: QueryRequest,
     reader: Callable[[str], Any] | None = None,
     *,
-    spine_rows: list[SpineEntry] | None = None,
-    resource_rows: list[ResourceInfo] | None = None,
+    spine_rows: list[models.SpineEntry] | None = None,
+    resource_rows: list[models.ResourceInfo] | None = None,
 ) -> QueryResult:
     if request.kind == "spine":
         values = package.reading_order() if spine_rows is None else spine_rows
@@ -122,9 +100,6 @@ def query_package(
             "rules": styles.query_rules,
         }[request.kind](package, request)
 
-    if request.kind == "style_dependencies":
-        return query_dependencies(package, request)
-
     if request.kind == "bytes":
         return query_bytes(package, request)
 
@@ -158,7 +133,7 @@ def query_book(request: QueryRequest) -> QueryResult:
 
 def query_many(
     package: Package,
-    queries: list[QueryOptions],
+    queries: list[models.query.QueryOptions],
     *,
     source: str,
     repairable: bool = False,
@@ -284,7 +259,7 @@ def tool_specs(
         groups = {"publication": PUBLICATION_MODELS, "transaction": PREVIEW_MODELS}
         by_tag = {
             tag: model
-            for model in groups.get(category, get_args(Operation))
+            for model in groups.get(category, get_args(models.Operation))
             for tag in operation_tags(model)
             if tag.partition(".")[0] == category and operation in (None, tag)
         }
@@ -302,7 +277,7 @@ def tool_specs(
                     "properties"
                 ]
         return selected
-    tags = [tag for model in get_args(Operation) for tag in operation_tags(model)]
+    tags = [tag for model in get_args(models.Operation) for tag in operation_tags(model)]
     result: dict[str, object] = {
         "query_operations": ["query.batch"],
         "query_kinds": list(get_args(QueryKind)),
@@ -311,7 +286,7 @@ def tool_specs(
             | {"query", "publication", "transaction", "draft"}
         ),
         "operations": tags,
-        "implemented_fields": list(get_args(MetadataField)),
+        "implemented_fields": list(get_args(models.MetadataField)),
         "publication_operations": [
             tag for model in PUBLICATION_MODELS for tag in operation_tags(model)
         ],
@@ -321,14 +296,14 @@ def tool_specs(
     }
     if schema:
         for name, model in (
-            ("request", EditRequest),
+            ("request", models.EditRequest),
             ("query", QueryRequest),
             ("batch_query", BatchQuery),
-            ("create", CreateRequest),
-            ("export", ExportRequest),
-            ("prepare", PreviewPrepare),
-            ("preview_action", PreviewAction),
-            ("recover", PreviewRecover),
+            ("create", models.CreateRequest),
+            ("export", models.ExportRequest),
+            ("prepare", models.PreviewPrepare),
+            ("preview_action", models.PreviewAction),
+            ("recover", models.PreviewRecover),
         ):
             result[name + "_schema"] = model.model_json_schema()
     result.update(draft.draft_specs(schema))

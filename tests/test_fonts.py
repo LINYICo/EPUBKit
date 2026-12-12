@@ -582,15 +582,21 @@ def test_draft_font_and_metadata_publication(
     )
     original = font.read_bytes()
     font.unlink()
-    result = query_draft(
-        DraftQuery(
-            operation="draft.query",
-            source=str(source),
-            kind="fonts",
-            characters="猫",
-        )
+    request = DraftQuery(
+        operation="draft.query", source=str(source), kind="fonts", characters="猫"
     )
+    result = query_draft(request)
     assert "EPUBKit Test" in str(result["fonts"])
+    assert (
+        query_draft(request.model_copy(update={"resource": "EPUB/fonts/test.ttf"}))
+        == result
+    )
+    assert (
+        query_draft(request.model_copy(update={"resource": "EPUB/fonts/missing.ttf"}))[
+            "fonts"
+        ]
+        == []
+    )
     output = tmp_path / "book.epub"
     assert publish_draft(
         DraftPublish(
@@ -640,7 +646,6 @@ def test_all_native_query_serialization_paths(book: Path) -> None:
         ({"kind": "resources"}, "resources"),
         ({"kind": "references", "resource": FONT}, "references"),
         ({"kind": "style_inventory", "resource": css}, "style_inventory"),
-        ({"kind": "style_dependencies", "resource": css}, "style_dependencies"),
         (
             {"kind": "selector", "resource": CHAPTER, "selector": "p"},
             "selector_matches",

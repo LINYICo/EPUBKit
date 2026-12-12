@@ -1,39 +1,28 @@
 from collections.abc import Iterable
 
-from epubkit.models import (
-    AttributeEdit,
-    Change,
-    Contract,
-    DeclarationEdit,
-    InlineDeclarationEdit,
-    NodeEdit,
-    NodeTransfer,
-    RuleEdit,
-    TextLocation,
-    TextRangeReplace,
-    TextReplace,
-)
+from epubkit import models
+from epubkit.models import Change, Contract
 from epubkit.tools.content.document import DocumentEdits
 lazy from epubkit.tools.css.styles import edit_embedded, edit_inline
 
 DocumentOperation = (
-    TextReplace
-    | TextRangeReplace
-    | NodeEdit
-    | NodeTransfer
-    | AttributeEdit
-    | InlineDeclarationEdit
-    | RuleEdit
-    | DeclarationEdit
+    models.TextReplace
+    | models.TextRangeReplace
+    | models.NodeEdit
+    | models.NodeTransfer
+    | models.AttributeEdit
+    | models.InlineDeclarationEdit
+    | models.RuleEdit
+    | models.DeclarationEdit
 )
-TextBindings = dict[int, tuple[TextLocation, str]]
+TextBindings = dict[int, tuple[models.TextLocation, str]]
 
 
 def text_bindings(operations: Iterable[Contract]) -> TextBindings | None:
     return (
         {}
         if any(
-            isinstance(item, TextReplace) and not isinstance(item.slot_sha256, str)
+            isinstance(item, models.TextReplace) and not isinstance(item.slot_sha256, str)
             for item in operations
         )
         else None
@@ -43,16 +32,16 @@ def text_bindings(operations: Iterable[Contract]) -> TextBindings | None:
 def apply_document_edit(
     edits: DocumentEdits, operation: DocumentOperation, staged: TextBindings | None, index: int
 ) -> Change | None:
-    if isinstance(operation, TextReplace):
+    if isinstance(operation, models.TextReplace):
         return edits.replace(operation, staged, index)
-    if isinstance(operation, TextRangeReplace):
+    if isinstance(operation, models.TextRangeReplace):
         return edits.replace_range(operation)
-    if isinstance(operation, NodeEdit):
+    if isinstance(operation, models.NodeEdit):
         return edits.edit_node(operation)
-    if isinstance(operation, NodeTransfer):
+    if isinstance(operation, models.NodeTransfer):
         return edits.transfer(operation)
-    if isinstance(operation, AttributeEdit):
+    if isinstance(operation, models.AttributeEdit):
         return edits.edit_attribute(operation)
-    if isinstance(operation, InlineDeclarationEdit):
+    if isinstance(operation, models.InlineDeclarationEdit):
         return edit_inline(edits, operation)
     return edit_embedded(edits, operation)

@@ -6,21 +6,10 @@ from io import BytesIO
 from typing import Any
 from zipfile import ZipFile
 
+from epubkit import models
 from epubkit.book.archive import MAX_XML_BYTES, ArchiveView, check_name, has_member, read_xml
 from epubkit.book.paths import relative_href, resolve_resource
-from epubkit.models import (
-    Change,
-    CoverInfo,
-    DocumentInfo,
-    EPUBError,
-    Inspection,
-    MetadataAdd,
-    MetadataRemove,
-    MetadataReplace,
-    ResourceInfo,
-    SpineEntry,
-    SpineReorder,
-)
+from epubkit.models import Change, EPUBError
 
 OCF = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
@@ -255,7 +244,7 @@ class Package:
             items[identifier] = item
         return items
 
-    def resources(self) -> list[ResourceInfo]:
+    def resources(self) -> list[models.ResourceInfo]:
         result = []
         for identifier, item in self.manifest_items().items():
             resource = None
@@ -265,7 +254,7 @@ class Package:
             except EPUBError as exc:
                 issue = str(exc)
             result.append(
-                ResourceInfo(
+                models.ResourceInfo(
                     id=identifier,
                     href=item.get("href", ""),
                     media_type=item.get("media-type", ""),
@@ -283,7 +272,7 @@ class Package:
         media: Container[str] | None = None,
         *,
         code: str = "INVALID_TARGET",
-    ) -> ResourceInfo:
+    ) -> models.ResourceInfo:
         matches = [item for item in self.resources() if item.resource == resource]
         if len(matches) != 1 or (media is not None and matches[0].media_type not in media):
             raise EPUBError(code, message)
@@ -302,7 +291,7 @@ class Package:
             raise EPUBError("INVALID_SPINE", "Expected one spine")
         return nodes[0]
 
-    def reading_order(self) -> list[SpineEntry]:
+    def reading_order(self) -> list[models.SpineEntry]:
         items = self.manifest_items()
         result = []
         for node in self.spine_node().findall(OPF + "itemref"):
@@ -314,7 +303,7 @@ class Package:
             if linear not in ("yes", "no"):
                 raise EPUBError("INVALID_SPINE", "Invalid linear attribute")
             result.append(
-                SpineEntry(
+                models.SpineEntry(
                     idref=identifier,
                     resource=resource,
                     linear=linear == "yes",
@@ -323,7 +312,7 @@ class Package:
             )
         return result
 
-    def reorder(self, operation: SpineReorder) -> Change | None:
+    def reorder(self, operation: models.SpineReorder) -> Change | None:
         current = [entry.idref for entry in self.reading_order()]
         if current != operation.expected:
             raise EPUBError(
@@ -352,7 +341,7 @@ class Package:
             field="spine.order", before=json.dumps(current), after=json.dumps(operation.order)
         )
 
-    def documents(self) -> list[DocumentInfo]:
+    def documents(self) -> list[models.DocumentInfo]:
         result = []
         paths = set()
         ids = set()
@@ -365,13 +354,13 @@ class Package:
                 raise EPUBError("INVALID_MANIFEST", "Missing or duplicate XHTML manifest entry")
             ids.add(identifier)
             paths.add(resource)
-            result.append(DocumentInfo(id=identifier, resource=resource))
+            result.append(models.DocumentInfo(id=identifier, resource=resource))
         return result
 
     def document_paths(self) -> set[str]:
         return {doc.resource for doc in self.documents()}
 
-    def cover(self) -> CoverInfo | None:
+    def cover(self) -> models.CoverInfo | None:
         items = self.tree.getroot().findall(f"{OPF}manifest/{OPF}item")
         if self.version == "3.0":
             matches = [
@@ -397,9 +386,9 @@ class Package:
         if not media_type:
             raise EPUBError("INVALID_COVER", "Cover is missing media type")
         resource = self.manifest_resource(item)
-        return CoverInfo(resource=resource, media_type=media_type)
+        return models.CoverInfo(resource=resource, media_type=media_type)
 
-    def inspect(self, sha256: str | None = None, cover_digest: bool = False) -> Inspection:
+    def inspect(self, sha256: str | None = None, cover_digest: bool = False) -> models.Inspection:
         fields: dict[str, list[str]] = {}
         for node in self.metadata:
             if isinstance(node.tag, str) and node.tag.startswith(DC):
@@ -414,7 +403,7 @@ class Package:
                 cover.sha256 = member_digest(self.archive, cover.resource)
         except EPUBError as exc:
             cover_issue = str(exc)
-        return Inspection(
+        return models.Inspection(
             version=self.version,
             package=self.path,
             metadata=fields,
@@ -442,7 +431,7 @@ class Package:
             )
         return nodes[0]
 
-    def replace(self, operation: MetadataReplace) -> Change | None:
+    def replace(self, operation: models.MetadataReplace) -> Change | None:
         node = self.metadata_target(operation.field, operation.expected)
         if operation.field in {"title", "language"} and not operation.value.strip():
             raise EPUBError("INVALID_METADATA", "Required metadata cannot be blank")
@@ -452,7 +441,7 @@ class Package:
         self.dirty = True
         return Change(field=operation.field, before=operation.expected, after=operation.value)
 
-    def add(self, operation: MetadataAdd) -> Change:
+    def add(self, operation: models.MetadataAdd) -> Change:
         if operation.field in {"title", "language"} and not operation.value.strip():
             raise EPUBError("INVALID_METADATA", "Required metadata cannot be blank")
         nodes = self.metadata.findall(DC + operation.field)
@@ -474,7 +463,7 @@ class Package:
         self.dirty = True
         return Change(field=operation.field, before=None, after=operation.value)
 
-    def remove(self, operation: MetadataRemove) -> Change:
+    def remove(self, operation: models.MetadataRemove) -> Change:
         node = self.metadata_target(operation.field, operation.expected)
         if (
             node.get("id") is not None

@@ -6,6 +6,8 @@ from typing import Any
 from uuid import uuid4
 from zipfile import ZipFile
 
+from epubkit import models
+from epubkit.book import package
 from epubkit.book.archive import (
     MAX_XML_BYTES,
     check_archive,
@@ -13,30 +15,9 @@ from epubkit.book.archive import (
     verify_input_digests,
     write_candidate,
 )
-from epubkit.book.package import (
-    DC,
-    FONT_FORMAT_MEDIA,
-    IMAGE_TYPES,
-    OCF,
-    OPF,
-    Package,
-    etree,
-    parse_xml,
-    xml_bytes,
-)
-from epubkit.models import (
-    Change,
-    ChapterJSON,
-    Contract,
-    CreateChapter,
-    CreateFont,
-    CreateImage,
-    CreateRequest,
-    CreateStylesheet,
-    EditResult,
-    EPUBError,
-    Viewport,
-)
+from epubkit.book.package import OPF, Package, etree
+from epubkit.models import Change, Contract, EPUBError
+from epubkit.models.base import name_set
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import XHTML, parse_document
 from epubkit.tools.css.syntax import validate_stylesheet
@@ -46,94 +27,17 @@ EPUB_NS = "http://www.idpf.org/2007/ops"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 PACKAGE_PATH = "EPUB/book.opf"
 MAX_IMPORT_BYTES = 128 * 1024**2
-HTML_TAGS = {
-    "html",
-    "head",
-    "title",
-    "meta",
-    "link",
-    "style",
-    "body",
-    "div",
-    "span",
-    "p",
-    "br",
-    "hr",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "a",
-    "img",
-    "ul",
-    "ol",
-    "li",
-    "dl",
-    "dt",
-    "dd",
-    "em",
-    "strong",
-    "b",
-    "i",
-    "u",
-    "s",
-    "small",
-    "sub",
-    "sup",
-    "blockquote",
-    "pre",
-    "code",
-    "table",
-    "caption",
-    "thead",
-    "tbody",
-    "tfoot",
-    "tr",
-    "th",
-    "td",
-    "col",
-    "colgroup",
-    "section",
-    "article",
-    "header",
-    "footer",
-    "main",
-    "aside",
-    "figure",
-    "figcaption",
-}
-HTML_ATTRIBUTES = {
-    "id",
-    "class",
-    "style",
-    "title",
-    "lang",
-    "dir",
-    "href",
-    "src",
-    "alt",
-    "width",
-    "height",
-    "rel",
-    "type",
-    "media",
-    "charset",
-    "name",
-    "content",
-    "colspan",
-    "rowspan",
-    "scope",
-    "start",
-    "reversed",
-    "value",
-    "cite",
-    "headers",
-    "role",
-    "hidden",
-    "span",
-}
+HTML_TAGS = name_set(
+    "html head title meta link style body div span p br hr h1 h2 h3 h4 h5 h6 a img ul "
+    "ol li dl dt dd em strong b i u s small sub sup blockquote pre code table caption "
+    "thead tbody tfoot tr th td col colgroup section article header footer main aside "
+    "figure figcaption"
+)
+HTML_ATTRIBUTES = name_set(
+    "id class style title lang dir href src alt width height rel type media charset "
+    "name content colspan rowspan scope start reversed value cite headers role hidden "
+    "span"
+)
 
 
 def element(parent: Any, tag: str, text: str | None = None, **attributes: str) -> Any:
@@ -197,21 +101,21 @@ def import_html(data: bytes, title: str, language: str) -> bytes:
         raise EPUBError("INVALID_HTML", "Expected one document title")
     if len(root.findall(XHTML + "body")) != 1:
         raise EPUBError("INVALID_HTML", "Expected one body")
-    return xml_bytes(root)
+    return package.xml_bytes(root)
 
 
-def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
+def import_chapter(chapter: models.CreateChapter, data: bytes, language: str) -> bytes:
     if chapter.format == "json":
         from pydantic import ValidationError
 
         try:
-            content = ChapterJSON.model_validate_json(data)
+            content = models.ChapterJSON.model_validate_json(data)
         except ValidationError as exc:
             raise EPUBError("INVALID_JSON_CONTENT", "Expected explicit text blocks") from exc
         root, body = document(chapter.title, language)
         for block in content.blocks:
             element(body, XHTML + block.tag, block.text)
-        return xml_bytes(root)
+        return package.xml_bytes(root)
     if chapter.format == "txt":
         try:
             text = data.decode("utf-8-sig")
@@ -221,7 +125,7 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
         element(body, XHTML + "h1", chapter.title)
         for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
             element(body, XHTML + "p", line)
-        return xml_bytes(root)
+        return package.xml_bytes(root)
     if chapter.format == "html":
         return import_html(data, chapter.title, language)
     tree = parse_document(data)
@@ -232,8 +136,8 @@ def import_chapter(chapter: CreateChapter, data: bytes, language: str) -> bytes:
     return data
 
 
-def add_viewport(data: bytes, viewport: Viewport) -> bytes:
-    tree = parse_xml(data, xhtml=True)
+def add_viewport(data: bytes, viewport: models.Viewport) -> bytes:
+    tree = package.parse_xml(data, xhtml=True)
     heads = tree.getroot().findall(XHTML + "head")
     if len(heads) != 1:
         raise EPUBError("INVALID_XHTML", "Fixed-layout XHTML requires one head")
@@ -256,28 +160,29 @@ def add_viewport(data: bytes, viewport: Viewport) -> bytes:
             )
         return data
     element(head, XHTML + "meta", name="viewport", content=content)
-    return xml_bytes(tree)
+    return package.xml_bytes(tree)
 
 
 def validate_asset(
-    asset: CreateImage | CreateFont | CreateStylesheet, data: bytes
+    asset: models.CreateImage | models.CreateFont | models.CreateStylesheet, data: bytes
 ) -> tuple[str, str]:
-    if isinstance(asset, CreateImage):
-        media = IMAGE_TYPES[Path(asset.filename).suffix]
+    if isinstance(asset, models.CreateImage):
+        media = package.IMAGE_TYPES[Path(asset.filename).suffix]
         verify_image(data, media)
         return "images/" + asset.filename, media
-    if isinstance(asset, CreateFont):
+    if isinstance(asset, models.CreateFont):
         from epubkit.tools.fonts.core import verify_embedding_font
 
         format = Path(asset.filename).suffix[1:]
         verify_embedding_font(data, format)
-        return "fonts/" + asset.filename, FONT_FORMAT_MEDIA[format]
+        return "fonts/" + asset.filename, package.FONT_FORMAT_MEDIA[format]
     validate_stylesheet(data)
     return "styles/" + asset.filename, "text/css"
 
 
 def publication_resources(
-    request: CreateRequest, reader: Callable[[str, str, int, str], tuple[Path, bytes]] = read_input
+    request: models.CreateRequest,
+    reader: Callable[[str, str, int, str], tuple[Path, bytes]] = read_input,
 ) -> tuple[dict[str, bytes], list[tuple[Path, str]]]:
     if not request.title.strip() or not request.language.strip():
         raise EPUBError("INVALID_METADATA", "Title and language must not be blank")
@@ -299,31 +204,35 @@ def publication_resources(
         if chapter.nav_depth > previous_depth + 1:
             raise EPUBError("INVALID_NAVIGATION", "Navigation depth must increase by at most one")
         previous_depth = chapter.nav_depth
-    container = etree.Element(OCF + "container", nsmap={None: OCF[1:-1]}, version="1.0")
-    roots = element(container, OCF + "rootfiles")
+    container = etree.Element(
+        package.OCF + "container", nsmap={None: package.OCF[1:-1]}, version="1.0"
+    )
+    roots = element(container, package.OCF + "rootfiles")
     element(
         roots,
-        OCF + "rootfile",
+        package.OCF + "rootfile",
         **{"full-path": PACKAGE_PATH, "media-type": "application/oebps-package+xml"},
     )
     root = etree.Element(
         OPF + "package",
-        nsmap={None: OPF[1:-1], "dc": DC[1:-1]},
+        nsmap={None: OPF[1:-1], "dc": package.DC[1:-1]},
         attrib={"version": "3.0", "unique-identifier": "uid", XML_LANG: request.language},
     )
     metadata = element(root, OPF + "metadata")
-    element(metadata, DC + "identifier", request.identifier or f"urn:uuid:{uuid4()}", id="uid")
-    element(metadata, DC + "title", request.title)
-    element(metadata, DC + "language", request.language)
+    element(
+        metadata, package.DC + "identifier", request.identifier or f"urn:uuid:{uuid4()}", id="uid"
+    )
+    element(metadata, package.DC + "title", request.title)
+    element(metadata, package.DC + "language", request.language)
     for creator in request.creators:
-        element(metadata, DC + "creator", creator)
+        element(metadata, package.DC + "creator", creator)
     for field in request.metadata:
         if not field.value.strip():
             raise EPUBError("INVALID_METADATA", "Metadata value must not be blank")
         if ":" in field.field:
             element(metadata, OPF + "meta", field.value, property=field.field)
         else:
-            element(metadata, DC + field.field, field.value)
+            element(metadata, package.DC + field.field, field.value)
     element(
         metadata,
         OPF + "meta",
@@ -369,7 +278,7 @@ def publication_resources(
             inputs.append((source, asset.sha256))
             properties = (
                 {"properties": "cover-image"}
-                if isinstance(asset, CreateImage)
+                if isinstance(asset, models.CreateImage)
                 and request.cover is not None
                 and request.cover.filename == asset.filename
                 else {}
@@ -390,7 +299,7 @@ def publication_resources(
             raise EPUBError("INVALID_METADATA", "Cover title must not be blank")
         cover_root, cover_body = document(cover.title, request.language)
         element(cover_body, XHTML + "img", src="images/" + cover.filename, alt=cover.alt)
-        cover_data = xml_bytes(cover_root)
+        cover_data = package.xml_bytes(cover_root)
         if cover.viewport is not None:
             cover_data = add_viewport(cover_data, cover.viewport)
         resources["EPUB/cover.xhtml"] = cover_data
@@ -441,25 +350,25 @@ def publication_resources(
         item = element(nav_lists[depth], XHTML + "li")
         element(item, XHTML + "a", chapter.title, href=href)
         previous_items.append(item)
-    resources["META-INF/container.xml"] = xml_bytes(container)
-    resources[PACKAGE_PATH] = xml_bytes(root)
-    resources["EPUB/nav.xhtml"] = xml_bytes(nav_root)
+    resources["META-INF/container.xml"] = package.xml_bytes(container)
+    resources[PACKAGE_PATH] = package.xml_bytes(root)
+    resources["EPUB/nav.xhtml"] = package.xml_bytes(nav_root)
     return resources, inputs
 
 
-def build_publication(request: CreateRequest, candidate: Path) -> list[tuple[Path, str]]:
+def build_publication(request: models.CreateRequest, candidate: Path) -> list[tuple[Path, str]]:
     resources, inputs = publication_resources(request)
     write_candidate(None, candidate, {}, additions=resources)
     return inputs
 
 
 def create(
-    request: CreateRequest,
+    request: models.CreateRequest,
     *,
     prepare: bool = False,
     preview_binding: tuple[Contract, list[tuple[Path, str]]] | None = None,
     extra_change: Change | None = None,
-) -> EditResult:
+) -> models.EditResult:
     from epubkit.tools.resources.references import ReferenceScan
 
     output = output_path(request.output)
@@ -475,7 +384,7 @@ def create(
         def verify_inputs() -> None:
             verify_input_digests(inputs, "Input source changed during creation")
 
-        result = EditResult(
+        result = models.EditResult(
             path=str(output),
             changed=True,
             version="3.0",

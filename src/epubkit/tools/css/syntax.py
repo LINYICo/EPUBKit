@@ -12,7 +12,6 @@ selectors: Any = import_module("cssselect2")
 COMMON_GROUPS = {"media", "supports", "layer", "container"}
 GROUP_RULES = COMMON_GROUPS | {"keyframes", "-webkit-keyframes"}
 REFERENCE_GROUPS = COMMON_GROUPS | {"starting-style"}
-DEPENDENCY_GROUPS = REFERENCE_GROUPS | {"scope"}
 
 
 def grouping_rule(rule: Any, groups: set[str]) -> bool:
