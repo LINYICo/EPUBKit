@@ -7,15 +7,14 @@ from epubkit.models import (
     QueryResult,
     StyleDependency,
 )
-from epubkit.tools.content.document import node_sha256, read_document
+from epubkit.tools.content.document import read_document
 from epubkit.tools.css.selectors import compile_static, namespace_bindings
 from epubkit.tools.css.styles import (
-    Stylesheet,
     css,
-    embedded_node,
     selector_match,
     selectors,
     stylesheet_paths,
+    stylesheet_snapshot,
     walk_rules,
 )
 from epubkit.tools.resources.references import ReferenceScan
@@ -56,19 +55,17 @@ def query_dependencies(package: Package, request: QueryRequest) -> QueryResult:
     resource = request.resource
     if resource is None:
         raise EPUBError("INVALID_QUERY", "Style dependencies require a resource")
-    if request.path is None:
-        if resource not in stylesheet_paths(package):
-            raise EPUBError("INVALID_TARGET", "Expected declared stylesheet")
-        sheet = Stylesheet(package, resource)
-        rules, digest = sheet.rules, sheet.snapshot()
-        documents, issues = stylesheet_documents(package, resource)
-    else:
-        if resource not in {doc.resource for doc in package.documents()}:
-            raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
-        node = embedded_node(read_document(package, resource), request.path)
-        rules = css.parse_stylesheet(node.text or "")
-        digest = node_sha256(node)
-        documents, issues = [resource], []
+    rules, digest = stylesheet_snapshot(
+        package,
+        resource,
+        request.path,
+        external_error=("INVALID_TARGET", "Expected declared stylesheet"),
+    )
+    documents, issues = (
+        stylesheet_documents(package, resource)
+        if request.path is None
+        else ([resource], [])
+    )
     namespaces, valid = namespace_bindings(rules)
     if not valid:
         issues.append(f"{resource}: invalid stylesheet namespaces")

@@ -21,7 +21,6 @@ from epubkit.models.query import validate_query
 from epubkit.publication.build import add_viewport, import_chapter, validate_asset
 from epubkit.tools.content.document import (
     DocumentEdits,
-    node_sha256,
     parse_document,
     query_document_matches,
     query_document_nodes,
@@ -33,8 +32,7 @@ from epubkit.tools.content.editing import (
 )
 from epubkit.tools.css.styles import (
     StylesheetData,
-    css,
-    embedded_node,
+    embedded_rules,
     query_rule_rows,
     query_style_rows,
 )
@@ -185,10 +183,8 @@ def query_native(
         elif request.kind == "nodes":
             result = query_document_nodes(tree, request)
         elif request.kind == "rules" and request.path is not None:
-            node = embedded_node(tree, request.path)
-            result = query_rule_rows(
-                css.parse_stylesheet(node.text or ""), node_sha256(node), request
-            )
+            rules, checksum = embedded_rules(tree, request.path)
+            result = query_rule_rows(rules, checksum, request)
         else:
             raise EPUBError("INVALID_QUERY", "Unsupported XHTML draft query")
     elif row["media_type"] == "text/css":

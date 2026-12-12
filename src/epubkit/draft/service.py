@@ -232,23 +232,6 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
             raise EPUBError(
                 "INVALID_QUERY", "Native request requires native query kind"
             )
-        if request.kind == "history":
-            rows = connection.execute(
-                "SELECT revision, operations FROM revisions "
-                "ORDER BY revision DESC LIMIT ? OFFSET ?",
-                (request.limit + 1, request.offset),
-            ).fetchall()
-            result["history"] = [
-                {
-                    "revision": row["revision"],
-                    "operations": json.loads(row["operations"]),
-                }
-                for row in rows[: request.limit]
-            ]
-            result["next_offset"] = (
-                request.offset + request.limit if len(rows) > request.limit else None
-            )
-            return result
         if request.kind == "integrity":
             check_integrity(connection, book)
             result["accepted"] = True
@@ -256,27 +239,6 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
             return result
         if request.kind == "references":
             return query_draft_references(connection, request, book)
-        if request.kind == "fonts":
-            from epubkit.tools.fonts.core import inspect_font
-
-            rows = connection.execute(
-                "SELECT path, media_type FROM resources WHERE path LIKE 'EPUB/fonts/%' "
-                "AND (? IS NULL OR path=?) ORDER BY path LIMIT ? OFFSET ?",
-                (request.resource, request.resource, request.limit + 1, request.offset),
-            ).fetchall()
-            result["fonts"] = [
-                inspect_font(
-                    row["path"],
-                    row["media_type"],
-                    resource_for(connection, row["path"])["data"],
-                    request.characters,
-                ).model_dump()
-                for row in rows[: request.limit]
-            ]
-            result["next_offset"] = (
-                request.offset + request.limit if len(rows) > request.limit else None
-            )
-            return result
         if request.kind == "summary":
             result.update(
                 identifier=book["identifier"],
@@ -313,24 +275,55 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
                 next_offset=end if end < len(value) else None,
             )
             return result
-        if request.kind == "chapters":
-            sql = (
-                "SELECT chapters.*, sha256, length(data) AS size FROM chapters "
-                "JOIN resources ON resource=path"
-            )
-            order = "position, id"
+        if request.kind == "history":
+            rows = connection.execute(
+                "SELECT revision, operations FROM revisions "
+                "ORDER BY revision DESC LIMIT ? OFFSET ?",
+                (request.limit + 1, request.offset),
+            ).fetchall()
+            result["history"] = [
+                {
+                    "revision": row["revision"],
+                    "operations": json.loads(row["operations"]),
+                }
+                for row in rows[: request.limit]
+            ]
+        elif request.kind == "fonts":
+            from epubkit.tools.fonts.core import inspect_font
+
+            rows = connection.execute(
+                "SELECT path, media_type FROM resources WHERE path LIKE 'EPUB/fonts/%' "
+                "AND (? IS NULL OR path=?) ORDER BY path LIMIT ? OFFSET ?",
+                (request.resource, request.resource, request.limit + 1, request.offset),
+            ).fetchall()
+            result["fonts"] = [
+                inspect_font(
+                    row["path"],
+                    row["media_type"],
+                    resource_for(connection, row["path"])["data"],
+                    request.characters,
+                ).model_dump()
+                for row in rows[: request.limit]
+            ]
         else:
-            sql = "SELECT path, media_type, sha256, length(data) AS size FROM resources"
-            order = "path"
-        if request.resource is None:
-            parameters = (request.limit + 1, request.offset)
-        else:
-            sql += " WHERE path=?"
-            parameters = (request.resource, request.limit + 1, request.offset)
-        rows = connection.execute(
-            sql + f" ORDER BY {order} LIMIT ? OFFSET ?", parameters
-        ).fetchall()
-        result[request.kind] = [dict(row) for row in rows[: request.limit]]
+            if request.kind == "chapters":
+                sql = (
+                    "SELECT chapters.*, sha256, length(data) AS size FROM chapters "
+                    "JOIN resources ON resource=path"
+                )
+                order = "position, id"
+            else:
+                sql = "SELECT path, media_type, sha256, length(data) AS size FROM resources"
+                order = "path"
+            if request.resource is None:
+                parameters = (request.limit + 1, request.offset)
+            else:
+                sql += " WHERE path=?"
+                parameters = (request.resource, request.limit + 1, request.offset)
+            rows = connection.execute(
+                sql + f" ORDER BY {order} LIMIT ? OFFSET ?", parameters
+            ).fetchall()
+            result[request.kind] = [dict(row) for row in rows[: request.limit]]
         result["next_offset"] = (
             request.offset + request.limit if len(rows) > request.limit else None
         )

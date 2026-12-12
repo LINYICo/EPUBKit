@@ -575,21 +575,37 @@ def edit_embedded(
     )
 
 
+def embedded_rules(tree: Any, path: list[int]) -> tuple[list[Any], str]:
+    node = embedded_node(tree, path)
+    return css.parse_stylesheet(node.text or ""), node_sha256(node)
+
+
+def stylesheet_snapshot(
+    package: Package,
+    resource: str,
+    path: list[int] | None,
+    *,
+    external_error: tuple[str, str],
+) -> tuple[list[Any], str]:
+    if path is not None:
+        if resource not in {doc.resource for doc in package.documents()}:
+            raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
+        return embedded_rules(read_document(package, resource), path)
+    if resource not in stylesheet_paths(package):
+        raise EPUBError(*external_error)
+    sheet = Stylesheet(package, resource)
+    return sheet.rules, sheet.snapshot()
+
+
 def query_rules(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None:
         raise EPUBError("INVALID_QUERY", "Rule query requires a resource")
-    if request.path is not None:
-        if request.resource not in {doc.resource for doc in package.documents()}:
-            raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
-        node = embedded_node(read_document(package, request.resource), request.path)
-        top = css.parse_stylesheet(node.text or "")
-        checksum = node_sha256(node)
-    else:
-        if request.resource not in stylesheet_paths(package):
-            raise EPUBError("INVALID_QUERY", "Rule query requires declared stylesheet")
-        sheet = Stylesheet(package, request.resource)
-        top = sheet.rules
-        checksum = sheet.snapshot()
+    top, checksum = stylesheet_snapshot(
+        package,
+        request.resource,
+        request.path,
+        external_error=("INVALID_QUERY", "Rule query requires declared stylesheet"),
+    )
     return query_rule_rows(top, checksum, request)
 
 
