@@ -8,6 +8,7 @@ from PIL import Image, ImageChops, UnidentifiedImageError
 from epubkit.book.archive import member_digest, read_input, read_xml
 from epubkit.book.package import Package, parse_xml
 from epubkit.models import Change, CoverReplace, CoverSet, EPUBError, ImageTransform
+from epubkit.models.base import require_target_digest
 
 MAX_IMAGE_BYTES = 32 * 1024**2
 MAX_IMAGE_PIXELS = 40_000_000
@@ -68,12 +69,9 @@ def replace_cover(
         if current is not None
         else member_digest(package.archive, cover.resource)
     )
-    if before != operation.expected_sha256:
-        raise EPUBError(
-            "STALE_TARGET",
-            "Cover digest differs from expectation",
-            {"actual": {"expected_sha256": before}},
-        )
+    require_target_digest(
+        before, operation.expected_sha256, "Cover digest differs from expectation"
+    )
     _, data = read_input(
         operation.image,
         operation.image_sha256,

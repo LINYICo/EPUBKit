@@ -14,6 +14,7 @@ from epubkit.models import (
     QueryRequest,
     QueryResult,
 )
+from epubkit.models.base import require_target_digest
 from epubkit.models.query import page_items
 from epubkit.tools.content.document import (
     XHTML,
@@ -224,12 +225,9 @@ def edit_tree(edits: ContentEdits, operation: NavigationTreeEdit) -> Change:
     if root is None:
         raise EPUBError("INVALID_TARGET", "Navigation section does not exist")
     before = node_sha256(root)
-    if before != operation.expected_sha256:
-        raise EPUBError(
-            "STALE_TARGET",
-            "Navigation section digest differs",
-            {"actual": {"expected_sha256": before}},
-        )
+    require_target_digest(
+        before, operation.expected_sha256, "Navigation section digest differs"
+    )
     labels = {
         tuple(element_path(node)): node
         for node, _, _ in nav_nodes(tree, operation.section)

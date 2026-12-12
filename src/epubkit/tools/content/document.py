@@ -29,6 +29,7 @@ from epubkit.models import (
     TextRangeReplace,
     TextReplace,
 )
+from epubkit.models.base import require_target_digest
 from epubkit.models.query import page_items
 
 XHTML = "{http://www.w3.org/1999/xhtml}"
@@ -622,12 +623,11 @@ class DocumentEdits:
         container = locate_element(tree, operation.container_path)
         if not eligible(container):
             raise EPUBError("INVALID_TARGET", "Expected an editable text container")
-        if node_sha256(container) != operation.expected_sha256:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Text container digest differs",
-                {"actual": {"expected_sha256": node_sha256(container)}},
-            )
+        require_target_digest(
+            node_sha256(container),
+            operation.expected_sha256,
+            "Text container digest differs",
+        )
         start = locate(tree, operation.start)
         end = locate(tree, operation.end)
         blocks = range_blocks(container, start, end, operation)
@@ -838,12 +838,9 @@ class DocumentEdits:
             raise EPUBError("STALE_TARGET", "Node is ineligible or digest differs")
         before = node_markup(node)
         before_digest = slot_digest(before)
-        if before_digest != operation.expected_sha256:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Node digest differs",
-                {"actual": {"expected_sha256": before_digest}},
-            )
+        require_target_digest(
+            before_digest, operation.expected_sha256, "Node digest differs"
+        )
         parent = node.getparent()
         parse = head_fragment if operation.scope == "head" else parse_fragment
         if operation.operation == "content.node_add":

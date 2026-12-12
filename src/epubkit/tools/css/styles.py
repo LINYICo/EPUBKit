@@ -18,6 +18,7 @@ from epubkit.models import (
     StyleInventoryEntry,
     StyleReplace,
 )
+from epubkit.models.base import require_target_digest
 from epubkit.models.query import page_items
 from epubkit.tools.content.document import (
     XHTML,
@@ -384,12 +385,9 @@ class StylesheetData:
         if self.encoding != "utf-8" or any(rule.type == "error" for rule in self.rules):
             raise EPUBError("INVALID_CSS", "Expected valid UTF-8 stylesheet")
         before = self.snapshot()
-        if before != operation.expected_sha256:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Stylesheet snapshot differs",
-                {"actual": {"expected_sha256": before}},
-            )
+        require_target_digest(
+            before, operation.expected_sha256, "Stylesheet snapshot differs"
+        )
         self.declarations.clear()
         self.reference_free = edit_rules(self.rules, operation)
         after = self.snapshot()

@@ -208,7 +208,11 @@ class ReferenceScan:
             self.issues.append(message)
 
     def require_complete(
-        self, message: str, *, complete: bool = True, code: str = "INCOMPLETE_REFERENCES"
+        self,
+        message: str,
+        *,
+        complete: bool = True,
+        code: str = "INCOMPLETE_REFERENCES",
     ) -> None:
         if self.issues or not complete:
             raise EPUBError(code, message, {"issues": self.issues})

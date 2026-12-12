@@ -43,6 +43,12 @@ class EPUBError(Exception):
         self.details = details
 
 
+def require_target_digest(actual: str, expected: str, message: str) -> str:
+    if actual != expected:
+        raise EPUBError("STALE_TARGET", message, {"actual": {"expected_sha256": actual}})
+    return actual
+
+
 FieldPolicy = tuple[tuple[str, ...], tuple[str, ...]]
 
 

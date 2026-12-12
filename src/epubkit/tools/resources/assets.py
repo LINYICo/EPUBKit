@@ -12,6 +12,7 @@ from epubkit.models import (
     QueryResult,
     ResourceBytes,
 )
+from epubkit.models.base import require_target_digest
 from epubkit.tools.css.syntax import validate_stylesheet
 from epubkit.tools.resources.images import verify_image
 from epubkit.tools.resources.references import (
@@ -116,12 +117,9 @@ def edit_asset(
                 "UNSUPPORTED_TARGET", "Asset has special manifest or cover semantics"
             )
         before = member_digest(package.archive, resource)
-        if before != operation.expected_sha256:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Asset digest differs from expectation",
-                {"actual": {"expected_sha256": before}},
-            )
+        require_target_digest(
+            before, operation.expected_sha256, "Asset digest differs from expectation"
+        )
         if operation.operation == "resource.remove":
             if operation.source is not None or operation.sha256 is not None:
                 raise EPUBError("INVALID_TARGET", "Removal cannot supply source bytes")

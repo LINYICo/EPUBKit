@@ -9,6 +9,7 @@ from epubkit.models import (
     QueryResult,
     SpineItemEdit,
 )
+from epubkit.models.base import require_target_digest
 from epubkit.tools.content.document import (
     element_path,
     locate_element,
@@ -34,14 +35,9 @@ def query_package_nodes(package: Package, request: QueryRequest) -> QueryResult:
 
 
 def guard(node: Any, expected: str) -> str:
-    actual = node_sha256(node)
-    if actual != expected:
-        raise EPUBError(
-            "STALE_TARGET",
-            "Package node digest differs",
-            {"actual": {"expected_sha256": actual}},
-        )
-    return actual
+    return require_target_digest(
+        node_sha256(node), expected, "Package node digest differs"
+    )
 
 
 def check_fallbacks(package: Package) -> None:
