@@ -295,26 +295,19 @@ def publish_draft(request: DraftPublish) -> EditResult:
         with workspace(request.source) as connection:
             book = book_for(connection, request.expected_revision)
             plan = snapshot_plan(connection, book, Path(temp), request.output)
-            if request.prepare:
-                source = Path(request.source).absolute()
-                return create(
-                    plan,
-                    prepare=True,
-                    preview_binding=(request, [(source, path_digest(source))]),
-                    extra_change=Change(
-                        field="draft.publish",
-                        resource=str(source),
-                        before=str(request.expected_revision),
-                        after=None,
-                    ),
-                )
-        result = create(plan)
-        result.changes.append(
-            Change(
+            change = Change(
                 field="draft.publish",
                 resource=request.source,
                 before=str(request.expected_revision),
                 after=None,
             )
-        )
-        return result
+            if request.prepare:
+                source = Path(request.source).absolute()
+                change.resource = str(source)
+                return create(
+                    plan,
+                    prepare=True,
+                    preview_binding=(request, [(source, path_digest(source))]),
+                    extra_change=change,
+                )
+        return create(plan, extra_change=change)

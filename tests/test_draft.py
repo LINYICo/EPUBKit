@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -1170,7 +1171,7 @@ def test_snapshot_hashes_resource_once(
             operations=[chapter(tmp_path, "first")],
         )
     )
-    with sqlite3.connect(source) as connection:
+    with closing(sqlite3.connect(source)) as connection:
         data = connection.execute(
             "SELECT data FROM resources WHERE path='EPUB/text/first.xhtml'"
         ).fetchone()[0]

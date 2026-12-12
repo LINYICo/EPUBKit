@@ -265,28 +265,24 @@ def put_resource(
         "SELECT path, media_type, sha256 FROM resources WHERE path_key=?",
         (path.casefold(),),
     ).fetchone()
+    if row is not None and (row["path"] != path or row["media_type"] != media):
+        raise EPUBError("OUTPUT_CONFLICT", "Draft resource path conflicts")
+    actual = row["sha256"] if row is not None else None
+    if expected != actual:
+        raise EPUBError(
+            "STALE_TARGET",
+            "Draft resource is missing"
+            if row is None
+            else "Draft resource digest differs",
+            {"actual": {"resource": path, "expected_sha256": actual}},
+        )
+    digest = checksum(data)
     if row is None:
-        if expected is not None:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Draft resource is missing",
-                {"actual": {"resource": path, "expected_sha256": None}},
-            )
-        digest = checksum(data)
         connection.execute(
             "INSERT INTO resources VALUES (?, ?, ?, ?, ?)",
             (path, path.casefold(), media, data, digest),
         )
     else:
-        if row["path"] != path or row["media_type"] != media:
-            raise EPUBError("OUTPUT_CONFLICT", "Draft resource path conflicts")
-        if expected != row["sha256"]:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Draft resource digest differs",
-                {"actual": {"resource": path, "expected_sha256": row["sha256"]}},
-            )
-        digest = checksum(data)
         connection.execute(
             "UPDATE resources SET data=?, sha256=? WHERE path=?",
             (data, digest, path),
