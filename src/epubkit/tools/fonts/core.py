@@ -13,6 +13,8 @@ from epubkit.book.package import (
     FONT_MEDIA,
     OCF,
     Package,
+    ordinary_manifest_item,
+    package_id_references,
     parse_xml,
 )
 from epubkit.book.paths import relative_href, resolve_resource
@@ -458,11 +460,7 @@ def inspect_fonts(
 
 def query_font_references(package: Package, request: QueryRequest) -> QueryResult:
     from epubkit.book.archive import member_digest
-    from epubkit.tools.resources.references import (
-        ReferenceScan,
-        ordinary_manifest_item,
-        package_id_references,
-    )
+    from epubkit.tools.resources.references import ReferenceScan
 
     items = font_resources(package, request.resource, resolved=True)
     targets = {item.resource for item in items if item.resource is not None}

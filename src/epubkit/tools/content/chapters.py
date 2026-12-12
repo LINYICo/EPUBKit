@@ -6,7 +6,15 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from epubkit.book.archive import MAX_XML_BYTES, check_name, member_digest, read_input
-from epubkit.book.package import OPF, Package, detach_node, etree, xml_bytes
+from epubkit.book.package import (
+    OPF,
+    Package,
+    detach_node,
+    etree,
+    ordinary_manifest_item,
+    package_id_references,
+    xml_bytes,
+)
 from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import (
     Change,
@@ -442,23 +450,19 @@ def chapter_target(
         raise EPUBError("INVALID_TARGET", "Expected one declared Spine chapter")
     index = order.index(identifier)
     node = package.manifest_items()[identifier]
-    if set(node.attrib) != {"id", "href", "media-type"} or len(node):
+    if not ordinary_manifest_item(node):
         raise EPUBError(
             "UNSUPPORTED_TARGET", "Chapter has additional manifest semantics"
         )
     if member_digest(package.archive, resource) != expected_digest:
         raise EPUBError("STALE_TARGET", "Chapter digest differs from expectation")
-    for other in package.tree.iter():
-        if other is node or other is spine[index] or not isinstance(other.tag, str):
-            continue
-        if any(
-            identifier in value.replace("#", " ").split()
-            for value in other.attrib.values()
-        ):
-            raise EPUBError(
-                "REFERENCED_CHAPTER",
-                "Chapter manifest ID has another package reference",
-            )
+    if identifier in package_id_references(
+        package, excluding=(node, spine[index]), include_ids=True
+    ):
+        raise EPUBError(
+            "REFERENCED_CHAPTER",
+            "Chapter manifest ID has another package reference",
+        )
     return index, node
 
 

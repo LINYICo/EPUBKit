@@ -8,6 +8,8 @@ from epubkit.book.package import (
     FONT_MEDIA,
     IMAGE_MEDIA,
     Package,
+    ordinary_manifest_item,
+    package_id_references,
     parse_xml,
 )
 from epubkit.models import (
@@ -23,8 +25,6 @@ from epubkit.tools.css.syntax import validate_stylesheet
 from epubkit.tools.resources.images import verify_image
 from epubkit.tools.resources.references import (
     ReferenceScan,
-    ordinary_manifest_item,
-    package_id_references,
     remove_manifest_asset,
 )
 
@@ -120,7 +120,7 @@ def edit_asset(
             if operation.source is not None or operation.sha256 is not None:
                 raise EPUBError("INVALID_TARGET", "Removal cannot supply source bytes")
             if item.id in package_id_references(
-                package, excluding=node, include_ids=True
+                package, excluding=(node,), include_ids=True
             ):
                 raise EPUBError(
                     "REFERENCED_RESOURCE", "Asset has package ID references"

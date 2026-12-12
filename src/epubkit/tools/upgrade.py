@@ -55,8 +55,7 @@ def local_link(package: Package, source: str, destination: str, href: str) -> st
             {"stage": "navigation", "resource": source, "href": href[:4096]},
         ) from exc
     require(
-        has_member(package.archive, target)
-        and not package.archive.getinfo(target).is_dir(),
+        has_member(package.archive, target, file_only=True),
         "Legacy navigation target is missing",
         stage="navigation",
         resource=source,

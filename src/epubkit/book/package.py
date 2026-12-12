@@ -213,11 +213,19 @@ class Package:
             resource == self.path
             or resource == "mimetype"
             or resource.startswith("META-INF/")
-            or not has_member(self.archive, resource)
-            or self.archive.getinfo(resource).is_dir()
+            or not has_member(self.archive, resource, file_only=True)
         ):
             raise EPUBError("INVALID_MANIFEST", "Invalid or missing manifest resource")
         return resource
+
+    def resource_path_allowed(self, resource: str) -> bool:
+        return not (
+            resource.endswith("/")
+            or resource == self.path
+            or resource == "mimetype"
+            or resource.startswith("META-INF/")
+            or any(ord(char) < 32 or ord(char) == 127 for char in resource)
+        )
 
     def require_available_resource_path(
         self, resource: str, *, replacing: str | None = None
@@ -240,13 +248,7 @@ class Package:
         self, resource: str, identifier: str, media_type: str
     ) -> None:
         check_name(resource)
-        if (
-            resource.endswith("/")
-            or resource == self.path
-            or resource == "mimetype"
-            or resource.startswith("META-INF/")
-            or any(ord(char) < 32 or ord(char) == 127 for char in resource)
-        ):
+        if not self.resource_path_allowed(resource):
             raise EPUBError("INVALID_TARGET", "Invalid new resource path")
         self.require_available_resource_path(resource)
         root = self.tree.getroot()
@@ -569,3 +571,20 @@ class Package:
             if before != after:
                 change = Change(field="dcterms:modified", before=before, after=after)
         return xml_bytes(self.tree), change
+
+
+def ordinary_manifest_item(node: Any) -> bool:
+    return set(node.attrib) == {"id", "href", "media-type"} and not len(node)
+
+
+def package_id_references(
+    package: Package, *, excluding: tuple[Any, ...] = (), include_ids: bool = False
+) -> set[str]:
+    return {
+        token
+        for node in package.tree.iter()
+        if node not in excluding and isinstance(node.tag, str)
+        for key, value in node.attrib.items()
+        if include_ids or key not in {"id", "{http://www.w3.org/XML/1998/namespace}id"}
+        for token in value.replace("#", " ").split()
+    }

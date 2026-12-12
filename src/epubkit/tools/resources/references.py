@@ -10,6 +10,8 @@ from epubkit.book.package import (
     FONT_MEDIA,
     IMAGE_MEDIA,
     Package,
+    ordinary_manifest_item,
+    package_id_references,
     parse_xml,
     xml_bytes,
     xml_parser,
@@ -311,10 +313,7 @@ class ReferenceScan:
                     "local"
                     if (
                         target in self.virtual_resources
-                        or (
-                            has_member(self.package.archive, target)
-                            and not self.package.archive.getinfo(target).is_dir()
-                        )
+                        or has_member(self.package.archive, target, file_only=True)
                     )
                     else "missing"
                 )
@@ -1006,11 +1005,7 @@ def rename_resource(
     if member_digest(package.archive, source) != operation.expected_sha256:
         raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
     if (
-        destination.endswith("/")
-        or destination == "mimetype"
-        or destination.startswith("META-INF/")
-        or destination == package.path
-        or any(ord(char) < 32 or ord(char) == 127 for char in destination)
+        not package.resource_path_allowed(destination)
         or posixpath.splitext(source)[1].lower()
         != posixpath.splitext(destination)[1].lower()
     ):
@@ -1036,23 +1031,6 @@ def rename_resource(
         resource=source,
         reference_count=scan.count,
     )
-
-
-def ordinary_manifest_item(node: Any) -> bool:
-    return set(node.attrib) == {"id", "href", "media-type"} and not len(node)
-
-
-def package_id_references(
-    package: Package, *, excluding: Any = None, include_ids: bool = False
-) -> set[str]:
-    return {
-        token
-        for node in package.tree.iter()
-        if node is not excluding and isinstance(node.tag, str)
-        for key, value in node.attrib.items()
-        if include_ids or key not in {"id", "{http://www.w3.org/XML/1998/namespace}id"}
-        for token in value.replace("#", " ").split()
-    }
 
 
 def remove_manifest_asset(

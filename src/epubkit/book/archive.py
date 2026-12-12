@@ -236,12 +236,14 @@ def read_xml(archive: ZipFile | ArchiveView, name: str) -> bytes:
     return data
 
 
-def has_member(archive: ZipFile | ArchiveView, name: str) -> bool:
+def has_member(
+    archive: ZipFile | ArchiveView, name: str, *, file_only: bool = False
+) -> bool:
     try:
-        archive.getinfo(name)
+        info = archive.getinfo(name)
     except KeyError:
         return False
-    return True
+    return not file_only or not info.is_dir()
 
 
 def member_digest(archive: ZipFile | ArchiveView, name: str) -> str:
