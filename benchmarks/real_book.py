@@ -15,7 +15,6 @@ from epubkit.models import (
     EditRequest,
     EditResult,
     EPUBError,
-    MediaContext,
     MetadataReplace,
     QueryRequest,
     ResourceRename,
@@ -268,52 +267,6 @@ def profile(book: Path, sample_id: str | None = None) -> dict[str, object]:
         except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
             metrics[kind] = failure(exc)
     try:
-        documents = query_book(
-            QueryRequest(source=str(book), repairable=True, limit=1)
-        ).documents
-        if documents:
-            resource = documents[0].resource
-            start = perf_counter()
-            analysis = query_book(
-                QueryRequest(
-                    source=str(book),
-                    repairable=True,
-                    kind="style_cascade",
-                    resource=resource,
-                    path=[2],
-                    style_property="font-family",
-                )
-            )
-            metrics["style_cascade"] = {
-                "ok": True,
-                "seconds": perf_counter() - start,
-                "resource": resource,
-                "status": analysis.cascade.status if analysis.cascade else None,
-                "coverage_issues": len(analysis.issues),
-                "issue_examples": analysis.issues[:5],
-            }
-            context = MediaContext(media_type="screen")
-            scenario = query_book(
-                QueryRequest(
-                    source=str(book),
-                    repairable=True,
-                    kind="style_cascade",
-                    resource=resource,
-                    path=[2],
-                    style_property="font-family",
-                    media_context=context,
-                )
-            )
-            metrics["style_cascade_screen"] = {
-                "ok": True,
-                "context": context.model_dump(),
-                "status": scenario.cascade.status if scenario.cascade else None,
-                "coverage_issues": len(scenario.issues),
-                "issue_examples": scenario.issues[:5],
-            }
-    except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
-        metrics["style_cascade"] = failure(exc)
-    try:
         with ZipFile(book) as archive:
             stylesheets = sorted(
                 item.resource
@@ -348,82 +301,6 @@ def profile(book: Path, sample_id: str | None = None) -> dict[str, object]:
             metrics["style_dependencies"] = {"skipped": "No declared external CSS"}
     except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
         metrics["style_dependencies"] = failure(exc)
-    try:
-        documents = query_book(
-            QueryRequest(source=str(book), repairable=True, limit=1)
-        ).documents
-        if documents:
-            start = perf_counter()
-            usage = query_book(
-                QueryRequest(
-                    source=str(book),
-                    repairable=True,
-                    kind="font_usage",
-                    resource=documents[0].resource,
-                    path=[2],
-                    characters="ABC猫é",
-                    media_context=MediaContext(media_type="screen"),
-                )
-            )
-            metrics["font_usage"] = {
-                "ok": True,
-                "seconds": perf_counter() - start,
-                "resource": documents[0].resource,
-                "status": usage.font_usage.status if usage.font_usage else None,
-                "families": usage.font_usage.families if usage.font_usage else [],
-                "face_count": (
-                    usage.font_usage.matching_faces if usage.font_usage else 0
-                ),
-                "local_coverage": (
-                    usage.font_usage.model_dump() if usage.font_usage else None
-                ),
-                "fonts": [
-                    {
-                        "resource": font.resource,
-                        "covered_characters": font.covered_characters,
-                        "missing_characters": font.missing_characters,
-                    }
-                    for font in usage.fonts
-                ],
-                "face_coverage": [
-                    {
-                        "family": face.family,
-                        "eligible_characters": face.eligible_characters,
-                        "excluded_characters": face.excluded_characters,
-                        "coverage": [item.model_dump() for item in face.coverage],
-                    }
-                    for face in usage.font_faces
-                ],
-                "coverage_issues": len(usage.issues),
-                "issue_examples": usage.issues[:5],
-            }
-    except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
-        metrics["font_usage"] = failure(exc)
-    try:
-        start = perf_counter()
-        font_refs = query_book(
-            QueryRequest(
-                source=str(book), repairable=True, kind="font_references", limit=20
-            )
-        )
-        metrics["font_references"] = {
-            "ok": True,
-            "seconds": perf_counter() - start,
-            "fonts": [
-                {
-                    "resource": row.resource,
-                    "status": row.status,
-                    "reference_count": row.reference_count,
-                    "removable_candidate": row.removable_candidate,
-                }
-                for row in font_refs.font_references
-            ],
-            "next_offset": font_refs.next_offset,
-            "coverage_issues": len(font_refs.issues),
-            "issue_examples": font_refs.issues[:5],
-        }
-    except (EPUBError, OSError, ValueError, KeyError, BadZipFile) as exc:
-        metrics["font_references"] = failure(exc)
     if not inspection.protected and (
         inspection.version == "2.0" or inspection.container_issue is not None
     ):

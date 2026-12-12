@@ -4,6 +4,11 @@
 
 All entries describe development toward 0.1.0; no release date is implied.
 
+### Breaking changes
+
+- Retire `style_cascade`, `font_usage` and `font_references`. Use `style_inventory`, `selector`, `style_dependencies`, `fonts` and `references` to inspect authored declarations, coverage and links. Requests no longer accept `media_context` or `style_property`.
+- Remove `font.subset`, `font.convert`, their CSS migration options and the `subset_supported` result field. Prepare font files externally before embedding or replacing them. Existing EPUB resources are preserved.
+
 ### EPUB and Draft refactor
 
 - Unify native document dispatch, query constraints, stylesheet validation and resource guards; expose exact native query schemas.

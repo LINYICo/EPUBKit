@@ -67,7 +67,7 @@ Publication rechecks source, destination and candidate identities and digests be
 - Archive, XML, URI and contract helpers do not depend on application dispatch.
 - Native editing layers do not import SQLite or draft persistence; Draft may reuse native operations.
 - CLI and engine discovery are explicit integration entry points.
-- CSS syntax, reference scanning and font range parsing remain independent of higher-level editors.
+- CSS syntax and reference scanning remain independent of higher-level editors.
 - Publication owns output validation, input rechecking and atomic filesystem operations.
 - The Agent makes semantic and editorial decisions. Static diagnostics describe authored facts without simulating reader behavior.
 

@@ -6,7 +6,7 @@ An agent-first EPUB processing toolkit for macOS. The agent makes editorial deci
 
 - **Inspection:** Structured queries for metadata, reading order, navigation, content, styles, fonts and resource references.
 - **Editing:** Explicit operations on XHTML, CSS, metadata, chapters, navigation, covers and publication resources.
-- **Resources:** Image transformation, font subsetting, conversion and embedding.
+- **Resources:** Image transformation, font inspection, replacement and embedding.
 - **Creation:** Reflowable and fixed-layout EPUB creation from TXT, JSON, HTML and XHTML.
 - **Drafts:** Revision-controlled SQLite workspaces with checkpoints, backup and recovery.
 - **Export:** Text, JSON, HTML, XHTML and EPUB resource bundles.

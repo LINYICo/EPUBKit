@@ -240,8 +240,6 @@ def test_cli_tools_contract() -> None:
         "resource.rename",
         "content.anchor_rename",
         "style.replace",
-        "font.subset",
-        "font.convert",
         "image.transform",
         "font.deobfuscate",
         "font.replace",

@@ -27,11 +27,9 @@ from epubkit.models import (
     EditRequest,
     EditResult,
     EPUBError,
-    FontConvert,
     FontDeobfuscate,
     FontEmbed,
     FontReplace,
-    FontSubset,
     IdentifierReplace,
     ImageTransform,
     InlineDeclarationEdit,
@@ -179,13 +177,12 @@ def execute(
                             NodeMoveBetween,
                             StyleCopyBetween,
                             ResourceRename,
-                            FontConvert,
                             ImageTransform,
                         ),
                     )
                     resource_operation = structural_resource or isinstance(
                         operation,
-                        (CoverReplace, CoverSet, FontEmbed, FontReplace, FontSubset),
+                        (CoverReplace, CoverSet, FontEmbed, FontReplace),
                     )
                     structural = (
                         structural
@@ -208,10 +205,6 @@ def execute(
                         or (
                             isinstance(operation, CoverReplace)
                             and operation.destination is not None
-                        )
-                        or (
-                            isinstance(operation, FontSubset)
-                            and operation.synchronize_unicode_range
                         )
                     )
                     if resource_operation:
@@ -316,20 +309,10 @@ def execute(
                         inputs.append(
                             (Path(operation.font).absolute(), operation.font_sha256)
                         )
-                    elif isinstance(operation, FontConvert):
-                        from epubkit.tools.fonts.core import convert_embedded_font
-
-                        change = convert_embedded_font(
-                            package, operation, additions, overlay
-                        )
                     elif isinstance(operation, ImageTransform):
                         from epubkit.tools.resources.images import transform_image
 
                         change = transform_image(package, operation, additions)
-                    elif isinstance(operation, FontSubset):
-                        from epubkit.tools.fonts.core import subset_font
-
-                        change = subset_font(package, operation, overlay)
                     elif isinstance(
                         operation, (StyleReplace, RuleEdit, DeclarationEdit)
                     ) and (

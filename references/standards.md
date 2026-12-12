@@ -46,3 +46,8 @@ The dependency update at `7fe70c2` passed [macOS checks](https://github.com/LINY
 
 - [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html), sections 4, 6, 8 and 9: reject duplicate object fields, nonfinite numbers, unpaired surrogate strings and excessive nesting at request and validator-report boundaries.
 - [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986.html), section 5.2: validate decoded resource path segments before normalization; a final dot segment denotes a directory rather than a file. Local EPUB resources retain the existing archive-relative safety restrictions.
+
+## Toolchain update review (2026-12-12)
+
+- [Hypothesis 6.173.2](https://pypi.org/project/hypothesis/6.173.2/) resolved in the project environment. The existing property tests use the same strategies and decorators.
+- [EPUBCheck v5.4.0](https://github.com/w3c/epubcheck/releases/tag/v5.4.0) matches the local validator and the latest stable release.

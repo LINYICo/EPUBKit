@@ -11,7 +11,6 @@ from epubkit.models.base import (
     EPUBError,
     NavigationPath,
     NonNegativeInt,
-    ShortText,
     TitleText,
     field_constraints,
     require_schema_fields,
@@ -43,11 +42,6 @@ from epubkit.models.edit import (
     TextReplace,
 )
 
-
-class MediaContext(Contract):
-    media_type: Literal["screen", "print"] | None = None
-
-
 QueryKind = Literal[
     "content",
     "spine",
@@ -56,12 +50,9 @@ QueryKind = Literal[
     "references",
     "styles",
     "style_inventory",
-    "style_cascade",
     "style_dependencies",
     "selector",
     "fonts",
-    "font_usage",
-    "font_references",
     "unused",
     "nodes",
     "rules",
@@ -70,37 +61,12 @@ QueryKind = Literal[
     "package",
 ]
 
-CASCADE_INHERITED_PROPERTIES = {
-    "color",
-    "font-family",
-    "font-size",
-    "font-style",
-    "font-weight",
-    "font-width",
-    "line-height",
-    "text-align",
-    "text-indent",
-    "letter-spacing",
-    "word-spacing",
-}
-CASCADE_PROPERTIES = CASCADE_INHERITED_PROPERTIES | {"background-color", "display"}
-CASCADE_PROPERTY_PATTERN = (
-    "^(?:"
-    + "|".join(
-        "".join(f"[{char}{char.upper()}]" if char.isalpha() else char for char in name)
-        for name in sorted(CASCADE_PROPERTIES | {"font-stretch"})
-    )
-    + ")$"
-)
-
 QUERY_REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
     "bytes": ("resource",),
     "nodes": ("resource",),
     "rules": ("resource",),
     "selector": ("selector",),
-    "style_cascade": ("resource", "path", "style_property"),
     "style_dependencies": ("resource",),
-    "font_usage": ("resource", "path"),
 }
 
 QUERY_FIELDS = (
@@ -125,20 +91,11 @@ QUERY_FIELDS = (
             "nodes",
             "metadata",
             "package",
-            "style_cascade",
             "rules",
             "style_dependencies",
-            "font_usage",
         ),
         None,
-        "Path requires a node, metadata, style or font usage query",
-    ),
-    ("style_property", ("style_cascade",), None, "Property requires a cascade query"),
-    (
-        "media_context",
-        ("style_cascade", "font_usage"),
-        None,
-        "Media requires a cascade or font usage query",
+        "Path requires a node, metadata or style query",
     ),
     ("node_scope", ("nodes",), "body", "Node scope requires node query"),
     ("rule_parent", ("rules",), [], "Rule parent requires rules query"),
@@ -150,7 +107,7 @@ QUERY_FIELDS = (
     ),
     (
         "characters",
-        ("fonts", "font_usage"),
+        ("fonts",),
         None,
         "Characters are only supported by font queries",
     ),
@@ -174,8 +131,6 @@ class QueryOptions(Contract):
     kind: QueryKind = "content"
     resource: str | None = None
     rule_parent: RulePath = Field(default_factory=list)
-    style_property: ShortText | None = None
-    media_context: MediaContext | None = None
     node_scope: Literal["body", "head"] = "body"
     navigation_section: Literal["toc", "landmarks", "page-list", "all"] = "toc"
     selector: TitleText | None = None
@@ -249,7 +204,6 @@ class QueryOptions(Contract):
                 },
             ]
         )
-        schema["properties"]["style_property"]["pattern"] = CASCADE_PROPERTY_PATTERN
         return schema
 
 
@@ -484,80 +438,12 @@ class StyleInventoryEntry(Contract):
     expected_sha256: SHA256
 
 
-class CascadeCandidate(Contract):
-    declaration: StyleInventoryEntry
-    matched_path: list[int]
-    specificity: tuple[int, int, int, int]
-    source_order: int
-    inheritance_depth: int
-    layer: str | None = None
-    precedence_unknown: bool = False
-    variable_dependencies: list[str] = Field(default_factory=list)
-
-
-class CascadeInfo(Contract):
-    property: str
-    inherited: bool
-    status: Literal["authored_candidate", "partial", "unspecified"]
-    winner: CascadeCandidate | None = None
-    media_context: MediaContext | None = None
-    resolved_value: str | None = None
-
-
 class SelectorMatch(Contract):
     resource: str
     path: list[int]
     tag: str
     id: str | None = None
     classes: list[str] = Field(default_factory=list)
-
-
-class FontFaceCoverage(Contract):
-    resource: str
-    covered_characters: int
-    missing_characters: list[str] = Field(default_factory=list)
-
-
-class FontReferenceInfo(Contract):
-    resource: str
-    sha256: SHA256
-    status: Literal["referenced", "unreferenced", "partial"]
-    reference_count: int
-    package_id_reference: bool
-    removable_candidate: bool
-
-
-class FontFamilyCoverage(Contract):
-    family: str
-    covered_characters: int
-    missing_characters: list[str] = Field(default_factory=list)
-
-
-class FontFaceInfo(Contract):
-    resource: str
-    path: list[int] | None = None
-    rule_path: list[int]
-    family: str
-    descriptors: dict[str, str]
-    font_resources: list[str] = Field(default_factory=list)
-    conditions: list[str] = Field(default_factory=list)
-    issues: list[str] = Field(default_factory=list)
-    unicode_ranges: list[tuple[int, int]] | None = None
-    eligible_characters: int | None = None
-    excluded_characters: list[str] = Field(default_factory=list)
-    coverage: list[FontFaceCoverage] = Field(default_factory=list)
-
-
-class FontUsageInfo(Contract):
-    families: list[str] = Field(default_factory=list)
-    sample_source: Literal["provided", "direct_text"]
-    character_count: int
-    matching_faces: int
-    status: Literal["candidate", "partial", "unspecified"]
-    family_coverage: list[FontFamilyCoverage] = Field(default_factory=list)
-    combined_covered_characters: int = 0
-    combined_missing_characters: list[str] = Field(default_factory=list)
-    coverage_scope: Literal["all_faces", "page"] = "page"
 
 
 class FontAxisInfo(Contract):
@@ -599,7 +485,6 @@ class FontInfo(Contract):
     instances: list[FontInstanceInfo] = Field(default_factory=list)
     missing_characters: list[str] = Field(default_factory=list)
     covered_characters: int | None = None
-    subset_supported: bool
     obfuscation: Literal["idpf"] | None = None
 
 
@@ -670,12 +555,7 @@ class QueryResult(Contract):
     styles: list[StyleDeclaration] = Field(default_factory=list)
     style_inventory: list[StyleInventoryEntry] = Field(default_factory=list)
     style_dependencies: list[StyleDependency] = Field(default_factory=list)
-    cascade: CascadeInfo | None = None
-    cascade_candidates: list[CascadeCandidate] = Field(default_factory=list)
     fonts: list[FontInfo] = Field(default_factory=list)
-    font_faces: list[FontFaceInfo] = Field(default_factory=list)
-    font_references: list[FontReferenceInfo] = Field(default_factory=list)
-    font_usage: FontUsageInfo | None = None
     selector_matches: list[SelectorMatch] = Field(default_factory=list)
     bytes: ResourceBytes | None = None
     nodes: list[NodeInfo] = Field(default_factory=list)

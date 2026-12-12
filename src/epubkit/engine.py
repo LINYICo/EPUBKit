@@ -1,4 +1,5 @@
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, get_args
@@ -50,19 +51,40 @@ def inspect_book(
     cover_digest: bool = False,
     repairable: bool = False,
 ) -> Inspection:
+    with open_package(source, repairable, include_digest, "inspection") as (
+        package,
+        sha256,
+        issue,
+    ):
+        result = package.inspect(sha256, cover_digest)
+        result.container_issue = issue
+        return result
+
+
+@contextmanager
+def open_package(
+    source: Path,
+    repairable: bool,
+    include_digest: bool,
+    action: str,
+    expected: str | None = None,
+) -> Generator[tuple[Package, str | None, str | None]]:
     from epubkit.book.package import Package
 
     with open_regular(source) as stream:
-        sha256 = digest(stream) if include_digest else None
+        sha256 = digest(stream) if include_digest or expected is not None else None
+        if expected is not None:
+            assert sha256 is not None
+            require_source_digest(
+                expected, sha256, "Source digest differs from batch precondition"
+            )
         with ZipFile(stream) as archive:
             issue = check_archive(archive, repairable=repairable)
-            result = Package(archive).inspect(sha256, cover_digest)
-            result.container_issue = issue
+            yield Package(archive), sha256, issue
         if sha256 is not None:
             require_source_digest(
-                sha256, path_digest(source), "Source changed during inspection"
+                sha256, path_digest(source), f"Source changed during {action}"
             )
-        return result
 
 
 def query_package(
@@ -125,16 +147,6 @@ def query_package(
 
         return query_dependencies(package, request)
 
-    if request.kind == "font_usage":
-        from epubkit.tools.fonts.usage import query_font_usage
-
-        return query_font_usage(package, request)
-
-    if request.kind == "style_cascade":
-        from epubkit.tools.css.cascade import query_cascade
-
-        return query_cascade(package, request)
-
     if request.kind == "bytes":
         from epubkit.tools.resources.assets import query_bytes
 
@@ -150,13 +162,10 @@ def query_package(
 
         return query_metadata(package, request)
 
-    if request.kind in ("font_references", "fonts"):
-        from epubkit.tools.fonts.core import query_font_references, query_fonts
+    if request.kind == "fonts":
+        from epubkit.tools.fonts.core import query_fonts
 
-        handler = (
-            query_font_references if request.kind == "font_references" else query_fonts
-        )
-        return handler(package, request)
+        return query_fonts(package, request)
 
     if request.kind in ("unused", "references"):
         from epubkit.tools.resources.references import query_references, query_unused
@@ -173,20 +182,11 @@ def query_package(
 
 
 def query_book(request: QueryRequest) -> QueryResult:
-    from epubkit.book.package import Package
-
     validate_query(request)
-    source = Path(request.source)
-    with open_regular(source) as stream:
-        sha256 = digest(stream) if request.include_digest else None
-        with ZipFile(stream) as archive:
-            check_archive(archive, repairable=request.repairable)
-            package = Package(archive)
-            result = query_package(package, request)
-        if sha256 is not None:
-            require_source_digest(
-                sha256, path_digest(source), "Source changed during query"
-            )
+    with open_package(
+        Path(request.source), request.repairable, request.include_digest, "query"
+    ) as (package, sha256, _):
+        result = query_package(package, request)
     result.source_sha256 = sha256
     return result
 
@@ -282,29 +282,19 @@ def query_many(
 
 
 def query_batch(request: BatchQuery, *, compact: bool = False) -> dict[str, object]:
-    from epubkit.book.package import Package
-
-    source = Path(request.source)
-    with open_regular(source) as stream:
-        sha256 = digest(stream)
-        if request.source_sha256 is not None:
-            require_source_digest(
-                request.source_sha256,
-                sha256,
-                "Source digest differs from batch precondition",
-            )
-        with ZipFile(stream) as archive:
-            check_archive(archive, repairable=request.repairable)
-            package = Package(archive)
-            results = query_many(
-                package,
-                request.queries,
-                source=request.source,
-                repairable=request.repairable,
-                sha256=sha256,
-            )
-        require_source_digest(
-            sha256, path_digest(source), "Source changed during batch query"
+    with open_package(
+        Path(request.source),
+        request.repairable,
+        True,
+        "batch query",
+        request.source_sha256,
+    ) as (package, sha256, _):
+        results = query_many(
+            package,
+            request.queries,
+            source=request.source,
+            repairable=request.repairable,
+            sha256=sha256,
         )
     return {
         "source_sha256": sha256,
@@ -342,23 +332,16 @@ def tool_specs(
                     "query_kinds": [kind],
                     **({"query_schema": query_schema(kind)} if schema else {}),
                 }
-            return {
+            queries: dict[str, object] = {
                 "category": category,
                 "operations": ["query.batch"],
                 "query_kinds": list(get_args(QueryKind)),
-                **(
-                    {
-                        **(
-                            {"query_schema": QueryRequest.model_json_schema()}
-                            if operation is None
-                            else {}
-                        ),
-                        "batch_query_schema": BatchQuery.model_json_schema(),
-                    }
-                    if schema
-                    else {}
-                ),
             }
+            if schema:
+                if operation is None:
+                    queries["query_schema"] = QueryRequest.model_json_schema()
+                queries["batch_query_schema"] = BatchQuery.model_json_schema()
+            return queries
         if category == "draft":
             return draft_specs(schema, operation)
         groups = {

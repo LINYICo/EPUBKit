@@ -181,21 +181,6 @@ class StyleReplace(Contract):
     important: bool
 
 
-class FontSubset(Contract):
-    model_config = ConfigDict(
-        json_schema_extra=conditional_integer(
-            "synchronize_unicode_range", {"const": True}, "expected_references"
-        )
-    )
-    operation: Literal["font.subset"]
-    synchronize_unicode_range: bool = False
-    expected_references: ReferenceCount | None = None
-    resource: str
-    expected_sha256: SHA256
-    retain_text: BoundedText = ""
-    license_confirmed: Literal[True]
-
-
 class ImageTransform(Contract):
     model_config = ConfigDict(
         json_schema_extra=conditional_integer("width", {"type": "integer"}, "height")
@@ -211,23 +196,6 @@ class ImageTransform(Contract):
     quality: Annotated[int, Field(ge=1, le=100)] | None = None
     allow_lossy: bool = False
     allow_metadata_loss: bool = False
-
-
-class FontConvert(Contract):
-    model_config = ConfigDict(
-        json_schema_extra=conditional_integer(
-            "migrate_references", {"const": True}, "expected_references"
-        )
-    )
-    operation: Literal["font.convert"]
-    migrate_references: bool = False
-    expected_references: ReferenceCount | None = None
-    resource: str
-    expected_sha256: SHA256
-    destination: str
-    id: XMLID
-    format: Literal["ttf", "otf", "woff", "woff2"]
-    license_confirmed: Literal[True]
 
 
 class FontDeobfuscate(Contract):
@@ -527,8 +495,6 @@ Operation = (
     | ResourceRename
     | AnchorRename
     | StyleReplace
-    | FontSubset
-    | FontConvert
     | ImageTransform
     | FontDeobfuscate
     | FontReplace

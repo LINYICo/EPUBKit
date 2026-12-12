@@ -17,7 +17,6 @@ from epubkit.models import base, edit, publication, query, results
 from epubkit.publication import atomic
 from epubkit.tools.content import document
 from epubkit.tools.css import syntax
-from epubkit.tools.fonts import migration, ranges, usage
 from epubkit.tools.resources import images, references
 
 
@@ -60,14 +59,6 @@ def test_native_dependency_boundaries() -> None:
         (syntax, ("epubkit.book", "epubkit.models")),
         (document, ("epubkit.book", "epubkit.models", "epubkit.tools.css.syntax")),
         (references, ("epubkit.book", "epubkit.models", "epubkit.tools.css.syntax")),
-        (
-            ranges,
-            (
-                "epubkit.models",
-                "epubkit.tools.css.selectors",
-                "epubkit.tools.css.syntax",
-            ),
-        ),
         (atomic, ("epubkit.book", "epubkit.models", "epubkit.validation")),
     ):
         assert all(
@@ -78,8 +69,6 @@ def test_native_dependency_boundaries() -> None:
     assert validate_query is query.validate_query
     assert not imports_of(base)
     assert "epubkit.tools.resources.assets" not in imports_of(images)
-    assert "epubkit.tools.css.styles" not in imports_of(migration)
-    assert "epubkit.tools.css.styles" not in imports_of(usage)
     assert "epubkit.publication.build" not in imports_of(store)
     assert "epubkit.tools.fonts.core" not in imports_of(store)
 
@@ -119,7 +108,7 @@ def test_scoped_tool_discovery() -> None:
     assert all(tag.startswith("font.") for tag in operations)
     schemas = specs["operation_schemas"]
     assert isinstance(schemas, dict)
-    assert "FontSubset" in schemas
+    assert "FontEmbed" in schemas
     assert "ChapterSplit" not in schemas
     assert "request_schema" not in specs
     assert "batch_query_schema" in tool_specs(True, "query")
@@ -655,9 +644,7 @@ def test_exact_query_schema(kind: str) -> None:
         ("nodes", {"resource"}),
         ("rules", {"resource"}),
         ("selector", {"selector"}),
-        ("style_cascade", {"resource", "path", "style_property"}),
         ("style_dependencies", {"resource"}),
-        ("font_usage", {"resource", "path"}),
     ],
 )
 def test_query_schema_requires_non_null_query_inputs(
@@ -681,13 +668,6 @@ def test_query_schema_requires_non_null_query_inputs(
     )
 
 
-def test_cascade_schema_preserves_supported_property_spellings() -> None:
-    prop = query.query_schema("style_cascade")["properties"]["style_property"]
-    assert re.fullmatch(prop["pattern"], "FONT-STRETCH")
-    assert re.fullmatch(prop["pattern"], "background-color")
-    assert not re.fullmatch(prop["pattern"], "background-image")
-
-
 @pytest.mark.parametrize(
     "payload",
     [
@@ -696,8 +676,6 @@ def test_cascade_schema_preserves_supported_property_spellings() -> None:
         {"kind": "references", "count_only": True, "offset": 1},
         {"kind": "nodes", "xpath": "//h:p", "path": [1]},
         {"kind": "spine", "resource": "OPS/chapter.xhtml"},
-        {"kind": "style_cascade", "resource": "chapter.xhtml", "path": [1]},
-        {"kind": "font_usage", "resource": "chapter.xhtml"},
     ],
 )
 def test_query_semantic_constraints(payload: dict[str, object]) -> None:

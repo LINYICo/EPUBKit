@@ -1,5 +1,4 @@
 import hashlib
-import unicodedata
 from importlib import import_module
 from io import BytesIO
 from math import isfinite
@@ -13,8 +12,6 @@ from epubkit.book.package import (
     FONT_MEDIA,
     OCF,
     Package,
-    ordinary_manifest_item,
-    package_id_references,
     parse_xml,
 )
 from epubkit.book.paths import relative_href, resolve_resource
@@ -22,47 +19,18 @@ from epubkit.models import (
     Change,
     EPUBError,
     FontAxisInfo,
-    FontConvert,
     FontDeobfuscate,
     FontEmbed,
     FontInfo,
     FontInstanceInfo,
-    FontReferenceInfo,
     FontReplace,
-    FontSubset,
     QueryRequest,
     QueryResult,
-    ResourceInfo,
 )
 from epubkit.models.query import page_slice
 
 tt: Any = import_module("fontTools.ttLib")
-subset: Any = import_module("fontTools.subset")
 
-SUBSET_TABLES = {
-    "GlyphOrder",
-    "head",
-    "hhea",
-    "maxp",
-    "OS/2",
-    "hmtx",
-    "cmap",
-    "loca",
-    "glyf",
-    "name",
-    "post",
-    "gasp",
-    "cvt ",
-    "fpgm",
-    "prep",
-    "GSUB",
-    "GPOS",
-    "GDEF",
-    "kern",
-    "vhea",
-    "vmtx",
-}
-VARIATION_TABLES = {"fvar", "gvar", "STAT", "avar"}
 MAX_FONT_BYTES = 32 * 1024**2
 
 
@@ -103,54 +71,6 @@ def outline_type(font: Any) -> Literal["truetype", "cff", "cff2", "unknown"]:
     if outlines == {"CFF2"}:
         return "cff2"
     return "unknown"
-
-
-def supported_variable(font: Any) -> bool:
-    tables = set(font.keys())
-    if (
-        outline_type(font) != "truetype"
-        or not {"fvar", "gvar", "STAT"}.issubset(tables)
-        or not tables.issubset(SUBSET_TABLES | VARIATION_TABLES)
-    ):
-        return False
-    if "avar" in font and font["avar"].majorVersion != 1:
-        return False
-    return bool(font["fvar"].axes)
-
-
-def subset_allowed(font: Any) -> bool:
-    outline = outline_type(font)
-    tables = set(font.keys())
-    if (
-        "OS/2" not in font
-        or "cmap" not in font
-        or font["OS/2"].fsType not in {0, 8}
-        or outline not in {"truetype", "cff"}
-    ):
-        return False
-    if outline == "truetype":
-        if "fvar" in font:
-            if not supported_variable(font):
-                return False
-        elif not tables.issubset(SUBSET_TABLES):
-            return False
-    else:
-        allowed = (SUBSET_TABLES - {"glyf", "loca", "cvt ", "fpgm", "prep", "gasp"}) | {
-            "CFF ",
-            "VORG",
-        }
-        if not tables.issubset(allowed):
-            return False
-        cff = font["CFF "].cff
-        if cff.major != 1 or len(cff.topDictIndex) != 1:
-            return False
-        top = cff.topDictIndex[0]
-        if hasattr(top, "ROS") or hasattr(top, "FDArray"):
-            return False
-    return all(
-        table.isUnicode() and table.format in {0, 4, 6, 10, 12, 13}
-        for table in font["cmap"].tables
-    )
 
 
 def variation_info(font: Any) -> tuple[list[FontAxisInfo], list[FontInstanceInfo]]:
@@ -258,7 +178,6 @@ def inspect_font(
                 covered_characters=len(requested) - len(missing)
                 if characters is not None
                 else None,
-                subset_supported=subset_allowed(font),
             )
     except EPUBError:
         raise
@@ -401,32 +320,14 @@ def remove_obfuscation(
     return changes
 
 
-def font_resources(
-    package: Package, resource: str | None = None, *, resolved: bool = False
-) -> list[ResourceInfo]:
-    items = [
-        item
-        for item in package.resources()
-        if item.media_type in FONT_MEDIA and (not resolved or item.resource is not None)
-    ]
-    if resource is not None:
-        items = [item for item in items if item.resource == resource]
+def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
+    items = [item for item in package.resources() if item.media_type in FONT_MEDIA]
+    if request.resource is not None:
+        items = [item for item in items if item.resource == request.resource]
         if not items:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
-    return items
-
-
-def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
-    page, next_offset = page_slice(font_resources(package, request.resource), request)
-    result = inspect_fonts(package, page, request.characters)
-    result.next_offset = next_offset
-    return result
-
-
-def inspect_fonts(
-    package: Package, items: list[ResourceInfo], characters: str | None
-) -> QueryResult:
-    result = QueryResult(fonts=[])
+    page, next_offset = page_slice(items, request)
+    result = QueryResult(fonts=[], next_offset=next_offset)
     obfuscated: set[str] = set()
     key = b""
     if package.protected:
@@ -436,7 +337,7 @@ def inspect_fonts(
         except (EPUBError, KeyError) as exc:
             result.issues.append(str(exc))
             return result
-    for item in items:
+    for item in page:
         if item.resource is None:
             result.issues.append(f"{item.id}: {item.issue}")
             continue
@@ -447,7 +348,7 @@ def inspect_fonts(
                 item.resource,
                 item.media_type,
                 transform_obfuscation(data, key) if encoded else data,
-                characters,
+                request.characters,
             )
             if encoded:
                 row.sha256 = hashlib.sha256(data).hexdigest()
@@ -456,201 +357,6 @@ def inspect_fonts(
         except EPUBError as exc:
             result.issues.append(f"{item.resource}: {exc}")
     return result
-
-
-def query_font_references(package: Package, request: QueryRequest) -> QueryResult:
-    from epubkit.book.archive import member_digest
-    from epubkit.tools.resources.references import ReferenceScan
-
-    items = font_resources(package, request.resource, resolved=True)
-    targets = {item.resource for item in items if item.resource is not None}
-    scan = ReferenceScan(package, count_targets=targets)
-    scan.run()
-    issues = list(scan.issues)
-    if package.protected and len(issues) < 100:
-        issues.append("Protected publication requires review")
-    manifest = package.manifest_items()
-    idrefs = package_id_references(package)
-    page, next_offset = page_slice(items, request)
-    result = QueryResult(font_references=[], issues=issues, next_offset=next_offset)
-    for item in page:
-        resource = item.resource
-        assert resource is not None
-        node = manifest[item.id]
-        count = scan.counts[resource]
-        if not has_member(package.archive, resource):
-            continue
-        ordinary = ordinary_manifest_item(node)
-        referenced = count > 1 or item.id in idrefs
-        incomplete = bool(issues) or count < 1
-        result.font_references.append(
-            FontReferenceInfo(
-                resource=resource,
-                sha256=member_digest(package.archive, resource),
-                status=(
-                    "partial"
-                    if incomplete
-                    else "referenced"
-                    if referenced
-                    else "unreferenced"
-                ),
-                reference_count=max(0, count - 1),
-                package_id_reference=item.id in idrefs,
-                removable_candidate=not incomplete and not referenced and ordinary,
-            )
-        )
-    return result
-
-
-def retain_characters(package: Package, extra: str) -> set[int]:
-    from epubkit.tools.resources.references import ReferenceScan
-
-    result = set(range(32, 127))
-
-    def add(text: str) -> None:
-        result.update(map(ord, text))
-        for form in ("NFC", "NFD", "NFKC", "NFKD"):
-            result.update(map(ord, unicodedata.normalize(form, text)))
-        result.update(map(ord, text.upper()))
-        result.update(map(ord, text.lower()))
-        result.update(map(ord, text.title()))
-
-    add(extra)
-    scan = ReferenceScan(package, collect_text=add)
-    scan.run()
-    scan.require_complete(
-        "Unresolved publication references",
-        code="INCOMPLETE_COVERAGE",
-    )
-    return result
-
-
-def checked_font_data(
-    package: Package, resource: str, expected: str
-) -> tuple[bytes, str]:
-    data = font_data(package, resource)
-    before = hashlib.sha256(data).hexdigest()
-    if before != expected:
-        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
-    return data, before
-
-
-def subset_font(
-    package: Package, operation: FontSubset, overlay: dict[str, bytes]
-) -> Change | None:
-    if operation.synchronize_unicode_range != (
-        operation.expected_references is not None
-    ):
-        raise EPUBError(
-            "INVALID_TARGET", "Range synchronization requires reference count"
-        )
-    package.require_resource(
-        operation.resource, "Expected one declared font resource", FONT_MEDIA
-    )
-    data, before = checked_font_data(
-        package, operation.resource, operation.expected_sha256
-    )
-    try:
-        with open_font(data) as font:
-            if not subset_allowed(font):
-                raise EPUBError(
-                    "UNSUPPORTED_FONT",
-                    "Font tables or embedding permissions prohibit supported subsetting",
-                )
-            characters = retain_characters(package, operation.retain_text)
-            original_cmap = dict(font.getBestCmap() or {})
-            original_outline = outline_type(font)
-            original_format = font_format(font)
-            original_flags = font["OS/2"].fsType
-            original_variations = variation_info(font)
-            original_variable = "fvar" in font
-            all_mapped = set().union(*(table.cmap for table in font["cmap"].tables))
-            characters.update(
-                point
-                for point in all_mapped
-                if 0 <= point <= 0x10FFFF
-                and (
-                    unicodedata.category(chr(point))[0] in {"M", "P", "Z"}
-                    or unicodedata.category(chr(point)) == "Cf"
-                )
-            )
-            retained = characters.intersection(original_cmap)
-            if not retained:
-                raise EPUBError(
-                    "INCOMPLETE_COVERAGE", "No covered publication characters"
-                )
-            requested = characters.intersection(all_mapped)
-            if not requested.issubset(original_cmap):
-                raise EPUBError(
-                    "UNSUPPORTED_FONT", "Inconsistent Unicode cmap coverage"
-                )
-            if len(retained) == len(all_mapped):
-                return None
-            options = subset.Options()
-            options.layout_features = ["*"]
-            options.name_IDs = ["*"]
-            options.name_languages = ["*"]
-            options.name_legacy = True
-            options.glyph_names = True
-            options.legacy_cmap = True
-            options.legacy_kern = True
-            options.notdef_outline = True
-            worker = subset.Subsetter(options=options)
-            worker.populate(unicodes=retained)
-            worker.subset(font)
-            stream = BytesIO()
-            font.save(stream)
-            output = stream.getvalue()
-        if len(output) > MAX_FONT_BYTES:
-            raise EPUBError("RESOURCE_LIMIT", "Subset font exceeds byte limit")
-        with open_font(output) as verified:
-            verified_cmap = verified.getBestCmap() or {}
-            if (
-                font_format(verified) != original_format
-                or outline_type(verified) != original_outline
-                or "OS/2" not in verified
-                or verified["OS/2"].fsType != original_flags
-                or not retained.issubset(verified_cmap)
-                or (
-                    original_variable
-                    and (
-                        not supported_variable(verified)
-                        or variation_info(verified) != original_variations
-                    )
-                )
-                or (
-                    original_outline == "cff"
-                    and any(
-                        verified_cmap.get(point) != original_cmap[point]
-                        for point in retained
-                    )
-                )
-            ):
-                raise EPUBError(
-                    "INVALID_FONT", "Subset failed format or coverage verification"
-                )
-            mapped = set().union(*(table.cmap for table in verified["cmap"].tables))
-        if len(output) >= len(data):
-            return None
-    except EPUBError:
-        raise
-    except Exception as exc:
-        raise EPUBError("INVALID_FONT", "Font subsetting failed") from exc
-    references = None
-    if operation.synchronize_unicode_range:
-        from epubkit.tools.fonts.migration import synchronize_font_ranges
-
-        references = synchronize_font_ranges(package, operation, mapped, overlay)
-    overlay[operation.resource] = output
-    return Change(
-        field="font.subset",
-        before=before,
-        after=hashlib.sha256(output).hexdigest(),
-        resource=operation.resource,
-        reference_count=references,
-        before_bytes=len(data),
-        after_bytes=len(output),
-    )
 
 
 CSS_FORMAT = {"ttf": "truetype", "otf": "opentype", "woff": "woff", "woff2": "woff2"}
@@ -686,9 +392,10 @@ def replace_font(
     package.require_resource(
         operation.resource, "Expected one declared font resource", FONT_MEDIA
     )
-    original, before = checked_font_data(
-        package, operation.resource, operation.expected_sha256
-    )
+    original = font_data(package, operation.resource)
+    before = hashlib.sha256(original).hexdigest()
+    if before != operation.expected_sha256:
+        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
     data = external_font(operation.font, operation.font_sha256)
     try:
         with open_font(original) as old, open_font(data) as new:
@@ -843,48 +550,4 @@ def embed_font(
         after=hashlib.sha256(font_bytes).hexdigest(),
         resource=operation.resource,
         after_bytes=len(font_bytes),
-    )
-
-
-def convert_embedded_font(
-    package: Package,
-    operation: FontConvert,
-    additions: dict[str, bytes],
-    overlay: dict[str, bytes],
-) -> Change:
-    package.require_resource(
-        operation.resource, "Expected one declared font", FONT_MEDIA
-    )
-    if Path(operation.destination).suffix.lower() != "." + operation.format:
-        raise EPUBError("INVALID_TARGET", "Destination extension differs from format")
-    package.require_available_resource_path(operation.destination)
-    data, before = checked_font_data(
-        package, operation.resource, operation.expected_sha256
-    )
-    converted = convert_font(data, operation.format)
-    references = None
-    if operation.migrate_references:
-        from epubkit.tools.fonts.migration import migrate_font_sources
-
-        if operation.expected_references is None:
-            raise EPUBError("INVALID_TARGET", "Expected font reference count required")
-        with open_font(data) as original:
-            old_format = CSS_FORMAT[font_format(original)]
-        references = migrate_font_sources(
-            package, operation, old_format, CSS_FORMAT[operation.format], overlay
-        )
-    elif operation.expected_references is not None:
-        raise EPUBError("INVALID_TARGET", "Reference count requires migration mode")
-    package.add_manifest_resource(
-        operation.destination, operation.id, FONT_FORMAT_MEDIA[operation.format]
-    )
-    additions[operation.destination] = converted
-    return Change(
-        field=operation.operation,
-        resource=operation.destination,
-        before=before,
-        after=hashlib.sha256(converted).hexdigest(),
-        reference_count=references,
-        before_bytes=len(data),
-        after_bytes=len(converted),
     )

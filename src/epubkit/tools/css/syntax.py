@@ -12,8 +12,7 @@ selectors: Any = import_module("cssselect2")
 COMMON_GROUPS = {"media", "supports", "layer", "container"}
 GROUP_RULES = COMMON_GROUPS | {"keyframes", "-webkit-keyframes"}
 REFERENCE_GROUPS = COMMON_GROUPS | {"starting-style"}
-CASCADE_GROUPS = COMMON_GROUPS | {"scope"}
-DEPENDENCY_GROUPS = CASCADE_GROUPS | {"starting-style"}
+DEPENDENCY_GROUPS = REFERENCE_GROUPS | {"scope"}
 
 
 def grouping_rule(rule: Any, groups: set[str]) -> bool:
@@ -26,11 +25,6 @@ def grouping_rule(rule: Any, groups: set[str]) -> bool:
 
 def value_text(declaration: Any) -> str:
     return css.serialize(declaration.value).strip()
-
-
-def canonical_property(name: str) -> str:
-    name = name.lower()
-    return "font-width" if name == "font-stretch" else name
 
 
 def meaningful(tokens: list[Any]) -> list[Any]:

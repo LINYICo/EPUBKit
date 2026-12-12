@@ -671,3 +671,12 @@ def test_batch_inventory_reuses_rows_without_leaking_digests(
     assert "mutated" not in actual[4].resources[0].properties
     assert actual[3].resources[0].sha256 is not None
     assert actual[4].resources[0].sha256 is None
+
+
+def test_query_detects_source_replacement(
+    publication: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("epubkit.engine.path_digest", lambda path: "0" * 64)
+    with pytest.raises(EPUBError, match="Source changed during query") as error:
+        query_book(QueryRequest(source=str(publication), include_digest=True))
+    assert error.value.code == "STALE_SOURCE"

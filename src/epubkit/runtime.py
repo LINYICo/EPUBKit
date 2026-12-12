@@ -24,7 +24,7 @@ RUNTIME = {
     "brotli": "brotli",
     "pillow": "PIL.Image",
 }
-DEVELOPMENT = ("ruff", "ty", "pytest", "hypothesis", "memray")
+DEVELOPMENT = ("ruff", "ty", "pytest", "hypothesis", "memray", "jsonschema")
 
 
 def installed(name: str) -> str | None:
