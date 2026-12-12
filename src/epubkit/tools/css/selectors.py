@@ -1,6 +1,8 @@
 from importlib import import_module
 from typing import Any
 
+from epubkit.tools.css.syntax import css_uri as css_uri
+from epubkit.tools.css.syntax import meaningful as meaningful
 from epubkit.tools.css.syntax import selectors
 
 nth: Any = import_module("tinycss2.nth")
@@ -18,20 +20,6 @@ STATIC_PSEUDOS = {
 }
 STATIC_FUNCTIONS = {"is", "not", "where", "lang"}
 NTH_FUNCTIONS = {"nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type"}
-
-
-def meaningful(tokens: list[Any]) -> list[Any]:
-    return [token for token in tokens if token.type not in {"whitespace", "comment"}]
-
-
-def css_uri(token: Any) -> str | None:
-    if token.type in {"string", "url"}:
-        return token.value
-    if token.type == "function" and token.lower_name == "url":
-        args = meaningful(token.arguments)
-        if len(args) == 1 and args[0].type == "string":
-            return args[0].value
-    return None
 
 
 def namespace_bindings(rules: list[Any]) -> tuple[dict[str | None, str], bool]:

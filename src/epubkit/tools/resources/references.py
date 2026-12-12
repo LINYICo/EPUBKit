@@ -26,6 +26,8 @@ from epubkit.models import (
 )
 from epubkit.tools.css.syntax import (
     css,
+    css_uri,
+    meaningful,
     parse_declarations,
     parse_rules,
     stylesheet_bytes,
@@ -438,70 +440,52 @@ class ReferenceScan:
                 if token.lower_value == "namespace":
                     self.issue(source, "Nested CSS namespace rule")
                 continue
-            if kind == "url" or (kind == "string" and import_pending):
-                old = token.value
-                new = self.uri(
-                    source,
-                    "css.import" if import_pending else "css.url",
-                    old,
-                    origin=origin,
-                )
-                if new != old:
-                    quoted = '"' + css_serializer.serialize_string_value(new) + '"'
-                    syntax = quoted if kind == "string" else "url(" + quoted + ")"
-                    tokens[index] = css.parse_one_component_value(syntax)
-                    changed = True
-            elif kind == "function":
-                if token.lower_name == "url":
-                    args = [
-                        arg
-                        for arg in token.arguments
-                        if arg.type not in {"whitespace", "comment"}
-                    ]
-                    if len(args) != 1 or args[0].type != "string":
-                        self.issue(source, "Unsupported CSS url() form")
-                    else:
-                        old = args[0].value
-                        new = self.uri(
-                            source,
-                            "css.import" if import_pending else "css.url",
-                            old,
-                            origin=origin,
-                        )
-                        if new != old:
-                            quoted = (
-                                '"' + css_serializer.serialize_string_value(new) + '"'
-                            )
-                            tokens[index] = css.parse_one_component_value(
-                                "url(" + quoted + ")"
-                            )
-                            changed = True
+            if (
+                kind == "url"
+                or (kind == "string" and import_pending)
+                or (kind == "function" and token.lower_name == "url")
+            ):
+                old = css_uri(token)
+                if old is None:
+                    self.issue(source, "Unsupported CSS url() form")
                 else:
-                    if token.lower_name in {
-                        "image-set",
-                        "-webkit-image-set",
-                        "image",
-                        "src",
-                        "attr",
-                        "var",
-                    } and not (color_value and token.lower_name == "var"):
-                        self.issue(
-                            source,
-                            f"Unsupported dynamic or string CSS reference: {token.lower_name}",
-                        )
-                    changed = (
-                        self.css_tokens(
-                            source,
-                            token.arguments,
-                            depth + 1,
-                            local_selector=local_selector
-                            and token.lower_name in {"is", "not", "where", "has"},
-                            color_value=color_value,
-                            namespaces=namespaces,
-                            origin=origin,
-                        )
-                        or changed
+                    new = self.uri(
+                        source,
+                        "css.import" if import_pending else "css.url",
+                        old,
+                        origin=origin,
                     )
+                    if new != old:
+                        quoted = '"' + css_serializer.serialize_string_value(new) + '"'
+                        syntax = quoted if kind == "string" else "url(" + quoted + ")"
+                        tokens[index] = css.parse_one_component_value(syntax)
+                        changed = True
+            elif kind == "function":
+                if token.lower_name in {
+                    "image-set",
+                    "-webkit-image-set",
+                    "image",
+                    "src",
+                    "attr",
+                    "var",
+                } and not (color_value and token.lower_name == "var"):
+                    self.issue(
+                        source,
+                        f"Unsupported dynamic or string CSS reference: {token.lower_name}",
+                    )
+                changed = (
+                    self.css_tokens(
+                        source,
+                        token.arguments,
+                        depth + 1,
+                        local_selector=local_selector
+                        and token.lower_name in {"is", "not", "where", "has"},
+                        color_value=color_value,
+                        namespaces=namespaces,
+                        origin=origin,
+                    )
+                    or changed
+                )
             elif kind in {"[] block", "{} block", "() block"}:
                 if kind == "[] block" and not independent_attribute_selector(
                     token.content, namespaces
@@ -548,11 +532,7 @@ class ReferenceScan:
             ):
                 continue
             segment = tokens[start:end]
-            significant = [
-                token
-                for token in segment
-                if token.type not in {"whitespace", "comment"}
-            ]
+            significant = meaningful(segment)
             color = (
                 len(significant) >= 2
                 and significant[0].type == "ident"
@@ -591,23 +571,11 @@ class ReferenceScan:
                 self.issue(source, "CSS parse error")
             elif rule.type in {"at-rule", "qualified-rule"}:
                 if rule.type == "at-rule" and rule.lower_at_keyword == "namespace":
-                    parts = [
-                        token
-                        for token in rule.prelude
-                        if token.type not in {"whitespace", "comment"}
-                    ]
+                    parts = meaningful(rule.prelude)
                     if len(parts) == 2 and parts[0].type == "ident":
-                        uri = parts[1]
-                        if uri.type in {"url", "string"}:
-                            namespaces[parts[0].value] = uri.value
-                        elif uri.type == "function" and uri.lower_name == "url":
-                            args = [
-                                token
-                                for token in uri.arguments
-                                if token.type not in {"whitespace", "comment"}
-                            ]
-                            if len(args) == 1 and args[0].type == "string":
-                                namespaces[parts[0].value] = args[0].value
+                        uri = css_uri(parts[1])
+                        if uri is not None:
+                            namespaces[parts[0].value] = uri
                     continue
                 if rule.type == "at-rule" and rule.lower_at_keyword == "import":
                     lead = css.parse_one_component_value("@import")

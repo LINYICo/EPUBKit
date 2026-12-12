@@ -525,6 +525,22 @@ def retain_characters(package: Package, extra: str) -> set[int]:
     return result
 
 
+def require_font_resource(package: Package, resource: str, message: str) -> None:
+    items = [item for item in package.resources() if item.resource == resource]
+    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
+        raise EPUBError("INVALID_TARGET", message)
+
+
+def checked_font_data(
+    package: Package, resource: str, expected: str
+) -> tuple[bytes, str]:
+    data = font_data(package, resource)
+    before = hashlib.sha256(data).hexdigest()
+    if before != expected:
+        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    return data, before
+
+
 def subset_font(
     package: Package, operation: FontSubset, overlay: dict[str, bytes]
 ) -> Change | None:
@@ -534,15 +550,12 @@ def subset_font(
         raise EPUBError(
             "INVALID_TARGET", "Range synchronization requires reference count"
         )
-    items = [
-        item for item in package.resources() if item.resource == operation.resource
-    ]
-    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
-        raise EPUBError("INVALID_TARGET", "Expected one declared font resource")
-    data = font_data(package, operation.resource)
-    before = hashlib.sha256(data).hexdigest()
-    if before != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    require_font_resource(
+        package, operation.resource, "Expected one declared font resource"
+    )
+    data, before = checked_font_data(
+        package, operation.resource, operation.expected_sha256
+    )
     try:
         with open_font(data) as font:
             if not subset_allowed(font):
@@ -682,15 +695,12 @@ def verify_embedding_font(data: bytes, format: str) -> None:
 def replace_font(
     package: Package, operation: FontReplace, overlay: dict[str, bytes]
 ) -> Change | None:
-    items = [
-        item for item in package.resources() if item.resource == operation.resource
-    ]
-    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
-        raise EPUBError("INVALID_TARGET", "Expected one declared font resource")
-    original = font_data(package, operation.resource)
-    before = hashlib.sha256(original).hexdigest()
-    if before != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    require_font_resource(
+        package, operation.resource, "Expected one declared font resource"
+    )
+    original, before = checked_font_data(
+        package, operation.resource, operation.expected_sha256
+    )
     data = external_font(operation.font, operation.font_sha256)
     try:
         with open_font(original) as old, open_font(data) as new:
@@ -856,18 +866,13 @@ def convert_embedded_font(
     additions: dict[str, bytes],
     overlay: dict[str, bytes],
 ) -> Change:
-    items = [
-        item for item in package.resources() if item.resource == operation.resource
-    ]
-    if len(items) != 1 or items[0].media_type not in FONT_MEDIA:
-        raise EPUBError("INVALID_TARGET", "Expected one declared font")
+    require_font_resource(package, operation.resource, "Expected one declared font")
     if Path(operation.destination).suffix.lower() != "." + operation.format:
         raise EPUBError("INVALID_TARGET", "Destination extension differs from format")
     package.require_available_resource_path(operation.destination)
-    data = font_data(package, operation.resource)
-    before = hashlib.sha256(data).hexdigest()
-    if before != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
+    data, before = checked_font_data(
+        package, operation.resource, operation.expected_sha256
+    )
     converted = convert_font(data, operation.format)
     references = None
     if operation.migrate_references:
