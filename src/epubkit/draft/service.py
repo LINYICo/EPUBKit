@@ -313,7 +313,9 @@ def query_draft(request: DraftQuery) -> dict[str, object]:
                 )
                 order = "position, id"
             else:
-                sql = "SELECT path, media_type, sha256, length(data) AS size FROM resources"
+                sql = (
+                    "SELECT path, media_type, sha256, length(data) AS size FROM resources"
+                )
                 order = "path"
             if request.resource is None:
                 parameters = (request.limit + 1, request.offset)
