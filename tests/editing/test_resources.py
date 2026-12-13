@@ -762,6 +762,8 @@ def test_lossless_pixels_include_transparent_color_and_alpha(
         ("<!-- <base/> -->", None),
         ('<span xmlns=""/>', "Unknown XML namespace"),
         ("<script/>", "Unsupported dynamic XML element"),
+        ('<p/><p onclick="x"/>', "Unsupported XML attribute"),
+        ("<style/><style><span/></style>", "Mixed style element"),
     ],
 )
 def test_xml_reference_scope(book: Path, markup: str, issue: str | None) -> None:

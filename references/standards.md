@@ -21,6 +21,11 @@ EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introd
 - [Python 3.15 hashlib](https://docs.python.org/3.15/library/hashlib.html#file-hashing): use `file_digest` on staged `BytesIO` streams. Keep bounded streaming reads on ZIP members because the public `ZipFile.open` return type does not guarantee the file-digest protocol; ty rejects that migration. [ZipFile.getinfo](https://docs.python.org/3.15/library/zipfile.html#zipfile.ZipFile.getinfo) provides direct protection-marker lookup without building a full member-name set. Keep archive validation, size limits and raw local-header checks.
 - [Python sqlite3](https://docs.python.org/3.15/library/sqlite3.html), [SQLite pragmas](https://www.sqlite.org/pragma.html) and [backup](https://www.sqlite.org/backup.html) govern explicit transactions, STRICT tables, foreign keys, rollback journals and consistent snapshots. See [Drafts](drafts.md).
 
+## Toolchain and reference scans · 2026-12-13
+
+- [uv 0.13.15](https://github.com/astral-sh/uv/releases/tag/0.13.15) includes CPython 3.15.3 in its managed downloads. Use the bundled catalog and pin the matching [uv_build backend](https://docs.astral.sh/uv/concepts/build-backend/).
+- During [lxml traversal](https://lxml.de/apidoc/lxml.etree.html#lxml.etree._Element.iter), reuse the namespace and local name for consecutive identical expanded tags. Inspect attributes and style content on every element.
+
 ## Python 3.15.3 review · 2026-12-12
 
 - [Python 3.15 changes](https://docs.python.org/3.15/whatsnew/3.15.html) cover unpacking comprehensions, immutable lookup tables and sentinels. An omitted operation selects the default request schema. Explicit null is invalid.

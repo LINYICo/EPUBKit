@@ -634,6 +634,12 @@ def test_draft_split_merge(
     text = "Synthetic chapter 猫.\n" * 1000
     run_draft(source, 0, *(chapter(tmp_path, name, text=text) for name in order))
 
+    from unittest.mock import Mock
+
+    from epubkit.publication import build
+
+    imported = Mock(wraps=build.import_chapter)
+    monkeypatch.setattr(build, "import_chapter", imported)
     if disk_fallback:
 
         def exhausted(*args: object, **kwargs: object) -> None:
@@ -666,6 +672,8 @@ def test_draft_split_merge(
     )
     summary = draft_query(source)
     assert summary["chapter_count"] == count + 1
+    assert imported.call_count == count + 2
+    imported.reset_mock()
     run_draft(
         source,
         2,
@@ -680,6 +688,7 @@ def test_draft_split_merge(
     )
     summary = draft_query(source)
     assert summary["chapter_count"] == count and summary["revision"] == 3
+    assert imported.call_count == count + 2
 
 
 def test_draft_move_between_chapters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -873,12 +882,15 @@ def test_snapshot_input_digest_diagnostics(tmp_path: Path, monkeypatch: pytest.M
     expected = "0" * 64
 
     def stale_snapshot(
-        plan: CreateRequest, reader: Callable[[str, str, int, str], tuple[Path, bytes]]
+        plan: CreateRequest,
+        reader: Callable[[str, str, int, str], tuple[Path, bytes]],
+        *,
+        validated_xhtml: set[str] | None,
     ) -> tuple[dict[str, bytes], list[tuple[Path, str]]]:
         original = plan.chapters[0].sha256
         plan.chapters[0].sha256 = expected
         with pytest.raises(EPUBError) as failure:
-            publication_resources(plan, reader)
+            publication_resources(plan, reader, validated_xhtml=validated_xhtml)
         assert failure.value.code == "STALE_SOURCE"
         assert failure.value.details == {"expected": expected, "actual": original}
         raise failure.value

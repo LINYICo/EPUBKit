@@ -232,6 +232,14 @@ def sync_ncx_order(tree: Any, resource: str, package: Package, chapters: dict[st
         node.set("content", str(max(depths, default=0)))
 
 
+def links_to(links: list[Any], source: str, target: str, attribute: str = "href") -> bool:
+    for link in links:
+        path = urlsplit(link.get(attribute) or "").path
+        if not path or resolve_resource(source, path) != target:
+            return False
+    return bool(links)
+
+
 def split_ncx(tree: Any, resource: str, primary: Any, operation: models.ChapterSplit) -> None:
     ids = set(tree.xpath("//@id | //@xml:id"))
     identifier = operation.id
@@ -244,10 +252,7 @@ def split_ncx(tree: Any, resource: str, primary: Any, operation: models.ChapterS
     moved = []
     for child in reversed(primary.findall(NCX + "navPoint")):
         contents = list(child.iter(NCX + "content"))
-        if not contents or any(
-            resolve_resource(resource, urlsplit(node.get("src")).path) != operation.destination
-            for node in contents
-        ):
+        if not links_to(contents, resource, operation.destination, "src"):
             break
         moved.append(child)
     point.extend(reversed(moved))
@@ -340,13 +345,7 @@ def remove_chapter(
     else:
         links = list(item.iter(XHTML + "a"))
         if (
-            any(
-                not link.get("href")
-                or not urlsplit(link.get("href")).path
-                or resolve_resource(nav_resource, urlsplit(link.get("href")).path)
-                != operation.resource
-                for link in links
-            )
+            not links_to(links, nav_resource, operation.resource)
             or scan.matched_count != len(links) + 1
         ):
             raise EPUBError("REFERENCED_CHAPTER", "Chapter has other links or nested chapters")
@@ -489,6 +488,10 @@ def split_relocator(
     return relocate
 
 
+def rebase_href(destination: str, href: str, target: str, fragment: str | None) -> str:
+    return relative_href(destination, target, fragment) if urlsplit(href).path else href
+
+
 def rebase_chapter(package: Package, tree: Any, source: str, destination: str) -> None:
     if posixpath.dirname(source) == posixpath.dirname(destination):
         return
@@ -501,9 +504,7 @@ def rebase_chapter(package: Package, tree: Any, source: str, destination: str) -
         fragment: str | None,
         origin: Any,
     ) -> str:
-        if not urlsplit(href).path:
-            return href
-        return relative_href(destination, target, fragment)
+        return rebase_href(destination, href, target, fragment)
 
     scan = references.ReferenceScan(package, relocate=relocate, virtual_resources={destination})
     scan.xml(source, tree)
@@ -518,17 +519,15 @@ def merge_relocator(
     boundary: str,
     ncx_resource: str | None,
 ) -> references.Relocator:
+    cross_directory = posixpath.dirname(following) != posixpath.dirname(resource)
+
     def relocate(
         source: str, attribute: str, href: str, target: str, fragment: str | None, origin: Any
     ) -> str:
         new_source = resource if source == following else source
         if target != following:
-            if (
-                source == following
-                and posixpath.dirname(source) != posixpath.dirname(new_source)
-                and urlsplit(href).path
-            ):
-                return relative_href(new_source, target, fragment)
+            if source == following and cross_directory:
+                return rebase_href(new_source, href, target, fragment)
             return href
         if source == package_path and fragment is None:
             raise EPUBError("UNSUPPORTED_TARGET", "Package references require explicit migration")
@@ -557,14 +556,7 @@ def move_split_navigation_children(
     moved = []
     for child in reversed(ordered):
         links = list(child.iter(XHTML + "a"))
-        if not links:
-            break
-        if any(
-            not link.get("href")
-            or not urlsplit(link.get("href")).path
-            or resolve_resource(nav_resource, urlsplit(link.get("href")).path) != destination
-            for link in links
-        ):
+        if not links_to(links, nav_resource, destination):
             break
         moved.append(child)
     if moved:

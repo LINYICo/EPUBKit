@@ -200,6 +200,8 @@ def validate_asset(
 def publication_resources(
     request: models.CreateRequest,
     reader: Callable[[str, str, int, str], tuple[Path, bytes]] = read_input,
+    *,
+    validated_xhtml: set[str] | None = None,
 ) -> tuple[dict[str, bytes], list[tuple[Path, str]]]:
     if not request.title.strip() or not request.language.strip():
         raise EPUBError("INVALID_METADATA", "Title and language must not be blank")
@@ -334,7 +336,13 @@ def publication_resources(
             raise EPUBError("OUTPUT_CONFLICT", "Duplicate chapter filename")
         filenames.add(filename.casefold())
         source, data = reader(chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter")
-        imported = import_chapter(chapter, data, request.language)
+        if validated_xhtml is not None and chapter.format == "xhtml" and chapter.viewport is None:
+            if chapter.sha256 not in validated_xhtml:
+                import_chapter(chapter, data, request.language)
+                validated_xhtml.add(chapter.sha256)
+            imported = data
+        else:
+            imported = import_chapter(chapter, data, request.language)
         track(source, chapter.sha256, len(data) + len(imported))
         depth = chapter.nav_depth
         if depth == len(nav_lists):

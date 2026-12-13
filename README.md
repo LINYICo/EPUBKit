@@ -14,7 +14,7 @@ An agent-first EPUB processing toolkit for macOS. The agent makes editorial deci
 
 ## Install
 
-Requires macOS, Homebrew, Python 3.15.3 or later, uv 0.13.14 or later, the latest stable OpenJDK and the latest stable EPUBCheck (at least 5.4.0).
+Requires macOS, Homebrew, Python 3.15.3 or later, uv 0.13.15 or later, the latest stable OpenJDK and the latest stable EPUBCheck (at least 5.4.0).
 
 ```sh
 git clone https://github.com/LINYICo/EPUBKit.git
@@ -27,7 +27,7 @@ export UV_PYTHON_BIN_DIR="$PWD/.python-bin"
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
 export UV_CACHE_DIR="$PWD/.uv-cache"
 
-uv python install 3.15.3 || UV_PYTHON_DOWNLOADS_JSON_URL="$PWD/references/python-downloads.json" uv python install 3.15.3
+uv python install 3.15.3
 uv sync --locked --python 3.15.3 --no-dev
 .venv/bin/epubkit doctor --smoke
 ```

@@ -89,7 +89,11 @@ def snapshot_plan(
 
 @contextmanager
 def snapshot_package(
-    connection: sqlite3.Connection, book: sqlite3.Row, *, disk_fallback: bool = False
+    connection: sqlite3.Connection,
+    book: sqlite3.Row,
+    *,
+    disk_fallback: bool = False,
+    validated_xhtml: set[str] | None = None,
 ) -> Generator[Package]:
     materials: dict[Path, tuple[bytes, str]] = {}
     plan = snapshot_plan(connection, book, Path("snapshot"), "", materials=materials)
@@ -102,7 +106,7 @@ def snapshot_package(
         require_source_digest(expected, actual, f"{label} source digest differs")
         return path, data
 
-    resources, _ = publication_resources(plan, reader)
+    resources, _ = publication_resources(plan, reader, validated_xhtml=validated_xhtml)
     archive = ArchiveView(None)
     try:
         archive.apply({}, {}, {"mimetype": MIMETYPE, **resources}, set())
@@ -173,7 +177,10 @@ def edit_structure(
     overlay: dict[str, bytes] = {}
     additions: dict[str, bytes] = {}
     deletions: set[str] = set()
-    with snapshot_package(connection, book, disk_fallback=True) as package:
+    validated: set[str] = set()
+    with snapshot_package(
+        connection, book, disk_fallback=True, validated_xhtml=validated
+    ) as package:
         if isinstance(operation, models.NodeMoveBetween):
             move_between(package, operation, overlay)
         else:
@@ -206,7 +213,9 @@ def edit_structure(
             raise EPUBError("INVALID_DRAFT", "Unexpected chapter deletions")
         connection.execute("DELETE FROM chapters WHERE resource=?", (operation.following,))
         connection.execute("DELETE FROM resources WHERE path=?", (operation.following,))
-    with snapshot_package(connection, book, disk_fallback=True) as package:
+    with snapshot_package(
+        connection, book, disk_fallback=True, validated_xhtml=validated
+    ) as package:
         check_references(package)
 
 

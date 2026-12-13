@@ -16,6 +16,8 @@ Draft metadata `extra` accepts the same explicit accessibility property entries 
 
 The database uses STRICT tables for book identity and layout, metadata, chapter order, resource bytes and revision summaries. Each edit batch holds a single immediate write transaction. It either advances the revision once or rolls back. The limits are 256 MiB for the database, 64 MiB of resources, 32 MiB per resource, 1,000 chapters and 3,000 resources.
 
+Each structural edit verifies resource digests in both snapshots. Only unchanged reflowable XHTML can reuse import validation during that edit. The final reference scan still checks the entire snapshot.
+
 Structural edits use stable chapter IDs in the expected order. Splitting and merging require a flat reflowable table of contents without a cover. Split destinations belong under `EPUB/text/`. Structural checks use a publication snapshot with a temporary archive fallback for larger inputs.
 
 Publication uses the shared builder at the requested revision. A prepared candidate binds the database digest, revision and candidate digest. Prepare again if the workspace changes.

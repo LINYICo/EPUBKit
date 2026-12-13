@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require uv 0.13.15 or later and use its managed Python 3.15.3 catalog. Build with uv_build 0.13.15.
+- Reuse unchanged reflowable XHTML validation within one Draft structural edit. Share navigation target checks and chapter path rebasing. Reduce repeated XML tag parsing during reference scans.
+
 - Keep Draft dependencies out of ordinary publication dispatch. Share edit preconditions and XML ID checks across editing paths.
 - Parse fixed-layout XHTML once during Draft insertion and reuse the validated document for viewport edits.
 - Build cover and chapter navigation through the same page writer. Verify Draft chapter associations and cover metadata during the resource scan.

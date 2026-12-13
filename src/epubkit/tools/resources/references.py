@@ -49,6 +49,10 @@ URI_ATTRIBUTES = name_set(
     "href src data poster longdesc cite background action formaction profile usemap "
     "manifest icon classid codebase archive code lowsrc dynsrc altimg definitionURL"
 ) | {XLINK}
+DYNAMIC_ELEMENTS = name_set(
+    "script iframe embed object foreignObject animate set animateMotion animateTransform"
+)
+UNSUPPORTED_ATTRIBUTES = name_set("srcset imagesrcset ping srcdoc http-equiv")
 KNOWN_NAMESPACES = {
     XHTML,
     SVG,
@@ -573,21 +577,14 @@ class ReferenceScan:
             matches[0].set("id", new)
             self.anchor_found = True
             changed = old != new
+        tag = namespace = name = ""
         for node in tree.iter("*"):
-            namespace, _, name = node.tag.removeprefix("{").partition("}")
+            if node.tag != tag:
+                tag = node.tag
+                namespace, _, name = tag.removeprefix("{").partition("}")
             if namespace not in KNOWN_NAMESPACES:
                 self.issue(source, "Unknown XML namespace")
-            if name in {
-                "script",
-                "iframe",
-                "embed",
-                "object",
-                "foreignObject",
-                "animate",
-                "set",
-                "animateMotion",
-                "animateTransform",
-            }:
+            if name in DYNAMIC_ELEMENTS:
                 self.issue(source, f"Unsupported dynamic XML element: {name}")
             if name == "style" and namespace in {XHTML, SVG}:
                 if len(node):
@@ -599,13 +596,7 @@ class ReferenceScan:
                         changed = True
             for attribute, value in node.items():
                 local = attribute.rsplit("}", 1)[-1].lower()
-                if local.startswith("on") or local in {
-                    "srcset",
-                    "imagesrcset",
-                    "ping",
-                    "srcdoc",
-                    "http-equiv",
-                }:
+                if local.startswith("on") or local in UNSUPPORTED_ATTRIBUTES:
                     self.issue(source, f"Unsupported XML attribute: {local}")
                 if attribute in URI_ATTRIBUTES:
                     if name == "link" and "stylesheet" in node.get("rel", "").lower().split():
