@@ -14,6 +14,7 @@ from epubkit.book.package import FONT_FORMAT_MEDIA, IMAGE_TYPES
 from epubkit.draft.contracts import DraftBackup, DraftCreate, DraftMetadata, DraftRecover, DraftUndo
 from epubkit.jsonio import load_json
 from epubkit.models import EPUBError
+from epubkit.models.base import reject_if
 from epubkit.publication.atomic import output_path, sync_directory
 
 APPLICATION_ID = 0x45504B54
@@ -117,8 +118,7 @@ def workspace(source: str, *, write: bool = False) -> Generator[sqlite3.Connecti
                     "SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL"
                 )
             }
-            if tables != SCHEMA:
-                raise EPUBError("INVALID_DRAFT", "Unexpected draft schema")
+            reject_if(tables != SCHEMA, "INVALID_DRAFT", "Unexpected draft schema")
             yield connection
             connection.execute("COMMIT")
     except sqlite3.Error as exc:
@@ -183,8 +183,7 @@ def sync_draft_result(output: Path, result: dict[str, object]) -> dict[str, obje
 def create_draft(request: DraftCreate) -> dict[str, object]:
     check_metadata(request.metadata)
     identifier = request.identifier or f"urn:uuid:{uuid4()}"
-    if not identifier.strip():
-        raise EPUBError("INVALID_METADATA", "Identifier must not be blank")
+    reject_if(not identifier.strip(), "INVALID_METADATA", "Identifier must not be blank")
     output = output_path(request.output, suffix=".epubkit")
     try:
         with TemporaryDirectory(dir=output.parent, prefix=".epubkit-draft-") as temp:
@@ -260,8 +259,7 @@ def put_resource(
 
 def verified_resource_data(row: sqlite3.Row, message: str) -> bytes:
     data = row["data"]
-    if checksum(data) != row["sha256"]:
-        raise EPUBError("INVALID_DRAFT", message)
+    reject_if(checksum(data) != row["sha256"], "INVALID_DRAFT", message)
     return data
 
 
@@ -314,11 +312,9 @@ def asset_contract(
         return models.CreateImage.model_validate(fields)
     if resource == "EPUB/fonts/" + filename:
         matches = FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) == media
-        if not integrity and not matches:
-            raise EPUBError("INVALID_DRAFT", "Font media type differs")
+        reject_if(not integrity and not matches, "INVALID_DRAFT", "Font media type differs")
         font = models.CreateFont.model_validate({**fields, "license_confirmed": True})
-        if not matches:
-            raise EPUBError("INVALID_DRAFT", "Font media type differs")
+        reject_if(not matches, "INVALID_DRAFT", "Font media type differs")
         return font
     message = "Invalid draft resource path or media" if integrity else "Unsupported draft resource"
     raise EPUBError("INVALID_DRAFT", message)
@@ -340,8 +336,7 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
         raise EPUBError("INVALID_DRAFT", "SQLite integrity check failed")
     check_foreign_keys(connection)
     check_metadata(metadata_for(connection))
-    if not book["identifier"].strip():
-        raise EPUBError("INVALID_DRAFT", "Missing book identifier")
+    reject_if(not book["identifier"].strip(), "INVALID_DRAFT", "Missing book identifier")
     count, low, high = connection.execute(
         "SELECT count(*), min(revision), max(revision) FROM revisions"
     ).fetchone()
@@ -362,8 +357,7 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
         if resource == cover_path:
             cover_media = row["media_type"]
         if row["resource"] is not None:
-            if row["position"] in positions:
-                raise EPUBError("INVALID_DRAFT", "Duplicate chapter positions")
+            reject_if(row["position"] in positions, "INVALID_DRAFT", "Duplicate chapter positions")
             positions.add(row["position"])
             contract = chapter_contract(row, resource)
             if (contract.viewport is not None) != (book["layout"] == "pre-paginated"):

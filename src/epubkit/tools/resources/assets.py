@@ -2,16 +2,9 @@ import hashlib
 from base64 import b64encode
 from pathlib import Path
 
+from epubkit.book import package as opf
 from epubkit.book.archive import MAX_XML_BYTES, member_digest, read_input
-from epubkit.book.package import (
-    ASSET_EXTENSIONS,
-    FONT_MEDIA,
-    IMAGE_MEDIA,
-    Package,
-    ordinary_manifest_item,
-    package_id_references,
-    parse_xml,
-)
+from epubkit.book.package import Package
 from epubkit.models import AssetEdit, Change, EPUBError, QueryRequest, QueryResult, ResourceBytes
 from epubkit.models.base import require_target_digest
 from epubkit.tools.css.syntax import validate_stylesheet
@@ -45,10 +38,10 @@ def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
 
 
 def verify_asset(data: bytes, media_type: str) -> None:
-    if media_type in IMAGE_MEDIA:
+    if media_type in opf.IMAGE_MEDIA:
         verify_image(data, media_type)
     elif media_type == "image/svg+xml":
-        tree = parse_xml(data)
+        tree = opf.parse_xml(data)
         if tree.getroot().tag != "{http://www.w3.org/2000/svg}svg":
             raise EPUBError("INVALID_XML", "Expected SVG root")
     elif media_type == "text/css":
@@ -59,47 +52,35 @@ def verify_asset(data: bytes, media_type: str) -> None:
 
 def edit_asset(
     package: Package,
-    operation: AssetEdit,
+    op: AssetEdit,
     overlay: dict[str, bytes],
     additions: dict[str, bytes],
     deletions: set[str],
     inputs: list[tuple[Path, str]],
 ) -> Change | None:
-    resource = operation.resource
-    if operation.operation == "resource.add":
-        if (
-            operation.id is None
-            or operation.media_type is None
-            or operation.expected_sha256 is not None
-        ):
-            raise EPUBError("INVALID_TARGET", "Addition requires ID and media type only")
+    resource = op.resource
+    if op.operation == "resource.add":
+        assert op.media_type is not None
         package.require_available_resource_path(resource)
-        media_type = operation.media_type
+        media_type = op.media_type
         before = None
     else:
-        if (
-            operation.id is not None
-            or operation.media_type is not None
-            or operation.expected_sha256 is None
-        ):
-            raise EPUBError("INVALID_TARGET", "Existing asset requires its digest")
-        media = set(ASSET_EXTENSIONS)
-        if operation.operation == "resource.remove":
-            media.update(FONT_MEDIA)
+        assert op.expected_sha256 is not None
+        media = set(opf.ASSET_EXTENSIONS)
+        if op.operation == "resource.remove":
+            media.update(opf.FONT_MEDIA)
         item = package.require_resource(resource, "Expected one supported declared asset", media)
         media_type = item.media_type
         node = package.manifest_items()[item.id]
         cover = package.cover()
-        if (cover is not None and cover.resource == resource) or not ordinary_manifest_item(node):
+        if (cover is not None and cover.resource == resource) or not opf.ordinary_manifest_item(
+            node
+        ):
             raise EPUBError("UNSUPPORTED_TARGET", "Asset has special manifest or cover semantics")
         before = member_digest(package.archive, resource)
-        require_target_digest(
-            before, operation.expected_sha256, "Asset digest differs from expectation"
-        )
-        if operation.operation == "resource.remove":
-            if operation.source is not None or operation.sha256 is not None:
-                raise EPUBError("INVALID_TARGET", "Removal cannot supply source bytes")
-            if item.id in package_id_references(package, excluding=(node,), include_ids=True):
+        require_target_digest(before, op.expected_sha256, "Asset digest differs from expectation")
+        if op.operation == "resource.remove":
+            if item.id in opf.package_id_references(package, excluding=(node,), include_ids=True):
                 raise EPUBError("REFERENCED_RESOURCE", "Asset has package ID references")
             scan = ReferenceScan(package, count_targets={resource})
             scan.run()
@@ -111,28 +92,22 @@ def edit_asset(
             node.getparent().remove(node)
             package.dirty = True
             deletions.add(resource)
-            return Change(field=operation.operation, before=before, after=None, resource=resource)
-    if Path(resource).suffix.lower() not in ASSET_EXTENSIONS[media_type]:
+            return Change.at(op.operation, resource, before, None)
+    if Path(resource).suffix.lower() not in opf.ASSET_EXTENSIONS[media_type]:
         raise EPUBError("MEDIA_TYPE_MISMATCH", "Resource extension differs from media type")
-    if operation.source is None or operation.sha256 is None:
-        raise EPUBError("INVALID_TARGET", "Asset write requires input path and digest")
-    source, data = read_input(operation.source, operation.sha256, MAX_XML_BYTES, "Asset")
+    assert op.source is not None and op.sha256 is not None
+    source, data = read_input(op.source, op.sha256, MAX_XML_BYTES, "Asset")
     verify_asset(data, media_type)
-    inputs.append((source, operation.sha256))
+    inputs.append((source, op.sha256))
     after = hashlib.sha256(data).hexdigest()
     if before == after:
         return None
-    if operation.operation == "resource.add":
-        if operation.id is None:
-            raise EPUBError("INVALID_TARGET", "Addition requires ID")
-        package.add_manifest_resource(resource, operation.id, media_type)
+    if op.operation == "resource.add":
+        assert op.id is not None
+        package.add_manifest_resource(resource, op.id, media_type)
         additions[resource] = data
     else:
         overlay[resource] = data
     return Change(
-        field=operation.operation,
-        before=before,
-        after=after,
-        resource=resource,
-        after_bytes=len(data),
+        field=op.operation, before=before, after=after, resource=resource, after_bytes=len(data)
     )

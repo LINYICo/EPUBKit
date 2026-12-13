@@ -3,19 +3,10 @@ from collections.abc import Iterable
 from epubkit import models
 from epubkit.models import Change, Contract
 from epubkit.models.base import ConditionalOperation
+from epubkit.models.edit import DocumentOperation
 from epubkit.tools.content.document import DocumentEdits
 lazy from epubkit.tools.css.styles import edit_embedded, edit_inline
 
-DocumentOperation = (
-    models.TextReplace
-    | models.TextRangeReplace
-    | models.NodeEdit
-    | models.NodeTransfer
-    | models.AttributeEdit
-    | models.InlineDeclarationEdit
-    | models.RuleEdit
-    | models.DeclarationEdit
-)
 TextBindings = dict[int, tuple[models.TextLocation, str]]
 
 
@@ -38,18 +29,18 @@ def prepare_edit(operation: Contract, staged: TextBindings | None) -> None:
 
 
 def apply_document_edit(
-    edits: DocumentEdits, operation: DocumentOperation, staged: TextBindings | None, index: int
+    edits: DocumentEdits, op: DocumentOperation, staged: TextBindings | None, index: int
 ) -> Change | None:
-    if isinstance(operation, models.TextReplace):
-        return edits.replace(operation, staged, index)
-    if isinstance(operation, models.TextRangeReplace):
-        return edits.replace_range(operation)
-    if isinstance(operation, models.NodeEdit):
-        return edits.edit_node(operation)
-    if isinstance(operation, models.NodeTransfer):
-        return edits.transfer(operation)
-    if isinstance(operation, models.AttributeEdit):
-        return edits.edit_attribute(operation)
-    if isinstance(operation, models.InlineDeclarationEdit):
-        return edit_inline(edits, operation)
-    return edit_embedded(edits, operation)
+    if isinstance(op, models.TextReplace):
+        return edits.replace(op, staged, index)
+    if isinstance(op, models.TextRangeReplace):
+        return edits.replace_range(op)
+    if isinstance(op, models.NodeEdit):
+        return edits.edit_node(op)
+    if isinstance(op, models.NodeTransfer):
+        return edits.transfer(op)
+    if isinstance(op, models.AttributeEdit):
+        return edits.edit_attribute(op)
+    if isinstance(op, models.InlineDeclarationEdit):
+        return edit_inline(edits, op)
+    return edit_embedded(edits, op)

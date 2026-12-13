@@ -5,15 +5,11 @@ from epubkit.book.archive import MAX_XML_BYTES, read_input
 from epubkit.draft import store
 from epubkit.draft.contracts import DRAFT_NATIVE_QUERY_KINDS, DraftAssetPut, DraftChapterPut
 from epubkit.models import DeclarationEdit, EPUBError, QueryRequest, RuleEdit, TextReplace
+from epubkit.models.edit import DocumentOperation as NativeEdit
 from epubkit.models.query import validate_query
 from epubkit.publication.build import import_chapter, validate_asset
-from epubkit.tools.content.document import (
-    DocumentEdits,
-    parse_document,
-    query_document_matches,
-    query_document_nodes,
-)
-from epubkit.tools.content.editing import DocumentOperation as NativeEdit
+from epubkit.tools.content import document as xhtml
+from epubkit.tools.content.document import DocumentEdits
 from epubkit.tools.content.editing import TextBindings, apply_document_edit
 from epubkit.tools.css.styles import StylesheetData, inventory_page, query_embedded
 
@@ -74,9 +70,8 @@ def edit_native(
     index: int = 0,
     previous: DraftTextEdits | None = None,
 ) -> DraftTextEdits | None:
-    resource = (
-        operation.target.resource if isinstance(operation, TextReplace) else operation.resource
-    )
+    text = isinstance(operation, TextReplace)
+    resource = operation.target.resource if text else operation.resource
     if isinstance(operation, (RuleEdit, DeclarationEdit)) and operation.path is None:
         row = store.resource_for(connection, resource)
         if row["media_type"] != "text/css":
@@ -86,11 +81,7 @@ def edit_native(
         if change is not None:
             store.put_resource(connection, resource, "text/css", sheet.serialize(), row["sha256"])
         return None
-    if (
-        isinstance(operation, TextReplace)
-        and previous is not None
-        and previous.resource == resource
-    ):
+    if text and previous is not None and previous.resource == resource:
         edits = previous
     else:
         row = store.resource_for(connection, resource)
@@ -102,16 +93,12 @@ def edit_native(
     apply_document_edit(edits.document, operation, staged, index)
     overlay: dict[str, bytes] = {}
     edits.document.flush(overlay)
-    if edits.resource in overlay:
+    if resource in overlay:
         edits.digest = store.put_resource(
-            connection,
-            edits.resource,
-            "application/xhtml+xml",
-            overlay[edits.resource],
-            edits.digest,
+            connection, resource, "application/xhtml+xml", overlay[resource], edits.digest
         )
         edits.document.dirty.clear()
-    return edits if isinstance(operation, TextReplace) else None
+    return edits if text else None
 
 
 def query_native(connection: sqlite3.Connection, request: QueryRequest) -> dict[str, object]:
@@ -120,11 +107,11 @@ def query_native(connection: sqlite3.Connection, request: QueryRequest) -> dict[
         raise EPUBError("INVALID_QUERY", "Native draft query requires a supported resource")
     row = store.resource_for(connection, request.resource)
     if row["media_type"] == "application/xhtml+xml":
-        tree = parse_document(row["data"])
+        tree = xhtml.parse_document(row["data"])
         if request.kind == "content":
-            result = query_document_matches([(request.resource, tree)], request)
+            result = xhtml.query_document_matches([(request.resource, tree)], request)
         elif request.kind == "nodes":
-            result = query_document_nodes(tree, request)
+            result = xhtml.query_document_nodes(tree, request)
         elif request.kind == "rules" and request.path is not None:
             result = query_embedded(tree, request)
         else:

@@ -8,32 +8,17 @@ from pydantic_core import CoreSchema
 from epubkit.models import base, edit
 from epubkit.models.base import SHA256, Contract, EPUBError
 
-QueryKind = Literal[
-    "content",
-    "spine",
-    "navigation",
-    "resources",
-    "references",
-    "style_inventory",
-    "selector",
-    "fonts",
-    "unused",
-    "nodes",
-    "rules",
-    "bytes",
-    "metadata",
-    "package",
-]
+ReadingQuery = Literal["content", "spine", "navigation"]
+ResourceQuery = Literal["resources", "references", "style_inventory", "selector", "fonts", "unused"]
+NodeQuery = Literal["nodes", "rules", "bytes", "metadata", "package"]
+QueryKind = Literal[ReadingQuery, ResourceQuery, NodeQuery]
 
 QUERY_REQUIRED_FIELDS = frozendict(
-    {
-        "bytes": ("resource",),
-        "nodes": ("resource",),
-        "rules": ("resource",),
-        "selector": ("selector",),
-    }
+    bytes=("resource",), nodes=("resource",), rules=("resource",), selector=("selector",)
 )
-
+MARKUP_KINDS = ("nodes", "metadata", "package")
+SELECTOR_KINDS = ("style_inventory", "selector")
+RESOURCE_KINDS = tuple(kind for kind in get_args(QueryKind) if kind != "spine")
 QUERY_FIELDS = (
     ("count_only", ("references",), False, "Count-only requires a reference query without offset"),
     ("byte_offset", ("bytes",), 0, "Byte ranges are only supported by byte queries"),
@@ -41,33 +26,18 @@ QUERY_FIELDS = (
     ("xpath", ("nodes",), None, "XPath requires a node query without path"),
     (
         "include_markup",
-        ("nodes", "metadata", "package"),
+        MARKUP_KINDS,
         True,
         "Markup selection requires a node, metadata or package query",
     ),
-    (
-        "path",
-        ("nodes", "metadata", "package", "rules"),
-        None,
-        "Path requires a node, metadata or style query",
-    ),
+    ("path", (*MARKUP_KINDS, "rules"), None, "Path requires a node, metadata or style query"),
     ("node_scope", ("nodes",), "body", "Node scope requires node query"),
     ("rule_parent", ("rules",), [], "Rule parent requires rules query"),
     ("navigation_section", ("navigation",), "toc", "Navigation section requires navigation query"),
     ("characters", ("fonts",), None, "Characters are only supported by font queries"),
-    (
-        "selector",
-        ("style_inventory", "selector"),
-        None,
-        "Selector is only supported by style queries",
-    ),
+    ("selector", SELECTOR_KINDS, None, "Selector is only supported by style queries"),
     ("text", ("content",), None, "Text is only supported by content queries"),
-    (
-        "resource",
-        tuple(kind for kind in get_args(QueryKind) if kind != "spine"),
-        None,
-        "Spine queries do not accept a resource filter",
-    ),
+    ("resource", RESOURCE_KINDS, None, "Spine queries do not accept a resource filter"),
 )
 
 
@@ -134,66 +104,48 @@ class QueryOptions(Contract):
         return schema
 
 
-def recovery_queries(operation: Contract) -> list[QueryOptions]:
-    if isinstance(operation, edit.TextReplace):
-        target = operation.target
+def recovery_queries(op: Contract) -> list[QueryOptions]:
+    if isinstance(op, edit.TextReplace):
+        target = op.target
         queries = [QueryOptions(kind="nodes", resource=target.resource, path=target.path)]
-        if 0 < len(operation.expected) <= 1000:
-            queries.append(
-                QueryOptions(kind="content", resource=target.resource, text=operation.expected)
-            )
+        if 0 < len(op.expected) <= 1000:
+            queries.append(QueryOptions(kind="content", resource=target.resource, text=op.expected))
         return queries
-    if isinstance(operation, edit.TextRangeReplace):
+    if isinstance(op, edit.TextRangeReplace):
+        return [QueryOptions(kind="nodes", resource=op.resource, path=op.container_path)]
+    if isinstance(op, (edit.NodeEdit, edit.AttributeEdit, edit.InlineDeclarationEdit)):
+        scope = "body" if isinstance(op, edit.InlineDeclarationEdit) else op.scope
+        return [QueryOptions(kind="nodes", resource=op.resource, path=op.path, node_scope=scope)]
+    if isinstance(op, (edit.NodeTransfer, edit.NodeMoveBetween)):
+        destination = op.destination if isinstance(op, edit.NodeMoveBetween) else op.resource
         return [
-            QueryOptions(kind="nodes", resource=operation.resource, path=operation.container_path)
+            QueryOptions(kind="nodes", resource=op.resource, path=op.path),
+            QueryOptions(kind="nodes", resource=destination, path=op.parent_path),
         ]
-    if isinstance(operation, (edit.NodeEdit, edit.AttributeEdit, edit.InlineDeclarationEdit)):
-        scope = "body" if isinstance(operation, edit.InlineDeclarationEdit) else operation.scope
-        return [
-            QueryOptions(
-                kind="nodes", resource=operation.resource, path=operation.path, node_scope=scope
-            )
-        ]
-    if isinstance(operation, (edit.NodeTransfer, edit.NodeMoveBetween)):
-        destination = (
-            operation.destination
-            if isinstance(operation, edit.NodeMoveBetween)
-            else operation.resource
-        )
-        return [
-            QueryOptions(kind="nodes", resource=operation.resource, path=operation.path),
-            QueryOptions(kind="nodes", resource=destination, path=operation.parent_path),
-        ]
-    if isinstance(operation, (edit.RuleEdit, edit.DeclarationEdit)):
+    if isinstance(op, (edit.RuleEdit, edit.DeclarationEdit)):
         return [
             QueryOptions(
-                kind="rules",
-                resource=operation.resource,
-                path=operation.path,
-                rule_parent=operation.parent_path,
+                kind="rules", resource=op.resource, path=op.path, rule_parent=op.parent_path
             )
         ]
-    if isinstance(operation, edit.MetadataNodeEdit):
-        return [QueryOptions(kind="metadata", path=operation.path)]
+    if isinstance(op, edit.MetadataNodeEdit):
+        return [QueryOptions(kind="metadata", path=op.path)]
     if isinstance(
-        operation,
-        (edit.MetadataAdd, edit.MetadataRemove, edit.MetadataReplace, edit.IdentifierReplace),
+        op, (edit.MetadataAdd, edit.MetadataRemove, edit.MetadataReplace, edit.IdentifierReplace)
     ):
         return [QueryOptions(kind="metadata")]
-    if isinstance(operation, (edit.NavigationRename, edit.NavigationTreeEdit)):
+    if isinstance(op, (edit.NavigationRename, edit.NavigationTreeEdit)):
         return [
-            QueryOptions(
-                kind="navigation", resource=operation.resource, navigation_section=operation.section
-            )
+            QueryOptions(kind="navigation", resource=op.resource, navigation_section=op.section)
         ]
-    if isinstance(operation, (edit.AssetEdit, edit.ResourceRename)):
+    if isinstance(op, (edit.AssetEdit, edit.ResourceRename)):
         return [
-            QueryOptions(kind="resources", resource=operation.resource, include_digest=True),
-            QueryOptions(kind="references", resource=operation.resource),
+            QueryOptions(kind="resources", resource=op.resource, include_digest=True),
+            QueryOptions(kind="references", resource=op.resource),
         ]
-    if isinstance(operation, edit.PackageAttribute):
-        return [QueryOptions(kind="package", path=operation.path)]
-    if isinstance(operation, edit.SpineReorder):
+    if isinstance(op, edit.PackageAttribute):
+        return [QueryOptions(kind="package", path=op.path)]
+    if isinstance(op, edit.SpineReorder):
         return [QueryOptions(kind="spine")]
     return []
 

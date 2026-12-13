@@ -2,16 +2,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from epubkit.models.base import (
-    SHA256,
-    BoundedText,
-    Contract,
-    DescriptiveField,
-    NonEmptyText,
-    ResourceField,
-    ShortText,
-    TitleText,
-)
+from epubkit.models import base
+from epubkit.models.base import SHA256, Contract
 
 
 class Viewport(Contract):
@@ -21,7 +13,7 @@ class Viewport(Contract):
 
 class TextBlock(Contract):
     tag: Literal["p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote"]
-    text: BoundedText
+    text: base.BoundedText
 
 
 class ChapterJSON(Contract):
@@ -29,7 +21,7 @@ class ChapterJSON(Contract):
 
 
 class CreateChapter(Contract):
-    title: TitleText
+    title: base.TitleText
     source: str
     sha256: SHA256
     format: Literal["txt", "xhtml", "html", "json"]
@@ -65,8 +57,8 @@ class CreateFont(Contract):
 
 class CreateMetadata(Contract):
     field: Literal[
-        DescriptiveField,
-        ResourceField,
+        base.DescriptiveField,
+        base.ResourceField,
         "schema:accessMode",
         "schema:accessModeSufficient",
         "schema:accessibilityFeature",
@@ -75,12 +67,12 @@ class CreateMetadata(Contract):
         "dcterms:conformsTo",
         "a11y:certifiedBy",
     ]
-    value: NonEmptyText
+    value: base.NonEmptyText
 
 
 class CreateCover(Contract):
     filename: str
-    title: TitleText
+    title: base.TitleText
     alt: Annotated[str, Field(max_length=1000)]
     viewport: Viewport | None = None
 
@@ -89,10 +81,10 @@ class CreateRequest(Contract):
     operation: Literal["publication.create"]
     layout: Literal["reflowable", "pre-paginated"] = "reflowable"
     output: str
-    title: TitleText
-    language: ShortText
-    identifier: TitleText | None = None
-    creators: Annotated[list[TitleText], Field(max_length=100)] = Field(default_factory=list)
+    title: base.TitleText
+    language: base.ShortText
+    identifier: base.TitleText | None = None
+    creators: Annotated[list[base.TitleText], Field(max_length=100)] = Field(default_factory=list)
     chapters: Annotated[list[CreateChapter], Field(min_length=1, max_length=1000)]
     images: Annotated[list[CreateImage], Field(max_length=1000)] = Field(default_factory=list)
     cover: CreateCover | None = None

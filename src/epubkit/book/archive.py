@@ -10,6 +10,7 @@ from typing import IO
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from epubkit.models import EPUBError
+from epubkit.models.base import reject_if
 
 MIMETYPE = b"application/epub+zip"
 MAX_ENTRIES = 100_000
@@ -73,14 +74,12 @@ def check_member_paths(names: set[str]) -> None:
         if name.endswith("/") and path in files:
             raise EPUBError("UNSAFE_PATH", "File and directory member collision")
         while path := path.rpartition("/")[0]:
-            if path in files:
-                raise EPUBError("UNSAFE_PATH", "File and directory member collision")
+            reject_if(path in files, "UNSAFE_PATH", "File and directory member collision")
 
 
 def check_archive(archive: ZipFile, *, repairable: bool = False) -> str | None:
     infos = archive.infolist()
-    if not infos or len(infos) > MAX_ENTRIES:
-        raise EPUBError("ARCHIVE_LIMIT", "Invalid ZIP member count")
+    reject_if(not infos or len(infos) > MAX_ENTRIES, "ARCHIVE_LIMIT", "Invalid ZIP member count")
     names = set()
     total = 0
     for info in infos:
@@ -89,8 +88,7 @@ def check_archive(archive: ZipFile, *, repairable: bool = False) -> str | None:
             raise EPUBError("DUPLICATE_MEMBER", "Duplicate or ambiguous ZIP member")
         names.add(info.filename)
         total += info.file_size
-        if total > MAX_TOTAL_BYTES:
-            raise EPUBError("ARCHIVE_LIMIT", "Expanded archive exceeds limit")
+        reject_if(total > MAX_TOTAL_BYTES, "ARCHIVE_LIMIT", "Expanded archive exceeds limit")
         mode = stat.S_IFMT(info.external_attr >> 16) if info.create_system == 3 else 0
         if (
             info.flag_bits & 1
@@ -185,8 +183,7 @@ def check_mimetype_header(archive: ZipFile, mime: ZipInfo, *, strict: bool) -> N
             raise EPUBError("INVALID_MIMETYPE", message)
     finally:
         stream.seek(position)
-    if archive.read(mime) != MIMETYPE:
-        raise EPUBError("INVALID_MIMETYPE", "Incorrect mimetype bytes")
+    reject_if(archive.read(mime) != MIMETYPE, "INVALID_MIMETYPE", "Incorrect mimetype bytes")
 
 
 def read_bounded(stream: BufferedReader, limit: int, label: str) -> bytes:
@@ -264,8 +261,7 @@ def write_candidate(
     for item in entries:
         name = renames.get(item.filename, item.filename) if renames else item.filename
         check_name(name)
-        if name in names:
-            raise EPUBError("OUTPUT_CONFLICT", "Duplicate candidate resource")
+        reject_if(name in names, "OUTPUT_CONFLICT", "Duplicate candidate resource")
         names.add(name)
         total += len(overlay[item.filename]) if item.filename in overlay else item.file_size
     for name, data in extra.items():
@@ -345,8 +341,7 @@ class ArchiveView:
             del self.origins[name]
             self.data.pop(name, None)
         for old, new in renames.items():
-            if new in self._entries:
-                raise EPUBError("OUTPUT_CONFLICT", "Staged rename collides")
+            reject_if(new in self._entries, "OUTPUT_CONFLICT", "Staged rename collides")
             info = copy(self._entries.pop(old))
             info.filename = info.orig_filename = new
             self._entries[new] = info
@@ -355,8 +350,7 @@ class ArchiveView:
                 self.data[new] = self.data.pop(old)
         for name, data in additions.items():
             check_name(name)
-            if name in self._entries:
-                raise EPUBError("OUTPUT_CONFLICT", "Staged addition collides")
+            reject_if(name in self._entries, "OUTPUT_CONFLICT", "Staged addition collides")
             info = ZipInfo(name)
             info.file_size = len(data)
             self._entries[name] = info

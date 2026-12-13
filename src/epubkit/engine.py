@@ -6,15 +6,8 @@ from typing import Any, get_args
 from zipfile import ZipFile
 
 from epubkit import models
-from epubkit.book.archive import (
-    MAX_XML_BYTES,
-    check_archive,
-    digest,
-    member_digest,
-    open_regular,
-    path_digest,
-    require_source_digest,
-)
+from epubkit.book import archive as storage
+from epubkit.book.archive import MAX_XML_BYTES, path_digest
 from epubkit.models import EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import operation_schema, operation_tags
 from epubkit.models.edit import EditRequestFields
@@ -22,7 +15,7 @@ from epubkit.models.query import BatchQuery, QueryKind, page_slice, query_schema
 from epubkit.models.results import PREVIEW_MODELS, PUBLICATION_MODELS
 lazy from epubkit import draft
 lazy from epubkit.book.package import Package
-lazy from epubkit.tools import metadata, navigation
+lazy from epubkit.tools import navigation
 lazy from epubkit.tools.content import document
 lazy from epubkit.tools.css import styles
 lazy from epubkit.tools.fonts import core as fonts
@@ -44,16 +37,20 @@ def inspect_book(
 def open_package(
     source: Path, repairable: bool, include_digest: bool, action: str, expected: str | None = None
 ) -> Generator[tuple[Package, str | None, str | None]]:
-    with open_regular(source) as stream:
-        sha256 = digest(stream) if include_digest or expected is not None else None
+    with storage.open_regular(source) as stream:
+        sha256 = storage.digest(stream) if include_digest or expected is not None else None
         if expected is not None:
             assert sha256 is not None
-            require_source_digest(expected, sha256, "Source digest differs from batch precondition")
+            storage.require_source_digest(
+                expected, sha256, "Source digest differs from batch precondition"
+            )
         with ZipFile(stream) as archive:
-            issue = check_archive(archive, repairable=repairable)
+            issue = storage.check_archive(archive, repairable=repairable)
             yield Package(archive), sha256, issue
         if sha256 is not None:
-            require_source_digest(sha256, path_digest(source), f"Source changed during {action}")
+            storage.require_source_digest(
+                sha256, path_digest(source), f"Source changed during {action}"
+            )
 
 
 def query_package(
@@ -85,7 +82,7 @@ def query_package(
         if request.include_digest:
             for item in resource_page:
                 if item.resource is not None:
-                    item.sha256 = member_digest(package.archive, item.resource)
+                    item.sha256 = storage.member_digest(package.archive, item.resource)
         return QueryResult(resources=resource_page, issues=issues, next_offset=next_offset)
 
     if request.kind == "content":
@@ -103,11 +100,8 @@ def query_package(
     if request.kind == "bytes":
         return query_bytes(package, request)
 
-    if request.kind == "package":
+    if request.kind in ("package", "metadata"):
         return query_package_nodes(package, request)
-
-    if request.kind == "metadata":
-        return metadata.query_metadata(package, request)
 
     if request.kind == "fonts":
         return fonts.query_fonts(package, request)

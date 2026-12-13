@@ -564,18 +564,20 @@ def test_rename_rejects_oversized_css(
     assert not output.exists() and path_digest(book) == original
 
 
-@pytest.mark.parametrize("fragment", ["bad%2", "%FF"])
-def test_invalid_fragment_blocks_relocation(book: Path, tmp_path: Path, fragment: str) -> None:
-    source = tmp_path / "bad-fragment.epub"
+@pytest.mark.parametrize("href", ["#bad%2", "#%FF", "bad%5Cpath"])
+def test_invalid_href_blocks_relocation(book: Path, tmp_path: Path, href: str) -> None:
+    source = tmp_path / "bad-href.epub"
     resource = "OPS/Text/chapter.xhtml"
     with ZipFile(book) as archive:
         changed = archive.read(resource).replace(
-            b"</body>", f'<a href="#{fragment}">Bad</a></body>'.encode()
+            b"</body>", f'<a href="{href}">Bad</a></body>'.encode()
         )
         write_candidate(archive, source, {resource: changed})
     original = path_digest(source)
     refs = book_query(source, "references")
     assert refs.issues
+    invalid = next(ref for ref in refs.references if ref.href == href)
+    assert invalid.status == "unsupported" and invalid.target is None
     output = tmp_path / "relocated.epub"
     with pytest.raises(EPUBError) as error:
         execute(plan(source, output))
@@ -764,6 +766,11 @@ def test_lossless_pixels_include_transparent_color_and_alpha(
         ("<script/>", "Unsupported dynamic XML element"),
         ('<p/><p onclick="x"/>', "Unsupported XML attribute"),
         ("<style/><style><span/></style>", "Mixed style element"),
+        ('<link rel="alternate stylesheet" href="https://example.org/a"/>', "External stylesheet"),
+        ('<link rel="stylesheet" href="http://["/>', "Malformed stylesheet URI"),
+        ('<style>@import /*comment*/ "https://example.org/a";</style>', "External CSS import"),
+        ('<p style=";;color:var(--ink);/*gap*/;background-color:var(--bg)"/>', None),
+        ('<p style="color:var(--ink);;background:var(--bg)"/>', "Unsupported dynamic"),
     ],
 )
 def test_xml_reference_scope(book: Path, markup: str, issue: str | None) -> None:

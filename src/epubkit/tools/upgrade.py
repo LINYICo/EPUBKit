@@ -285,9 +285,7 @@ def normalize_xhtml(
     changes: list[Change] = []
 
     def record(field: str, before: str | None, after: str | None) -> None:
-        changes.append(
-            Change(field="publication." + field, before=before, after=after, resource=resource)
-        )
+        changes.append(Change.at("publication." + field, resource, before, after))
 
     total = 0
     items = package.manifest_items()
@@ -507,7 +505,5 @@ def upgrade(
     package.tree.getroot().set("version", "3.0")
     package.version = "3.0"
     package.dirty = True
-    changes.append(
-        Change(field="publication.upgrade", before="EPUB 2", after="EPUB 3.3", resource=destination)
-    )
+    changes.append(Change.at("publication.upgrade", destination, "EPUB 2", "EPUB 3.3"))
     return changes

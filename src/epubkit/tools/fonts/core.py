@@ -13,6 +13,7 @@ from epubkit.book.archive import has_member, read_input, read_xml
 from epubkit.book.package import DC, FONT_FORMAT_MEDIA, FONT_MEDIA, OCF, Package, parse_xml
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
+from epubkit.models.base import reject_if
 from epubkit.models.query import page_slice
 
 MAX_FONT_BYTES = 32 * 1024**2
@@ -20,18 +21,15 @@ MAX_FONT_BYTES = 32 * 1024**2
 
 def font_data(package: Package, resource: str) -> bytes:
     info = package.archive.getinfo(resource)
-    if info.file_size > MAX_FONT_BYTES:
-        raise EPUBError("RESOURCE_LIMIT", "Font exceeds byte limit")
+    reject_if(info.file_size > MAX_FONT_BYTES, "RESOURCE_LIMIT", "Font exceeds byte limit")
     with package.archive.open(info) as stream:
         data = stream.read(info.file_size + 1)
-    if len(data) != info.file_size:
-        raise EPUBError("INVALID_ARCHIVE", "Font size differs from ZIP member")
+    reject_if(len(data) != info.file_size, "INVALID_ARCHIVE", "Font size differs from ZIP member")
     return data
 
 
 def open_font(data: bytes) -> TTFont:
-    if data[:4] == b"ttcf":
-        raise EPUBError("UNSUPPORTED_FONT", "Font collections are not supported")
+    reject_if(data[:4] == b"ttcf", "UNSUPPORTED_FONT", "Font collections are not supported")
     if data[:4] in {b"wOFF", b"wOF2"} and (
         len(data) < 20 or int.from_bytes(data[16:20], "big") > MAX_FONT_BYTES
     ):
@@ -214,8 +212,7 @@ def idpf_key(package: Package) -> bytes:
     if not identifier or len(nodes) != 1 or not nodes[0].text:
         raise EPUBError("INVALID_METADATA", "Obfuscation requires one primary identifier")
     value = nodes[0].text.translate(str.maketrans("", "", " \t\r\n"))
-    if not value:
-        raise EPUBError("INVALID_METADATA", "Empty obfuscation identifier")
+    reject_if(not value, "INVALID_METADATA", "Empty obfuscation identifier")
     return hashlib.sha1(value.encode("utf-8"), usedforsecurity=False).digest()
 
 
@@ -228,41 +225,36 @@ def transform_obfuscation(data: bytes, key: bytes) -> bytes:
 
 
 def remove_obfuscation(
-    package: Package,
-    operation: models.FontDeobfuscate,
-    overlay: dict[str, bytes],
-    deletions: set[str],
+    package: Package, op: models.FontDeobfuscate, overlay: dict[str, bytes], deletions: set[str]
 ) -> list[Change]:
     if not has_member(package.archive, ENCRYPTION):
         raise EPUBError("STALE_TARGET", "Missing font obfuscation declaration")
     checksum, resources = obfuscation_entries(package)
-    if checksum != operation.encryption_sha256 or resources != set(operation.fonts):
+    if checksum != op.encryption_sha256 or resources != set(op.fonts):
         raise EPUBError("STALE_TARGET", "Obfuscation declaration or font set differs")
     key = idpf_key(package)
     changes = []
     total = 0
     for resource in sorted(resources):
         original = font_data(package, resource)
-        if hashlib.sha256(original).hexdigest() != operation.fonts[resource]:
+        if hashlib.sha256(original).hexdigest() != op.fonts[resource]:
             raise EPUBError("STALE_TARGET", "Obfuscated font digest differs")
         decoded = transform_obfuscation(original, key)
         try:
             with open_font(decoded) as font:
                 require_embedding(font)
-                if "DSIG" in font:
-                    raise EPUBError("UNSUPPORTED_FONT", "Signed font is not supported")
+                reject_if("DSIG" in font, "UNSUPPORTED_FONT", "Signed font is not supported")
         except EPUBError:
             raise
         except Exception as exc:
             raise EPUBError("INVALID_FONT", "Cannot verify decoded font") from exc
         total += len(decoded)
-        if total > 128 * 1024**2:
-            raise EPUBError("RESOURCE_LIMIT", "Decoded fonts exceed transaction limit")
+        reject_if(total > 128 * 1024**2, "RESOURCE_LIMIT", "Decoded fonts exceed transaction limit")
         overlay[resource] = decoded
         changes.append(
             Change(
-                field=operation.operation,
-                before=operation.fonts[resource],
+                field=op.operation,
+                before=op.fonts[resource],
                 after=hashlib.sha256(decoded).hexdigest(),
                 resource=resource,
                 before_bytes=len(original),
@@ -270,9 +262,7 @@ def remove_obfuscation(
             )
         )
     deletions.add(ENCRYPTION)
-    changes.append(
-        Change(field="font.obfuscation_manifest", before=checksum, after=None, resource=ENCRYPTION)
-    )
+    changes.append(Change.at("font.obfuscation_manifest", ENCRYPTION, checksum, None))
     return changes
 
 
@@ -280,8 +270,7 @@ def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
     items = [item for item in package.resources() if item.media_type in FONT_MEDIA]
     if request.resource is not None:
         items = [item for item in items if item.resource == request.resource]
-        if not items:
-            raise EPUBError("INVALID_TARGET", "Resource is not a declared font")
+        reject_if(not items, "INVALID_TARGET", "Resource is not a declared font")
     page, next_offset = page_slice(items, request)
     result = QueryResult(fonts=[], next_offset=next_offset)
     obfuscated: set[str] = set()
@@ -341,14 +330,13 @@ def verify_embedding_font(data: bytes, format: str) -> None:
 
 
 def replace_font(
-    package: Package, operation: models.FontReplace, overlay: dict[str, bytes]
+    package: Package, op: models.FontReplace, overlay: dict[str, bytes]
 ) -> Change | None:
-    package.require_resource(operation.resource, "Expected one declared font resource", FONT_MEDIA)
-    original = font_data(package, operation.resource)
+    package.require_resource(op.resource, "Expected one declared font resource", FONT_MEDIA)
+    original = font_data(package, op.resource)
     before = hashlib.sha256(original).hexdigest()
-    if before != operation.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Font digest differs from expectation")
-    data = external_font(operation.font, operation.font_sha256)
+    reject_if(before != op.expected_sha256, "STALE_TARGET", "Font digest differs from expectation")
+    data = external_font(op.font, op.font_sha256)
     try:
         with open_font(original) as old, open_font(data) as new:
             require_embedding(new)
@@ -372,12 +360,12 @@ def replace_font(
         raise EPUBError("INVALID_FONT", "Cannot verify replacement font") from exc
     if data == original:
         return None
-    overlay[operation.resource] = data
+    overlay[op.resource] = data
     return Change(
         field="font.replace",
         before=before,
-        after=operation.font_sha256,
-        resource=operation.resource,
+        after=op.font_sha256,
+        resource=op.resource,
         before_bytes=len(original),
         after_bytes=len(data),
     )
@@ -392,8 +380,7 @@ def convert_font(data: bytes, format: str) -> bytes:
             outline = "otf" if font.sfntVersion == "OTTO" else "ttf"
             if format in {"ttf", "otf"} and format != outline:
                 raise EPUBError("UNSUPPORTED_FONT", "Conversion cannot change outline type")
-            if "DSIG" in font:
-                raise EPUBError("UNSUPPORTED_FONT", "Signed fonts cannot be converted")
+            reject_if("DSIG" in font, "UNSUPPORTED_FONT", "Signed fonts cannot be converted")
             if "fvar" in font:
                 raise EPUBError("UNSUPPORTED_FONT", "Variable font conversion is not supported")
             original_cmap = dict(font.getBestCmap() or {})
@@ -419,48 +406,39 @@ def convert_font(data: bytes, format: str) -> bytes:
 
 
 def embed_font(
-    package: Package,
-    operation: models.FontEmbed,
-    overlay: dict[str, bytes],
-    additions: dict[str, bytes],
+    package: Package, op: models.FontEmbed, overlay: dict[str, bytes], additions: dict[str, bytes]
 ) -> Change:
     if package.version != "3.0":
         raise EPUBError("UNSUPPORTED_VERSION", "Font embedding currently requires EPUB 3")
-    if Path(operation.resource).suffix.lower() != "." + operation.format:
+    if Path(op.resource).suffix.lower() != "." + op.format:
         raise EPUBError("INVALID_TARGET", "Font extension must match requested format")
     package.require_resource(
-        operation.stylesheet, "Expected one declared external stylesheet", {"text/css"}
+        op.stylesheet, "Expected one declared external stylesheet", {"text/css"}
     )
-    stylesheet = read_xml(package.archive, operation.stylesheet)
-    if hashlib.sha256(stylesheet).hexdigest() != operation.stylesheet_sha256:
+    stylesheet = read_xml(package.archive, op.stylesheet)
+    if hashlib.sha256(stylesheet).hexdigest() != op.stylesheet_sha256:
         raise EPUBError("STALE_TARGET", "Stylesheet digest differs from expectation")
     from epubkit.tools.css.syntax import meaningful
 
     rules, encoding = css.parse_stylesheet_bytes(stylesheet)
     if encoding.name != "utf-8" or any(rule.type == "error" for rule in rules):
         raise EPUBError("UNSUPPORTED_CSS", "Embedding requires a valid UTF-8 stylesheet")
-    if not operation.family.strip() or any(
-        ord(char) < 32 or ord(char) == 127 for char in operation.family
-    ):
+    if not op.family.strip() or any(ord(char) < 32 or ord(char) == 127 for char in op.family):
         raise EPUBError("INVALID_CSS", "Invalid font family")
-    font_bytes = convert_font(
-        external_font(operation.font, operation.font_sha256), operation.format
-    )
-    family = serializer.serialize_string_value(operation.family)
-    href = serializer.serialize_string_value(
-        relative_href(operation.stylesheet, operation.resource)
-    )
+    font_bytes = convert_font(external_font(op.font, op.font_sha256), op.format)
+    family = serializer.serialize_string_value(op.family)
+    href = serializer.serialize_string_value(relative_href(op.stylesheet, op.resource))
     rule = (
         '\n@font-face { font-family: "'
         + family
         + '"; src: url("'
         + href
         + '") format("'
-        + CSS_FORMAT[operation.format]
+        + CSS_FORMAT[op.format]
         + '"); font-weight: '
-        + str(operation.weight)
+        + str(op.weight)
         + "; font-style: "
-        + operation.style
+        + op.style
         + "; }\n"
     )
     updated = stylesheet + rule.encode("utf-8")
@@ -474,15 +452,13 @@ def embed_font(
         or css.serialize([significant[-1]]) != css.serialize([expected])
     ):
         raise EPUBError("INVALID_CSS", "Cannot append a separate font-face rule safely")
-    package.add_manifest_resource(
-        operation.resource, operation.id, FONT_FORMAT_MEDIA[operation.format]
-    )
-    overlay[operation.stylesheet] = updated
-    additions[operation.resource] = font_bytes
+    package.add_manifest_resource(op.resource, op.id, FONT_FORMAT_MEDIA[op.format])
+    overlay[op.stylesheet] = updated
+    additions[op.resource] = font_bytes
     return Change(
         field="font.embed",
         before=None,
         after=hashlib.sha256(font_bytes).hexdigest(),
-        resource=operation.resource,
+        resource=op.resource,
         after_bytes=len(font_bytes),
     )

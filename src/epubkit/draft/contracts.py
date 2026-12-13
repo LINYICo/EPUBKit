@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import ConfigDict, Field, field_validator
 
 from epubkit import models
-from epubkit.models import SHA256, Contract, QueryRequest
+from epubkit.models import SHA256, Contract, QueryRequest, edit
 from epubkit.models.base import NonNegativeInt, ShortText, TitleText, condition
 
 Revision = NonNegativeInt
@@ -84,17 +84,13 @@ DraftOperation = Annotated[
     | DraftAssetPut
     | DraftAssetRemove
     | DraftCoverSet
-    | models.TextReplace
-    | models.TextRangeReplace
+    | edit.TextEdit
     | models.NodeEdit
     | models.NodeMoveBetween
-    | models.ChapterSplit
-    | models.ChapterMerge
+    | edit.ChapterStructure
     | models.NodeTransfer
     | models.AttributeEdit
-    | models.RuleEdit
-    | models.DeclarationEdit
-    | models.InlineDeclarationEdit,
+    | edit.StyleEdit,
     Field(discriminator="operation"),
 ]
 

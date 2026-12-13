@@ -6,22 +6,15 @@ from sys import maxsize
 from typing import Any, Literal
 
 from epubkit import models
+from epubkit.book import package as opf
 from epubkit.book.archive import read_xml
-from epubkit.book.package import (
-    ARIA_IDREF_ATTRIBUTES,
-    Package,
-    detach_node,
-    etree,
-    parse_xml,
-    xml_bytes,
-    xml_parser,
-)
+from epubkit.book.package import Package, etree
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
-from epubkit.models.base import name_set, require_target_digest
+from epubkit.models.base import name_set, reject_if, require_target_digest
 from epubkit.models.query import page_items
 
 XHTML = "{http://www.w3.org/1999/xhtml}"
-EDITABLE_ATTRIBUTES = ARIA_IDREF_ATTRIBUTES | name_set(
+EDITABLE_ATTRIBUTES = opf.ARIA_IDREF_ATTRIBUTES | name_set(
     "class lang {http://www.w3.org/XML/1998/namespace}lang dir title alt role style "
     "{http://www.idpf.org/2007/ops}type aria-label aria-hidden aria-level aria-expanded "
     "aria-current aria-description aria-roledescription"
@@ -64,7 +57,7 @@ def read_document(package: Package, resource: str, parser: Any = None) -> Any:
 
 
 def parse_document(data: bytes, parser: Any = None) -> Any:
-    tree = parse_xml(data, xhtml=True, parser=parser)
+    tree = opf.parse_xml(data, xhtml=True, parser=parser)
     if tree.getroot().tag != XHTML + "html" or len(tree.getroot().findall(XHTML + "body")) != 1:
         raise EPUBError("INVALID_XHTML", "Expected XHTML html and one body")
     return tree
@@ -142,8 +135,7 @@ def element_path(node: Any) -> list[int]:
 def locate_element(tree: Any, path: list[int]) -> Any:
     node = tree.getroot()
     for index in path:
-        if not 1 <= index <= maxsize:
-            raise EPUBError("STALE_TARGET", "Element path no longer exists")
+        reject_if(not 1 <= index <= maxsize, "STALE_TARGET", "Element path no longer exists")
         child = next(islice(node.iterchildren("*"), index - 1, None), None)
         if child is None:
             raise EPUBError("STALE_TARGET", "Element path no longer exists")
@@ -164,7 +156,7 @@ RANGE_PARENTS = BLOCK_PARENTS | xhtml_tags("li dt dd")
 
 
 def nested_range_blocks(
-    container: Any, start: Any, end: Any, operation: models.TextRangeReplace
+    container: Any, start: Any, end: Any, op: models.TextRangeReplace
 ) -> list[Any]:
     def leaves(node: Any) -> Iterator[Any]:
         if node.tag in RANGE_CONTAINERS and all(
@@ -182,33 +174,29 @@ def nested_range_blocks(
             raise EPUBError("UNSUPPORTED_TARGET", "Unsupported nested text structure")
 
     blocks = list(leaves(container))
-    if len(blocks) > 100_000:
-        raise EPUBError("RESOURCE_LIMIT", "Nested text range exceeds block limit")
+    reject_if(len(blocks) > 100_000, "RESOURCE_LIMIT", "Nested text range exceeds block limit")
 
     def index(node: Any, slot: str) -> int:
         owner = node if slot == "text" else node.getparent()
         ancestors = {owner, *owner.iterancestors()}
         return next((i for i, block in enumerate(blocks) if block in ancestors), -1)
 
-    first, last = index(start, operation.start.slot), index(end, operation.end.slot)
+    first, last = index(start, op.start.slot), index(end, op.end.slot)
     if first < 0 or last <= first:
         raise EPUBError("INVALID_TARGET", "Expected distinct ordered nested text blocks")
     return blocks[first : last + 1]
 
 
-def range_blocks(
-    container: Any, start: Any, end: Any, operation: models.TextRangeReplace
-) -> list[Any]:
-    if operation.nested_blocks:
-        if not operation.across_blocks or container.tag not in RANGE_PARENTS:
+def range_blocks(container: Any, start: Any, end: Any, op: models.TextRangeReplace) -> list[Any]:
+    if op.nested_blocks:
+        if not op.across_blocks or container.tag not in RANGE_PARENTS:
             raise EPUBError("INVALID_TARGET", "Nested range requires a block parent")
-        return nested_range_blocks(container, start, end, operation)
-    if not operation.across_blocks:
+        return nested_range_blocks(container, start, end, op)
+    if not op.across_blocks:
         if container.tag not in RANGE_CONTAINERS:
             raise EPUBError("INVALID_TARGET", "Expected an editable text container")
         return [container]
-    if container.tag not in BLOCK_PARENTS:
-        raise EPUBError("INVALID_TARGET", "Expected a block range parent")
+    reject_if(container.tag not in BLOCK_PARENTS, "INVALID_TARGET", "Expected a block range parent")
 
     def block(node: Any, slot: str) -> Any:
         owner = node if slot == "text" else node.getparent()
@@ -218,11 +206,10 @@ def range_blocks(
             owner = owner.getparent()
         raise EPUBError("INVALID_TARGET", "Range endpoint is outside a child block")
 
-    first = block(start, operation.start.slot)
-    last = block(end, operation.end.slot)
+    first = block(start, op.start.slot)
+    last = block(end, op.end.slot)
     begin, finish = container.index(first), container.index(last)
-    if finish <= begin:
-        raise EPUBError("INVALID_TARGET", "Expected distinct ordered sibling blocks")
+    reject_if(finish <= begin, "INVALID_TARGET", "Expected distinct ordered sibling blocks")
     selected = container[begin : finish + 1]
     if any(child.tag not in RANGE_CONTAINERS for child in selected) or any(
         (child.tail or "").strip() for child in selected[:-1]
@@ -242,42 +229,52 @@ def node_sha256(node: Any) -> str:
 def unique_ids(tree: Any, message: str) -> set[str]:
     ids = tree.xpath("//@id | //@xml:id", smart_strings=False)
     known = set(ids)
-    if len(known) != len(ids):
-        raise EPUBError("DUPLICATE_ID", message)
+    reject_if(len(known) != len(ids), "DUPLICATE_ID", message)
     return known
 
 
-def node_change(
+def edit_markup(
     tree: Any,
-    operation: models.NodeEdit | models.MetadataNodeEdit,
+    node: Any,
+    op: models.NodeEdit | models.MetadataNodeEdit,
     resource: str,
     before: str,
-    after: str | None,
+    fragment: Any,
 ) -> Change | None:
-    kind = "Metadata" if isinstance(operation, models.MetadataNodeEdit) else "Node"
+    if op.position is not None:
+        node.insert(op.position, fragment)
+        after = node_markup(node)
+    elif fragment is not None:
+        fragment.tail = node.tail
+        node.getparent().replace(node, fragment)
+        after = node_markup(fragment)
+    else:
+        opf.detach_node(node)
+        after = None
+    kind = "Metadata" if isinstance(op, models.MetadataNodeEdit) else "Node"
     unique_ids(tree, f"{kind} edit introduces duplicate IDs")
     if before == after:
         return None
-    return Change(
-        field=operation.operation,
-        before=operation.expected_sha256,
-        after=slot_digest(after) if after is not None else None,
-        resource=resource,
-        path=operation.path,
+    return Change.at(
+        op.operation,
+        resource,
+        op.expected_sha256,
+        slot_digest(after) if after is not None else None,
+        path=op.path,
     )
 
 
 def transfer_nodes(
-    first: Any, second: Any, operation: models.NodeTransfer | models.NodeMoveBetween
+    first: Any, second: Any, op: models.NodeTransfer | models.NodeMoveBetween
 ) -> tuple[Any, Any]:
-    node = locate_element(first, operation.path)
-    parent = locate_element(second, operation.parent_path)
-    cross_document = isinstance(operation, models.NodeMoveBetween)
+    node = locate_element(first, op.path)
+    parent = locate_element(second, op.parent_path)
+    cross_document = isinstance(op, models.NodeMoveBetween)
     valid = eligible(node) and eligible(parent) and node.tag != XHTML + "body"
     if not valid and not cross_document:
         raise EPUBError("STALE_TARGET", "Node transfer digest differs or target is ineligible")
     digest, parent_digest = node_sha256(node), node_sha256(parent)
-    if not valid or digest != operation.expected_sha256 or parent_digest != operation.parent_sha256:
+    if not valid or digest != op.expected_sha256 or parent_digest != op.parent_sha256:
         if not cross_document:
             raise EPUBError("STALE_TARGET", "Node transfer digest differs or target is ineligible")
         raise EPUBError(
@@ -285,7 +282,7 @@ def transfer_nodes(
             "Node or destination digest differs",
             {"actual": {"expected_sha256": digest, "parent_sha256": parent_digest}},
         )
-    if operation.position > len(parent) or (
+    if op.position > len(parent) or (
         not cross_document and (node is parent or node in parent.iterancestors())
     ):
         raise EPUBError(
@@ -363,7 +360,7 @@ def query_node_rows(resource: str, nodes: Iterable[Any], request: QueryRequest) 
 
 
 def head_fragment(markup: str) -> Any:
-    root = parse_xml(markup.encode("utf-8")).getroot()
+    root = opf.parse_xml(markup.encode("utf-8")).getroot()
     if (
         root.getprevious() is not None
         or root.getnext() is not None
@@ -388,7 +385,7 @@ def head_fragment(markup: str) -> Any:
 
 
 def parse_fragment(markup: str) -> Any:
-    tree = parse_xml(markup.encode("utf-8"))
+    tree = opf.parse_xml(markup.encode("utf-8"))
     root = tree.getroot()
     if root.getprevious() is not None or root.getnext() is not None:
         raise EPUBError("INVALID_NODE", "Expected one XHTML element")
@@ -408,8 +405,7 @@ def query_documents(package: Package, resource: str | None) -> list[models.Docum
     documents = package.documents()
     if resource is not None:
         documents = [doc for doc in documents if doc.resource == resource]
-        if not documents:
-            raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
+        reject_if(not documents, "INVALID_TARGET", "Resource is not a declared XHTML document")
     return documents
 
 
@@ -423,7 +419,7 @@ def query_content(
             documents=documents[request.offset : end],
             next_offset=end if end < len(documents) else None,
         )
-    parser = xml_parser()
+    parser = opf.xml_parser()
     return query_document_matches(
         (
             (
@@ -489,7 +485,7 @@ class DocumentEdits:
         self.read = read
         self.trees: dict[str, Any] = {}
         self.dirty: set[str] = set()
-        self.parser = xml_parser()
+        self.parser = opf.xml_parser()
 
     def document(self, resource: str) -> Any:
         if resource not in self.documents:
@@ -500,64 +496,63 @@ class DocumentEdits:
 
     def replace(
         self,
-        operation: models.TextReplace,
+        op: models.TextReplace,
         staged: dict[int, tuple[models.TextLocation, str]] | None = None,
         index: int = 0,
     ) -> Change | None:
-        expected_digest = operation.slot_sha256
+        expected_digest = op.slot_sha256
         if not isinstance(expected_digest, str):
             prior = staged.get(expected_digest.operation_index) if staged is not None else None
-            if prior is None or prior[0] != operation.target:
+            if prior is None or prior[0] != op.target:
                 raise EPUBError("INVALID_BINDING", "Expected an earlier text edit of the same slot")
             expected_digest = prior[1]
-        resource = operation.target.resource
-        node = locate(self.document(resource), operation.target)
-        value = getattr(node, operation.target.slot) or ""
-        end = operation.offset + len(operation.expected)
+        resource = op.target.resource
+        node = locate(self.document(resource), op.target)
+        value = getattr(node, op.target.slot) or ""
+        end = op.offset + len(op.expected)
         actual_digest = slot_digest(value)
-        if actual_digest != expected_digest or value[operation.offset : end] != operation.expected:
+        if actual_digest != expected_digest or value[op.offset : end] != op.expected:
             raise EPUBError(
                 "STALE_TARGET",
                 "Text slot digest or expected text differs",
-                {
-                    "actual": {
-                        "slot_sha256": actual_digest,
-                        "expected": value[operation.offset : end],
-                    }
-                },
+                {"actual": {"slot_sha256": actual_digest, "expected": value[op.offset : end]}},
             )
-        if operation.value == operation.expected:
+        if op.value == op.expected:
             if staged is not None:
-                staged[index] = (operation.target, actual_digest)
+                staged[index] = (op.target, actual_digest)
             return None
-        updated = value[: operation.offset] + operation.value + value[end:]
+        updated = value[: op.offset] + op.value + value[end:]
         if staged is not None:
-            staged[index] = (operation.target, slot_digest(updated))
-        setattr(node, operation.target.slot, updated)
-        self.dirty.add(resource)
+            staged[index] = (op.target, slot_digest(updated))
+        setattr(node, op.target.slot, updated)
+        return self.text_change("content.text", op.target, op.offset, op.expected, op.value)
+
+    def text_change(
+        self, field: str, target: models.TextLocation, offset: int, before: str, after: str
+    ) -> Change:
+        self.dirty.add(target.resource)
         return Change(
-            field="content.text",
-            before=operation.expected,
-            after=operation.value,
-            resource=resource,
-            target=operation.target,
-            offset=operation.offset,
+            field=field,
+            resource=target.resource,
+            before=before,
+            after=after,
+            target=target,
+            offset=offset,
         )
 
-    def replace_range(self, operation: models.TextRangeReplace) -> Change | None:
-        resource = operation.resource
-        if operation.start.resource != resource or operation.end.resource != resource:
+    def replace_range(self, op: models.TextRangeReplace) -> Change | None:
+        resource = op.resource
+        if op.start.resource != resource or op.end.resource != resource:
             raise EPUBError("INVALID_TARGET", "Text range must stay in one document")
         tree = self.document(resource)
-        container = locate_element(tree, operation.container_path)
-        if not eligible(container):
-            raise EPUBError("INVALID_TARGET", "Expected an editable text container")
+        container = locate_element(tree, op.container_path)
+        reject_if(not eligible(container), "INVALID_TARGET", "Expected an editable text container")
         require_target_digest(
-            node_sha256(container), operation.expected_sha256, "Text container digest differs"
+            node_sha256(container), op.expected_sha256, "Text container digest differs"
         )
-        start = locate(tree, operation.start)
-        end = locate(tree, operation.end)
-        blocks = range_blocks(container, start, end, operation)
+        start = locate(tree, op.start)
+        end = locate(tree, op.end)
+        blocks = range_blocks(container, start, end, op)
         if any(
             not isinstance(node.tag, str) or node.tag not in RANGE_INLINE
             for block in blocks
@@ -573,23 +568,18 @@ class DocumentEdits:
                     parts.append((node, "tail", node.tail, index))
 
         def boundary(target: Any, slot: str) -> int:
-            return next(
-                (
-                    i
-                    for i, (node, kind, _, _) in enumerate(parts)
-                    if node is target and kind == slot
-                ),
-                -1,
-            )
+            for i, (node, kind, _, _) in enumerate(parts):
+                if node is target and kind == slot:
+                    return i
+            return -1
 
-        first = boundary(start, operation.start.slot)
-        last = boundary(end, operation.end.slot)
+        first, last = boundary(start, op.start.slot), boundary(end, op.end.slot)
         if (
             first < 0
             or last < first
-            or operation.start_offset >= len(parts[first][2])
-            or operation.end_offset > len(parts[last][2])
-            or (first == last and operation.start_offset >= operation.end_offset)
+            or op.start_offset >= len(parts[first][2])
+            or op.end_offset > len(parts[last][2])
+            or (first == last and op.start_offset >= op.end_offset)
         ):
             raise EPUBError("INVALID_TARGET", "Text range boundaries are invalid")
         selected = parts[first : last + 1]
@@ -599,81 +589,66 @@ class DocumentEdits:
             if block_index != previous_block:
                 fragments.append("\n" * (block_index - previous_block))
                 previous_block = block_index
-            begin = operation.start_offset if index == 0 else 0
-            finish = operation.end_offset if index == len(selected) - 1 else len(value)
+            begin = op.start_offset if index == 0 else 0
+            finish = op.end_offset if index == len(selected) - 1 else len(value)
             fragments.append(value[begin:finish])
         actual = "".join(fragments)
-        if actual != operation.expected:
+        if actual != op.expected:
             raise EPUBError(
                 "STALE_TARGET",
                 "Text range expected value differs",
                 {"actual": {"expected": actual}},
             )
-        if operation.value == actual:
+        if op.value == actual:
             return None
         for index, (node, slot, value, _) in enumerate(selected):
-            prefix = value[: operation.start_offset] if index == 0 else ""
-            suffix = value[operation.end_offset :] if index == len(selected) - 1 else ""
-            replacement = operation.value if index == 0 else ""
+            prefix = value[: op.start_offset] if index == 0 else ""
+            suffix = value[op.end_offset :] if index == len(selected) - 1 else ""
+            replacement = op.value if index == 0 else ""
             setattr(node, slot, prefix + replacement + suffix)
-        self.dirty.add(resource)
-        return Change(
-            field="content.text_range",
-            before=actual,
-            after=operation.value,
-            resource=resource,
-            target=operation.start,
-            offset=operation.start_offset,
-        )
+        return self.text_change("content.text_range", op.start, op.start_offset, actual, op.value)
 
-    def edit_attribute(self, operation: models.AttributeEdit) -> Change | None:
-        node = locate_element(self.document(operation.resource), operation.path)
+    def edit_attribute(self, op: models.AttributeEdit) -> Change | None:
+        node = locate_element(self.document(op.resource), op.path)
         digest = node_sha256(node)
-        if not scoped_node(node, operation.scope) or digest != operation.expected_sha256:
+        if not scoped_node(node, op.scope) or digest != op.expected_sha256:
             raise EPUBError(
                 "STALE_TARGET",
                 "Node digest differs or node is ineligible",
                 {"actual": {"expected_sha256": digest}},
             )
-        if (
-            operation.name not in EDITABLE_ATTRIBUTES
-            and operation.name not in ELEMENT_ATTRIBUTES.get(node.tag, ())
+        if op.name not in EDITABLE_ATTRIBUTES and op.name not in ELEMENT_ATTRIBUTES.get(
+            node.tag, ()
         ):
             raise EPUBError(
                 "UNSUPPORTED_TARGET", "Attribute requires a specialized or explicit node operation"
             )
-        if node.get(operation.name) != operation.expected:
+        if node.get(op.name) != op.expected:
             raise EPUBError(
                 "STALE_TARGET",
                 "Attribute differs from expectation",
-                {"actual": {"expected": node.get(operation.name)}},
+                {"actual": {"expected": node.get(op.name)}},
             )
-        if operation.expected == operation.value:
+        if op.expected == op.value:
             return None
-        if operation.name == "style" and operation.value is not None:
+        if op.name == "style" and op.value is not None:
             from epubkit.tools.css.syntax import parse_declarations, validate_declarations
 
             validate_declarations(
-                parse_declarations(operation.value), "Invalid inline style declaration list"
+                parse_declarations(op.value), "Invalid inline style declaration list"
             )
-        if operation.value is None:
-            del node.attrib[operation.name]
+        if op.value is None:
+            del node.attrib[op.name]
         else:
-            node.set(operation.name, operation.value)
-        self.dirty.add(operation.resource)
-        return Change(
-            field=operation.operation,
-            before=operation.expected,
-            after=operation.value,
-            resource=operation.resource,
-            path=operation.path,
-        )
+            node.set(op.name, op.value)
+        self.dirty.add(op.resource)
+        return Change.at(op.operation, op.resource, op.expected, op.value, path=op.path)
 
-    def transfer(self, operation: models.NodeTransfer) -> Change:
-        tree = self.document(operation.resource)
-        node, destination = transfer_nodes(tree, tree, operation)
-        position = operation.position
-        if operation.operation == "content.node_copy":
+    def transfer(self, op: models.NodeTransfer) -> Change:
+        tree = self.document(op.resource)
+        node, destination = transfer_nodes(tree, tree, op)
+        position = op.position
+        if op.operation == "content.node_copy":
             if node.xpath(".//@id | .//@xml:id"):
                 raise EPUBError(
                     "DUPLICATE_ID", "Copying identified nodes requires explicit new IDs"
@@ -684,58 +659,35 @@ class DocumentEdits:
             parent = node.getparent()
             if parent is destination and parent.index(node) < position:
                 position -= 1
-            detach_node(node)
+            opf.detach_node(node)
             moved = node
         destination.insert(position, moved)
-        self.dirty.add(operation.resource)
-        return Change(
-            field=operation.operation,
-            before=operation.expected_sha256,
-            after=node_sha256(moved),
-            resource=operation.resource,
+        self.dirty.add(op.resource)
+        return Change.at(
+            op.operation,
+            op.resource,
+            op.expected_sha256,
+            node_sha256(moved),
             path=element_path(moved),
         )
 
-    def edit_node(self, operation: models.NodeEdit) -> Change | None:
-        tree = self.document(operation.resource)
-        node = locate_element(tree, operation.path)
-        if not scoped_node(node, operation.scope):
+    def edit_node(self, op: models.NodeEdit) -> Change | None:
+        tree = self.document(op.resource)
+        node = locate_element(tree, op.path)
+        if not scoped_node(node, op.scope):
             raise EPUBError("STALE_TARGET", "Node is ineligible or digest differs")
         before = node_markup(node)
-        require_target_digest(slot_digest(before), operation.expected_sha256, "Node digest differs")
-        parent = node.getparent()
-        parse = head_fragment if operation.scope == "head" else parse_fragment
-        if operation.operation == "content.node_add":
-            if (
-                operation.markup is None
-                or (operation.scope == "head" and node.tag != XHTML + "head")
-                or operation.position is None
-                or operation.position > len(node)
-            ):
-                raise EPUBError("INVALID_NODE", "Insertion requires markup and child position")
-            fragment = parse(operation.markup)
-            node.insert(operation.position, fragment)
-            after = node_markup(node)
-        else:
-            if node.tag in {XHTML + "body", XHTML + "head"} or operation.position is not None:
-                raise EPUBError(
-                    "INVALID_NODE", "Cannot replace or remove body/head or specify position"
-                )
-            if operation.operation == "content.node_replace":
-                if operation.markup is None:
-                    raise EPUBError("INVALID_NODE", "Replacement requires markup")
-                fragment = parse(operation.markup)
-                fragment.tail = node.tail
-                parent.replace(node, fragment)
-                after = node_markup(fragment)
-            else:
-                if operation.markup is not None:
-                    raise EPUBError("INVALID_NODE", "Removal cannot specify markup")
-                detach_node(node)
-                after = None
-        change = node_change(tree, operation, operation.resource, before, after)
+        require_target_digest(slot_digest(before), op.expected_sha256, "Node digest differs")
+        if op.position is not None:
+            if op.position > len(node) or (op.scope == "head" and node.tag != XHTML + "head"):
+                raise EPUBError("INVALID_NODE", "Invalid child insertion position or parent")
+        elif node.tag in {XHTML + "body", XHTML + "head"}:
+            raise EPUBError("INVALID_NODE", "Cannot replace or remove body/head")
+        parse = head_fragment if op.scope == "head" else parse_fragment
+        fragment = parse(op.markup) if op.markup is not None else None
+        change = edit_markup(tree, node, op, op.resource, before, fragment)
         if change is not None:
-            self.dirty.add(operation.resource)
+            self.dirty.add(op.resource)
         return change
 
     def flush(self, overlay: dict[str, bytes], *, release: bool = False) -> None:
@@ -744,7 +696,7 @@ class DocumentEdits:
                 del self.trees[resource]
         for resource in self.dirty:
             tree = self.trees.pop(resource) if release else self.trees[resource]
-            overlay[resource] = xml_bytes(tree)
+            overlay[resource] = opf.xml_bytes(tree)
         if release:
             self.dirty.clear()
 

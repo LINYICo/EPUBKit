@@ -1,56 +1,60 @@
 import posixpath
+from collections.abc import Iterable
 from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
 from epubkit import models
+from epubkit.book import package as opf
 from epubkit.book.archive import MAX_XML_BYTES, check_name, member_digest, read_input
-from epubkit.book.package import (
-    OPF,
-    Package,
-    detach_node,
-    etree,
-    ordinary_manifest_item,
-    package_id_references,
-    xml_bytes,
-)
+from epubkit.book.package import OPF, Package, etree
 from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
+from epubkit.models.base import reject_if
+from epubkit.models.edit import ChapterEdit, ChapterStructure
 from epubkit.publication.build import import_chapter
-from epubkit.tools.content.document import (
-    XHTML,
-    ContentEdits,
-    element_path,
-    eligible,
-    node_sha256,
-    read_document,
-    transfer_nodes,
-    unique_ids,
-)
-from epubkit.tools.navigation import (
-    EPUB_TYPE,
-    NCX,
-    navigation_resources,
-    ncx_nodes,
-    read_navigation,
-    section_list,
-)
+from epubkit.tools import navigation as navdoc
+from epubkit.tools.content import document as xhtml
+from epubkit.tools.content.document import XHTML, ContentEdits
+from epubkit.tools.navigation import NCX
 from epubkit.tools.resources import references
 
+XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
 
-def flat_navigation(
-    package: Package, expected: list[str], *, complex_navigation: bool = False
-) -> tuple[Any, Any, str, Any]:
+
+@dataclass(slots=True)
+class ChapterNavigation:
+    spine: Any
+    items: Any
+    resource: str
+    tree: Any
+    root: Any
+    ncx: str | None
+    paths: list[str | None]
+    order: list[str]
+    counts: dict[str, int] | None = None
+
+    def trees(self, ncx_tree: Any) -> dict[str, Any]:
+        trees = {self.resource: self.tree}
+        if self.ncx is not None:
+            trees[self.ncx] = ncx_tree
+        return trees
+
+
+def chapter_navigation(package: Package, op: ChapterEdit) -> ChapterNavigation:
+    expected = op.expected_order
+    migrate = isinstance(op, ChapterStructure) and op.migrate_references
+    digest = None if isinstance(op, ChapterStructure) else op.navigation_sha256
+    complex_navigation = migrate or digest is not None
     if package.version != "3.0":
         raise EPUBError("UNSUPPORTED_VERSION", "Chapter structure edits require EPUB 3")
     spine = package.spine_node()
     order = package.reading_order()
     if [entry.idref for entry in order] != expected:
         raise EPUBError("STALE_TARGET", "Spine order differs from expectation")
-    if len(set(expected)) != len(expected) or any(
-        not entry.linear or entry.properties for entry in order
-    ):
+    if len(set(expected)) != len(expected) or any(not e.linear or e.properties for e in order):
         raise EPUBError(
             "UNSUPPORTED_SPINE", "Expected unique linear spine entries without properties"
         )
@@ -67,109 +71,104 @@ def flat_navigation(
         )
     ):
         raise EPUBError("UNSUPPORTED_SPINE", "Complex spine structure is unsupported")
-    navs = navigation_resources(package)
-    if not complex_navigation and (len(navs) != 1 or next(iter(navs.values())) != "nav"):
-        raise EPUBError("UNSUPPORTED_NAVIGATION", "Expected only EPUB 3 NAV")
+    navs = navdoc.navigation_resources(package)
+    reject_if(len(navs) != 1 and not migrate, "UNSUPPORTED_NAVIGATION", "Expected only EPUB 3 NAV")
     resource = next(path for path, kind in navs.items() if kind == "nav")
     tree = ContentEdits(package).document(resource)
-    tocs = [node for node in tree.iter(XHTML + "nav") if "toc" in node.get(EPUB_TYPE, "").split()]
-    if len(tocs) != 1:
-        raise EPUBError("UNSUPPORTED_NAVIGATION", "Expected one toc")
-    lists = tocs[0].findall(XHTML + "ol")
-    if len(lists) != 1:
-        raise EPUBError("UNSUPPORTED_NAVIGATION", "Expected one flat toc list")
-    ordered = lists[0]
+    ordered = navdoc.section_list(tree, "toc", chapter=True)
+    if digest is not None and tree.getroot().find(XHTML + "body") not in ordered.iterancestors():
+        raise EPUBError("INVALID_NAVIGATION", "Expected one toc nav")
+    if digest is not None and (actual := xhtml.node_sha256(ordered)) != digest:
+        raise EPUBError(
+            "STALE_TARGET", "TOC digest differs", {"actual": {"navigation_sha256": actual}}
+        )
+    resources = [entry.resource for entry in order]
+    ncx = next((path for path, kind in navs.items() if kind == "ncx"), None)
+    nav = ChapterNavigation(spine, ordered, resource, tree, ordered, ncx, resources, expected)
     if complex_navigation:
-        resources = [entry.resource for entry in order]
-        primary = []
-        targets = []
-        for anchor in ordered.iter(XHTML + "a"):
-            href = anchor.get("href")
-            if not href:
-                continue
-            parsed = urlsplit(href)
-            if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
-                continue
-            if not parsed.path:
-                continue
-            target = resolve_resource(resource, parsed.path)
-            if target not in resources:
-                continue
-            item = anchor.getparent()
-            if item.tag != XHTML + "li" or len(item.findall(XHTML + "a")) != 1:
-                raise EPUBError("UNSUPPORTED_NAVIGATION", "Ambiguous primary TOC item")
-            primary.append(item)
-            targets.append(target)
-        if targets != resources or resource in resources:
-            raise EPUBError(
-                "UNSUPPORTED_NAVIGATION",
-                "Expected one primary whole-chapter TOC link per Spine item",
-            )
-        return spine, primary, resource, tree
+        links = ((node, node.get("href")) for node in ordered.iter(XHTML + "a"))
+        nav.items = primary_items(links, resource, resources)
+        return nav
     if len(ordered) != len(order) or (ordered.text or "").strip():
         raise EPUBError("UNSUPPORTED_NAVIGATION", "TOC and Spine must correspond one-to-one")
     for item, entry in zip(ordered, order, strict=True):
-        if (
-            item.tag != XHTML + "li"
-            or item.attrib
-            or len(item) != 1
-            or (item.text or "").strip()
-            or (item.tail or "").strip()
-        ):
+        plain = item.tag == XHTML + "li" and not item.attrib and len(item) == 1
+        if not plain or (item.text or "").strip() or (item.tail or "").strip():
             raise EPUBError("UNSUPPORTED_NAVIGATION", "Complex TOC item")
         anchor = item[0]
-        if (
+        reject_if(
             anchor.tag != XHTML + "a"
             or set(anchor.attrib) != {"href"}
             or len(anchor)
             or (anchor.tail or "").strip()
             or resolve_resource(resource, anchor.get("href")) != entry.resource
-            or entry.resource == resource
-        ):
-            raise EPUBError(
-                "UNSUPPORTED_NAVIGATION", "Expected simple chapter links in Spine order"
-            )
-    return spine, ordered, resource, tree
+            or entry.resource == resource,
+            "UNSUPPORTED_NAVIGATION",
+            "Expected simple chapter links in Spine order",
+        )
+    if isinstance(op, ChapterStructure):
+        targets = (
+            {op.resource, op.following} if isinstance(op, models.ChapterMerge) else {op.resource}
+        )
+        nav.counts = references.ReferenceScan(package, count_targets=targets).checked().counts
+    return nav
 
 
-def linked_ncx(
-    package: Package, operation: models.ChapterSplit | models.ChapterMerge
-) -> tuple[str | None, Any, list[Any]]:
-    if not operation.migrate_references:
-        return None, None, []
-    resource = next(
-        (path for path, kind in navigation_resources(package).items() if kind == "ncx"), None
-    )
-    if resource is None:
-        return None, None, []
-    tree = read_navigation(ContentEdits(package), resource, "ncx")
-    resources = [entry.resource for entry in package.reading_order()]
+def primary_items(
+    links: Iterable[tuple[Any, str | None]],
+    resource: str,
+    resources: list[str | None],
+    *,
+    ncx: bool = False,
+) -> list[Any]:
+    paths = set(resources)
     primary = []
     targets = []
-    for label, href, _ in ncx_nodes(tree):
+    for label, href in links:
         if not href:
             continue
         parsed = urlsplit(href)
         if parsed.scheme or parsed.netloc or parsed.query or not parsed.path:
-            raise EPUBError("UNSUPPORTED_NAVIGATION", "Unsupported NCX target URI")
-        target = resolve_resource(resource, parsed.path)
-        if parsed.fragment or target not in resources:
+            reject_if(ncx, "UNSUPPORTED_NAVIGATION", "Unsupported NCX target URI")
             continue
-        primary.append(label.getparent().getparent())
+        if parsed.fragment and not ncx:
+            continue
+        target = resolve_resource(resource, parsed.path)
+        if parsed.fragment or target not in paths:
+            continue
+        item = label.getparent()
+        if ncx:
+            item = item.getparent()
+        elif item.tag != XHTML + "li" or len(item.findall(XHTML + "a")) != 1:
+            raise EPUBError("UNSUPPORTED_NAVIGATION", "Ambiguous primary TOC item")
+        primary.append(item)
         targets.append(target)
-    if targets != resources:
-        raise EPUBError("UNSUPPORTED_NAVIGATION", "NCX primary entries must match Spine order")
+    if targets != resources or resource in paths:
+        raise EPUBError(
+            "UNSUPPORTED_NAVIGATION", "Primary navigation entries must match Spine order"
+        )
+    return primary
+
+
+def linked_ncx(
+    package: Package, resource: str | None, resources: list[str | None]
+) -> tuple[Any, list[Any]]:
+    if resource is None:
+        return None, []
+    tree = navdoc.read_navigation(ContentEdits(package), resource, "ncx")
+    links = ((label, href) for label, href, _ in navdoc.ncx_nodes(tree))
+    primary = primary_items(links, resource, resources, ncx=True)
     points = ncx_targets(tree)
+    orders = [point.get("playOrder") for point in points]
     for point in points:
         contents = point.findall(NCX + "content")
         if len(contents) != 1 or not contents[0].get("src"):
             raise EPUBError("UNSUPPORTED_NAVIGATION", "Ambiguous NCX target")
-    if any(point.get("playOrder") is not None for point in points) and any(
-        not (point.get("playOrder") or "").isdigit() or int(point.get("playOrder")) < 1
-        for point in points
+    if any(value is not None for value in orders) and any(
+        not (value or "").isdigit() or int(value) < 1 for value in orders
     ):
         raise EPUBError("UNSUPPORTED_NAVIGATION", "Inconsistent NCX playOrder")
-    return resource, tree, primary
+    return tree, primary
 
 
 def ncx_targets(tree: Any) -> list[Any]:
@@ -193,8 +192,7 @@ def sync_ncx_order(tree: Any, resource: str, package: Package, chapters: dict[st
             if parsed.scheme or parsed.netloc or parsed.query or not parsed.path:
                 raise EPUBError("UNSUPPORTED_NAVIGATION", "Unsupported NCX target URI")
             target = resolve_resource(resource, parsed.path)
-            if target not in order:
-                raise EPUBError("UNSUPPORTED_NAVIGATION", "NCX target is outside Spine")
+            reject_if(target not in order, "UNSUPPORTED_NAVIGATION", "NCX target is outside Spine")
             try:
                 fragment = decode_fragment(parsed.fragment)
             except ValueError as exc:
@@ -204,18 +202,14 @@ def sync_ncx_order(tree: Any, resource: str, package: Package, chapters: dict[st
                 if target not in positions:
                     document = chapters.get(target)
                     if document is None:
-                        document = read_document(package, target)
-                    anchors: dict[str, int] = {}
-                    for index, node in enumerate(document.getroot().iter()):
-                        if not isinstance(node.tag, str):
-                            continue
-                        for attribute in ("id", "{http://www.w3.org/XML/1998/namespace}id"):
-                            value = node.get(attribute)
-                            if value is not None:
-                                if value in anchors:
-                                    raise EPUBError("DUPLICATE_ID", "Ambiguous NCX anchor")
-                                anchors[value] = index
-                    positions[target] = anchors
+                        document = xhtml.read_document(package, target)
+                    anchors = positions[target] = {}
+                    for index, node in enumerate(document.iter("*")):
+                        for value in (node.get("id"), node.get(XML_ID)):
+                            if value is None:
+                                continue
+                            reject_if(value in anchors, "DUPLICATE_ID", "Ambiguous NCX anchor")
+                            anchors[value] = index
                 if fragment not in positions[target]:
                     raise EPUBError("UNSUPPORTED_NAVIGATION", "Unresolved NCX fragment")
                 position = positions[target][fragment]
@@ -223,10 +217,7 @@ def sync_ncx_order(tree: Any, resource: str, package: Package, chapters: dict[st
         ranks = {key: index + 1 for index, key in enumerate(sorted(set(targets)))}
         for point, key in zip(points, targets, strict=True):
             point.set("playOrder", str(ranks[key]))
-    depths = [
-        sum(1 for ancestor in point.iterancestors(NCX + "navPoint")) + 1
-        for point in root.iter(NCX + "navPoint")
-    ]
+    depths = [1 + len(list(n.iterancestors(NCX + "navPoint"))) for n in root.iter(NCX + "navPoint")]
     metadata = root.xpath("./ncx:head/ncx:meta[@name='dtb:depth']", namespaces={"ncx": NCX[1:-1]})
     for node in metadata:
         node.set("content", str(max(depths, default=0)))
@@ -240,176 +231,123 @@ def links_to(links: list[Any], source: str, target: str, attribute: str = "href"
     return bool(links)
 
 
-def split_ncx(tree: Any, resource: str, primary: Any, operation: models.ChapterSplit) -> None:
+def split_ncx(tree: Any, resource: str, primary: Any, op: models.ChapterSplit) -> None:
     ids = set(tree.xpath("//@id | //@xml:id"))
-    identifier = operation.id
-    if identifier in ids:
-        raise EPUBError("DUPLICATE_ID", "Split NCX ID already exists")
-    point = etree.Element(NCX + "navPoint", id=identifier)
+    reject_if(op.id in ids, "DUPLICATE_ID", "Split NCX ID already exists")
+    point = etree.Element(NCX + "navPoint", id=op.id)
     label = etree.SubElement(point, NCX + "navLabel")
-    etree.SubElement(label, NCX + "text").text = operation.title
-    etree.SubElement(point, NCX + "content", src=relative_href(resource, operation.destination))
+    etree.SubElement(label, NCX + "text").text = op.title
+    etree.SubElement(point, NCX + "content", src=relative_href(resource, op.destination))
     moved = []
     for child in reversed(primary.findall(NCX + "navPoint")):
         contents = list(child.iter(NCX + "content"))
-        if not links_to(contents, resource, operation.destination, "src"):
+        if not links_to(contents, resource, op.destination, "src"):
             break
         moved.append(child)
     point.extend(reversed(moved))
     primary.addnext(point)
 
 
-def guarded_chapter_navigation(
-    package: Package, order: list[str], expected: str | None
-) -> tuple[Any, Any, str, Any]:
-    if expected is not None and len(navigation_resources(package)) != 1:
-        raise EPUBError("UNSUPPORTED_NAVIGATION", "Complex editing requires NAV only")
-    spine, entries, resource, tree = flat_navigation(
-        package, order, complex_navigation=expected is not None
-    )
-    if expected is not None:
-        actual = node_sha256(section_list(tree, "toc"))
-        if expected != actual:
-            raise EPUBError(
-                "STALE_TARGET", "TOC digest differs", {"actual": {"navigation_sha256": actual}}
-            )
-    return spine, entries, resource, tree
-
-
 def add_chapter(
     package: Package,
-    operation: models.ChapterAdd,
+    op: models.ChapterAdd,
     overlay: dict[str, bytes],
     additions: dict[str, bytes],
     inputs: list[tuple[Path, str]],
 ) -> Change:
-    spine, ordered, nav_resource, tree = guarded_chapter_navigation(
-        package, operation.expected_order, operation.navigation_sha256
-    )
+    nav = chapter_navigation(package, op)
     references.check_references(package)
-    if operation.position > len(spine) or not operation.resource.endswith(".xhtml"):
+    if op.position > len(nav.spine) or not op.resource.endswith(".xhtml"):
         raise EPUBError("INVALID_TARGET", "Invalid chapter position or extension")
-    package.require_available_resource_path(operation.resource)
-    if not operation.title.strip() or not operation.language.strip():
+    package.require_available_resource_path(op.resource)
+    if not op.title.strip() or not op.language.strip():
         raise EPUBError("INVALID_METADATA", "Chapter title and language must not be blank")
-    source, data = read_input(operation.source, operation.sha256, MAX_XML_BYTES, "Chapter")
-    imported = import_chapter(operation, data, operation.language)
-    package.add_manifest_resource(operation.resource, operation.id, "application/xhtml+xml")
-    spine.insert(operation.position, etree.Element(OPF + "itemref", idref=operation.id))
-    item = chapter_toc_item(nav_resource, operation.resource, operation.title)
-    if operation.navigation_sha256 is None:
-        ordered.insert(operation.position, item)
-    elif operation.position < len(ordered):
-        ordered[operation.position].addprevious(item)
+    source, data = read_input(op.source, op.sha256, MAX_XML_BYTES, "Chapter")
+    imported = import_chapter(op, data, op.language)
+    package.add_manifest_resource(op.resource, op.id, "application/xhtml+xml")
+    nav.spine.insert(op.position, etree.Element(OPF + "itemref", idref=op.id))
+    item = navdoc.nav_item(relative_href(nav.resource, op.resource), op.title)
+    if op.navigation_sha256 is None:
+        nav.items.insert(op.position, item)
+    elif op.position < len(nav.items):
+        nav.items[op.position].addprevious(item)
     else:
-        ordered[-1].addnext(item)
-    overlay[nav_resource] = xml_bytes(tree)
-    additions[operation.resource] = imported
-    inputs.append((source, operation.sha256))
-    return Change(
-        field="chapter.add", before=None, after=operation.title, resource=operation.resource
-    )
+        nav.items[-1].addnext(item)
+    overlay[nav.resource] = opf.xml_bytes(nav.tree)
+    additions[op.resource] = imported
+    inputs.append((source, op.sha256))
+    return Change.at("chapter.add", op.resource, None, op.title)
 
 
 def remove_chapter(
-    package: Package,
-    operation: models.ChapterRemove,
-    overlay: dict[str, bytes],
-    deletions: set[str],
+    package: Package, op: models.ChapterRemove, overlay: dict[str, bytes], deletions: set[str]
 ) -> Change:
-    spine, ordered, nav_resource, tree = guarded_chapter_navigation(
-        package, operation.expected_order, operation.navigation_sha256
-    )
-    if len(spine) <= 1:
-        raise EPUBError("REQUIRED_CHAPTER", "Cannot remove the last chapter")
-    index, node = chapter_target(
-        package, operation.resource, operation.expected_sha256, operation.expected_order, spine
-    )
-    item = ordered[index]
+    nav = chapter_navigation(package, op)
+    reject_if(len(nav.spine) <= 1, "REQUIRED_CHAPTER", "Cannot remove the last chapter")
+    index, node = chapter_target(package, nav, op.resource, op.expected_sha256)
+    item = nav.items[index]
     anchor = item.find(XHTML + "a")
     if anchor is None:
         raise EPUBError("INVALID_NAVIGATION", "Expected a primary chapter link")
-    if "".join(anchor.itertext()) != operation.expected_label:
+    if "".join(anchor.itertext()) != op.expected_label:
         raise EPUBError("STALE_TARGET", "Chapter label differs from expectation")
-    scan = references.check_references(package, operation.resource)
-    if operation.navigation_sha256 is None:
+    scan = references.check_references(package, op.resource)
+    links = list(item.iter(XHTML + "a"))
+    if not links_to(links, nav.resource, op.resource) or scan.matched_count != len(links) + 1:
+        raise EPUBError(
+            "REFERENCED_CHAPTER", "Chapter has additional incoming references or nested chapters"
+        )
+    if op.navigation_sha256 is None:
         expected = {
             (package.path, "href", node.get("href")),
-            (nav_resource, "href", anchor.get("href")),
+            (nav.resource, "href", anchor.get("href")),
         }
-        if (
-            scan.matched_count != 2
-            or {(ref.source, ref.attribute, ref.href) for ref in scan.references} != expected
-        ):
+        if {(ref.source, ref.attribute, ref.href) for ref in scan.references} != expected:
             raise EPUBError("REFERENCED_CHAPTER", "Chapter has additional incoming references")
-    else:
-        links = list(item.iter(XHTML + "a"))
-        if (
-            not links_to(links, nav_resource, operation.resource)
-            or scan.matched_count != len(links) + 1
-        ):
-            raise EPUBError("REFERENCED_CHAPTER", "Chapter has other links or nested chapters")
     node.getparent().remove(node)
-    spine.remove(spine[index])
+    nav.spine.remove(nav.spine[index])
     parent = item.getparent()
-    detach_node(item)
-    if parent is not section_list(tree, "toc") and not parent.findall(XHTML + "li"):
-        if len(parent) or parent.attrib or (parent.text or "").strip():
-            raise EPUBError("UNSUPPORTED_NAVIGATION", "Cannot discard list metadata")
-        label = parent.getparent().find(XHTML + "span")
-        if label is not None:
-            raise EPUBError("UNSUPPORTED_NAVIGATION", "Cannot leave an empty TOC group")
-        detach_node(parent)
+    opf.detach_node(item)
+    navdoc.prune_list(parent, nav.root, chapter=True)
     package.dirty = True
-    overlay[nav_resource] = xml_bytes(tree)
-    deletions.add(operation.resource)
-    return Change(
-        field="chapter.remove",
-        before=operation.expected_label,
-        after=None,
-        resource=operation.resource,
-    )
+    overlay[nav.resource] = opf.xml_bytes(nav.tree)
+    deletions.add(op.resource)
+    return Change.at("chapter.remove", op.resource, op.expected_label, None)
 
 
 def chapter_target(
-    package: Package, resource: str, expected_digest: str, order: list[str], spine: Any
+    package: Package, nav: ChapterNavigation, resource: str, expected_digest: str
 ) -> tuple[int, Any]:
     item = package.require_resource(
         resource, "Expected one declared Spine chapter", {"application/xhtml+xml"}
     )
     identifier = item.id
-    if identifier not in order:
-        raise EPUBError("INVALID_TARGET", "Expected one declared Spine chapter")
-    index = order.index(identifier)
+    reject_if(identifier not in nav.order, "INVALID_TARGET", "Expected one declared Spine chapter")
+    index = nav.order.index(identifier)
     node = package.manifest_items()[identifier]
-    if not ordinary_manifest_item(node):
+    if not opf.ordinary_manifest_item(node):
         raise EPUBError("UNSUPPORTED_TARGET", "Chapter has additional manifest semantics")
     if member_digest(package.archive, resource) != expected_digest:
         raise EPUBError("STALE_TARGET", "Chapter digest differs from expectation")
-    if identifier in package_id_references(
-        package, excluding=(node, spine[index]), include_ids=True
+    if identifier in opf.package_id_references(
+        package, excluding=(node, nav.spine[index]), include_ids=True
     ):
         raise EPUBError("REFERENCED_CHAPTER", "Chapter manifest ID has another package reference")
     return index, node
 
 
 def plain_chapter(
-    package: Package,
-    spine: Any,
-    scan: references.ReferenceScan | None,
-    order: list[str],
-    resource: str,
-    digest: str,
+    package: Package, nav: ChapterNavigation, resource: str, digest: str
 ) -> tuple[int, Any, Any]:
-    index, node = chapter_target(package, resource, digest, order, spine)
-    if scan is not None and scan.counts[resource] != 2:
+    index, node = chapter_target(package, nav, resource, digest)
+    if nav.counts is not None and nav.counts[resource] != 2:
         raise EPUBError("REFERENCED_CHAPTER", "Chapter has additional incoming references")
-    tree = read_document(package, resource)
+    tree = xhtml.read_document(package, resource)
     root = tree.getroot()
     head = root.find(XHTML + "head")
     body = root.find(XHTML + "body")
     if (
-        (tree.docinfo.doctype and scan is not None)
+        (tree.docinfo.doctype and nav.counts is not None)
         or tree.docinfo.public_id
         or tree.docinfo.system_url
         or root.getprevious() is not None
@@ -449,13 +387,12 @@ def fragment_id(fragment: str, known: set[str]) -> str:
 
 
 def split_relocator(
-    resource: str,
-    destination: str,
-    known: set[str],
-    moved: set[str],
-    body_nodes: set[Any],
-    moved_nodes: set[Any],
+    op: models.ChapterSplit, known: set[str], moved: set[str], body: Any
 ) -> references.Relocator:
+    resource = op.resource
+    body_nodes = {*child.iter() for child in body}
+    moved_nodes = {*child.iter() for child in body[op.boundary :]}
+
     def relocate(
         source: str, attribute: str, href: str, target: str, fragment: str | None, origin: Any
     ) -> str:
@@ -480,7 +417,7 @@ def split_relocator(
                     "UNSUPPORTED_TARGET", "Split requires explicit CSS fragment analysis"
                 )
             if value in moved:
-                return relative_href(source, destination, fragment)
+                return relative_href(source, op.destination, fragment)
         if source == resource and not urlsplit(href).path:
             return relative_href(source, resource, fragment)
         return href
@@ -488,45 +425,45 @@ def split_relocator(
     return relocate
 
 
+def cross_directory(source: str, destination: str) -> bool:
+    return posixpath.dirname(source) != posixpath.dirname(destination)
+
+
 def rebase_href(destination: str, href: str, target: str, fragment: str | None) -> str:
     return relative_href(destination, target, fragment) if urlsplit(href).path else href
 
 
 def rebase_chapter(package: Package, tree: Any, source: str, destination: str) -> None:
-    if posixpath.dirname(source) == posixpath.dirname(destination):
+    if not cross_directory(source, destination):
         return
 
-    def relocate(
-        origin_source: str,
-        attribute: str,
-        href: str,
-        target: str,
-        fragment: str | None,
-        origin: Any,
-    ) -> str:
-        return rebase_href(destination, href, target, fragment)
-
-    scan = references.ReferenceScan(package, relocate=relocate, virtual_resources={destination})
+    scan = references.ReferenceScan(
+        package,
+        virtual_resources={destination},
+        relocate=lambda _, attr, href, target, fragment, node: rebase_href(
+            destination, href, target, fragment
+        ),
+    )
     scan.xml(source, tree)
     scan.require_complete("Cannot safely rebase chapter paths")
 
 
 def merge_relocator(
     package_path: str,
-    resource: str,
-    following: str,
+    op: models.ChapterMerge,
     known: set[str],
     boundary: str,
     ncx_resource: str | None,
 ) -> references.Relocator:
-    cross_directory = posixpath.dirname(following) != posixpath.dirname(resource)
+    resource, following = op.resource, op.following
+    rebase = cross_directory(following, resource)
 
     def relocate(
         source: str, attribute: str, href: str, target: str, fragment: str | None, origin: Any
     ) -> str:
         new_source = resource if source == following else source
         if target != following:
-            if source == following and cross_directory:
+            if source == following and rebase:
                 return rebase_href(new_source, href, target, fragment)
             return href
         if source == package_path and fragment is None:
@@ -566,112 +503,59 @@ def move_split_navigation_children(
             primary.remove(ordered)
 
 
-def chapter_navigation_context(
-    package: Package, operation: models.ChapterSplit | models.ChapterMerge
-) -> tuple[Any, Any, str, Any, references.ReferenceScan | None]:
-    spine, ordered, nav_resource, nav_tree = flat_navigation(
-        package, operation.expected_order, complex_navigation=operation.migrate_references
-    )
-    scan = None
-    if not operation.migrate_references:
-        targets = {operation.resource}
-        if isinstance(operation, models.ChapterMerge):
-            targets.add(operation.following)
-        scan = references.check_references(package, count_targets=targets)
-    return spine, ordered, nav_resource, nav_tree, scan
-
-
-def chapter_toc_item(resource: str, target: str, title: str) -> Any:
-    item = etree.Element(XHTML + "li")
-    anchor = etree.SubElement(item, XHTML + "a", href=relative_href(resource, target))
-    anchor.text = title
-    return item
-
-
 def split_chapter(
     package: Package,
-    operation: models.ChapterSplit,
+    op: models.ChapterSplit,
     overlay: dict[str, bytes],
     additions: dict[str, bytes],
 ) -> Change:
-    spine, ordered, nav_resource, nav_tree, scan = chapter_navigation_context(package, operation)
-    order = operation.expected_order
-    index, _, tree = plain_chapter(
-        package, spine, scan, order, operation.resource, operation.expected_sha256
+    nav = chapter_navigation(package, op)
+    index, _, tree = plain_chapter(package, nav, op.resource, op.expected_sha256)
+    reject_if(
+        not op.destination.endswith(".xhtml")
+        or not op.title.strip()
+        or (not op.migrate_references and cross_directory(op.destination, op.resource)),
+        "INVALID_TARGET",
+        "Split requires a new XHTML path and a title; default mode uses the same directory",
     )
-    if (
-        not operation.destination.endswith(".xhtml")
-        or not operation.title.strip()
-        or (
-            not operation.migrate_references
-            and posixpath.dirname(operation.destination) != posixpath.dirname(operation.resource)
-        )
-    ):
-        raise EPUBError(
-            "INVALID_TARGET",
-            "Split requires a new XHTML path and a title; default mode uses the same directory",
-        )
-    check_name(operation.destination)
-    package.require_available_resource_path(operation.destination)
+    check_name(op.destination)
+    package.require_available_resource_path(op.destination)
     body = tree.getroot().find(XHTML + "body")
-    if operation.boundary >= len(body) or not block_children(body):
+    if op.boundary >= len(body) or not block_children(body):
         raise EPUBError("INVALID_BOUNDARY", "Split boundary must divide top-level body elements")
-    ncx_resource, ncx_tree, ncx_primary = linked_ncx(package, operation)
-    if operation.migrate_references:
-        known = unique_ids(tree, "Split source has duplicate IDs")
-        moving = body[operation.boundary :]
-        moved = {*anchor_ids(child) for child in moving}
-        body_nodes = {*child.iter() for child in body}
-        moved_nodes = {*child.iter() for child in moving}
-        trees = {operation.resource: tree, nav_resource: nav_tree}
-        if ncx_resource is not None:
-            trees[ncx_resource] = ncx_tree
-        scan = references.check_references(
-            package,
-            relocate=split_relocator(
-                operation.resource, operation.destination, known, moved, body_nodes, moved_nodes
-            ),
-            xml_trees=trees,
-            relocating_ids=moved,
-        )
+    ncx_tree, ncx_primary = linked_ncx(package, nav.ncx, nav.paths)
+    if op.migrate_references:
+        known = xhtml.unique_ids(tree, "Split source has duplicate IDs")
+        moved = {*anchor_ids(child) for child in body[op.boundary :]}
+        trees = {op.resource: tree, **nav.trees(ncx_tree)}
+        relocate = split_relocator(op, known, moved, body)
+        scan = references.ReferenceScan(
+            package, relocate=relocate, xml_trees=trees, relocating_ids=moved
+        ).checked()
         overlay.update(scan.overlay)
     second = deepcopy(tree)
     second_body = second.getroot().find(XHTML + "body")
-    del body[operation.boundary :]
-    del second_body[: operation.boundary]
-    if operation.migrate_references:
-        rebase_chapter(package, second, operation.resource, operation.destination)
+    del body[op.boundary :]
+    del second_body[: op.boundary]
+    rebase_chapter(package, second, op.resource, op.destination)
     titles = second.getroot().findall(f"{XHTML}head/{XHTML}title")
     if len(titles) != 1 or len(titles[0]):
         raise EPUBError("UNSUPPORTED_TARGET", "Expected one plain document title")
-    titles[0].text = operation.title
-    package.add_manifest_resource(operation.destination, operation.id, "application/xhtml+xml")
-    spine.insert(index + 1, etree.Element(OPF + "itemref", idref=operation.id))
-    item = chapter_toc_item(nav_resource, operation.destination, operation.title)
-    if operation.migrate_references:
-        primary = ordered[index]
-        move_split_navigation_children(primary, item, nav_resource, operation.destination)
-        primary.addnext(item)
-    else:
-        ordered.insert(index + 1, item)
-    if ncx_resource is not None:
-        split_ncx(ncx_tree, ncx_resource, ncx_primary[index], operation)
-        sync_ncx_order(
-            ncx_tree,
-            ncx_resource,
-            package,
-            {operation.resource: tree, operation.destination: second},
-        )
-        overlay[ncx_resource] = xml_bytes(ncx_tree)
-    overlay[operation.resource] = xml_bytes(tree)
-    overlay[nav_resource] = xml_bytes(nav_tree)
-    additions[operation.destination] = xml_bytes(second)
-    return Change(
-        field="chapter.split",
-        before=operation.resource,
-        after=operation.destination,
-        resource=operation.resource,
-    )
+    titles[0].text = op.title
+    package.add_manifest_resource(op.destination, op.id, "application/xhtml+xml")
+    nav.spine.insert(index + 1, etree.Element(OPF + "itemref", idref=op.id))
+    item = navdoc.nav_item(relative_href(nav.resource, op.destination), op.title)
+    if op.migrate_references:
+        move_split_navigation_children(nav.items[index], item, nav.resource, op.destination)
+    nav.items[index].addnext(item)
+    if nav.ncx is not None:
+        split_ncx(ncx_tree, nav.ncx, ncx_primary[index], op)
+        sync_ncx_order(ncx_tree, nav.ncx, package, {op.resource: tree, op.destination: second})
+        overlay[nav.ncx] = opf.xml_bytes(ncx_tree)
+    overlay[op.resource] = opf.xml_bytes(tree)
+    overlay[nav.resource] = opf.xml_bytes(nav.tree)
+    additions[op.destination] = opf.xml_bytes(second)
+    return Change.at("chapter.split", op.resource, op.resource, op.destination)
 
 
 def head_signature(tree: Any) -> bytes:
@@ -684,19 +568,13 @@ def head_signature(tree: Any) -> bytes:
 
 
 def merge_chapters(
-    package: Package, operation: models.ChapterMerge, overlay: dict[str, bytes], deletions: set[str]
+    package: Package, op: models.ChapterMerge, overlay: dict[str, bytes], deletions: set[str]
 ) -> Change:
-    spine, ordered, nav_resource, nav_tree, scan = chapter_navigation_context(package, operation)
-    order = operation.expected_order
-    index, _, first = plain_chapter(
-        package, spine, scan, order, operation.resource, operation.expected_sha256
-    )
-    following_index, node, second = plain_chapter(
-        package, spine, scan, order, operation.following, operation.following_sha256
-    )
+    nav = chapter_navigation(package, op)
+    index, _, first = plain_chapter(package, nav, op.resource, op.expected_sha256)
+    following_index, node, second = plain_chapter(package, nav, op.following, op.following_sha256)
     if following_index != index + 1 or (
-        not operation.migrate_references
-        and posixpath.dirname(operation.resource) != posixpath.dirname(operation.following)
+        not op.migrate_references and cross_directory(op.resource, op.following)
     ):
         raise EPUBError(
             "INVALID_TARGET",
@@ -704,90 +582,68 @@ def merge_chapters(
         )
     root, other = first.getroot(), second.getroot()
     body, next_body = root.find(XHTML + "body"), other.find(XHTML + "body")
-    if (
+    reject_if(
         root.attrib != other.attrib
         or body.attrib != next_body.attrib
-        or (not operation.migrate_references and head_signature(first) != head_signature(second))
         or not block_children(body)
-        or not block_children(next_body)
-    ):
-        raise EPUBError(
-            "UNSUPPORTED_TARGET", "Chapter heads and body attributes must be compatible"
-        )
+        or not block_children(next_body),
+        "UNSUPPORTED_TARGET",
+        "Chapter heads and body attributes must be compatible",
+    )
     conflict = "Merged chapter would contain duplicate IDs"
-    following_ids = unique_ids(second, conflict)
-    if not unique_ids(first, conflict).isdisjoint(following_ids):
-        raise EPUBError("DUPLICATE_ID", conflict)
-    ncx_resource, ncx_tree, _ = linked_ncx(package, operation)
-    if operation.migrate_references:
+    following_ids = xhtml.unique_ids(second, conflict)
+    reject_if(
+        not xhtml.unique_ids(first, conflict).isdisjoint(following_ids), "DUPLICATE_ID", conflict
+    )
+    ncx_tree, _ = linked_ncx(package, nav.ncx, nav.paths)
+    if op.migrate_references:
         boundary = next_body[0].get("id") if len(next_body) else None
         if not boundary:
             raise EPUBError(
                 "UNSUPPORTED_TARGET",
                 "Reference migration requires an existing ID on the following first block",
             )
-        trees = {operation.resource: first, operation.following: second, nav_resource: nav_tree}
-        if ncx_resource is not None:
-            trees[ncx_resource] = ncx_tree
-        scan = references.check_references(
-            package,
-            relocate=merge_relocator(
-                package.path,
-                operation.resource,
-                operation.following,
-                following_ids,
-                boundary,
-                ncx_resource,
-            ),
-            xml_trees=trees,
-            relocating_ids=following_ids,
-        )
-        overlay.update(
-            {key: value for key, value in scan.overlay.items() if key != operation.following}
-        )
-    if operation.migrate_references and head_signature(first) != head_signature(second):
+        trees = {op.resource: first, op.following: second, **nav.trees(ncx_tree)}
+        relocate = merge_relocator(package.path, op, following_ids, boundary, nav.ncx)
+        scan = references.ReferenceScan(
+            package, relocate=relocate, xml_trees=trees, relocating_ids=following_ids
+        ).checked()
+        overlay.update({key: value for key, value in scan.overlay.items() if key != op.following})
+    if head_signature(first) != head_signature(second):
         raise EPUBError("UNSUPPORTED_TARGET", "Chapter heads must match after URI relocation")
     body.extend(list(next_body))
     node.getparent().remove(node)
-    spine.remove(spine[following_index])
-    if not operation.migrate_references:
-        ordered.remove(ordered[following_index])
+    nav.spine.remove(nav.spine[following_index])
+    if not op.migrate_references:
+        nav.items.remove(nav.items[following_index])
     package.dirty = True
-    if ncx_resource is not None:
-        sync_ncx_order(ncx_tree, ncx_resource, package, {operation.resource: first})
-        overlay[ncx_resource] = xml_bytes(ncx_tree)
-    overlay[operation.resource] = xml_bytes(first)
-    overlay[nav_resource] = xml_bytes(nav_tree)
-    deletions.add(operation.following)
-    return Change(
-        field="chapter.merge",
-        before=operation.following,
-        after=operation.resource,
-        resource=operation.resource,
-    )
+    if nav.ncx is not None:
+        sync_ncx_order(ncx_tree, nav.ncx, package, {op.resource: first})
+        overlay[nav.ncx] = opf.xml_bytes(ncx_tree)
+    overlay[op.resource] = opf.xml_bytes(first)
+    overlay[nav.resource] = opf.xml_bytes(nav.tree)
+    deletions.add(op.following)
+    return Change.at("chapter.merge", op.resource, op.following, op.resource)
 
 
-def move_between(
-    package: Package, operation: models.NodeMoveBetween, overlay: dict[str, bytes]
-) -> Change:
-    source, destination = operation.resource, operation.destination
-    copying = operation.operation == "content.node_copy_between"
+def move_between(package: Package, op: models.NodeMoveBetween, overlay: dict[str, bytes]) -> Change:
+    source, destination = op.resource, op.destination
+    copying = op.operation == "content.node_copy_between"
     if package.version != "3.0" or source == destination:
         raise EPUBError("INVALID_TARGET", "Transfer requires distinct EPUB 3 documents")
-    navigation = navigation_resources(package)
+    navigation = navdoc.navigation_resources(package)
     if source in navigation or destination in navigation:
         raise EPUBError("INVALID_TARGET", "Cannot transfer nodes to or from navigation")
     edits = ContentEdits(package)
     first, second = edits.document(source), edits.document(destination)
-    node, parent = transfer_nodes(first, second, operation)
+    node, parent = xhtml.transfer_nodes(first, second, op)
     moved_nodes = set(node.iter())
-    if any(not eligible(child) for child in moved_nodes):
+    if any(not xhtml.eligible(child) for child in moved_nodes):
         raise EPUBError("UNSUPPORTED_TARGET", "Transferred subtree contains unsupported markup")
     moved = anchor_ids(node)
     conflict = "Transfer contains duplicate or conflicting IDs"
-    known, dest_ids = unique_ids(first, conflict), unique_ids(second, conflict)
-    if not moved.isdisjoint(dest_ids):
-        raise EPUBError("DUPLICATE_ID", conflict)
+    known, dest_ids = xhtml.unique_ids(first, conflict), xhtml.unique_ids(second, conflict)
+    reject_if(not moved.isdisjoint(dest_ids), "DUPLICATE_ID", conflict)
 
     def relocate(
         resource: str, attribute: str, href: str, target: str, fragment: str | None, origin: Any
@@ -830,30 +686,29 @@ def move_between(
     trees = {source: first, destination: second}
     ncx = next((path for path, kind in navigation.items() if kind == "ncx"), None)
     if ncx is not None:
-        trees[ncx] = read_navigation(edits, ncx, "ncx")
+        trees[ncx] = navdoc.read_navigation(edits, ncx, "ncx")
     scan = references.ReferenceScan(
         package, relocate=relocate, xml_trees=trees, relocating_ids=moved
     )
-    scan.run()
-    scan.require_complete("Cannot safely transfer node with unresolved references")
+    scan.checked("Cannot safely transfer node with unresolved references")
     if copying:
         node = deepcopy(node)
         node.tail = None
     else:
-        detach_node(node)
-    parent.insert(operation.position, node)
+        opf.detach_node(node)
+    parent.insert(op.position, node)
     if not copying:
         if ncx is not None and ncx in scan.overlay:
             sync_ncx_order(trees[ncx], ncx, package, trees)
-            overlay[ncx] = xml_bytes(trees[ncx])
+            overlay[ncx] = opf.xml_bytes(trees[ncx])
         overlay.update({key: value for key, value in scan.overlay.items() if key != ncx})
         edits.dirty.add(source)
     edits.dirty.add(destination)
     edits.flush(overlay)
-    return Change(
-        field=operation.operation,
-        before=operation.expected_sha256,
-        after=node_sha256(node),
-        resource=destination,
-        path=element_path(node),
+    return Change.at(
+        op.operation,
+        destination,
+        op.expected_sha256,
+        xhtml.node_sha256(node),
+        path=xhtml.element_path(node),
     )

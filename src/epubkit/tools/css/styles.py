@@ -7,7 +7,7 @@ from epubkit import models
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import Package
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
-from epubkit.models.base import name_set, require_target_digest
+from epubkit.models.base import name_set, reject_if, require_target_digest
 from epubkit.models.query import page_items
 from epubkit.tools.content import document
 from epubkit.tools.content.document import XHTML
@@ -52,8 +52,7 @@ def nested_rules(
 ) -> tuple[list[Any], list[tuple[Any, list[Any]]]]:
     parents = []
     for index in path:
-        if index >= len(rules):
-            raise EPUBError("STALE_TARGET", "Nested CSS rule path differs")
+        reject_if(index >= len(rules), "STALE_TARGET", "Nested CSS rule path differs")
         rule = rules[index]
         if not syntax.grouping_rule(rule, syntax.GROUP_RULES):
             raise EPUBError("UNSUPPORTED_CSS", "Expected supported grouping rule")
@@ -121,15 +120,13 @@ def single_declaration(source: str, *, inline: bool = False) -> Any:
 
 
 def edit_css_items(
-    items: list[Any],
-    operation: models.RuleEdit | models.DeclarationEdit | models.InlineDeclarationEdit,
+    items: list[Any], op: models.RuleEdit | models.DeclarationEdit | models.InlineDeclarationEdit
 ) -> bool:
-    index = operation.index
-    rule = isinstance(operation, models.RuleEdit)
-    adding = operation.operation.endswith("_add")
+    index = op.index
+    rule = isinstance(op, models.RuleEdit)
+    adding = op.operation.endswith("_add")
     if adding:
-        if index > len(items):
-            raise EPUBError("INVALID_CSS", "Insertion index exceeds CSS list")
+        reject_if(index > len(items), "INVALID_CSS", "Insertion index exceeds CSS list")
     elif index >= len(items) or not (
         valid_rule(items[index]) if rule else items[index].type == "declaration"
     ):
@@ -137,43 +134,39 @@ def edit_css_items(
             "INVALID_CSS",
             "Expected an existing CSS rule" if rule else "Expected existing declaration",
         )
-    if operation.operation.endswith("_remove"):
-        if operation.css is not None:
+    if op.operation.endswith("_remove"):
+        if op.css is not None:
             raise EPUBError("INVALID_CSS", "Removal cannot supply CSS")
         items.pop(index)
         return False
-    if operation.css is None:
+    if op.css is None:
         raise EPUBError("INVALID_CSS", "Writing CSS requires a value")
     if rule:
-        new = css.parse_one_rule(operation.css)
+        new = css.parse_one_rule(op.css)
         if not valid_rule(new):
             raise EPUBError("UNSUPPORTED_CSS", "Expected supported declaration or grouping rule")
     else:
-        new = single_declaration(
-            operation.css, inline=isinstance(operation, models.InlineDeclarationEdit)
-        )
+        new = single_declaration(op.css, inline=isinstance(op, models.InlineDeclarationEdit))
     if adding:
         items.insert(index, new)
         return False
     previous = items[index]
     items[index] = new
-    return isinstance(operation, models.DeclarationEdit) and reference_free_replacement(
-        previous, new
-    )
+    return isinstance(op, models.DeclarationEdit) and reference_free_replacement(previous, new)
 
 
-def edit_rules(top: list[Any], operation: models.RuleEdit | models.DeclarationEdit) -> bool:
-    rules, parents = nested_rules(top, operation.parent_path)
-    if isinstance(operation, models.RuleEdit):
-        reference_free = edit_css_items(rules, operation)
+def edit_rules(top: list[Any], op: models.RuleEdit | models.DeclarationEdit) -> bool:
+    rules, parents = nested_rules(top, op.parent_path)
+    if isinstance(op, models.RuleEdit):
+        reference_free = edit_css_items(rules, op)
     else:
-        if operation.rule >= len(rules) or not declaration_rule(rules[operation.rule]):
+        if op.rule >= len(rules) or not declaration_rule(rules[op.rule]):
             raise EPUBError("INVALID_CSS", "Expected existing declaration rule")
-        rule = rules[operation.rule]
+        rule = rules[op.rule]
         declarations = syntax.parse_declarations(rule.content)
         if any(item.type not in {"declaration", "comment", "whitespace"} for item in declarations):
             raise EPUBError("INVALID_CSS", "Unsupported declaration list")
-        reference_free = edit_css_items(declarations, operation)
+        reference_free = edit_css_items(declarations, op)
         syntax.replace_rule_content(rule, declarations)
     for parent, children in reversed(parents):
         syntax.replace_rule_content(parent, children)
@@ -210,7 +203,7 @@ class StylesheetData:
         if before == after:
             return None
         self.dirty = True
-        return Change(field=operation.operation, before=before, after=after, resource=self.resource)
+        return Change.at(operation.operation, self.resource, before, after)
 
     def serialize(self) -> bytes:
         return syntax.stylesheet_bytes(self.rules, bom=self.bom)
@@ -227,17 +220,15 @@ class StyleEdits:
         self.paths = stylesheet_paths(package)
         self.sheets: dict[str, Stylesheet] = {}
 
-    def replace(
-        self, operation: models.RuleEdit | models.DeclarationEdit
-    ) -> tuple[Change | None, bool]:
-        if operation.path is not None:
+    def replace(self, op: models.RuleEdit | models.DeclarationEdit) -> tuple[Change | None, bool]:
+        if op.path is not None:
             raise EPUBError("INVALID_TARGET", "Embedded CSS requires a document node")
-        if operation.resource not in self.paths:
+        if op.resource not in self.paths:
             raise EPUBError("INVALID_TARGET", "Resource is not a declared stylesheet")
-        if operation.resource not in self.sheets:
-            self.sheets[operation.resource] = Stylesheet(self.package, operation.resource)
-        sheet = self.sheets[operation.resource]
-        change = sheet.edit(operation)
+        if op.resource not in self.sheets:
+            self.sheets[op.resource] = Stylesheet(self.package, op.resource)
+        sheet = self.sheets[op.resource]
+        change = sheet.edit(op)
         return change, change is None or sheet.reference_free
 
     def flush(self, overlay: dict[str, bytes]) -> None:
@@ -298,32 +289,26 @@ def embedded_node(tree: Any, path: list[int]) -> Any:
 
 
 def edit_embedded(
-    edits: document.DocumentEdits, operation: models.RuleEdit | models.DeclarationEdit
+    edits: document.DocumentEdits, op: models.RuleEdit | models.DeclarationEdit
 ) -> Change | None:
-    assert operation.path is not None
-    node = embedded_node(edits.document(operation.resource), operation.path)
+    assert op.path is not None
+    node = embedded_node(edits.document(op.resource), op.path)
     before = document.node_sha256(node)
-    if before != operation.expected_sha256:
+    if before != op.expected_sha256:
         raise EPUBError("STALE_TARGET", "Embedded stylesheet node digest differs")
     rules = css.parse_stylesheet(node.text or "")
     if any(rule.type == "error" for rule in rules):
         raise EPUBError("INVALID_CSS", "Embedded stylesheet contains parse errors")
     original = css.serialize(rules)
-    edit_rules(rules, operation)
+    edit_rules(rules, op)
     after = css.serialize(rules)
     if original == after:
         return None
     if len(after.encode("utf-8")) > MAX_XML_BYTES:
         raise EPUBError("RESOURCE_LIMIT", "Embedded CSS exceeds byte limit")
     node.text = after
-    edits.dirty.add(operation.resource)
-    return Change(
-        field=operation.operation,
-        before=before,
-        after=document.node_sha256(node),
-        resource=operation.resource,
-        path=operation.path,
-    )
+    edits.dirty.add(op.resource)
+    return Change.at(op.operation, op.resource, before, document.node_sha256(node), path=op.path)
 
 
 def query_embedded(tree: Any, request: QueryRequest) -> QueryResult:
@@ -376,19 +361,14 @@ def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> Que
     )
 
 
-def edit_inline(
-    edits: document.DocumentEdits, operation: models.InlineDeclarationEdit
-) -> Change | None:
-    node = document.locate_element(edits.document(operation.resource), operation.path)
-    if (
-        not document.scoped_node(node, "body")
-        or document.node_sha256(node) != operation.expected_sha256
-    ):
+def edit_inline(edits: document.DocumentEdits, op: models.InlineDeclarationEdit) -> Change | None:
+    node = document.locate_element(edits.document(op.resource), op.path)
+    if not document.scoped_node(node, "body") or document.node_sha256(node) != op.expected_sha256:
         raise EPUBError("STALE_TARGET", "Inline style node digest differs")
     before = node.get("style")
     declarations = syntax.parse_declarations(before or "")
     syntax.validate_declarations(declarations, "Unsupported inline declaration list")
-    edit_css_items(declarations, operation)
+    edit_css_items(declarations, op)
     after = css.serialize(declarations) if declarations else None
     if after == before:
         return None
@@ -396,14 +376,14 @@ def edit_inline(
         del node.attrib["style"]
     else:
         node.set("style", after)
-    edits.dirty.add(operation.resource)
+    edits.dirty.add(op.resource)
     return Change(
-        field=operation.operation,
+        field=op.operation,
         before=before,
         after=after,
-        resource=operation.resource,
-        path=operation.path,
-        declaration=operation.index,
+        resource=op.resource,
+        path=op.path,
+        declaration=op.index,
     )
 
 
@@ -483,8 +463,7 @@ def query_style_inventory(package: Package, request: QueryRequest) -> QueryResul
             if request.resource is not None and resource != request.resource:
                 continue
             total += package.archive.getinfo(resource).file_size
-            if total > 128 * 1024**2:
-                raise EPUBError("RESOURCE_LIMIT", "Style inventory exceeds byte limit")
+            reject_if(total > 128 * 1024**2, "RESOURCE_LIMIT", "Style inventory exceeds byte limit")
             if resource in paths:
                 yield from Stylesheet(package, resource).inventory(issues)
                 continue
@@ -527,7 +506,7 @@ def inventory_page(
 
 
 def copy_style_between(
-    package: Package, operation: models.StyleCopyBetween, overlay: dict[str, bytes]
+    package: Package, op: models.StyleCopyBetween, overlay: dict[str, bytes]
 ) -> Change:
     from copy import deepcopy
     from urllib.parse import urlsplit
@@ -535,13 +514,13 @@ def copy_style_between(
     from epubkit.book.paths import relative_href
     from epubkit.tools.resources.references import ReferenceScan
 
-    source, destination = operation.resource, operation.destination
+    source, destination = op.resource, op.destination
     if source == destination or package.version != "3.0":
         raise EPUBError("INVALID_TARGET", "Expected distinct EPUB 3 documents")
     edits = document.ContentEdits(package)
     first = edits.document(source)
     second = edits.document(destination)
-    node = document.locate_element(first, operation.path)
+    node = document.locate_element(first, op.path)
     head = second.getroot().find(XHTML + "head")
     if (
         head is None
@@ -550,11 +529,11 @@ def copy_style_between(
     ):
         raise EPUBError("INVALID_TARGET", "Expected static head stylesheet node")
     if (
-        document.node_sha256(node) != operation.expected_sha256
-        or document.node_sha256(head) != operation.head_sha256
+        document.node_sha256(node) != op.expected_sha256
+        or document.node_sha256(head) != op.head_sha256
     ):
         raise EPUBError("STALE_TARGET", "Stylesheet or destination head digest differs")
-    if operation.position > len(head):
+    if op.position > len(head):
         raise EPUBError("INVALID_TARGET", "Stylesheet insertion position exceeds head")
     for tree in (first, second):
         if any(
@@ -602,13 +581,13 @@ def copy_style_between(
         for child in head
     ):
         raise EPUBError("OUTPUT_CONFLICT", "Destination already contains stylesheet")
-    head.insert(operation.position, clone)
+    head.insert(op.position, clone)
     edits.dirty.add(destination)
     edits.flush(overlay)
-    return Change(
-        field=operation.operation,
-        before=operation.expected_sha256,
-        after=document.node_sha256(clone),
-        resource=destination,
+    return Change.at(
+        op.operation,
+        destination,
+        op.expected_sha256,
+        document.node_sha256(clone),
         path=document.element_path(clone),
     )

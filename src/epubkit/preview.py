@@ -10,12 +10,7 @@ from epubkit import models
 from epubkit.book import archive
 from epubkit.jsonio import load_json
 from epubkit.models import Contract, EPUBError
-from epubkit.publication.atomic import (
-    mark_published,
-    output_path,
-    sync_directory,
-    validate_and_publish,
-)
+from epubkit.publication import atomic
 from epubkit.validation import validate
 
 TTL_SECONDS = 3600
@@ -34,7 +29,7 @@ def cleanup(directory: Path) -> None:
     for name in ("candidate.epub", "manifest.json"):
         (directory / name).unlink(missing_ok=True)
     directory.rmdir()
-    sync_directory(directory.parent)
+    atomic.sync_directory(directory.parent)
 
 
 def cleanup_after_failure(directory: Path, error: BaseException) -> None:
@@ -57,7 +52,7 @@ def store_preview(
         if isinstance(plan, models.EditRequest) and plan.allow_existing_errors
         else None
     )
-    output = output_path(result.path, overwrite)
+    output = atomic.output_path(result.path, overwrite)
     token = uuid4().hex
     directory = preview_directory(output, token)
     stored = directory / "candidate.epub"
@@ -86,8 +81,8 @@ def store_preview(
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        sync_directory(directory)
-        sync_directory(directory.parent)
+        atomic.sync_directory(directory)
+        atomic.sync_directory(directory.parent)
     except BaseException as exc:
         cleanup_after_failure(directory, exc)
         raise
@@ -160,7 +155,7 @@ def action(request: models.PreviewAction) -> models.EditResult:
         try:
             if time() >= manifest.expires_at:
                 raise EPUBError("EXPIRED_PREVIEW", "Preview expired")
-            output_path(str(output), manifest.overwrite_sha256)
+            atomic.output_path(str(output), manifest.overwrite_sha256)
             candidate_info = candidate.lstat()
             if not stat.S_ISREG(candidate_info.st_mode) or candidate_info.st_uid != os.getuid():
                 raise EPUBError("INVALID_PREVIEW", "Invalid candidate file")
@@ -172,7 +167,7 @@ def action(request: models.PreviewAction) -> models.EditResult:
                 )
 
             verify_inputs()
-            report = validate_and_publish(
+            report = atomic.validate_and_publish(
                 candidate,
                 output,
                 verify_inputs,
@@ -182,7 +177,7 @@ def action(request: models.PreviewAction) -> models.EditResult:
                 if manifest.baseline_source
                 else None,
             )
-            mark_published(manifest.result, report)
+            atomic.mark_published(manifest.result, report)
         except BaseException as exc:
             cleanup_after_failure(directory, exc)
             raise

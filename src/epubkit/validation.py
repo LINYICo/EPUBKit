@@ -11,6 +11,7 @@ from zipfile import ZipFile
 from epubkit.book.archive import has_member, member_digest, open_regular, read_bounded
 from epubkit.jsonio import load_json
 from epubkit.models import EPUBError
+from epubkit.models.base import reject_if
 
 EPUBCHECK_MIN_VERSION = "5.4.0"
 EPUBCHECK_POLICY = "latest"
@@ -107,8 +108,7 @@ def existing_error_keys(report: dict[str, object]) -> tuple[str, Counter[str], s
     if not isinstance(version, str) or not version:
         raise EPUBError("VALIDATION_FAILED", "Validator version is unavailable")
     errors, fatals = diagnostic_counts(checker, "VALIDATION_FAILED")
-    if fatals:
-        raise EPUBError("VALIDATION_FAILED", "Fatal diagnostics cannot be preserved")
+    reject_if(fatals, "VALIDATION_FAILED", "Fatal diagnostics cannot be preserved")
     messages = payload.get("messages")
     if not isinstance(messages, list):
         raise EPUBError("VALIDATION_FAILED", "Cannot compare validator diagnostics")
@@ -116,23 +116,21 @@ def existing_error_keys(report: dict[str, object]) -> tuple[str, Counter[str], s
     paths: set[str] = set()
     occurrences = 0
     for message in messages:
-        if not isinstance(message, dict):
-            raise EPUBError("VALIDATION_FAILED", "Malformed diagnostic")
+        reject_if(not isinstance(message, dict), "VALIDATION_FAILED", "Malformed diagnostic")
         severity = str(message.get("severity", "")).lower()
         if severity in {"info", "warning", "usage", "hint"}:
             continue
         locations = message.get("locations")
-        if (
+        reject_if(
             severity != "error"
             or not isinstance(message.get("ID"), str)
             or not isinstance(message.get("message"), str)
             or not isinstance(locations, list)
             or not locations
-            or message.get("additionalLocations", 0) != 0
-        ):
-            raise EPUBError(
-                "VALIDATION_FAILED", "Diagnostic cannot be safely matched to an existing error"
-            )
+            or message.get("additionalLocations", 0) != 0,
+            "VALIDATION_FAILED",
+            "Diagnostic cannot be safely matched to an existing error",
+        )
         for location in locations:
             if (
                 not isinstance(location, dict)
@@ -149,8 +147,7 @@ def existing_error_keys(report: dict[str, object]) -> tuple[str, Counter[str], s
         keys[json.dumps(message, sort_keys=True, ensure_ascii=False)] += 1
     if errors is not None and not sum(keys.values()) <= errors <= occurrences:
         raise EPUBError("VALIDATION_FAILED", "Error summary differs from diagnostics")
-    if not keys:
-        raise EPUBError("VALIDATION_FAILED", "No comparable error diagnostics")
+    reject_if(not keys, "VALIDATION_FAILED", "No comparable error diagnostics")
     return version, keys, paths
 
 

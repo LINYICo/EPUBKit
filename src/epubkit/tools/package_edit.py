@@ -3,22 +3,22 @@ from typing import Any
 from epubkit import models
 from epubkit.book.package import OPF, Package, detach_node, etree
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
-from epubkit.models.base import require_target_digest
+from epubkit.models.base import reject_if, require_target_digest
 from epubkit.tools.content import document
 
 
 def query_package_nodes(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource not in {None, package.path}:
         raise EPUBError("INVALID_TARGET", "Expected the package resource")
-    root = package.tree.getroot()
+    root = package.metadata if request.kind == "metadata" else package.tree.getroot()
     nodes = [root, *root.iterchildren(tag="*")]
-    for parent in root.iterchildren(tag="*"):
-        if parent.tag in {OPF + "metadata", OPF + "manifest", OPF + "spine"}:
-            nodes.extend(parent.iterchildren(tag="*"))
+    if request.kind == "package":
+        for parent in nodes[1:]:
+            if parent.tag in {OPF + "metadata", OPF + "manifest", OPF + "spine"}:
+                nodes.extend(parent.iterchildren(tag="*"))
     if request.path is not None:
         node = document.locate_element(package.tree, request.path)
-        if node not in nodes:
-            raise EPUBError("INVALID_TARGET", "Expected a package structure node")
+        reject_if(node not in nodes, "INVALID_TARGET", "Expected a package structure node")
         nodes = [node]
     return document.query_node_rows(package.path, nodes, request)
 
@@ -50,16 +50,15 @@ def check_spine(package: Package) -> None:
 
 
 def edit_package(
-    package: Package, operation: models.PackageAttribute | models.SpineItemEdit
+    package: Package, op: models.PackageAttribute | models.SpineItemEdit
 ) -> Change | None:
-    if package.version != "3.0":
-        raise EPUBError("UNSUPPORTED_VERSION", "Migrate before package editing")
+    reject_if(package.version != "3.0", "UNSUPPORTED_VERSION", "Migrate before package editing")
     root = package.tree.getroot()
     spine = package.spine_node()
-    if isinstance(operation, models.PackageAttribute):
-        node = document.locate_element(package.tree, operation.path)
-        before = guard(node, operation.expected_sha256)
-        name, value = operation.name, operation.value
+    if isinstance(op, models.PackageAttribute):
+        node = document.locate_element(package.tree, op.path)
+        before = guard(node, op.expected_sha256)
+        name, value = op.name, op.value
         allowed = set()
         if node is root:
             allowed = {"prefix", "dir", "{http://www.w3.org/XML/1998/namespace}lang"}
@@ -69,10 +68,9 @@ def edit_package(
             allowed = {"linear", "properties"}
         elif node.tag == OPF + "item" and node.getparent() is root.find(OPF + "manifest"):
             allowed = {"properties", "fallback", "media-overlay"}
-        if name not in allowed:
-            raise EPUBError("INVALID_TARGET", "Attribute is not editable here")
+        reject_if(name not in allowed, "INVALID_TARGET", "Attribute is not editable here")
         actual = node.get(name)
-        if actual != operation.expected:
+        if actual != op.expected:
             raise EPUBError(
                 "STALE_TARGET", "Package attribute differs", {"actual": {"expected": actual}}
             )
@@ -103,42 +101,31 @@ def edit_package(
         if name == "linear":
             check_spine(package)
         after = document.node_sha256(node)
-        path = operation.path
+        path = op.path
     else:
         entries = spine.findall(OPF + "itemref")
-        matches = [item for item in entries if item.get("idref") == operation.idref]
-        if operation.operation == "spine.item_add":
-            before = guard(spine, operation.expected_sha256)
-            item = package.manifest_items().get(operation.idref)
-            if (
-                matches
-                or item is None
-                or operation.position is None
-                or operation.position > len(entries)
-            ):
+        matches = [item for item in entries if item.get("idref") == op.idref]
+        if op.operation == "spine.item_add":
+            before = guard(spine, op.expected_sha256)
+            item = package.manifest_items().get(op.idref)
+            if matches or item is None or op.position is None or op.position > len(entries):
                 raise EPUBError("INVALID_SPINE", "Invalid item or insertion position")
             package.manifest_resource(item)
-            node = etree.Element(OPF + "itemref", idref=operation.idref)
-            if operation.linear is not None:
-                node.set("linear", operation.linear)
-            if operation.properties:
-                node.set("properties", operation.properties)
-            if operation.position == len(entries):
+            node = etree.Element(OPF + "itemref", idref=op.idref)
+            if op.linear is not None:
+                node.set("linear", op.linear)
+            if op.properties:
+                node.set("properties", op.properties)
+            if op.position == len(entries):
                 spine.append(node)
             else:
-                entries[operation.position].addprevious(node)
+                entries[op.position].addprevious(node)
             path = document.element_path(node)
             after = document.node_sha256(node)
         else:
-            if (
-                len(matches) != 1
-                or operation.position is not None
-                or operation.linear is not None
-                or operation.properties is not None
-            ):
-                raise EPUBError("INVALID_SPINE", "Expected one existing itemref")
+            reject_if(len(matches) != 1, "INVALID_SPINE", "Expected one existing itemref")
             node = matches[0]
-            before = guard(node, operation.expected_sha256)
+            before = guard(node, op.expected_sha256)
             if (
                 node.get("id") is not None
                 or node.get("{http://www.w3.org/XML/1998/namespace}id") is not None
@@ -149,6 +136,4 @@ def edit_package(
             after = None
         check_spine(package)
     package.dirty = True
-    return Change(
-        field=operation.operation, before=before, after=after, resource=package.path, path=path
-    )
+    return Change.at(op.operation, package.path, before, after, path=path)

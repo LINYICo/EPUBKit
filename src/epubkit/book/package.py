@@ -10,7 +10,7 @@ from epubkit import models
 from epubkit.book.archive import MAX_XML_BYTES, ArchiveView, check_name, has_member, read_xml
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
-from epubkit.models.base import name_set
+from epubkit.models.base import name_set, reject_if
 
 OCF = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
@@ -126,8 +126,7 @@ def read_resource_xml(archive: ZipFile | ArchiveView, resource: str, *, ncx: boo
 
 def xml_bytes(root: Any) -> bytes:
     data = etree.tostring(root, encoding="UTF-8", xml_declaration=True)
-    if len(data) > MAX_XML_BYTES:
-        raise EPUBError("RESOURCE_LIMIT", "XML exceeds byte limit")
+    reject_if(len(data) > MAX_XML_BYTES, "RESOURCE_LIMIT", "XML exceeds byte limit")
     return data
 
 
@@ -147,23 +146,19 @@ class Package:
     def __init__(self, archive: ZipFile | ArchiveView):
         container = read_resource_xml(archive, "META-INF/container.xml")
         roots = container.findall(f"{OCF}rootfiles/{OCF}rootfile")
-        if len(roots) != 1:
-            raise EPUBError("UNSUPPORTED_ROOTFILES", "Exactly one rootfile is required")
+        reject_if(len(roots) != 1, "UNSUPPORTED_ROOTFILES", "Exactly one rootfile is required")
         path = roots[0].get("full-path")
-        if not path:
-            raise EPUBError("INVALID_PACKAGE", "Missing rootfile path")
+        reject_if(not path, "INVALID_PACKAGE", "Missing rootfile path")
         check_name(path)
         self.path = path
         self.tree = read_resource_xml(archive, path)
         root = self.tree.getroot()
-        if root.tag != OPF + "package":
-            raise EPUBError("INVALID_PACKAGE", "Invalid OPF package element")
+        reject_if(root.tag != OPF + "package", "INVALID_PACKAGE", "Invalid OPF package element")
         self.version = root.get("version", "")
         if self.version not in ("2.0", "3.0"):
             raise EPUBError("UNSUPPORTED_VERSION", f"Unsupported OPF version: {self.version}")
         metadata = root.findall(OPF + "metadata")
-        if len(metadata) != 1:
-            raise EPUBError("INVALID_PACKAGE", "Exactly one metadata element is required")
+        reject_if(len(metadata) != 1, "INVALID_PACKAGE", "Exactly one metadata element is required")
         self.metadata = metadata[0]
         self.archive = archive
         self.dirty = False
@@ -179,8 +174,7 @@ class Package:
         ):
             raise EPUBError("UNSUPPORTED_URI", "Manifest item has or inherits xml:base")
         href = item.get("href")
-        if not href:
-            raise EPUBError("INVALID_MANIFEST", "Manifest item is missing href")
+        reject_if(not href, "INVALID_MANIFEST", "Manifest item is missing href")
         resource = resolve_resource(self.path, href)
         if (
             resource == self.path
@@ -222,8 +216,7 @@ class Package:
         self.require_available_resource_path(resource)
         root = self.tree.getroot()
         manifests = root.findall(OPF + "manifest")
-        if len(manifests) != 1:
-            raise EPUBError("INVALID_MANIFEST", "Expected one manifest")
+        reject_if(len(manifests) != 1, "INVALID_MANIFEST", "Expected one manifest")
         if identifier in root.xpath("//@id | //@xml:id"):
             raise EPUBError("OUTPUT_CONFLICT", "Resource ID already exists")
         if any(
@@ -294,8 +287,7 @@ class Package:
 
     def spine_node(self) -> Any:
         nodes = self.tree.getroot().findall(OPF + "spine")
-        if len(nodes) != 1:
-            raise EPUBError("INVALID_SPINE", "Expected one spine")
+        reject_if(len(nodes) != 1, "INVALID_SPINE", "Expected one spine")
         return nodes[0]
 
     def reading_order(self) -> list[models.SpineEntry]:
@@ -307,8 +299,7 @@ class Package:
                 raise EPUBError("INVALID_SPINE", "Spine references an unknown manifest ID")
             resource = self.manifest_resource(items[identifier])
             linear = node.get("linear", "yes")
-            if linear not in ("yes", "no"):
-                raise EPUBError("INVALID_SPINE", "Invalid linear attribute")
+            reject_if(linear not in ("yes", "no"), "INVALID_SPINE", "Invalid linear attribute")
             result.append(
                 models.SpineEntry(
                     idref=identifier,
@@ -319,9 +310,9 @@ class Package:
             )
         return result
 
-    def reorder(self, operation: models.SpineReorder) -> Change | None:
+    def reorder(self, op: models.SpineReorder) -> Change | None:
         current = [entry.idref for entry in self.reading_order()]
-        if current != operation.expected:
+        if current != op.expected:
             raise EPUBError(
                 "STALE_TARGET",
                 "Spine order differs from expectation",
@@ -329,9 +320,9 @@ class Package:
             )
         if len(set(current)) != len(current):
             raise EPUBError("AMBIGUOUS_SPINE", "Repeated spine IDs cannot be reordered")
-        if len(operation.order) != len(current) or set(operation.order) != set(current):
+        if len(op.order) != len(current) or set(op.order) != set(current):
             raise EPUBError("INVALID_ORDER", "New spine order must be an exact permutation")
-        if current == operation.order:
+        if current == op.order:
             return None
         spine = self.spine_node()
         nodes = spine.findall(OPF + "itemref")
@@ -340,13 +331,11 @@ class Package:
         if (spine.text or "").strip() or any((child.tail or "").strip() for child in spine):
             raise EPUBError("UNSUPPORTED_SPINE", "Spine contains non-whitespace text")
         by_id = {node.get("idref"): node for node in nodes}
-        ordered = iter(by_id[identifier] for identifier in operation.order)
+        ordered = iter(by_id[identifier] for identifier in op.order)
         children = [next(ordered) if child.tag == OPF + "itemref" else child for child in spine]
         spine[:] = children
         self.dirty = True
-        return Change(
-            field="spine.order", before=json.dumps(current), after=json.dumps(operation.order)
-        )
+        return Change(field="spine.order", before=json.dumps(current), after=json.dumps(op.order))
 
     def documents(self) -> list[models.DocumentInfo]:
         result = []
@@ -382,16 +371,13 @@ class Package:
             if len(declarations) != 1 or not declarations[0].get("content"):
                 raise EPUBError("AMBIGUOUS_COVER", "Invalid EPUB 2 cover declaration")
             matches = [item for item in items if item.get("id") == declarations[0].get("content")]
-            if not matches:
-                raise EPUBError("INVALID_COVER", "Cover manifest item is missing")
+            reject_if(not matches, "INVALID_COVER", "Cover manifest item is missing")
         if not matches:
             return None
-        if len(matches) != 1:
-            raise EPUBError("AMBIGUOUS_COVER", "Expected one declared cover")
+        reject_if(len(matches) != 1, "AMBIGUOUS_COVER", "Expected one declared cover")
         item = matches[0]
         media_type = item.get("media-type")
-        if not media_type:
-            raise EPUBError("INVALID_COVER", "Cover is missing media type")
+        reject_if(not media_type, "INVALID_COVER", "Cover is missing media type")
         resource = self.manifest_resource(item)
         return models.CoverInfo(resource=resource, media_type=media_type)
 
@@ -438,40 +424,40 @@ class Package:
             )
         return nodes[0]
 
-    def replace(self, operation: models.MetadataReplace) -> Change | None:
-        node = self.metadata_target(operation.field, operation.expected)
-        if operation.field in {"title", "language"} and not operation.value.strip():
+    def replace(self, op: models.MetadataReplace) -> Change | None:
+        node = self.metadata_target(op.field, op.expected)
+        if op.field in {"title", "language"} and not op.value.strip():
             raise EPUBError("INVALID_METADATA", "Required metadata cannot be blank")
-        if operation.value == operation.expected:
+        if op.value == op.expected:
             return None
-        node.text = operation.value
+        node.text = op.value
         self.dirty = True
-        return Change(field=operation.field, before=operation.expected, after=operation.value)
+        return Change(field=op.field, before=op.expected, after=op.value)
 
-    def add(self, operation: models.MetadataAdd) -> Change:
-        if operation.field in {"title", "language"} and not operation.value.strip():
+    def add(self, op: models.MetadataAdd) -> Change:
+        if op.field in {"title", "language"} and not op.value.strip():
             raise EPUBError("INVALID_METADATA", "Required metadata cannot be blank")
-        nodes = self.metadata.findall(DC + operation.field)
-        if len(nodes) != operation.expected_count:
+        nodes = self.metadata.findall(DC + op.field)
+        if len(nodes) != op.expected_count:
             raise EPUBError(
                 "STALE_TARGET",
                 "Metadata count differs from expectation",
                 {"actual": {"expected_count": len(nodes)}},
             )
-        if any("".join(node.itertext()) == operation.value for node in nodes):
+        if any("".join(node.itertext()) == op.value for node in nodes):
             raise EPUBError("DUPLICATE_VALUE", "Metadata value already exists")
         dc_nodes = [
             node for node in self.metadata if isinstance(node.tag, str) and node.tag.startswith(DC)
         ]
         position = self.metadata.index(dc_nodes[-1]) + 1 if dc_nodes else 0
-        node = etree.Element(DC + operation.field)
-        node.text = operation.value
+        node = etree.Element(DC + op.field)
+        node.text = op.value
         self.metadata.insert(position, node)
         self.dirty = True
-        return Change(field=operation.field, before=None, after=operation.value)
+        return Change(field=op.field, before=None, after=op.value)
 
-    def remove(self, operation: models.MetadataRemove) -> Change:
-        node = self.metadata_target(operation.field, operation.expected)
+    def remove(self, op: models.MetadataRemove) -> Change:
+        node = self.metadata_target(op.field, op.expected)
         if (
             node.get("id") is not None
             or node.get("{http://www.w3.org/XML/1998/namespace}id") is not None
@@ -479,14 +465,11 @@ class Package:
             raise EPUBError(
                 "REFERENCED_METADATA", "Identified metadata requires reference analysis"
             )
-        if (
-            operation.field in ("title", "language")
-            and len(self.metadata.findall(DC + operation.field)) == 1
-        ):
+        if op.field in ("title", "language") and len(self.metadata.findall(DC + op.field)) == 1:
             raise EPUBError("REQUIRED_METADATA", "Cannot remove the last required metadata value")
         detach_node(node)
         self.dirty = True
-        return Change(field=operation.field, before=operation.expected, after=None)
+        return Change(field=op.field, before=op.expected, after=None)
 
     def serialize_changed(self) -> tuple[bytes, Change | None]:
         change = None

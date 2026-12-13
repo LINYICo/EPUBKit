@@ -7,18 +7,13 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from epubkit import models
+from epubkit.book import archive as storage
 from epubkit.book import package
-from epubkit.book.archive import (
-    MAX_XML_BYTES,
-    check_archive,
-    read_input,
-    verify_input_digests,
-    write_candidate,
-)
+from epubkit.book.archive import MAX_XML_BYTES
 from epubkit.book.package import OPF, Package, etree
 from epubkit.jsonio import load_json
 from epubkit.models import Change, Contract, EPUBError
-from epubkit.models.base import name_set
+from epubkit.models.base import name_set, reject_if
 from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
 from epubkit.tools.content.document import XHTML, parse_document
 from epubkit.tools.css.syntax import validate_stylesheet
@@ -99,8 +94,7 @@ def import_html(data: bytes, title: str, language: str) -> bytes:
         element(head, XHTML + "title", title)
     elif len(titles) != 1:
         raise EPUBError("INVALID_HTML", "Expected one document title")
-    if len(root.findall(XHTML + "body")) != 1:
-        raise EPUBError("INVALID_HTML", "Expected one body")
+    reject_if(len(root.findall(XHTML + "body")) != 1, "INVALID_HTML", "Expected one body")
     return package.xml_bytes(root)
 
 
@@ -156,8 +150,7 @@ def render_chapter(
 
 def add_viewport(root: Any, viewport: models.Viewport) -> bool:
     heads = root.findall(XHTML + "head")
-    if len(heads) != 1:
-        raise EPUBError("INVALID_XHTML", "Fixed-layout XHTML requires one head")
+    reject_if(len(heads) != 1, "INVALID_XHTML", "Fixed-layout XHTML requires one head")
     head = heads[0]
     existing = [
         node
@@ -199,7 +192,7 @@ def validate_asset(
 
 def publication_resources(
     request: models.CreateRequest,
-    reader: Callable[[str, str, int, str], tuple[Path, bytes]] = read_input,
+    reader: Callable[[str, str, int, str], tuple[Path, bytes]] = storage.read_input,
     *,
     validated_xhtml: set[str] | None = None,
 ) -> tuple[dict[str, bytes], list[tuple[Path, str]]]:
@@ -246,8 +239,7 @@ def publication_resources(
     for creator in request.creators:
         element(metadata, package.DC + "creator", creator)
     for field in request.metadata:
-        if not field.value.strip():
-            raise EPUBError("INVALID_METADATA", "Metadata value must not be blank")
+        reject_if(not field.value.strip(), "INVALID_METADATA", "Metadata value must not be blank")
         if ":" in field.field:
             element(metadata, OPF + "meta", field.value, property=field.field)
         else:
@@ -319,8 +311,7 @@ def publication_resources(
         cover = request.cover
         if not any(image.filename == cover.filename for image in request.images):
             raise EPUBError("INVALID_COVER", "Cover must name an imported image exactly")
-        if not cover.title.strip():
-            raise EPUBError("INVALID_METADATA", "Cover title must not be blank")
+        reject_if(not cover.title.strip(), "INVALID_METADATA", "Cover title must not be blank")
         cover_root, cover_body = document(cover.title, request.language)
         element(cover_body, XHTML + "img", src="images/" + cover.filename, alt=cover.alt)
         if cover.viewport is not None:
@@ -329,11 +320,9 @@ def publication_resources(
     filenames: set[str] = set()
     nav_lists = [ordered]
     for index, chapter in enumerate(request.chapters, 1):
-        if not chapter.title.strip():
-            raise EPUBError("INVALID_METADATA", "Chapter title must not be blank")
+        reject_if(not chapter.title.strip(), "INVALID_METADATA", "Chapter title must not be blank")
         filename = chapter.filename or f"chapter-{index:04d}.xhtml"
-        if filename.casefold() in filenames:
-            raise EPUBError("OUTPUT_CONFLICT", "Duplicate chapter filename")
+        reject_if(filename.casefold() in filenames, "OUTPUT_CONFLICT", "Duplicate chapter filename")
         filenames.add(filename.casefold())
         source, data = reader(chapter.source, chapter.sha256, MAX_XML_BYTES, "Chapter")
         if validated_xhtml is not None and chapter.format == "xhtml" and chapter.viewport is None:
@@ -358,7 +347,7 @@ def publication_resources(
 
 def build_publication(request: models.CreateRequest, candidate: Path) -> list[tuple[Path, str]]:
     resources, inputs = publication_resources(request)
-    write_candidate(None, candidate, {}, additions=resources)
+    storage.write_candidate(None, candidate, {}, additions=resources)
     return inputs
 
 
@@ -376,13 +365,13 @@ def create(
         candidate = Path(temporary) / "candidate.epub"
         inputs = build_publication(request, candidate)
         with ZipFile(candidate) as archive:
-            check_archive(archive)
+            storage.check_archive(archive)
             scan = ReferenceScan(Package(archive))
             scan.run()
             scan.require_complete("Imported content contains unresolved references")
 
         def verify_inputs() -> None:
-            verify_input_digests(inputs, "Input source changed during creation")
+            storage.verify_input_digests(inputs, "Input source changed during creation")
 
         result = models.EditResult(
             path=str(output),
@@ -399,7 +388,7 @@ def create(
             verify_inputs()
             if preview_binding is not None:
                 plan, fingerprints = preview_binding
-                verify_input_digests(fingerprints, "Draft changed during preparation")
+                storage.verify_input_digests(fingerprints, "Draft changed during preparation")
                 return store_preview(candidate, result, plan, fingerprints)
             return store_preview(candidate, result, request, inputs)
         return mark_published(result, validate_and_publish(candidate, output, verify_inputs))

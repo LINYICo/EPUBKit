@@ -6,15 +6,8 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from epubkit.book.archive import (
-    check_archive,
-    check_member_paths,
-    digest,
-    open_regular,
-    path_digest,
-    read_xml,
-    require_source_digest,
-)
+from epubkit.book import archive as storage
+from epubkit.book.archive import read_xml
 from epubkit.book.package import Package, etree
 from epubkit.models import EPUBError, ExportRequest, ExportResult
 from epubkit.models.base import name_set
@@ -151,7 +144,7 @@ def write_bundle(archive: ZipFile, package: Package, candidate: Path) -> list[st
     folded = {name.casefold() for name in resources}
     if len(folded) != len(resources):
         raise EPUBError("UNSAFE_PATH", "Bundle has case-insensitive path collisions")
-    check_member_paths(folded)
+    storage.check_member_paths(folded)
     with ZipFile(candidate, "w", compression=ZIP_DEFLATED) as output:
         for info in entries:
             with (
@@ -196,10 +189,12 @@ def export(request: ExportRequest) -> ExportResult:
         )
     with TemporaryDirectory(dir=output.parent, prefix=".epubkit-export-") as temporary:
         candidate = Path(temporary) / "export"
-        with open_regular(source) as stream:
-            require_source_digest(request.source_sha256, digest(stream), "Source digest differs")
+        with storage.open_regular(source) as stream:
+            storage.require_source_digest(
+                request.source_sha256, storage.digest(stream), "Source digest differs"
+            )
             with ZipFile(stream) as archive:
-                check_archive(archive)
+                storage.check_archive(archive)
                 package = Package(archive)
                 if package.version != "3.0" or package.protected:
                     raise EPUBError(
@@ -209,10 +204,10 @@ def export(request: ExportRequest) -> ExportResult:
                     resources = write_bundle(archive, package, candidate)
                 else:
                     resources = write_document_export(archive, package, request, candidate)
-        require_source_digest(
-            request.source_sha256, path_digest(source), "Source changed during export"
+        storage.require_source_digest(
+            request.source_sha256, storage.path_digest(source), "Source changed during export"
         )
-        checksum = path_digest(candidate)
+        checksum = storage.path_digest(candidate)
         try:
             os.link(candidate, output, follow_symlinks=False)
         except FileExistsError as exc:

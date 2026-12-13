@@ -412,40 +412,31 @@ class NavigationTreeEdit(base.ConditionalOperation):
     href: Annotated[str, Field(min_length=1, max_length=4096)] | None = None
 
 
+MetadataEdit = MetadataReplace | MetadataAdd | MetadataRemove | MetadataNodeEdit | IdentifierReplace
+CoverEdit = CoverReplace | CoverSet
+TextEdit = TextReplace | TextRangeReplace
+Rename = ResourceRename | AnchorRename
+FontWrite = FontReplace | FontEmbed
+ChapterStructure = ChapterSplit | ChapterMerge
+ChapterEdit = ChapterAdd | ChapterRemove | ChapterStructure
+StyleEdit = RuleEdit | DeclarationEdit | InlineDeclarationEdit
+DocumentOperation = TextEdit | NodeEdit | NodeTransfer | AttributeEdit | StyleEdit
+StructureEdit = ChapterEdit | AssetEdit | NodeMoveBetween | StyleCopyBetween
+StructuralResource = FontDeobfuscate | StructureEdit | Rename | ImageTransform
+ResourceOperation = StructuralResource | CoverEdit | FontWrite
+BookEdit = MetadataEdit | CoverEdit | TextEdit | SpineReorder | NavigationRename
+MediaEdit = Rename | ImageTransform | FontDeobfuscate | FontWrite
+NodeOperation = NodeEdit | NodeTransfer | NodeMoveBetween | AttributeEdit
+PackageEdit = PackageAttribute | SpineItemEdit | NavigationTreeEdit
 Operation = (
-    MetadataReplace
-    | MetadataAdd
-    | MetadataRemove
-    | MetadataNodeEdit
-    | IdentifierReplace
-    | CoverReplace
-    | CoverSet
-    | TextReplace
-    | TextRangeReplace
-    | SpineReorder
-    | NavigationRename
-    | ResourceRename
-    | AnchorRename
-    | ImageTransform
-    | FontDeobfuscate
-    | FontReplace
-    | FontEmbed
-    | ChapterAdd
-    | ChapterRemove
-    | ChapterSplit
-    | ChapterMerge
-    | NodeEdit
-    | NodeTransfer
-    | NodeMoveBetween
-    | AttributeEdit
-    | RuleEdit
-    | DeclarationEdit
-    | InlineDeclarationEdit
+    BookEdit
+    | MediaEdit
+    | ChapterEdit
+    | NodeOperation
+    | StyleEdit
     | StyleCopyBetween
     | AssetEdit
-    | PackageAttribute
-    | SpineItemEdit
-    | NavigationTreeEdit
+    | PackageEdit
 )
 
 

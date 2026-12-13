@@ -28,6 +28,11 @@ class EPUBError(Exception):
         self.details = details
 
 
+def reject_if(condition: object, code: str, message: str) -> None:
+    if condition:
+        raise EPUBError(code, message)
+
+
 def require_target_digest(actual: str, expected: str, message: str) -> str:
     if actual != expected:
         raise EPUBError("STALE_TARGET", message, {"actual": {"expected_sha256": actual}})

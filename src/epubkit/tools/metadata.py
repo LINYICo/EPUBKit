@@ -3,27 +3,15 @@ from urllib.parse import urlsplit
 
 from epubkit import models
 from epubkit.book.archive import has_member
-from epubkit.book.package import DC, OPF, Package, detach_node, parse_xml
+from epubkit.book.package import DC, OPF, Package, parse_xml
 from epubkit.book.paths import UNSAFE_HREF, is_http_link, resolve_resource
-from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
-from epubkit.models.base import require_target_digest
+from epubkit.models import Change, EPUBError
+from epubkit.models.base import reject_if, require_target_digest
 from epubkit.tools.content import document
 from epubkit.tools.navigation import NCX, navigation_resources, read_navigation
 
 XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
 MODIFIED = "dcterms:modified"
-
-
-def query_metadata(package: Package, request: QueryRequest) -> QueryResult:
-    if request.resource not in {None, package.path}:
-        raise EPUBError("INVALID_TARGET", "Metadata belongs to the package resource")
-    nodes = [package.metadata, *package.metadata.iterchildren(tag="*")]
-    if request.path is not None:
-        target = document.locate_element(package.tree, request.path)
-        if target is not package.metadata and target.getparent() is not package.metadata:
-            raise EPUBError("INVALID_TARGET", "Expected metadata or direct child")
-        nodes = [target]
-    return document.query_node_rows(package.path, nodes, request)
 
 
 def is_editable(node: Any) -> bool:
@@ -66,15 +54,13 @@ def fragment(package: Package, markup: str) -> Any:
         href = root.get("href", "")
         if not href or not root.get("rel", "").strip() or (root.text or "").strip():
             raise EPUBError("INVALID_METADATA", "Expected an empty metadata link")
-        if UNSAFE_HREF.search(href):
-            raise EPUBError("INVALID_METADATA", "Unsafe metadata link URI")
+        reject_if(UNSAFE_HREF.search(href), "INVALID_METADATA", "Unsafe metadata link URI")
         try:
             parsed = urlsplit(href)
         except ValueError as exc:
             raise EPUBError("INVALID_METADATA", "Invalid metadata link URI") from exc
         if parsed.scheme or parsed.netloc:
-            if not is_http_link(parsed):
-                raise EPUBError("INVALID_METADATA", "Unsupported metadata link URI")
+            reject_if(not is_http_link(parsed), "INVALID_METADATA", "Unsupported metadata link URI")
         elif not has_member(package.archive, resolve_resource(package.path, href)):
             raise EPUBError("INVALID_METADATA", "Metadata link target is missing")
     elif not (root.text or "").strip():
@@ -82,96 +68,59 @@ def fragment(package: Package, markup: str) -> Any:
     return root
 
 
-def edit_metadata(package: Package, operation: models.MetadataNodeEdit) -> Change | None:
+def edit_metadata(package: Package, op: models.MetadataNodeEdit) -> Change | None:
     require_epub3(package)
-    node = document.locate_element(package.tree, operation.path)
+    node = document.locate_element(package.tree, op.path)
     before = document.node_markup(node)
     require_target_digest(
-        document.slot_digest(before), operation.expected_sha256, "Metadata node digest differs"
+        document.slot_digest(before), op.expected_sha256, "Metadata node digest differs"
     )
-    if operation.operation == "metadata.node_add":
+    if op.position is not None:
+        if node is not package.metadata or op.position > len(node):
+            raise EPUBError("INVALID_METADATA", "Invalid metadata parent or position")
+    elif node.getparent() is not package.metadata or not is_editable(node):
+        raise EPUBError("INVALID_METADATA", "Expected editable direct metadata child")
+    new = fragment(package, op.markup) if op.markup is not None else None
+    if new is None:
+        if node.get("id") is not None or node.get(XML_ID) is not None:
+            raise EPUBError("REFERENCED_METADATA", "Cannot remove identified metadata")
         if (
-            node is not package.metadata
-            or operation.markup is None
-            or operation.position is None
-            or operation.position > len(node)
+            node.tag in {DC + "title", DC + "language"}
+            and len(package.metadata.findall(node.tag)) == 1
         ):
-            raise EPUBError(
-                "INVALID_METADATA", "Addition requires metadata parent, markup and position"
-            )
-        node.insert(operation.position, fragment(package, operation.markup))
-        after = document.node_markup(node)
-    else:
-        if (
-            node.getparent() is not package.metadata
-            or not is_editable(node)
-            or operation.position is not None
-        ):
-            raise EPUBError("INVALID_METADATA", "Expected editable direct metadata child")
-        if operation.operation == "metadata.node_replace":
-            if operation.markup is None:
-                raise EPUBError("INVALID_METADATA", "Replacement requires markup")
-            new = fragment(package, operation.markup)
-            if (
-                node.get("id") != new.get("id")
-                or node.get(XML_ID) is not None
-                or node.tag != new.tag
-            ):
-                raise EPUBError(
-                    "REFERENCED_METADATA", "Replacement must preserve element type and ID"
-                )
-            new.tail = node.tail
-            package.metadata.replace(node, new)
-            after = document.node_markup(new)
-        else:
-            if (
-                operation.markup is not None
-                or node.get("id") is not None
-                or node.get(XML_ID) is not None
-            ):
-                raise EPUBError("REFERENCED_METADATA", "Cannot remove identified metadata")
-            if (
-                node.tag in {DC + "title", DC + "language"}
-                and len(package.metadata.findall(node.tag)) == 1
-            ):
-                raise EPUBError("REQUIRED_METADATA", "Cannot remove last required metadata")
-            detach_node(node)
-            after = None
-    change = document.node_change(package.tree, operation, package.path, before, after)
+            raise EPUBError("REQUIRED_METADATA", "Cannot remove last required metadata")
+    elif op.position is None and (
+        node.get("id") != new.get("id") or node.get(XML_ID) is not None or node.tag != new.tag
+    ):
+        raise EPUBError("REFERENCED_METADATA", "Replacement must preserve element type and ID")
+    change = document.edit_markup(package.tree, node, op, package.path, before, new)
     if change is not None:
         package.dirty = True
     return change
 
 
-def replace_identifier(
-    edits: document.ContentEdits, operation: models.IdentifierReplace
-) -> Change | None:
+def replace_identifier(edits: document.ContentEdits, op: models.IdentifierReplace) -> Change | None:
     package = edits.package
     require_epub3(package)
     matches = [
-        node
-        for node in package.metadata.findall(DC + "identifier")
-        if node.get("id") == operation.id
+        node for node in package.metadata.findall(DC + "identifier") if node.get("id") == op.id
     ]
-    if len(matches) != 1 or len(matches[0]) or matches[0].text != operation.expected:
+    if len(matches) != 1 or len(matches[0]) or matches[0].text != op.expected:
         raise EPUBError("STALE_TARGET", "Identifier ID or expected value differs")
     if (
-        not operation.id
+        not op.id
         or len(
-            package.tree.xpath(
-                "//@id[.=$identifier] | //@xml:id[.=$identifier]", identifier=operation.id
-            )
+            package.tree.xpath("//@id[.=$identifier] | //@xml:id[.=$identifier]", identifier=op.id)
         )
         != 1
     ):
         raise EPUBError("AMBIGUOUS_TARGET", "Identifier must have a unique package ID")
-    if not operation.value.strip():
-        raise EPUBError("INVALID_METADATA", "Identifier value cannot be blank")
-    if operation.value == operation.expected:
+    reject_if(not op.value.strip(), "INVALID_METADATA", "Identifier value cannot be blank")
+    if op.value == op.expected:
         return None
-    if any(node.text == operation.value for node in package.metadata.findall(DC + "identifier")):
+    if any(node.text == op.value for node in package.metadata.findall(DC + "identifier")):
         raise EPUBError("DUPLICATE_VALUE", "Identifier value already exists")
-    if package.tree.getroot().get("unique-identifier") == operation.id:
+    if package.tree.getroot().get("unique-identifier") == op.id:
         declared = {
             item.resource
             for item in package.resources()
@@ -187,16 +136,16 @@ def replace_identifier(
         for resource in ncx:
             tree = read_navigation(edits, resource, "ncx")
             uid = tree.xpath("./n:head/n:meta[@name='dtb:uid']", namespaces={"n": NCX[1:-1]})
-            if len(uid) != 1 or uid[0].get("content") != operation.expected:
+            if len(uid) != 1 or uid[0].get("content") != op.expected:
                 raise EPUBError("STALE_TARGET", "NCX UID differs from primary identifier")
-            uid[0].set("content", operation.value)
+            uid[0].set("content", op.value)
             edits.dirty.add(resource)
-    matches[0].text = operation.value
+    matches[0].text = op.value
     package.dirty = True
-    return Change(
-        field="metadata.identifier",
-        before=operation.expected,
-        after=operation.value,
-        resource=package.path,
+    return Change.at(
+        "metadata.identifier",
+        package.path,
+        op.expected,
+        op.value,
         path=document.element_path(matches[0]),
     )

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Share spine and primary link checks across chapter edits, reuse the selected navigation list, and validate both NAV and NCX against the same reading order.
+- Consolidate resource and anchor rename checks, CSS reference traversal, and XML node edits. Report the same operation schemas for EPUB and Draft clients as before.
+
 - Require uv 0.13.15 or later and use its managed Python 3.15.3 catalog. Build with uv_build 0.13.15.
 - Reuse unchanged reflowable XHTML validation within one Draft structural edit. Share navigation target checks and chapter path rebasing. Reduce repeated XML tag parsing during reference scans.
 

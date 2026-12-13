@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
-from epubkit.models.base import SHA256, Contract
+from epubkit.models.base import SHA256, Contract, condition
 from epubkit.models.edit import EditRequest, TextLocation
 from epubkit.models.publication import CreateRequest, ExportRequest
 from epubkit.models.query import QueryOptions, QueryResult
@@ -22,6 +22,18 @@ class Change(Contract):
     before_bytes: int | None = None
     after_bytes: int | None = None
     losses: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def at(
+        cls,
+        field: str,
+        resource: str | None,
+        before: str | None,
+        after: str | None,
+        *,
+        path: list[int] | None = None,
+    ) -> Change:
+        return cls(field=field, resource=resource, before=before, after=after, path=path)
 
 
 class CoverInfo(Contract):
@@ -68,15 +80,7 @@ class EditResult(Contract):
 class PreviewPrepare(Contract):
     model_config = ConfigDict(
         json_schema_extra={
-            "if": {
-                "properties": {
-                    "plan": {
-                        "properties": {"operation": {"const": "publication.create"}},
-                        "required": ["operation"],
-                    }
-                },
-                "required": ["plan"],
-            },
+            "if": condition("plan", condition("operation", {"const": "publication.create"})),
             "then": {"properties": {"staged_queries": {"maxItems": 0}}},
         }
     )
