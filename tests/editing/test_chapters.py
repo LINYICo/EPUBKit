@@ -384,37 +384,20 @@ def test_merge_scans_source_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     original = ReferenceScan.run
 
     def counted(scan: ReferenceScan) -> None:
-        scans.append(scan.request)
+        scans.append(set(scan.xml_trees))
         original(scan)
 
     monkeypatch.setattr(ReferenceScan, "run", counted)
     run_edits(book, tmp_path / "merged.epub", merge_pair(book))
-    assert scans == [None, None]
+    assert len(scans) == 2
+    assert {FIRST, SECOND} <= scans[0] and len(scans[0]) == 3
 
 
 @pytest.mark.parametrize("destination", [THIRD, "EPUB/parts/deep/third.xhtml"])
 @pytest.mark.epubcheck
 def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
-    book = publication(tmp_path)
-    source = tmp_path / "linked.epub"
-    with ZipFile(book) as archive:
-        nav = next(name for name in archive.namelist() if name.endswith("/nav.xhtml"))
-        first = archive.read(FIRST).replace(
-            b"<p>First</p>", b'<p id="start">First <a href="#art">Art</a></p>'
-        )
-        first = first.replace(
-            b"<p><img",
-            b'<p id="art" aria-describedby="caption"><a href="#start">Back</a>'
-            b'<span id="caption">Caption</span><img',
-        )
-        second = archive.read(SECOND).replace(
-            b"<p>Second</p>", b'<p>Second <a href="first.xhtml#art">Art</a></p>'
-        )
-        navigation = archive.read(nav).replace(
-            b">First</a></li>",
-            b'>First</a><ol><li><a href="text/first.xhtml#art">Art</a></li></ol></li>',
-        )
-        write_candidate(archive, source, {FIRST: first, SECOND: second, nav: navigation})
+    source = linked_chapters(tmp_path)
+    nav = "EPUB/nav.xhtml"
     original = path_digest(source)
     split = tmp_path / "linked-split.epub"
     request = split_plan(source, split)
@@ -423,6 +406,16 @@ def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
     )
     result = execute(request)
     assert result.validated and path_digest(source) == original
+    entries = book_query(split, "navigation").navigation
+    assert [(entry.label, entry.depth) for entry in entries] == [
+        ("First", 0),
+        ("Start", 1),
+        ("Split", 0),
+        ("Art", 1),
+        ("Caption", 2),
+        ("Second", 0),
+    ]
+    assert entries[4].href == destination.removeprefix("EPUB/") + "#caption"
     with ZipFile(split) as archive:
         outgoing = b"third.xhtml" if destination == THIRD else b"../parts/deep/third.xhtml"
         incoming = b"first.xhtml" if destination == THIRD else b"../../text/first.xhtml"
@@ -458,6 +451,7 @@ def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
         assert b"first.xhtml#art" in archive.read(nav)
         assert b">Split</a>" in archive.read(nav)
         assert b">Art</a>" in archive.read(nav)
+        assert b"first.xhtml#caption" in archive.read(nav)
     assert path_digest(source) == original
 
 
@@ -470,14 +464,20 @@ def test_linked_merge_requires_boundary_id(tmp_path: Path, accept_candidate: Non
     assert not output.exists() and path_digest(book) == original
 
 
-def test_split_cross_boundary_idref_rejected(tmp_path: Path, accept_candidate: None) -> None:
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [(b'id="start"', b'aria-describedby="start"'), (b'aria-labelledby="art"', b'id="art"')],
+)
+def test_split_cross_boundary_idref_rejected(
+    tmp_path: Path, accept_candidate: None, first: bytes, second: bytes
+) -> None:
     book = publication(tmp_path)
     source = tmp_path / "idref.epub"
     with ZipFile(book) as archive:
         data = (
             archive.read(FIRST)
-            .replace(b"<p>First</p>", b'<p id="start">First</p>')
-            .replace(b"<p><img", b'<p aria-describedby="start"><img')
+            .replace(b"<p>First</p>", b"<p " + first + b">First</p>")
+            .replace(b"<p><img", b"<p " + second + b"><img")
         )
         write_candidate(archive, source, {FIRST: data})
     original = path_digest(source)
@@ -490,7 +490,7 @@ def test_split_cross_boundary_idref_rejected(tmp_path: Path, accept_candidate: N
     assert not output.exists() and path_digest(source) == original
 
 
-def node_move_fixture(tmp_path: Path, conflict: str = "") -> Path:
+def linked_chapters(tmp_path: Path, conflict: str = "") -> Path:
     book = publication(tmp_path)
     source = tmp_path / "linked-nodes.epub"
     with ZipFile(book) as archive:
@@ -513,7 +513,9 @@ def node_move_fixture(tmp_path: Path, conflict: str = "") -> Path:
             first = first.replace(b'<p id="start">', b'<p id="start" aria-describedby="caption">')
         nav = archive.read("EPUB/nav.xhtml").replace(
             b">First</a></li>",
-            b'>First</a><ol><li><a href="text/first.xhtml#art">Art</a></li></ol></li>',
+            b'>First</a><ol><li><a href="text/first.xhtml#start">Start</a></li>'
+            b'<li><a href="text/first.xhtml#art">Art</a><ol>'
+            b'<li><a href="text/first.xhtml#caption">Caption</a></li></ol></li></ol></li>',
         )
         write_candidate(archive, source, {FIRST: first, SECOND: second, "EPUB/nav.xhtml": nav})
     return source
@@ -543,7 +545,7 @@ def node_move_request(source: Path, output: Path, destination: str) -> EditReque
 @pytest.mark.parametrize("cross_directory", [False, True])
 @pytest.mark.epubcheck
 def test_node_move_between(tmp_path: Path, cross_directory: bool) -> None:
-    source = node_move_fixture(tmp_path)
+    source = linked_chapters(tmp_path)
     destination = SECOND
     if cross_directory:
         relocated = tmp_path / "relocated.epub"
@@ -579,11 +581,14 @@ def test_node_move_between(tmp_path: Path, cross_directory: bool) -> None:
         assert b'aria-describedby="caption"' in second
         assert b'src="' + asset + b'"' in second
         assert asset in second
-        assert b"second.xhtml#art" in archive.read("EPUB/nav.xhtml")
+        nav = archive.read("EPUB/nav.xhtml")
+        assert b"first.xhtml#start" in nav
+        assert b"second.xhtml#art" in nav
+        assert b"second.xhtml#caption" in nav
 
 
 def test_node_move_between_preserves_source_tail(tmp_path: Path, accept_candidate: None) -> None:
-    source = node_move_fixture(tmp_path)
+    source = linked_chapters(tmp_path)
     tailed = tmp_path / "tailed.epub"
     with ZipFile(source) as archive:
         first = archive.read(FIRST).replace(b"</body>", b"Outside tail</body>")
@@ -601,7 +606,7 @@ def test_node_move_between_preserves_source_tail(tmp_path: Path, accept_candidat
 def test_node_move_between_rejects_conflicts(
     tmp_path: Path, accept_candidate: None, conflict: str
 ) -> None:
-    source = node_move_fixture(tmp_path, conflict)
+    source = linked_chapters(tmp_path, conflict)
     original = path_digest(source)
     output = tmp_path / "rejected.epub"
     with pytest.raises(EPUBError) as error:
@@ -614,7 +619,7 @@ def test_node_move_between_rejects_conflicts(
 def test_structural_edit_rejects_uncertain_css_fragment(
     tmp_path: Path, accept_candidate: None, kind: str
 ) -> None:
-    book = node_move_fixture(tmp_path)
+    book = linked_chapters(tmp_path)
     source = tmp_path / "local-css-fragment.epub"
     with ZipFile(book) as archive:
         opf = archive.read("EPUB/book.opf").replace(
@@ -652,7 +657,7 @@ def test_structural_edit_rejects_uncertain_css_fragment(
 
 @pytest.mark.epubcheck
 def test_copy_between_preserves_incoming_references(tmp_path: Path) -> None:
-    source = node_move_fixture(tmp_path)
+    source = linked_chapters(tmp_path)
     output = tmp_path / "copied.epub"
     request = node_move_request(source, output, SECOND)
     request.operations[0] = request.operations[0].model_copy(

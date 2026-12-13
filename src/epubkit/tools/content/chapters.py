@@ -34,7 +34,14 @@ class ChapterNavigation:
     ncx: str | None
     paths: list[str | None]
     order: list[str]
-    counts: dict[str, int] | None = None
+    migrate: bool
+
+    def check_incoming(self, package: Package, chapters: dict[str, Any]) -> None:
+        scan = references.ReferenceScan(
+            package, count_targets=set(chapters), xml_trees={self.resource: self.tree, **chapters}
+        ).checked()
+        if any(count != 2 for count in scan.counts.values()):
+            raise EPUBError("REFERENCED_CHAPTER", "Chapter has additional incoming references")
 
     def trees(self, ncx_tree: Any) -> dict[str, Any]:
         trees = {self.resource: self.tree}
@@ -84,7 +91,9 @@ def chapter_navigation(package: Package, op: ChapterEdit) -> ChapterNavigation:
         )
     resources = [entry.resource for entry in order]
     ncx = next((path for path, kind in navs.items() if kind == "ncx"), None)
-    nav = ChapterNavigation(spine, ordered, resource, tree, ordered, ncx, resources, expected)
+    nav = ChapterNavigation(
+        spine, ordered, resource, tree, ordered, ncx, resources, expected, migrate
+    )
     if complex_navigation:
         links = ((node, node.get("href")) for node in ordered.iter(XHTML + "a"))
         nav.items = primary_items(links, resource, resources)
@@ -106,11 +115,6 @@ def chapter_navigation(package: Package, op: ChapterEdit) -> ChapterNavigation:
             "UNSUPPORTED_NAVIGATION",
             "Expected simple chapter links in Spine order",
         )
-    if isinstance(op, ChapterStructure):
-        targets = (
-            {op.resource, op.following} if isinstance(op, models.ChapterMerge) else {op.resource}
-        )
-        nav.counts = references.ReferenceScan(package, count_targets=targets).checked().counts
     return nav
 
 
@@ -256,7 +260,7 @@ def add_chapter(
     inputs: list[tuple[Path, str]],
 ) -> Change:
     nav = chapter_navigation(package, op)
-    references.check_references(package)
+    references.check_references(package, xml_trees={nav.resource: nav.tree})
     if op.position > len(nav.spine) or not op.resource.endswith(".xhtml"):
         raise EPUBError("INVALID_TARGET", "Invalid chapter position or extension")
     package.require_available_resource_path(op.resource)
@@ -291,7 +295,7 @@ def remove_chapter(
         raise EPUBError("INVALID_NAVIGATION", "Expected a primary chapter link")
     if "".join(anchor.itertext()) != op.expected_label:
         raise EPUBError("STALE_TARGET", "Chapter label differs from expectation")
-    scan = references.check_references(package, op.resource)
+    scan = references.check_references(package, op.resource, xml_trees={nav.resource: nav.tree})
     links = list(item.iter(XHTML + "a"))
     if not links_to(links, nav.resource, op.resource) or scan.matched_count != len(links) + 1:
         raise EPUBError(
@@ -340,14 +344,12 @@ def plain_chapter(
     package: Package, nav: ChapterNavigation, resource: str, digest: str
 ) -> tuple[int, Any, Any]:
     index, node = chapter_target(package, nav, resource, digest)
-    if nav.counts is not None and nav.counts[resource] != 2:
-        raise EPUBError("REFERENCED_CHAPTER", "Chapter has additional incoming references")
     tree = xhtml.read_document(package, resource)
     root = tree.getroot()
     head = root.find(XHTML + "head")
     body = root.find(XHTML + "body")
     if (
-        (tree.docinfo.doctype and nav.counts is not None)
+        (tree.docinfo.doctype and not nav.migrate)
         or tree.docinfo.public_id
         or tree.docinfo.system_url
         or root.getprevious() is not None
@@ -369,7 +371,9 @@ def plain_chapter(
 
 
 def anchor_ids(node: Any) -> set[str]:
-    return set(node.xpath("descendant-or-self::*/@id | descendant-or-self::*/@xml:id"))
+    return set(
+        node.xpath("descendant-or-self::*/@id | descendant-or-self::*/@xml:id", smart_strings=False)
+    )
 
 
 def block_children(body: Any) -> bool:
@@ -390,8 +394,7 @@ def split_relocator(
     op: models.ChapterSplit, known: set[str], moved: set[str], body: Any
 ) -> references.Relocator:
     resource = op.resource
-    body_nodes = {*child.iter() for child in body}
-    moved_nodes = {*child.iter() for child in body[op.boundary :]}
+    moved_blocks = set(body[op.boundary :])
 
     def relocate(
         source: str, attribute: str, href: str, target: str, fragment: str | None, origin: Any
@@ -399,10 +402,13 @@ def split_relocator(
         if target != resource:
             return href
         if attribute in references.IDREF_ATTRIBUTES:
+            block = origin
+            while block is not None and block.getparent() is not body:
+                block = block.getparent()
             if (
                 fragment is None
-                or origin not in body_nodes
-                or (origin in moved_nodes) != (fragment_id(fragment, known) in moved)
+                or block is None
+                or (block in moved_blocks) != (fragment_id(fragment, known) in moved)
             ):
                 raise EPUBError("UNSUPPORTED_TARGET", "IDREF crosses the chapter split boundary")
             return href
@@ -526,13 +532,18 @@ def split_chapter(
     ncx_tree, ncx_primary = linked_ncx(package, nav.ncx, nav.paths)
     if op.migrate_references:
         known = xhtml.unique_ids(tree, "Split source has duplicate IDs")
-        moved = {*anchor_ids(child) for child in body[op.boundary :]}
+        moved = set(
+            body.xpath(
+                "./*[position() > $boundary]/descendant-or-self::*/@*[name()='id' or name()='xml:id']",
+                boundary=op.boundary,
+                smart_strings=False,
+            )
+        )
         trees = {op.resource: tree, **nav.trees(ncx_tree)}
         relocate = split_relocator(op, known, moved, body)
-        scan = references.ReferenceScan(
-            package, relocate=relocate, xml_trees=trees, relocating_ids=moved
-        ).checked()
-        overlay.update(scan.overlay)
+        references.relocate_references(package, trees, relocate, moved, overlay)
+    else:
+        nav.check_incoming(package, {op.resource: tree})
     second = deepcopy(tree)
     second_body = second.getroot().find(XHTML + "body")
     del body[op.boundary :]
@@ -605,10 +616,9 @@ def merge_chapters(
             )
         trees = {op.resource: first, op.following: second, **nav.trees(ncx_tree)}
         relocate = merge_relocator(package.path, op, following_ids, boundary, nav.ncx)
-        scan = references.ReferenceScan(
-            package, relocate=relocate, xml_trees=trees, relocating_ids=following_ids
-        ).checked()
-        overlay.update({key: value for key, value in scan.overlay.items() if key != op.following})
+        references.relocate_references(package, trees, relocate, following_ids, overlay)
+    else:
+        nav.check_incoming(package, {op.resource: first, op.following: second})
     if head_signature(first) != head_signature(second):
         raise EPUBError("UNSUPPORTED_TARGET", "Chapter heads must match after URI relocation")
     body.extend(list(next_body))
@@ -637,8 +647,7 @@ def move_between(package: Package, op: models.NodeMoveBetween, overlay: dict[str
     edits = ContentEdits(package)
     first, second = edits.document(source), edits.document(destination)
     node, parent = xhtml.transfer_nodes(first, second, op)
-    moved_nodes = set(node.iter())
-    if any(not xhtml.eligible(child) for child in moved_nodes):
+    if any(not xhtml.eligible(child) for child in node.iter()):
         raise EPUBError("UNSUPPORTED_TARGET", "Transferred subtree contains unsupported markup")
     moved = anchor_ids(node)
     conflict = "Transfer contains duplicate or conflicting IDs"
@@ -648,7 +657,11 @@ def move_between(package: Package, op: models.NodeMoveBetween, overlay: dict[str
     def relocate(
         resource: str, attribute: str, href: str, target: str, fragment: str | None, origin: Any
     ) -> str:
-        moving = resource == source and origin in moved_nodes
+        moving = (
+            resource == source
+            and origin is not None
+            and (origin is node or node in origin.iterancestors())
+        )
         if copying and not moving:
             return href
         new_source = destination if moving else resource
@@ -687,10 +700,7 @@ def move_between(package: Package, op: models.NodeMoveBetween, overlay: dict[str
     ncx = next((path for path, kind in navigation.items() if kind == "ncx"), None)
     if ncx is not None:
         trees[ncx] = navdoc.read_navigation(edits, ncx, "ncx")
-    scan = references.ReferenceScan(
-        package, relocate=relocate, xml_trees=trees, relocating_ids=moved
-    )
-    scan.checked("Cannot safely transfer node with unresolved references")
+    changes = references.relocate_references(package, trees, relocate, moved, overlay)
     if copying:
         node = deepcopy(node)
         node.tail = None
@@ -698,10 +708,9 @@ def move_between(package: Package, op: models.NodeMoveBetween, overlay: dict[str
         opf.detach_node(node)
     parent.insert(op.position, node)
     if not copying:
-        if ncx is not None and ncx in scan.overlay:
+        if ncx is not None and ncx in changes:
             sync_ncx_order(trees[ncx], ncx, package, trees)
             overlay[ncx] = opf.xml_bytes(trees[ncx])
-        overlay.update({key: value for key, value in scan.overlay.items() if key != ncx})
         edits.dirty.add(source)
     edits.dirty.add(destination)
     edits.flush(overlay)

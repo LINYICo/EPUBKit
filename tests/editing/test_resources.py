@@ -402,7 +402,8 @@ def test_anchor_idrefs_and_local_selectors(book: Path, tmp_path: Path) -> None:
         assert archive.read("OPS/Styles/main.css") == CSS.encode()
 
 
-def test_shared_css_anchor_rejected(book: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("conflict", [b'id="old"', b'xml:id="new"'])
+def test_shared_css_anchor_rejected(book: Path, tmp_path: Path, conflict: bytes) -> None:
     source, output = tmp_path / "shared.epub", tmp_path / "updated.epub"
     chapter = "OPS/Text/chapter.xhtml"
     with ZipFile(book) as archive:
@@ -414,7 +415,7 @@ def test_shared_css_anchor_rejected(book: Path, tmp_path: Path) -> None:
                 "OPS/Styles/main.css": CSS.encode() + b"\n#old { color: red; }",
                 "OPS/nav.xhtml": archive.read("OPS/nav.xhtml")
                 .replace(b"</head>", b'<link rel="stylesheet" href="Styles/main.css"/></head>')
-                .replace(b"<body>", b'<body id="old">'),
+                .replace(b"<body>", b"<body " + conflict + b">"),
             },
         )
     with pytest.raises(EPUBError, match="unresolved reference coverage"):
@@ -535,17 +536,37 @@ def test_shared_css_without_conflicting_ids(book: Path, tmp_path: Path, imported
         assert b"#new { color: red; }" in archive.read(imported_css if imported else stylesheet)
 
 
-def test_reference_scan_collects_ids_only_when_requested(book: Path) -> None:
+def test_filtered_references_parse_each_document_once(
+    book: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parsed = []
+
+    def counted(data: bytes, **kwargs):
+        if kwargs.get("xhtml"):
+            parsed.append(sha256(data).digest())
+        return parse_xml(data, **kwargs)
+
+    monkeypatch.setattr("epubkit.book.package.parse_xml", counted)
+    result = book_query(book, "references", resource="OPS/Text/chapter.xhtml")
+    assert result.coverage_complete and result.total == 2
+    assert len(parsed) == len(set(parsed)) == 2
+
+
+def test_reference_scan_tracks_only_documents_with_matching_ids(book: Path) -> None:
     with ZipFile(book) as archive:
         package = Package(archive)
         plain = ReferenceScan(package, count_targets={IMAGE})
         plain.run()
-        scoped = ReferenceScan(package, count_targets={IMAGE}, collect_document_ids=True)
+        scoped = ReferenceScan(package, count_targets={IMAGE}, tracked_ids=frozenset({"match"}))
         scoped.run()
         assert plain.counts == scoped.counts
         assert plain.issues == scoped.issues
-        assert not plain.document_ids
-        assert scoped.document_ids
+        tree = parse_xml(b'<p id="other"><a xml:id="match"/></p>')
+        plain.xml("chapter", tree)
+        scoped.xml("chapter", tree)
+        scoped.xml("other", parse_xml(b'<p id="unrelated"/>'))
+        assert not plain.matching_documents
+        assert scoped.matching_documents == {"chapter"}
         checked = check_references(package)
         assert not checked.references and checked.request is None
 

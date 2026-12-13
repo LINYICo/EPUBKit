@@ -23,6 +23,8 @@ EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introd
 
 ## Chapter editing and navigation · 2026-12-13
 
+- [lxml XPath return values](https://lxml.de/xpathxslt.html#xpath-return-values) can retain their originating tree. Use plain strings for ID sets and keep parsed trees local to the edit.
+
 - [EPUB 3.3 navigation](https://www.w3.org/TR/epub-33/#sec-nav-toc) defines the table of contents. Whole-chapter links in spine order are an editing precondition. Nested fragment links remain separate.
 - [lxml traversal](https://lxml.de/apidoc/lxml.etree.html#lxml.etree._Element.iterancestors) keeps the selected TOC in its document context. For NCX ordering, both ID attributes on one element share a position.
 - [tinycss2](https://doc.courtbouillon.org/tinycss2/stable/api_reference.html#tinycss2.parse_blocks_contents) distinguishes declarations from nested blocks. Inspect original tokens when rewriting URLs and retain comments and whitespace.

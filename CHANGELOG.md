@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Scan filtered references once when no scoped external ID selectors need resolution. Track only documents with conflicting anchor IDs across linked and imported stylesheets.
+- Reuse open chapter and navigation trees during reference checks. Serialize edited trees after relocation and preserve nested navigation links across chapter directories.
+
 - Share spine and primary link checks across chapter edits, reuse the selected navigation list, and validate both NAV and NCX against the same reading order.
 - Consolidate resource and anchor rename checks, CSS reference traversal, and XML node edits. Report the same operation schemas for EPUB and Draft clients as before.
 
