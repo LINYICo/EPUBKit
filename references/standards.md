@@ -2,6 +2,11 @@
 
 EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introducing newer authoring features requires approval. Use the latest official stable EPUBCheck and the documented approval policy for existing errors.
 
+## Snapshot storage and archive writes · 2026-12-13
+
+- [SQLite read transactions](https://www.sqlite.org/lang_transaction.html) provide a consistent view while the builder reads metadata and verified resource bytes.
+- [SpooledTemporaryFile](https://docs.python.org/3.15/library/tempfile.html#tempfile.SpooledTemporaryFile) rolls over to temporary storage when the compressed snapshot exceeds 4 MiB. [ZipFile.open](https://docs.python.org/3.15/library/zipfile.html#zipfile.ZipFile.open) supports sequential member writes. Close each member before opening the next one.
+
 ## Publication and migration
 
 - [EPUB 3.3](https://www.w3.org/TR/epub-33/), [Reading Systems 3.3](https://www.w3.org/TR/epub-rs-33/), [EPUBCheck latest](https://github.com/w3c/epubcheck/releases/latest).

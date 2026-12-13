@@ -3,37 +3,41 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import SpooledTemporaryFile
 from uuid import uuid4
 from zipfile import ZipFile
 
 from epubkit import models
 from epubkit.book import archive as storage
-from epubkit.book.archive import ArchiveView
 from epubkit.book.package import Package
 from epubkit.draft import store
 from epubkit.draft.contracts import DraftPublish, DraftQuery
 from epubkit.models import Change, EPUBError, QueryRequest
 from epubkit.models.base import reject_if
-from epubkit.publication.build import create, publication_resources
+from epubkit.publication.atomic import output_path
+from epubkit.publication.build import finish_creation, publication_resources
+
+SNAPSHOT_MEMORY = 4 * 1024**2
 
 
 def snapshot_plan(
     connection: sqlite3.Connection,
     book: sqlite3.Row,
-    directory: Path,
+    directory: Path | None,
     output: str,
     *,
     materials: dict[Path, tuple[bytes, str]] | None = None,
 ) -> models.CreateRequest:
-    def materialize(row: sqlite3.Row, name: str, kind: str) -> str:
-        data = store.verified_resource_data(row, f"{kind} digest mismatch")
-        target = directory / name
+    def source(resource: str, name: str) -> str:
+        if directory is None:
+            return resource
+        row = store.resource_for(connection, resource)
+        path = directory / name
         if materials is None:
-            target.write_bytes(data)
+            path.write_bytes(row["data"])
         else:
-            materials[target] = data, row["sha256"]
-        return str(target)
+            materials[path] = row["data"], row["sha256"]
+        return str(path)
 
     store.check_limits(connection)
     store.check_foreign_keys(connection)
@@ -42,29 +46,30 @@ def snapshot_plan(
     images = []
     stylesheets = []
     fonts = []
-    for row in connection.execute(
-        "SELECT chapters.*, data, sha256, media_type FROM chapters "
-        "JOIN resources ON resource=path ORDER BY position, id"
-    ):
-        source = materialize(row, f"chapter-{len(chapters)}", "Chapter")
-        chapters.append(store.chapter_contract(row, source))
-    for index, row in enumerate(
-        connection.execute(
-            "SELECT * FROM resources WHERE media_type != 'application/xhtml+xml' ORDER BY path"
+    rows = connection.execute(
+        "SELECT path, media_type, sha256, chapters.* FROM resources "
+        "LEFT JOIN chapters ON resource=path ORDER BY position NULLS LAST, id, path"
+    )
+    for row in rows:
+        resource = row["path"]
+        if row["resource"] is not None:
+            chapters.append(
+                store.chapter_contract(row, source(resource, f"chapter-{len(chapters)}"))
+            )
+            continue
+        reject_if(
+            row["media_type"] == "application/xhtml+xml",
+            "INVALID_DRAFT",
+            "Unassociated draft resources",
         )
-    ):
-        asset = store.asset_contract(row, materialize(row, f"asset-{index}", "Asset"))
+        index = len(images) + len(stylesheets) + len(fonts)
+        asset = store.asset_contract(row, source(resource, f"asset-{index}"))
         if isinstance(asset, models.CreateStylesheet):
             stylesheets.append(asset)
         elif isinstance(asset, models.CreateImage):
             images.append(asset)
         else:
             fonts.append(asset)
-    if (
-        len(chapters) + len(images) + len(stylesheets) + len(fonts)
-        != connection.execute("SELECT count(*) FROM resources").fetchone()[0]
-    ):
-        raise EPUBError("INVALID_DRAFT", "Unassociated draft resources")
     reject_if(not chapters, "INVALID_DRAFT", "Add a chapter before publication")
     return models.CreateRequest(
         operation="publication.create",
@@ -83,43 +88,34 @@ def snapshot_plan(
     )
 
 
-@contextmanager
-def snapshot_package(
+def write_snapshot(
     connection: sqlite3.Connection,
     book: sqlite3.Row,
-    *,
-    disk_fallback: bool = False,
+    archive: ZipFile,
     validated_xhtml: set[str] | None = None,
+) -> str:
+    def reader(resource: str, expected: str, limit: int, label: str) -> tuple[Path, bytes]:
+        row = store.resource_for(connection, resource)
+        data = row["data"]
+        reject_if(len(data) > limit, "RESOURCE_LIMIT", f"{label} source exceeds byte limit")
+        storage.require_source_digest(expected, row["sha256"], f"{label} source digest differs")
+        return Path(resource), data
+
+    plan = snapshot_plan(connection, book, None, "")
+    publication_resources(plan, archive, reader, validated_xhtml=validated_xhtml)
+    return plan.title
+
+
+@contextmanager
+def snapshot_package(
+    connection: sqlite3.Connection, book: sqlite3.Row, *, validated_xhtml: set[str] | None = None
 ) -> Generator[Package]:
-    materials: dict[Path, tuple[bytes, str]] = {}
-    plan = snapshot_plan(connection, book, Path("snapshot"), "", materials=materials)
-
-    def reader(source: str, expected: str, limit: int, label: str) -> tuple[Path, bytes]:
-        path = Path(source)
-        data, actual = materials.pop(path)
-        if len(data) > limit:
-            raise EPUBError("RESOURCE_LIMIT", f"{label} source exceeds byte limit")
-        storage.require_source_digest(expected, actual, f"{label} source digest differs")
-        return path, data
-
-    resources, _ = publication_resources(plan, reader, validated_xhtml=validated_xhtml)
-    archive = ArchiveView(None)
-    try:
-        archive.apply({}, {}, {"mimetype": storage.MIMETYPE, **resources}, set())
-    except EPUBError as exc:
-        if not disk_fallback or exc.code != "RESOURCE_LIMIT":
-            raise
-    else:
-        del resources
-        yield Package(archive)
-        return
-    del archive
-    with TemporaryDirectory(prefix="epubkit-draft-snapshot-") as temp:
-        candidate = Path(temp) / "snapshot.epub"
-        storage.write_candidate(None, candidate, {}, additions=resources)
-        del resources
-        with ZipFile(candidate) as zipped:
-            yield Package(zipped)
+    with SpooledTemporaryFile(max_size=SNAPSHOT_MEMORY) as stream:
+        with storage.candidate_zip(stream, level=1) as archive:
+            write_snapshot(connection, book, archive, validated_xhtml)
+        with ZipFile(stream) as archive:
+            storage.check_archive(archive)
+            yield Package(archive)
 
 
 def edit_structure(
@@ -172,9 +168,7 @@ def edit_structure(
     overlay: dict[str, bytes] = {}
     additions: dict[str, bytes] = {}
     deletions: set[str] = set()
-    snapshot = partial(
-        snapshot_package, connection, book, disk_fallback=True, validated_xhtml=set()
-    )
+    snapshot = partial(snapshot_package, connection, book, validated_xhtml=set())
     with snapshot() as package:
         if isinstance(op, models.NodeMoveBetween):
             move_between(package, op, overlay)
@@ -189,16 +183,16 @@ def edit_structure(
                 translated = op.model_copy(update={"expected_order": order})
                 merge_chapters(package, translated, overlay, deletions)
     del package
-    for resource, data in overlay.items():
-        if resource == "EPUB/nav.xhtml" and not isinstance(op, models.NodeMoveBetween):
-            continue
-        row = store.resource_for(connection, resource)
-        store.put_resource(connection, resource, row["media_type"], data, row["sha256"])
+    if not isinstance(op, models.NodeMoveBetween):
+        overlay.pop("EPUB/nav.xhtml", None)
+    while overlay:
+        store.update_resource(connection, *overlay.popitem())
     if isinstance(op, models.ChapterSplit):
-        data = additions[op.destination]
         position = by_path[op.resource]["position"]
         connection.execute("UPDATE chapters SET position=position+1 WHERE position>?", (position,))
-        store.put_resource(connection, op.destination, "application/xhtml+xml", data, None)
+        store.put_resource(
+            connection, op.destination, "application/xhtml+xml", additions.pop(op.destination), None
+        )
         connection.execute(
             "INSERT INTO chapters VALUES (?, ?, ?, ?, 0, NULL)",
             (op.id, op.destination, op.title, position + 1),
@@ -240,23 +234,20 @@ def query_draft_references(
 
 
 def publish_draft(request: DraftPublish) -> models.EditResult:
-    with TemporaryDirectory(prefix="epubkit-draft-publish-") as temp:
+    output = output_path(request.output)
+    source = Path(request.source).absolute()
+    with storage.candidate_path(output) as candidate:
         with store.workspace(request.source) as connection:
             book = store.book_for(connection, request.expected_revision)
-            plan = snapshot_plan(connection, book, Path(temp), request.output)
-            change = Change(
-                field="draft.publish",
-                resource=request.source,
-                before=str(request.expected_revision),
-                after=None,
-            )
-            if request.prepare:
-                source = Path(request.source).absolute()
-                change.resource = str(source)
-                return create(
-                    plan,
-                    prepare=True,
-                    preview_binding=(request, [(source, storage.path_digest(source))]),
-                    extra_change=change,
-                )
-        return create(plan, extra_change=change)
+            inputs = [(source, storage.path_digest(source))] if request.prepare else []
+            with storage.candidate_zip(candidate) as archive:
+                title = write_snapshot(connection, book, archive)
+        change = Change(
+            field="draft.publish",
+            resource=str(source) if request.prepare else request.source,
+            before=str(request.expected_revision),
+            after=None,
+        )
+        return finish_creation(
+            candidate, output, request, title, inputs, prepare=request.prepare, extra_change=change
+        )

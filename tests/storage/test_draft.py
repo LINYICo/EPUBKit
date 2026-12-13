@@ -4,7 +4,7 @@ import os
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Callable
+import tempfile
 from contextlib import closing
 from pathlib import Path
 from zipfile import ZipFile
@@ -13,7 +13,7 @@ import pytest
 from PIL import Image
 from typer.testing import CliRunner
 
-from epubkit.book.archive import ArchiveView, path_digest
+from epubkit.book.archive import path_digest
 from epubkit.cli import app
 from epubkit.draft import (
     DraftAssetPut,
@@ -47,7 +47,6 @@ from epubkit.models import (
     CreateCover,
     CreateImage,
     CreateMetadata,
-    CreateRequest,
     CreateStylesheet,
     EditResult,
     EPUBError,
@@ -60,7 +59,6 @@ from epubkit.models import (
     Viewport,
 )
 from epubkit.preview import action
-from epubkit.publication.build import publication_resources
 from epubkit.tools.content import document
 from tests.plans import draft_plan, draft_query, replace_match, run_draft
 
@@ -518,7 +516,7 @@ def test_draft_removal_and_reference_diagnostics(
     )
 
     with monkeypatch.context() as guard:
-        guard.setattr("epubkit.draft.snapshot.TemporaryDirectory", no_materialization)
+        guard.setattr("tempfile.TemporaryFile", no_materialization)
         guard.setattr(Path, "write_bytes", no_materialization)
         refs = query_draft(query)
     assert resource in str(refs["references"])
@@ -569,7 +567,9 @@ def test_draft_preview(tmp_path: Path, accept_candidate: None, stale: bool) -> N
     source = new_draft(tmp_path)
     run_draft(source, 0, chapter(tmp_path, "first"))
     output = tmp_path / "approved.epub"
-    result = publish(source, 1, output, prepare=True)
+    with pytest.MonkeyPatch.context() as guard:
+        guard.setattr(Path, "write_bytes", no_materialization)
+        result = publish(source, 1, output, prepare=True)
     assert not result.published and not result.validated
     assert result.preview is not None and not output.exists()
     candidate = Path(result.preview.candidate)
@@ -640,14 +640,10 @@ def test_draft_split_merge(
 
     imported = Mock(wraps=build.import_chapter)
     monkeypatch.setattr(build, "import_chapter", imported)
+    temporary = Mock(wraps=tempfile.TemporaryFile)
+    monkeypatch.setattr(tempfile, "TemporaryFile", temporary)
     if disk_fallback:
-
-        def exhausted(*args: object, **kwargs: object) -> None:
-            raise EPUBError("RESOURCE_LIMIT", "Staged resource bytes exceed limit")
-
-        monkeypatch.setattr(ArchiveView, "apply", exhausted)
-    else:
-        monkeypatch.setattr("epubkit.draft.snapshot.TemporaryDirectory", no_materialization)
+        monkeypatch.setattr("epubkit.draft.snapshot.SNAPSHOT_MEMORY", 1)
     monkeypatch.setattr(Path, "write_bytes", no_materialization)
     resource = "EPUB/text/first.xhtml"
     second = "EPUB/text/second.xhtml"
@@ -688,6 +684,7 @@ def test_draft_split_merge(
     )
     summary = draft_query(source)
     assert summary["chapter_count"] == count and summary["revision"] == 3
+    assert temporary.call_count == (4 if disk_fallback else 0)
     assert imported.call_count == count + 2
 
 
@@ -697,7 +694,7 @@ def test_draft_move_between_chapters(tmp_path: Path, monkeypatch: pytest.MonkeyP
     second = chapter(tmp_path, "second")
     run_draft(source, 0, first, second)
 
-    monkeypatch.setattr("epubkit.draft.snapshot.TemporaryDirectory", no_materialization)
+    monkeypatch.setattr("tempfile.TemporaryFile", no_materialization)
     monkeypatch.setattr(Path, "write_bytes", no_materialization)
 
     def nodes(resource: str, xpath: str) -> QueryResult:
@@ -854,6 +851,29 @@ def test_stale_draft_input_digest(tmp_path: Path, kind: str) -> None:
     assert summary["revision"] == 1
 
 
+def test_failed_snapshot_releases_temporary_storage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = new_draft(tmp_path)
+    run_draft(source, 0, chapter(tmp_path, "first"), chapter(tmp_path, "second"))
+    with closing(sqlite3.connect(source, autocommit=True)) as connection:
+        connection.execute(
+            "UPDATE resources SET data=? WHERE path=?", (b"corrupt", "EPUB/text/second.xhtml")
+        )
+    before = path_digest(source)
+    with tempfile.TemporaryFile() as scratch:
+        monkeypatch.setattr("epubkit.draft.snapshot.SNAPSHOT_MEMORY", 1)
+        monkeypatch.setattr(tempfile, "TemporaryFile", lambda *a, **kw: scratch)
+        with pytest.raises(EPUBError, match="Resource digest mismatch"):
+            draft_query(source, "references")
+        assert scratch.closed
+    output = tmp_path / "rejected.epub"
+    with pytest.raises(EPUBError, match="Resource digest mismatch"):
+        publish(source, 1, output)
+    assert not output.exists() and not list(tmp_path.glob(".epubkit-*"))
+    assert path_digest(source) == before
+
+
 def test_snapshot_hashes_resource_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = new_draft(tmp_path)
     run_draft(source, 0, chapter(tmp_path, "first"))
@@ -881,23 +901,21 @@ def test_snapshot_input_digest_diagnostics(tmp_path: Path, monkeypatch: pytest.M
     before = path_digest(source)
     expected = "0" * 64
 
-    def stale_snapshot(
-        plan: CreateRequest,
-        reader: Callable[[str, str, int, str], tuple[Path, bytes]],
-        *,
-        validated_xhtml: set[str] | None,
-    ) -> tuple[dict[str, bytes], list[tuple[Path, str]]]:
-        original = plan.chapters[0].sha256
-        plan.chapters[0].sha256 = expected
-        with pytest.raises(EPUBError) as failure:
-            publication_resources(plan, reader, validated_xhtml=validated_xhtml)
-        assert failure.value.code == "STALE_SOURCE"
-        assert failure.value.details == {"expected": expected, "actual": original}
-        raise failure.value
+    from epubkit.draft import snapshot
 
-    monkeypatch.setattr("epubkit.draft.snapshot.publication_resources", stale_snapshot)
-    with pytest.raises(EPUBError, match="Chapter source digest differs"):
+    original = snapshot.snapshot_plan
+    plan_digest = draft_query(source, "text", resource="EPUB/text/first.xhtml")["sha256"]
+
+    def stale_snapshot(*args, **kwargs):
+        plan = original(*args, **kwargs)
+        plan.chapters[0].sha256 = expected
+        return plan
+
+    monkeypatch.setattr(snapshot, "snapshot_plan", stale_snapshot)
+    with pytest.raises(EPUBError, match="Chapter source digest differs") as failure:
         draft_query(source, "references")
+    assert failure.value.code == "STALE_SOURCE"
+    assert failure.value.details == {"expected": expected, "actual": plan_digest}
     assert path_digest(source) == before
 
 

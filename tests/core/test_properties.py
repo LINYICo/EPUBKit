@@ -230,3 +230,23 @@ def test_staged_text_digest_matches_literal(values: list[str]) -> None:
     assert root.findtext(".//{http://www.w3.org/1999/xhtml}p") == values[-1]
     assert root.findtext(".//{http://www.w3.org/1999/xhtml}title") == "Book"
     assert digests[len(values) - 1] == (location, slot_digest(values[-1]))
+
+
+def test_large_staged_members_stream_to_candidate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = random.Random(11).randbytes(2 * 1024**2 + 3)
+    path = tmp_path / "candidate.epub"
+    view = ArchiveView(None)
+    view.apply({}, {}, {"large.bin": data}, set())
+    original = ZipFile.writestr
+
+    def bounded_write(self, name, value, **kwargs):
+        assert len(value) <= 1024**2
+        return original(self, name, value, **kwargs)
+
+    monkeypatch.setattr(ZipFile, "writestr", bounded_write)
+    view.write(path)
+    with ZipFile(path) as archive:
+        check_archive(archive)
+        assert archive.read("large.bin") == data

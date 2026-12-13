@@ -1,11 +1,13 @@
 import hashlib
 import os
 import stat
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
 from copy import copy
 from io import BufferedReader, BytesIO
 from pathlib import Path
 from struct import unpack
+from tempfile import TemporaryDirectory
 from typing import IO
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
@@ -240,6 +242,30 @@ def member_digest(archive: ZipFile | ArchiveView, name: str) -> str:
         return checksum.hexdigest()
 
 
+@contextmanager
+def candidate_path(output: Path) -> Generator[Path]:
+    with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as directory:
+        yield Path(directory) / "candidate.epub"
+
+
+@contextmanager
+def candidate_zip(destination: Path | IO[bytes], *, level: int | None = None) -> Generator[ZipFile]:
+    with ZipFile(destination, "w", compression=ZIP_DEFLATED, compresslevel=level) as archive:
+        archive.writestr("mimetype", MIMETYPE, compress_type=ZIP_STORED)
+        yield archive
+
+
+def write_member(archive: ZipFile, name: str | ZipInfo, data: bytes) -> None:
+    block = 1024**2
+    if len(data) <= block:
+        archive.writestr(name, data)
+        return
+    with archive.open(name, "w") as target:
+        view = memoryview(data)
+        for start in range(0, len(data), block):
+            target.write(view[start : start + block])
+
+
 def write_candidate(
     archive: ZipFile | None,
     candidate: Path,
@@ -248,51 +274,17 @@ def write_candidate(
     additions: dict[str, bytes] | None = None,
     deletions: set[str] | None = None,
 ) -> None:
-    from shutil import copyfileobj
-
-    entries = [
-        item
-        for item in (archive.infolist() if archive is not None else ())
-        if item.filename != "mimetype" and (deletions is None or item.filename not in deletions)
-    ]
-    extra = additions or {}
-    names = {"mimetype"}
-    total = len(MIMETYPE)
-    for item in entries:
-        name = renames.get(item.filename, item.filename) if renames else item.filename
-        check_name(name)
-        reject_if(name in names, "OUTPUT_CONFLICT", "Duplicate candidate resource")
-        names.add(name)
-        total += len(overlay[item.filename]) if item.filename in overlay else item.file_size
-    for name, data in extra.items():
-        check_name(name)
-        if name in names or name.endswith("/"):
-            raise EPUBError("OUTPUT_CONFLICT", "New resource collides with archive member")
-        names.add(name)
-        total += len(data)
-    if len(names) > MAX_ENTRIES or total > MAX_TOTAL_BYTES:
-        raise EPUBError("ARCHIVE_LIMIT", "Candidate archive exceeds resource limits")
-    check_member_paths(names)
-
-    with ZipFile(candidate, "w", allowZip64=True) as output:
-        output.writestr("mimetype", MIMETYPE, compress_type=ZIP_STORED)
-        if archive is not None:
-            output.comment = archive.comment
-        for item in entries:
-            name = renames.get(item.filename, item.filename) if renames else item.filename
-            info = ZipInfo(name, item.date_time)
-            info.compress_type = item.compress_type
-            info.external_attr = item.external_attr
-            info.comment = item.comment
-            info.create_system = item.create_system
-            if item.filename in overlay:
-                output.writestr(info, overlay[item.filename])
-            elif archive is not None:
-                info.file_size = item.file_size
-                with archive.open(item) as source, output.open(info, "w") as target:
-                    copyfileobj(source, target, length=1024 * 1024)
-        for name, data in extra.items():
-            output.writestr(name, data, compress_type=ZIP_DEFLATED)
+    view = ArchiveView(archive)
+    if archive is not None:
+        reject_if(
+            len(archive.infolist()) != len(view.namelist()),
+            "OUTPUT_CONFLICT",
+            "Duplicate candidate resource",
+        )
+        for item in archive.infolist():
+            check_name(item.orig_filename)
+    view.apply(overlay, renames or {}, additions or {}, deletions or set())
+    view.write(candidate)
 
 
 class ArchiveView:
@@ -301,7 +293,7 @@ class ArchiveView:
         self._entries = (
             {info.filename: info for info in source.infolist()} if source is not None else {}
         )
-        self.origins: dict[str, str | None] = {name: name for name in self._entries}
+        self.origins: dict[str, str | None] = {}
         self.data: dict[str, bytes] = {}
 
     def getinfo(self, name: str) -> ZipInfo:
@@ -317,10 +309,15 @@ class ArchiveView:
         name = item if isinstance(item, str) else item.filename
         if name in self.data:
             return BytesIO(self.data[name])
-        origin = self.origins[name]
+        origin = self.origins.get(name, name)
         if origin is None or self.source is None:
             raise EPUBError("INVALID_ARCHIVE", "Missing staged bytes")
         return self.source.open(origin)
+
+    def require_available(self, name: str) -> None:
+        check_name(name)
+        if name == "mimetype" or name.endswith("/") or name in self._entries:
+            raise EPUBError("OUTPUT_CONFLICT", "Staged resource collides with archive member")
 
     def apply(
         self,
@@ -338,19 +335,18 @@ class ArchiveView:
             self.data[name] = data
         for name in deletions:
             del self._entries[name]
-            del self.origins[name]
+            self.origins.pop(name, None)
             self.data.pop(name, None)
         for old, new in renames.items():
-            reject_if(new in self._entries, "OUTPUT_CONFLICT", "Staged rename collides")
+            self.require_available(new)
             info = copy(self._entries.pop(old))
             info.filename = info.orig_filename = new
             self._entries[new] = info
-            self.origins[new] = self.origins.pop(old)
+            self.origins[new] = self.origins.pop(old, old)
             if old in self.data:
                 self.data[new] = self.data.pop(old)
         for name, data in additions.items():
-            check_name(name)
-            reject_if(name in self._entries, "OUTPUT_CONFLICT", "Staged addition collides")
+            self.require_available(name)
             info = ZipInfo(name)
             info.file_size = len(data)
             self._entries[name] = info
@@ -362,17 +358,38 @@ class ArchiveView:
             raise EPUBError("ARCHIVE_LIMIT", "Staged archive member count exceeds limit")
 
     def write(self, candidate: Path) -> None:
-        overlay = {}
-        renames = {}
-        additions = {}
-        deletions = set(self.source.namelist()) if self.source is not None else set()
-        for name, origin in self.origins.items():
-            if origin is None:
-                additions[name] = self.data[name]
-                continue
-            deletions.remove(origin)
-            if origin != name:
-                renames[origin] = name
-            if name in self.data:
-                overlay[origin] = self.data[name]
-        write_candidate(self.source, candidate, overlay, renames, additions, deletions)
+        from shutil import copyfileobj
+
+        names = set(self._entries)
+        names.discard("mimetype")
+        total = len(MIMETYPE) + sum(self._entries[name].file_size for name in names)
+        names.add("mimetype")
+        if len(names) > MAX_ENTRIES or total > MAX_TOTAL_BYTES:
+            raise EPUBError("ARCHIVE_LIMIT", "Candidate archive exceeds resource limits")
+        check_member_paths(names)
+        with candidate_zip(candidate) as output:
+            if self.source is not None:
+                output.comment = self.source.comment
+                renamed = {old: new for new, old in self.origins.items() if old is not None}
+                for item in self.source.infolist():
+                    name = renamed.get(item.filename, item.filename)
+                    if (
+                        name == "mimetype"
+                        or name not in names
+                        or self.origins.get(name, name) != item.filename
+                    ):
+                        continue
+                    info = ZipInfo(name, item.date_time)
+                    info.compress_type = item.compress_type
+                    info.external_attr = item.external_attr
+                    info.comment = item.comment
+                    info.create_system = item.create_system
+                    if name in self.data:
+                        write_member(output, info, self.data[name])
+                    else:
+                        info.file_size = item.file_size
+                        with self.source.open(item) as source, output.open(info, "w") as target:
+                            copyfileobj(source, target, length=1024**2)
+            for name, origin in self.origins.items():
+                if origin is None:
+                    write_member(output, name, self.data[name])

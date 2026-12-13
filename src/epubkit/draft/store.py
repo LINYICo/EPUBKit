@@ -244,16 +244,22 @@ def put_resource(
             "Draft resource is missing" if row is None else "Draft resource digest differs",
             {"actual": {"resource": path, "expected_sha256": actual}},
         )
+    if row is not None:
+        return update_resource(connection, path, data)
     digest = checksum(data)
-    if row is None:
-        connection.execute(
-            "INSERT INTO resources VALUES (?, ?, ?, ?, ?)",
-            (path, path.casefold(), media, data, digest),
-        )
-    else:
-        connection.execute(
-            "UPDATE resources SET data=?, sha256=? WHERE path=?", (data, digest, path)
-        )
+    connection.execute(
+        "INSERT INTO resources VALUES (?, ?, ?, ?, ?)", (path, path.casefold(), media, data, digest)
+    )
+    return digest
+
+
+def update_resource(connection: sqlite3.Connection, path: str, data: bytes) -> str:
+    digest = checksum(data)
+    cursor = connection.execute(
+        "UPDATE resources SET data=?, sha256=? WHERE path=? AND path_key=?",
+        (data, digest, path, path.casefold()),
+    )
+    reject_if(cursor.rowcount != 1, "INVALID_TARGET", "Draft resource does not exist")
     return digest
 
 
@@ -312,10 +318,8 @@ def asset_contract(
         return models.CreateImage.model_validate(fields)
     if resource == "EPUB/fonts/" + filename:
         matches = FONT_FORMAT_MEDIA.get(Path(filename).suffix[1:]) == media
-        reject_if(not integrity and not matches, "INVALID_DRAFT", "Font media type differs")
-        font = models.CreateFont.model_validate({**fields, "license_confirmed": True})
         reject_if(not matches, "INVALID_DRAFT", "Font media type differs")
-        return font
+        return models.CreateFont.model_validate({**fields, "license_confirmed": True})
     message = "Invalid draft resource path or media" if integrity else "Unsupported draft resource"
     raise EPUBError("INVALID_DRAFT", message)
 

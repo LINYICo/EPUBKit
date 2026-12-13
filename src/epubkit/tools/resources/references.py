@@ -13,7 +13,7 @@ from epubkit.book import paths
 from epubkit.book.archive import check_name, has_member, member_digest, read_xml
 from epubkit.book.package import Package
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
-from epubkit.models.base import name_set, reject_if
+from epubkit.models.base import name_set, reject_if, require_target_digest
 from epubkit.tools.css.syntax import (
     REFERENCE_GROUPS,
     css,
@@ -102,6 +102,9 @@ def independent_attribute_selector(
     return len(parts) == 3 or (parts[3].type == "ident" and parts[3].value.lower() in {"i", "s"})
 
 
+type SelectorOwners = dict[str, tuple[str, bool]]
+
+
 @dataclass(slots=True)
 class StylesheetScope:
     tracked_ids: frozenset[str] = frozenset()
@@ -109,20 +112,15 @@ class StylesheetScope:
     candidates: set[str] = field(default_factory=set)
     matching_documents: set[str] = field(default_factory=set)
 
-    def resolve(
-        self, owner: str, documents: set[str], counts: dict[str, int]
-    ) -> tuple[dict[str, str], set[str]]:
-        pending = {
-            path: set(links)
-            for path, links in self.links.items()
-            if links and counts[path] == len(links) + 1
-        }
+    def resolve(self, owner: str, documents: set[str], counts: dict[str, int]) -> SelectorOwners:
         applicable = {owner}
         conflicts = self.matching_documents - {owner}
         dependents: dict[str, list[str]] = {}
         ready = list(documents)
         remaining = {}
-        for target, sources in pending.items():
+        for target, sources in self.links.items():
+            if counts[target] != len(sources) + 1:
+                continue
             remaining[target] = len(sources)
             for source in sources:
                 dependents.setdefault(source, []).append(target)
@@ -131,13 +129,12 @@ class StylesheetScope:
             for target in dependents.get(source, []):
                 remaining[target] -= 1
                 if remaining[target] == 0:
-                    if not applicable.isdisjoint(pending[target]):
+                    if not applicable.isdisjoint(self.links[target]):
                         applicable.add(target)
-                    if not conflicts.isdisjoint(pending[target]):
+                    if not conflicts.isdisjoint(self.links[target]):
                         conflicts.add(target)
                     ready.append(target)
-        selectors = dict.fromkeys(self.candidates & applicable, owner)
-        return selectors, conflicts.intersection(selectors)
+        return {path: (owner, path in conflicts) for path in self.candidates & applicable}
 
 
 class ReferencePages:
@@ -195,8 +192,7 @@ class ReferenceScan:
     rename: models.ResourceRename | None = None
     count_targets: InitVar[set[str] | None] = None
     anchor: models.AnchorRename | None = None
-    external_selectors: dict[str, str] = field(default_factory=dict)
-    conflicting_stylesheets: set[str] = field(default_factory=set)
+    external_selectors: SelectorOwners = field(default_factory=dict)
     relocate: Relocator | None = None
     xml_trees: dict[str, Any] = field(default_factory=dict)
     virtual_resources: set[str] = field(default_factory=set)
@@ -209,7 +205,7 @@ class ReferenceScan:
     ) -> None:
         anchor = self.anchor
         self.anchor_ids = {anchor.expected_id, anchor.value} if anchor is not None else set()
-        self.affected_ids = (relocating_ids or set()) | self.anchor_ids
+        self.affected_ids = relocating_ids or self.anchor_ids
         self.stylesheet_resources: set[str] = set()
         self.anchor_found = False
         self.counts = dict.fromkeys(count_targets or (), 0)
@@ -381,8 +377,8 @@ class ReferenceScan:
                         self.scope.candidates.add(source)
                         continue
                     href = "#" + quote(token.value, safe="-._~")
-                    owner = self.external_selectors.get(source, source)
-                    if token.value in self.anchor_ids and source in self.conflicting_stylesheets:
+                    owner, conflict = self.external_selectors.get(source, (source, False))
+                    if conflict and token.value in self.anchor_ids:
                         self.issue(source, "Shared CSS selector has another document ID")
                     new = self.uri(source, "css.id-selector", href, selector_owner=owner)
                     if (
@@ -627,7 +623,7 @@ class ReferenceScan:
         self, message: str = "Operation requires complete static reference coverage"
     ) -> ReferenceScan:
         self.run()
-        self.require_complete(message)
+        self.require_complete(message, complete=self.anchor is None or self.anchor_found)
         return self
 
     def scan_xml(self, resource: str, media_type: str, parser: Any) -> None:
@@ -705,76 +701,89 @@ def relocate_references(
     return scan.changed_trees
 
 
-def query_reference_pages(package: Package, requests: list[QueryRequest]) -> list[QueryResult]:
-    pages = ReferencePages(requests)
-    owner = pages.resource
-    targets = (
-        package.resource_paths({"text/css"})
-        if owner and owner in package.document_paths()
-        else set()
-    )
-    scope = StylesheetScope() if targets else None
-    scan = ReferenceScan(package, count_targets=targets, pages=pages, scope=scope)
+def stylesheet_scan(
+    package: Package,
+    owner: str | None,
+    *,
+    pages: ReferencePages | None = None,
+    tracked_ids: frozenset[str] = frozenset(),
+) -> tuple[SelectorOwners, list[str]]:
+    documents = package.document_paths() if owner else set()
+    targets = package.resource_paths({"text/css"}) if owner in documents else set()
+    if not targets and pages is None:
+        return {}, []
+    scope = StylesheetScope(tracked_ids) if targets else None
+    scan = ReferenceScan(package, count_targets=targets, scope=scope, pages=pages)
     scan.run()
     if owner and scope and scope.candidates and not scan.issues:
-        selectors, _ = scope.resolve(owner, package.document_paths(), scan.counts)
-        if selectors:
-            pages = ReferencePages(requests)
-            scan = ReferenceScan(package, external_selectors=selectors, pages=pages)
-            scan.run()
-    return pages.results(scan.issues)
+        return scope.resolve(owner, documents, scan.counts), []
+    return {}, scan.issues
+
+
+def query_reference_pages(package: Package, requests: list[QueryRequest]) -> list[QueryResult]:
+    pages = ReferencePages(requests)
+    selectors, issues = stylesheet_scan(package, pages.resource, pages=pages)
+    if selectors:
+        pages = ReferencePages(requests)
+        scan = ReferenceScan(package, external_selectors=selectors, pages=pages)
+        scan.run()
+        issues = scan.issues
+    return pages.results(issues)
 
 
 def query_references(package: Package, request: QueryRequest) -> QueryResult:
     return query_reference_pages(package, [request])[0]
 
 
-def rename_resource(
-    package: Package, op: models.ResourceRename, overlay: dict[str, bytes], renames: dict[str, str]
-) -> Change | None:
-    source, destination = op.resource, op.destination
-    check_name(destination)
-    package.require_resource(
-        source,
-        "Only uniquely declared supported resources can be renamed",
-        PASSIVE_MEDIA | XML_MEDIA | {"text/css"},
-        code="UNSUPPORTED_TARGET",
-    )
-    if member_digest(package.archive, source) != op.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Resource digest differs from expectation")
-    if (
-        not package.resource_path_allowed(destination)
-        or posixpath.splitext(source)[1].lower() != posixpath.splitext(destination)[1].lower()
-    ):
-        raise EPUBError(
-            "INVALID_TARGET",
-            "Destination must preserve the resource extension and avoid reserved paths",
-        )
-    if destination != source:
-        package.require_available_resource_path(destination, replacing=source)
-    scan = ReferenceScan(package, op).checked(
-        "Cannot safely rename with unresolved reference coverage"
-    )
-    change = rename_change(scan, overlay, op, "resource.path", source, destination)
-    if change:
-        renames[source] = destination
-    return change
-
-
-def rename_change(
-    scan: ReferenceScan,
-    overlay: dict[str, bytes],
+def rename(
+    package: Package,
     op: models.ResourceRename | models.AnchorRename,
-    field: str,
-    before: str,
-    after: str,
+    overlay: dict[str, bytes],
+    renames: dict[str, str],
 ) -> Change | None:
+    source = op.resource
+    if isinstance(op, models.AnchorRename):
+        if package.version != "3.0" or source not in package.document_paths():
+            raise EPUBError("UNSUPPORTED_TARGET", "Anchor rename requires declared EPUB 3 XHTML")
+    else:
+        check_name(op.destination)
+        package.require_resource(
+            source,
+            "Only uniquely declared supported resources can be renamed",
+            PASSIVE_MEDIA | XML_MEDIA | {"text/css"},
+            code="UNSUPPORTED_TARGET",
+        )
+    require_target_digest(
+        member_digest(package.archive, source),
+        op.expected_sha256,
+        "Resource digest differs from expectation",
+    )
+    if isinstance(op, models.AnchorRename):
+        field, before, after = op.operation, op.expected_id, op.value
+        selectors, _ = stylesheet_scan(package, source, tracked_ids=frozenset((before, after)))
+        scan = ReferenceScan(package, anchor=op, external_selectors=selectors)
+    else:
+        field, before, after = "resource.path", source, op.destination
+        if (
+            not package.resource_path_allowed(after)
+            or posixpath.splitext(before)[1].lower() != posixpath.splitext(after)[1].lower()
+        ):
+            raise EPUBError(
+                "INVALID_TARGET",
+                "Destination must preserve the resource extension and avoid reserved paths",
+            )
+        if before != after:
+            package.require_available_resource_path(after, replacing=before)
+        scan = ReferenceScan(package, rename=op)
+    scan.checked("Cannot safely rename with unresolved reference coverage")
     reject_if(scan.count != op.expected_references, "STALE_TARGET", "Reference count differs")
     if before == after:
         return None
+    if isinstance(op, models.ResourceRename):
+        renames[source] = after
     overlay.update(scan.overlay)
     return Change(
-        field=field, resource=op.resource, before=before, after=after, reference_count=scan.count
+        field=field, resource=source, before=before, after=after, reference_count=scan.count
     )
 
 
@@ -799,30 +808,3 @@ def unused_images(package: Package) -> tuple[list[models.ResourceInfo], list[str
     if scan.issues:
         return [], scan.issues
     return [item for path, item in candidates.items() if scan.counts[path] == 1], []
-
-
-def rename_anchor(
-    package: Package, op: models.AnchorRename, overlay: dict[str, bytes]
-) -> Change | None:
-    if package.version != "3.0" or op.resource not in package.document_paths():
-        raise EPUBError("UNSUPPORTED_TARGET", "Anchor rename requires declared EPUB 3 XHTML")
-    if member_digest(package.archive, op.resource) != op.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Anchor resource digest differs")
-    targets = package.resource_paths({"text/css"})
-    selectors, conflicts = {}, set()
-    if targets:
-        scope = StylesheetScope(frozenset((op.expected_id, op.value)))
-        inventory = ReferenceScan(package, count_targets=targets, scope=scope)
-        inventory.run()
-        if not inventory.issues:
-            selectors, conflicts = scope.resolve(
-                op.resource, package.document_paths(), inventory.counts
-            )
-    scan = ReferenceScan(
-        package, anchor=op, external_selectors=selectors, conflicting_stylesheets=conflicts
-    )
-    scan.run()
-    scan.require_complete(
-        "Cannot safely rename anchor with unresolved reference coverage", complete=scan.anchor_found
-    )
-    return rename_change(scan, overlay, op, "content.anchor_rename", op.expected_id, op.value)

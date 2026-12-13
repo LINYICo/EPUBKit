@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stream Draft snapshots and candidate EPUBs one resource at a time. Write large ZIP members in bounded chunks and release staged bytes before checking the candidate.
+- Share rename validation and CSS scope analysis across reference operations. Keep both snapshot digest checks and the final scan for structural edits.
+
 - Move body blocks into the new chapter during a split. Preserve document declarations, namespace bindings and whitespace without copying the full chapter.
 - Keep only reusable XHTML documents in the bounded batch cache. Skip the second reference scan for CSS pseudo-classes without ID selectors and preserve reference pagination.
 

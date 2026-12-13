@@ -1,5 +1,4 @@
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from epubkit import models
@@ -95,11 +94,12 @@ def execute(
             if package.dirty or package.version == "3.0":
                 data, modified = package.serialize_changed()
                 view.apply({package.path: data}, {}, {}, set())
+                del data
                 if modified is not None:
                     result.changes.append(modified)
-            with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
-                candidate = Path(temporary) / "candidate.epub"
+            with storage.candidate_path(output) as candidate:
                 view.write(candidate)
+                del package, view
                 with ZipFile(candidate) as changed_archive:
                     storage.check_archive(changed_archive)
                     if structural:
@@ -195,14 +195,12 @@ def stage_edits(
                 change = chapters.remove_chapter(package, op, overlay, deletions)
             elif isinstance(op, models.AssetEdit):
                 change = edit_asset(package, op, overlay, additions, deletions, inputs)
-            elif isinstance(op, models.AnchorRename):
-                change = references.rename_anchor(package, op, overlay)
             elif isinstance(op, models.NodeMoveBetween):
                 change = chapters.move_between(package, op, overlay)
             elif isinstance(op, models.StyleCopyBetween):
                 change = stylesheets.copy_style_between(package, op, overlay)
-            elif isinstance(op, models.ResourceRename):
-                change = references.rename_resource(package, op, overlay, renames)
+            elif isinstance(op, (models.ResourceRename, models.AnchorRename)):
+                change = references.rename(package, op, overlay, renames)
             elif isinstance(op, edit.FontWrite):
                 if isinstance(op, models.FontEmbed):
                     change = fonts.embed_font(package, op, overlay, additions)

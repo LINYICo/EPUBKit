@@ -18,9 +18,9 @@ The database uses STRICT tables for book identity and layout, metadata, chapter 
 
 Each structural edit verifies resource digests in both snapshots. Only unchanged reflowable XHTML can reuse import validation during that edit. The final reference scan still checks the entire snapshot.
 
-Structural edits use stable chapter IDs in the expected order. Splitting and merging require a flat reflowable table of contents without a cover. Split destinations belong under `EPUB/text/`. Structural checks use a publication snapshot with a temporary archive fallback for larger inputs.
+Structural edits use stable chapter IDs in the expected order. Splitting and merging require a flat reflowable table of contents without a cover. Split destinations belong under `EPUB/text/`. Structural checks and reference queries write a compressed snapshot one verified resource at a time. Snapshots exceeding 4 MiB of compressed data roll over to a temporary file that closes after use.
 
-Publication uses the shared builder at the requested revision. A prepared candidate binds the database digest, revision and candidate digest. Prepare again if the workspace changes.
+Publication streams the requested revision directly into the candidate EPUB. The database read transaction closes before EPUBCheck runs. A prepared candidate binds the database digest, revision and candidate digest. Prepare again if the workspace changes.
 
 ## Checkpoints and recovery
 

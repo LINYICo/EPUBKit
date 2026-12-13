@@ -1,7 +1,6 @@
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 from zipfile import ZipFile
@@ -192,10 +191,11 @@ def validate_asset(
 
 def publication_resources(
     request: models.CreateRequest,
+    archive: ZipFile,
     reader: Callable[[str, str, int, str], tuple[Path, bytes]] = storage.read_input,
     *,
     validated_xhtml: set[str] | None = None,
-) -> tuple[dict[str, bytes], list[tuple[Path, str]]]:
+) -> list[tuple[Path, str]]:
     if not request.title.strip() or not request.language.strip():
         raise EPUBError("INVALID_METADATA", "Title and language must not be blank")
     if request.identifier is not None and not request.identifier.strip():
@@ -267,7 +267,6 @@ def publication_resources(
     nav = element(nav_body, XHTML + "nav", **{f"{{{EPUB_NS}}}type": "toc"})
     element(nav, XHTML + "h1", request.title)
     ordered = element(nav, XHTML + "ol")
-    resources: dict[str, bytes] = {}
     inputs: list[tuple[Path, str]] = []
     total = 0
 
@@ -279,7 +278,7 @@ def publication_resources(
         inputs.append((source, digest))
 
     def page(identifier: str, href: str, data: bytes, title: str, parent: Any) -> None:
-        resources["EPUB/" + href] = data
+        storage.write_member(archive, "EPUB/" + href, data)
         manifest_item(identifier, href)
         element(spine, OPF + "itemref", idref=identifier)
         item = element(parent, XHTML + "li")
@@ -306,7 +305,8 @@ def publication_resources(
                 and request.cover.filename == asset.filename
             ):
                 entry.set("properties", "cover-image")
-            resources["EPUB/" + href] = data
+            storage.write_member(archive, "EPUB/" + href, data)
+            del data
     if request.cover is not None:
         cover = request.cover
         if not any(image.filename == cover.filename for image in request.images):
@@ -339,56 +339,52 @@ def publication_resources(
         else:
             del nav_lists[depth + 1 :]
         page(f"chapter-{index}", f"text/{filename}", imported, chapter.title, nav_lists[-1])
-    resources["META-INF/container.xml"] = package.xml_bytes(container)
-    resources[PACKAGE_PATH] = package.xml_bytes(root)
-    resources["EPUB/nav.xhtml"] = package.xml_bytes(nav_root)
-    return resources, inputs
-
-
-def build_publication(request: models.CreateRequest, candidate: Path) -> list[tuple[Path, str]]:
-    resources, inputs = publication_resources(request)
-    storage.write_candidate(None, candidate, {}, additions=resources)
+        del data, imported
+    storage.write_member(archive, "META-INF/container.xml", package.xml_bytes(container))
+    storage.write_member(archive, PACKAGE_PATH, package.xml_bytes(root))
+    storage.write_member(archive, "EPUB/nav.xhtml", package.xml_bytes(nav_root))
     return inputs
 
 
-def create(
-    request: models.CreateRequest,
+def create(request: models.CreateRequest, *, prepare: bool = False) -> models.EditResult:
+    output = output_path(request.output)
+    with storage.candidate_path(output) as candidate:
+        with storage.candidate_zip(candidate) as archive:
+            inputs = publication_resources(request, archive)
+        return finish_creation(candidate, output, request, request.title, inputs, prepare=prepare)
+
+
+def finish_creation(
+    candidate: Path,
+    output: Path,
+    request: Contract,
+    title: str,
+    inputs: list[tuple[Path, str]],
     *,
-    prepare: bool = False,
-    preview_binding: tuple[Contract, list[tuple[Path, str]]] | None = None,
+    prepare: bool,
     extra_change: Change | None = None,
 ) -> models.EditResult:
     from epubkit.tools.resources.references import ReferenceScan
 
-    output = output_path(request.output)
-    with TemporaryDirectory(dir=output.parent, prefix=".epubkit-") as temporary:
-        candidate = Path(temporary) / "candidate.epub"
-        inputs = build_publication(request, candidate)
-        with ZipFile(candidate) as archive:
-            storage.check_archive(archive)
-            scan = ReferenceScan(Package(archive))
-            scan.run()
-            scan.require_complete("Imported content contains unresolved references")
+    with ZipFile(candidate) as archive:
+        storage.check_archive(archive)
+        ReferenceScan(Package(archive)).checked("Imported content contains unresolved references")
 
-        def verify_inputs() -> None:
-            storage.verify_input_digests(inputs, "Input source changed during creation")
+    def verify_inputs() -> None:
+        storage.verify_input_digests(inputs, "Input source changed during creation")
 
-        result = models.EditResult(
-            path=str(output),
-            changed=True,
-            version="3.0",
-            validated=False,
-            changes=[Change(field="publication.create", before=None, after=request.title)],
-        )
-        if extra_change is not None:
-            result.changes.append(extra_change)
-        if prepare:
-            from epubkit.preview import store_preview
+    result = models.EditResult(
+        path=str(output),
+        changed=True,
+        version="3.0",
+        validated=False,
+        changes=[Change(field="publication.create", before=None, after=title)],
+    )
+    if extra_change is not None:
+        result.changes.append(extra_change)
+    if prepare:
+        from epubkit.preview import store_preview
 
-            verify_inputs()
-            if preview_binding is not None:
-                plan, fingerprints = preview_binding
-                storage.verify_input_digests(fingerprints, "Draft changed during preparation")
-                return store_preview(candidate, result, plan, fingerprints)
-            return store_preview(candidate, result, request, inputs)
-        return mark_published(result, validate_and_publish(candidate, output, verify_inputs))
+        verify_inputs()
+        return store_preview(candidate, result, request, inputs)
+    return mark_published(result, validate_and_publish(candidate, output, verify_inputs))
