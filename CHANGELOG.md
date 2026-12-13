@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Count and rename ID selectors in the `of` lists of `:nth-child()` and `:nth-last-child()`. Reject out-of-range Draft page offsets at input validation.
+- Share chapter imports across creation, editing and Draft. Check transaction dispatch for missing operation types.
+
 - Stream Draft snapshots and candidate EPUBs one resource at a time. Write large ZIP members in bounded chunks and release staged bytes before checking the candidate.
 - Share rename validation and CSS scope analysis across reference operations. Keep both snapshot digest checks and the final scan for structural edits.
 

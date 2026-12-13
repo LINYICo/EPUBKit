@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 import pytest
 from PIL import Image
+from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from epubkit.book.archive import path_digest
@@ -61,6 +62,13 @@ from epubkit.models import (
 from epubkit.preview import action
 from epubkit.tools.content import document
 from tests.plans import draft_plan, draft_query, replace_match, run_draft
+
+
+def test_draft_page_bounds(tmp_path: Path) -> None:
+    source = new_draft(tmp_path)
+    assert draft_query(source, "history", offset=2**63 - 1)["next_offset"] is None
+    with pytest.raises(ValidationError, match="offset"):
+        draft_query(source, "history", offset=2**63)
 
 
 def new_draft(tmp_path: Path, fixed: bool = False) -> Path:

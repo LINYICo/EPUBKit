@@ -2,6 +2,12 @@
 
 EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introducing newer authoring features requires approval. Use the latest official stable EPUBCheck and the documented approval policy for existing errors.
 
+## Reference scanning and contracts · 2026-12-13
+
+- [Selectors Level 4](https://www.w3.org/TR/selectors-4/#the-nth-child-pseudo) and [reverse counting](https://www.w3.org/TR/selectors-4/#the-nth-last-child-pseudo) define a selector list after `of`. Track ID selectors there during inspection and editing of existing styles.
+- [SQLite integer storage](https://www.sqlite.org/datatype3.html#storage_classes_and_datatypes) bounds nonnegative Draft page offsets at `2**63 - 1`.
+- [typing.assert_never](https://docs.python.org/3/library/typing.html#typing.assert_never) checks that transaction dispatch handles the full edit union.
+
 ## Snapshot storage and archive writes · 2026-12-13
 
 - [SQLite read transactions](https://www.sqlite.org/lang_transaction.html) provide a consistent view while the builder reads metadata and verified resource bytes.

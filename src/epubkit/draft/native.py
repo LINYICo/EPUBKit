@@ -7,10 +7,11 @@ from epubkit.draft.contracts import DRAFT_NATIVE_QUERY_KINDS, DraftAssetPut, Dra
 from epubkit.models import DeclarationEdit, EPUBError, QueryRequest, RuleEdit, TextReplace
 from epubkit.models.edit import DocumentOperation as NativeEdit
 from epubkit.models.query import validate_query
-from epubkit.publication.build import import_chapter, validate_asset
+from epubkit.publication.build import validate_asset
 from epubkit.tools.content import document as xhtml
 from epubkit.tools.content.document import DocumentEdits
 from epubkit.tools.content.editing import TextBindings, apply_document_edit
+from epubkit.tools.content.importer import import_chapter
 from epubkit.tools.css.styles import StylesheetData, inventory_page, query_embedded
 
 

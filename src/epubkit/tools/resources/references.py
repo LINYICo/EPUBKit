@@ -26,6 +26,14 @@ from epubkit.tools.css.syntax import (
     stylesheet_bytes,
 )
 
+SELECTOR_FUNCTIONS: dict[str, Literal["list", "nth"]] = {
+    "is": "list",
+    "not": "list",
+    "where": "list",
+    "has": "list",
+    "nth-child": "nth",
+    "nth-last-child": "nth",
+}
 XHTML = "http://www.w3.org/1999/xhtml"
 SVG = "http://www.w3.org/2000/svg"
 XLINK = "{http://www.w3.org/1999/xlink}href"
@@ -353,13 +361,35 @@ class ReferenceScan:
                 parts[index] = unquote(new[1:], errors="strict")
         return "".join(parts)
 
+    def css_identifier(self, source: str, value: str) -> Any:
+        if self.scope is not None and source in self.counts:
+            self.scope.candidates.add(source)
+            return None
+        owner, conflict = self.external_selectors.get(source, (source, False))
+        if conflict and value in self.anchor_ids:
+            self.issue(source, "Shared CSS selector has another document ID")
+        anchor = self.anchor
+        if (
+            anchor
+            and owner == anchor.resource
+            and value == anchor.value
+            and value != anchor.expected_id
+        ):
+            self.issue(source, "CSS selector already uses destination ID")
+        href = "#" + quote(value, safe="-._~")
+        new = self.uri(source, "css.id-selector", href, selector_owner=owner)
+        if new == href:
+            return None
+        identifier = css_serializer.serialize_identifier(unquote(new[1:], errors="strict"))
+        return css.parse_one_component_value("#" + identifier)
+
     def css_tokens(
         self,
         source: str,
         tokens: list[Any],
         depth: int = 0,
         *,
-        local_selector: bool = False,
+        selector: Literal["list", "nth"] | None = None,
         import_pending: bool = False,
         color_value: bool = False,
         namespaces: dict[str, str] | None = None,
@@ -371,28 +401,12 @@ class ReferenceScan:
         changed = False
         for index, token in enumerate(tokens):
             kind = token.type
+            if selector == "nth" and kind == "ident" and token.lower_value == "of":
+                selector = "list"
             if kind == "hash":
-                if local_selector and token.is_identifier:
-                    if self.scope is not None and source in self.counts:
-                        self.scope.candidates.add(source)
-                        continue
-                    href = "#" + quote(token.value, safe="-._~")
-                    owner, conflict = self.external_selectors.get(source, (source, False))
-                    if conflict and token.value in self.anchor_ids:
-                        self.issue(source, "Shared CSS selector has another document ID")
-                    new = self.uri(source, "css.id-selector", href, selector_owner=owner)
-                    if (
-                        self.anchor is not None
-                        and owner == self.anchor.resource
-                        and self.anchor.expected_id != self.anchor.value
-                        and token.value == self.anchor.value
-                    ):
-                        self.issue(source, "CSS selector already uses destination ID")
-                    if new != href:
-                        identifier = css_serializer.serialize_identifier(
-                            unquote(new[1:], errors="strict")
-                        )
-                        tokens[index] = css.parse_one_component_value("#" + identifier)
+                if selector == "list" and token.is_identifier:
+                    if (replacement := self.css_identifier(source, token.value)) is not None:
+                        tokens[index] = replacement
                         changed = True
                 elif token.value in self.anchor_ids:
                     self.issue(source, "CSS hash may depend on renamed anchor")
@@ -425,15 +439,17 @@ class ReferenceScan:
                 if kind == "[] block" and not independent_attribute_selector(
                     token.content, namespaces
                 ):
-                    selector = css.serialize(token.content)[:160]
+                    attribute = css.serialize(token.content)[:160]
                     self.issue(
-                        source, f"CSS attribute selector may depend on resource URI: {selector}"
+                        source, f"CSS attribute selector may depend on resource URI: {attribute}"
                     )
                 changed |= self.css_tokens(
                     source,
                     token.arguments if function is not None else token.content,
                     depth + 1,
-                    local_selector=local_selector and function in {"is", "not", "where", "has"},
+                    selector=SELECTOR_FUNCTIONS.get(function)
+                    if selector == "list" and function
+                    else None,
                     color_value=color_value and function is not None,
                     namespaces=namespaces,
                     origin=origin,
@@ -503,7 +519,7 @@ class ReferenceScan:
                     rule.prelude,
                     namespaces=namespaces,
                     import_pending=keyword == "import",
-                    local_selector=local_selectors and rule.type == "qualified-rule",
+                    selector="list" if local_selectors and rule.type == "qualified-rule" else None,
                 )
                 if rule.content is None:
                     continue

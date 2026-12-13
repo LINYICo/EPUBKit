@@ -15,10 +15,10 @@ from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
 from epubkit.models.base import reject_if, require_target_digest
 from epubkit.models.edit import ChapterEdit, ChapterStructure
-from epubkit.publication.build import import_chapter
 from epubkit.tools import navigation as navdoc
 from epubkit.tools.content import document as xhtml
 from epubkit.tools.content.document import XHTML, ContentEdits
+from epubkit.tools.content.importer import import_chapter
 from epubkit.tools.navigation import NCX
 from epubkit.tools.resources import references
 
@@ -39,14 +39,22 @@ class ChapterNavigation:
 
     def check_incoming(self, package: Package, chapters: dict[str, Any]) -> None:
         scan = references.ReferenceScan(
-            package, count_targets=set(chapters), xml_trees={self.resource: self.tree, **chapters}
+            package, count_targets=set(chapters), xml_trees=self.trees(None, chapters)
         ).checked()
         if any(count != 2 for count in scan.counts.values()):
             raise EPUBError("REFERENCED_CHAPTER", "Chapter has additional incoming references")
 
-    def trees(self, ncx_tree: Any) -> dict[str, Any]:
-        trees = {self.resource: self.tree}
+    def write(
+        self, package: Package, overlay: dict[str, bytes], ncx_tree: Any, chapters: dict[str, Any]
+    ) -> None:
         if self.ncx is not None:
+            sync_ncx_order(ncx_tree, self.ncx, package, chapters)
+            overlay[self.ncx] = opf.xml_bytes(ncx_tree)
+        overlay[self.resource] = opf.xml_bytes(self.tree)
+
+    def trees(self, ncx_tree: Any, chapters: dict[str, Any]) -> dict[str, Any]:
+        trees = {self.resource: self.tree, **chapters}
+        if self.ncx is not None and ncx_tree is not None:
             trees[self.ncx] = ncx_tree
         return trees
 
@@ -582,7 +590,7 @@ def split_chapter(
                 smart_strings=False,
             )
         )
-        trees = {op.resource: tree, **nav.trees(ncx_tree)}
+        trees = nav.trees(ncx_tree, {op.resource: tree})
         relocate = split_relocator(op, known, moved, body)
         references.relocate_references(package, trees, relocate, moved, overlay)
     else:
@@ -601,10 +609,8 @@ def split_chapter(
     nav.items[index].addnext(item)
     if nav.ncx is not None:
         split_ncx(ncx_tree, nav.ncx, ncx_primary[index], op)
-        sync_ncx_order(ncx_tree, nav.ncx, package, {op.resource: tree, op.destination: second})
-        overlay[nav.ncx] = opf.xml_bytes(ncx_tree)
+    nav.write(package, overlay, ncx_tree, {op.resource: tree, op.destination: second})
     overlay[op.resource] = opf.xml_bytes(tree)
-    overlay[nav.resource] = opf.xml_bytes(nav.tree)
     additions[op.destination] = opf.xml_bytes(second)
     return Change.at("chapter.split", op.resource, op.resource, op.destination)
 
@@ -656,7 +662,7 @@ def merge_chapters(
                 "UNSUPPORTED_TARGET",
                 "Reference migration requires an existing ID on the following first block",
             )
-        trees = {op.resource: first, op.following: second, **nav.trees(ncx_tree)}
+        trees = nav.trees(ncx_tree, {op.resource: first, op.following: second})
         relocate = merge_relocator(package.path, op, following_ids, boundary, nav.ncx)
         references.relocate_references(package, trees, relocate, following_ids, overlay)
     else:
@@ -669,11 +675,8 @@ def merge_chapters(
     if not op.migrate_references:
         nav.items.remove(nav.items[following_index])
     package.dirty = True
-    if nav.ncx is not None:
-        sync_ncx_order(ncx_tree, nav.ncx, package, {op.resource: first})
-        overlay[nav.ncx] = opf.xml_bytes(ncx_tree)
+    nav.write(package, overlay, ncx_tree, {op.resource: first})
     overlay[op.resource] = opf.xml_bytes(first)
-    overlay[nav.resource] = opf.xml_bytes(nav.tree)
     deletions.add(op.following)
     return Change.at("chapter.merge", op.resource, op.following, op.resource)
 

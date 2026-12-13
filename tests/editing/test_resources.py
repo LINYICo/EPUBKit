@@ -469,6 +469,35 @@ def test_anchor_nested_local_selector(book: Path, tmp_path: Path) -> None:
         assert b"@media screen { #new { color: red; } }" in archive.read(chapter)
 
 
+def test_nth_selector_references(book: Path, tmp_path: Path, accept_candidate: None) -> None:
+    source, output = tmp_path / "nth.epub", tmp_path / "updated.epub"
+    chapter, sheet = "OPS/Text/chapter.xhtml", "OPS/Styles/main.css"
+    rule = b"p:nth-child(2n+1 of #old, .note):nth-last-child(1 OF :is(#old)) {color:#abc}"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {
+                chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">'),
+                sheet: CSS.encode() + b"\n" + rule,
+            },
+        )
+    refs = book_query(source, "references", resource=chapter)
+    counts = book_query(source, "references", resource=chapter, count_only=True)
+    assert refs.coverage_complete and counts.coverage_complete and refs.total == counts.total
+    assert [r.attribute for r in refs.references if r.fragment == "old"] == ["css.id-selector"] * 2
+    run_edits(source, output, anchor_rename(source, chapter, 2))
+    with ZipFile(output) as archive:
+        updated = archive.read(sheet)
+        assert b"of #new, .note):nth-last-child(1 OF :is(#new)) {color:#abc}" in updated
+    after = book_query(output, "references", resource=chapter)
+    assert after.coverage_complete and after.total == refs.total
+    assert [r.fragment for r in after.references if r.attribute == "css.id-selector"] == [
+        "new",
+        "new",
+    ]
+
+
 @pytest.mark.epubcheck
 def test_exclusive_external_css_anchor(book: Path, tmp_path: Path) -> None:
     source, output = tmp_path / "exclusive.epub", tmp_path / "updated.epub"

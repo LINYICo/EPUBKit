@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import assert_never
 from zipfile import ZipFile
 
 from epubkit import models
@@ -171,7 +172,9 @@ def stage_edits(
                 flush()
                 package.protected = False
                 continue
-            if isinstance(op, models.MetadataAdd):
+            if isinstance(op, models.MetadataReplace):
+                change = package.replace(op)
+            elif isinstance(op, models.MetadataAdd):
                 change = package.add(op)
             elif isinstance(op, models.MetadataRemove):
                 change = package.remove(op)
@@ -228,7 +231,7 @@ def stage_edits(
                 structural |= not isinstance(op, edit.TextEdit)
                 change = editing.apply_document_edit(document_edits(), op, text_digests, index)
             else:
-                change = package.replace(op)
+                assert_never(op)
             if change is not None:
                 changes.append(change)
             if resource_operation:

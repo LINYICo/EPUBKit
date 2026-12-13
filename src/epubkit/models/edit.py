@@ -424,20 +424,10 @@ DocumentOperation = TextEdit | NodeEdit | NodeTransfer | AttributeEdit | StyleEd
 StructureEdit = ChapterEdit | AssetEdit | NodeMoveBetween | StyleCopyBetween
 StructuralResource = FontDeobfuscate | StructureEdit | Rename | ImageTransform
 ResourceOperation = StructuralResource | CoverEdit | FontWrite
-BookEdit = MetadataEdit | CoverEdit | TextEdit | SpineReorder | NavigationRename
-MediaEdit = Rename | ImageTransform | FontDeobfuscate | FontWrite
-NodeOperation = NodeEdit | NodeTransfer | NodeMoveBetween | AttributeEdit
-PackageEdit = PackageAttribute | SpineItemEdit | NavigationTreeEdit
-Operation = (
-    BookEdit
-    | MediaEdit
-    | ChapterEdit
-    | NodeOperation
-    | StyleEdit
-    | StyleCopyBetween
-    | AssetEdit
-    | PackageEdit
+PackageEdit = (
+    PackageAttribute | SpineItemEdit | NavigationTreeEdit | SpineReorder | NavigationRename
 )
+Operation = MetadataEdit | ResourceOperation | DocumentOperation | PackageEdit
 
 
 class EditRequestFields(Contract):

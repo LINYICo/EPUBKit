@@ -150,7 +150,7 @@ class DraftQuery(Contract):
     characters: Annotated[str, Field(max_length=10_000)] | None = None
     native: QueryRequest | None = None
     resource: str | None = None
-    offset: NonNegativeInt = 0
+    offset: NonNegativeInt = Field(default=0, le=2**63 - 1)
     limit: Annotated[int, Field(ge=1, le=100)] = 20
     text_offset: NonNegativeInt = 0
     text_limit: Annotated[int, Field(ge=1, le=100_000)] = 10_000

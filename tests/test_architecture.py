@@ -14,7 +14,7 @@ from epubkit.draft import contracts, native, service, snapshot, store
 from epubkit.engine import validate_query
 from epubkit.models import base, edit, publication, query, results
 from epubkit.publication import atomic
-from epubkit.tools.content import document
+from epubkit.tools.content import chapters, document
 from epubkit.tools.css import syntax
 from epubkit.tools.resources import images, references
 
@@ -62,6 +62,7 @@ def test_native_dependency_boundaries() -> None:
             any(name == prefix or name.startswith(prefix + ".") for prefix in allowed)
             for name in imports_of(module)
         ), module.__name__
+    assert "epubkit.publication.build" not in imports_of(chapters)
     assert "epubkit.engine" not in imports_of(native)
     assert validate_query is query.validate_query
     assert not imports_of(base)

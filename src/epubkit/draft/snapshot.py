@@ -23,22 +23,11 @@ SNAPSHOT_MEMORY = 4 * 1024**2
 def snapshot_plan(
     connection: sqlite3.Connection,
     book: sqlite3.Row,
-    directory: Path | None,
-    output: str,
+    directory: Path | None = None,
+    output: str = "",
     *,
     materials: dict[Path, tuple[bytes, str]] | None = None,
 ) -> models.CreateRequest:
-    def source(resource: str, name: str) -> str:
-        if directory is None:
-            return resource
-        row = store.resource_for(connection, resource)
-        path = directory / name
-        if materials is None:
-            path.write_bytes(row["data"])
-        else:
-            materials[path] = row["data"], row["sha256"]
-        return str(path)
-
     store.check_limits(connection)
     store.check_foreign_keys(connection)
     metadata = store.metadata_for(connection)
@@ -46,6 +35,18 @@ def snapshot_plan(
     images = []
     stylesheets = []
     fonts = []
+
+    def source(resource: str, kind: str, index: int) -> str:
+        if directory is None:
+            return resource
+        row = store.resource_for(connection, resource)
+        path = directory / f"{kind}-{index}"
+        if materials is None:
+            path.write_bytes(row["data"])
+        else:
+            materials[path] = row["data"], row["sha256"]
+        return str(path)
+
     rows = connection.execute(
         "SELECT path, media_type, sha256, chapters.* FROM resources "
         "LEFT JOIN chapters ON resource=path ORDER BY position NULLS LAST, id, path"
@@ -53,9 +54,7 @@ def snapshot_plan(
     for row in rows:
         resource = row["path"]
         if row["resource"] is not None:
-            chapters.append(
-                store.chapter_contract(row, source(resource, f"chapter-{len(chapters)}"))
-            )
+            chapters.append(store.chapter_contract(row, source(resource, "chapter", len(chapters))))
             continue
         reject_if(
             row["media_type"] == "application/xhtml+xml",
@@ -63,7 +62,7 @@ def snapshot_plan(
             "Unassociated draft resources",
         )
         index = len(images) + len(stylesheets) + len(fonts)
-        asset = store.asset_contract(row, source(resource, f"asset-{index}"))
+        asset = store.asset_contract(row, source(resource, "asset", index))
         if isinstance(asset, models.CreateStylesheet):
             stylesheets.append(asset)
         elif isinstance(asset, models.CreateImage):
@@ -101,7 +100,7 @@ def write_snapshot(
         storage.require_source_digest(expected, row["sha256"], f"{label} source digest differs")
         return Path(resource), data
 
-    plan = snapshot_plan(connection, book, None, "")
+    plan = snapshot_plan(connection, book)
     publication_resources(plan, archive, reader, validated_xhtml=validated_xhtml)
     return plan.title
 
