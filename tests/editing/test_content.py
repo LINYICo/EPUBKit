@@ -6,7 +6,7 @@ from zipfile import ZIP_STORED, ZipFile
 import pytest
 from typer.testing import CliRunner
 
-from epubkit.book.archive import path_digest
+from epubkit.book.archive import path_digest, write_candidate
 from epubkit.book.package import Package, etree
 from epubkit.cli import app
 from epubkit.engine import query_batch, query_book, query_many
@@ -484,8 +484,9 @@ def test_staged_text_digest_rejects_other_slot(publication: Path, tmp_path: Path
     assert path_digest(publication) == before
 
 
+@pytest.mark.parametrize("whole_book", [False, True])
 def test_compact_query_batch_reuses_multiple_documents(
-    publication: Path, monkeypatch: pytest.MonkeyPatch
+    publication: Path, monkeypatch: pytest.MonkeyPatch, whole_book: bool
 ) -> None:
     from epubkit.tools.content import document
 
@@ -498,15 +499,22 @@ def test_compact_query_batch_reuses_multiple_documents(
 
     monkeypatch.setattr(document, "read_document", read)
     second = "OPS/Text/two.xhtml"
+    large = publication.with_name("large.epub")
+    with ZipFile(publication) as archive:
+        write_candidate(
+            archive,
+            large,
+            {name: archive.read(name) + b" " * (2 * 1024**2) for name in (RESOURCE, second)},
+        )
     queries = [
         QueryOptions(resource=RESOURCE, text="猫"),
-        QueryOptions(resource=second, text="猫"),
+        QueryOptions(resource=None if whole_book else second, text="猫"),
         QueryOptions(resource=RESOURCE, text="absent"),
     ]
-    request = BatchQuery(operation="query.batch", source=str(publication), queries=queries)
+    request = BatchQuery(operation="query.batch", source=str(large), queries=queries)
     result = query_batch(request, compact=True)
     assert calls == [RESOURCE, second]
-    assert result["source_sha256"] == path_digest(publication)
+    assert result["source_sha256"] == path_digest(large)
     rows = result["results"]
     assert isinstance(rows, list)
     assert all(set(row) == {"matches", "issues", "next_offset"} for row in rows)

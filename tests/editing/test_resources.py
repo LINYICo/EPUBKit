@@ -21,7 +21,7 @@ from epubkit.models import (
 )
 from epubkit.models.query import BatchQuery, QueryOptions
 from epubkit.tools.resources.images import verify_lossless_pixels
-from epubkit.tools.resources.references import ReferenceScan, check_references
+from epubkit.tools.resources.references import ReferenceScan, StylesheetScope
 from epubkit.transaction import execute
 from epubkit.validation import validate
 from tests.books import single_chapter
@@ -480,7 +480,7 @@ def test_exclusive_external_css_anchor(book: Path, tmp_path: Path) -> None:
             source,
             {
                 chapter: archive.read(chapter).replace(b"<h1>", b'<h1 id="old">'),
-                stylesheet: CSS.encode() + b"\n@media screen { #old { color: red; } }",
+                stylesheet: CSS.encode() + b"\n@media screen { p:is(:not(#old)) { color: #abc; } }",
             },
         )
     original = path_digest(source)
@@ -493,7 +493,7 @@ def test_exclusive_external_css_anchor(book: Path, tmp_path: Path) -> None:
     assert result.validated and path_digest(source) == original
     with ZipFile(output) as archive:
         assert b'id="new"' in archive.read(chapter)
-        assert b"@media screen { #new { color: red; } }" in archive.read(stylesheet)
+        assert b"@media screen { p:is(:not(#new)) { color: #abc; } }" in archive.read(stylesheet)
 
 
 @pytest.mark.parametrize("imported", [False, True])
@@ -537,8 +537,15 @@ def test_shared_css_without_conflicting_ids(book: Path, tmp_path: Path, imported
 
 
 def test_filtered_references_parse_each_document_once(
-    book: Path, monkeypatch: pytest.MonkeyPatch
+    book: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    source = tmp_path / "pseudo.epub"
+    with ZipFile(book) as archive:
+        write_candidate(
+            archive,
+            source,
+            {"OPS/Styles/main.css": CSS.encode() + b"p:nth-child(2):not(.skip) { color: #abc; }"},
+        )
     parsed = []
 
     def counted(data: bytes, **kwargs):
@@ -547,7 +554,7 @@ def test_filtered_references_parse_each_document_once(
         return parse_xml(data, **kwargs)
 
     monkeypatch.setattr("epubkit.book.package.parse_xml", counted)
-    result = book_query(book, "references", resource="OPS/Text/chapter.xhtml")
+    result = book_query(source, "references", resource="OPS/Text/chapter.xhtml")
     assert result.coverage_complete and result.total == 2
     assert len(parsed) == len(set(parsed)) == 2
 
@@ -557,7 +564,8 @@ def test_reference_scan_tracks_only_documents_with_matching_ids(book: Path) -> N
         package = Package(archive)
         plain = ReferenceScan(package, count_targets={IMAGE})
         plain.run()
-        scoped = ReferenceScan(package, count_targets={IMAGE}, tracked_ids=frozenset({"match"}))
+        scope = StylesheetScope(frozenset({"match"}))
+        scoped = ReferenceScan(package, count_targets={IMAGE}, scope=scope)
         scoped.run()
         assert plain.counts == scoped.counts
         assert plain.issues == scoped.issues
@@ -565,10 +573,8 @@ def test_reference_scan_tracks_only_documents_with_matching_ids(book: Path) -> N
         plain.xml("chapter", tree)
         scoped.xml("chapter", tree)
         scoped.xml("other", parse_xml(b'<p id="unrelated"/>'))
-        assert not plain.matching_documents
-        assert scoped.matching_documents == {"chapter"}
-        checked = check_references(package)
-        assert not checked.references and checked.request is None
+        assert plain.scope is plain.pages is None
+        assert scope.matching_documents == {"chapter"}
 
 
 def test_rename_rejects_oversized_css(

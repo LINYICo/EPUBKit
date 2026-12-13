@@ -1,3 +1,4 @@
+import hashlib
 import posixpath
 from collections.abc import Iterable
 from copy import deepcopy
@@ -8,11 +9,11 @@ from urllib.parse import quote, urlsplit
 
 from epubkit import models
 from epubkit.book import package as opf
-from epubkit.book.archive import MAX_XML_BYTES, check_name, member_digest, read_input
+from epubkit.book.archive import MAX_XML_BYTES, check_name, member_digest, read_input, read_xml
 from epubkit.book.package import OPF, Package, etree
 from epubkit.book.paths import decode_fragment, relative_href, resolve_resource
 from epubkit.models import Change, EPUBError
-from epubkit.models.base import reject_if
+from epubkit.models.base import reject_if, require_target_digest
 from epubkit.models.edit import ChapterEdit, ChapterStructure
 from epubkit.publication.build import import_chapter
 from epubkit.tools import navigation as navdoc
@@ -288,16 +289,23 @@ def remove_chapter(
 ) -> Change:
     nav = chapter_navigation(package, op)
     reject_if(len(nav.spine) <= 1, "REQUIRED_CHAPTER", "Cannot remove the last chapter")
-    index, node = chapter_target(package, nav, op.resource, op.expected_sha256)
+    index, node = chapter_target(package, nav, op.resource)
+    require_target_digest(
+        member_digest(package.archive, op.resource),
+        op.expected_sha256,
+        "Chapter digest differs from expectation",
+    )
     item = nav.items[index]
     anchor = item.find(XHTML + "a")
     if anchor is None:
         raise EPUBError("INVALID_NAVIGATION", "Expected a primary chapter link")
     if "".join(anchor.itertext()) != op.expected_label:
         raise EPUBError("STALE_TARGET", "Chapter label differs from expectation")
-    scan = references.check_references(package, op.resource, xml_trees={nav.resource: nav.tree})
+    incoming = references.incoming_references(
+        package, op.resource, xml_trees={nav.resource: nav.tree}
+    )
     links = list(item.iter(XHTML + "a"))
-    if not links_to(links, nav.resource, op.resource) or scan.matched_count != len(links) + 1:
+    if not links_to(links, nav.resource, op.resource) or incoming.total != len(links) + 1:
         raise EPUBError(
             "REFERENCED_CHAPTER", "Chapter has additional incoming references or nested chapters"
         )
@@ -306,7 +314,7 @@ def remove_chapter(
             (package.path, "href", node.get("href")),
             (nav.resource, "href", anchor.get("href")),
         }
-        if {(ref.source, ref.attribute, ref.href) for ref in scan.references} != expected:
+        if {(ref.source, ref.attribute, ref.href) for ref in incoming.references} != expected:
             raise EPUBError("REFERENCED_CHAPTER", "Chapter has additional incoming references")
     node.getparent().remove(node)
     nav.spine.remove(nav.spine[index])
@@ -319,9 +327,7 @@ def remove_chapter(
     return Change.at("chapter.remove", op.resource, op.expected_label, None)
 
 
-def chapter_target(
-    package: Package, nav: ChapterNavigation, resource: str, expected_digest: str
-) -> tuple[int, Any]:
+def chapter_target(package: Package, nav: ChapterNavigation, resource: str) -> tuple[int, Any]:
     item = package.require_resource(
         resource, "Expected one declared Spine chapter", {"application/xhtml+xml"}
     )
@@ -331,8 +337,6 @@ def chapter_target(
     node = package.manifest_items()[identifier]
     if not opf.ordinary_manifest_item(node):
         raise EPUBError("UNSUPPORTED_TARGET", "Chapter has additional manifest semantics")
-    if member_digest(package.archive, resource) != expected_digest:
-        raise EPUBError("STALE_TARGET", "Chapter digest differs from expectation")
     if identifier in opf.package_id_references(
         package, excluding=(node, nav.spine[index]), include_ids=True
     ):
@@ -342,9 +346,17 @@ def chapter_target(
 
 def plain_chapter(
     package: Package, nav: ChapterNavigation, resource: str, digest: str
-) -> tuple[int, Any, Any]:
-    index, node = chapter_target(package, nav, resource, digest)
-    tree = xhtml.read_document(package, resource)
+) -> tuple[int, Any, Any, bool]:
+    index, node = chapter_target(package, nav, resource)
+    try:
+        data = read_xml(package.archive, resource)
+        require_target_digest(
+            hashlib.sha256(data).hexdigest(), digest, "Chapter digest differs from expectation"
+        )
+        tree = xhtml.parse_document(data)
+    except EPUBError as exc:
+        exc.details = {"resource": resource, **(exc.details or {})}
+        raise
     root = tree.getroot()
     head = root.find(XHTML + "head")
     body = root.find(XHTML + "body")
@@ -367,7 +379,7 @@ def plain_chapter(
         )
     ):
         raise EPUBError("UNSUPPORTED_TARGET", "Expected simple XHTML head and block-only body")
-    return index, node, tree
+    return index, node, tree, simple_doctype(data) if tree.docinfo.doctype else False
 
 
 def anchor_ids(node: Any) -> set[str]:
@@ -394,14 +406,17 @@ def split_relocator(
     op: models.ChapterSplit, known: set[str], moved: set[str], body: Any
 ) -> references.Relocator:
     resource = op.resource
-    moved_blocks = set(body[op.boundary :])
+    moved_blocks = None
 
     def relocate(
         source: str, attribute: str, href: str, target: str, fragment: str | None, origin: Any
     ) -> str:
+        nonlocal moved_blocks
         if target != resource:
             return href
         if attribute in references.IDREF_ATTRIBUTES:
+            if moved_blocks is None:
+                moved_blocks = set(body[op.boundary :])
             block = origin
             while block is not None and block.getparent() is not body:
                 block = block.getparent()
@@ -509,6 +524,34 @@ def move_split_navigation_children(
             primary.remove(ordered)
 
 
+def simple_doctype(data: bytes) -> bool:
+    return data.count(b"<!DOCTYPE") == 1 and b"<!DOCTYPE html>" in data
+
+
+def split_body(tree: Any, body: Any, boundary: int, simple: bool) -> Any:
+    root = tree.getroot()
+    if tree.docinfo.doctype and not simple:
+        root.remove(body)
+        try:
+            html = deepcopy(tree).getroot()
+        finally:
+            root.append(body)
+    else:
+        html = etree.Element(root.tag, attrib=root.attrib, nsmap=root.nsmap)
+        if simple:
+            html.getroottree().docinfo.public_id = None
+        html.text = root.text
+        html.append(deepcopy(root[0]))
+    target = etree.SubElement(html, body.tag, attrib=body.attrib, nsmap=body.nsmap)
+    target.text, target.tail = body.text, body.tail
+    child = body[boundary]
+    while child is not None:
+        following = child.getnext()
+        target.append(child)
+        child = following
+    return html.getroottree()
+
+
 def split_chapter(
     package: Package,
     op: models.ChapterSplit,
@@ -516,7 +559,7 @@ def split_chapter(
     additions: dict[str, bytes],
 ) -> Change:
     nav = chapter_navigation(package, op)
-    index, _, tree = plain_chapter(package, nav, op.resource, op.expected_sha256)
+    index, _, tree, simple = plain_chapter(package, nav, op.resource, op.expected_sha256)
     reject_if(
         not op.destination.endswith(".xhtml")
         or not op.title.strip()
@@ -544,10 +587,7 @@ def split_chapter(
         references.relocate_references(package, trees, relocate, moved, overlay)
     else:
         nav.check_incoming(package, {op.resource: tree})
-    second = deepcopy(tree)
-    second_body = second.getroot().find(XHTML + "body")
-    del body[op.boundary :]
-    del second_body[: op.boundary]
+    second = split_body(tree, body, op.boundary, simple)
     rebase_chapter(package, second, op.resource, op.destination)
     titles = second.getroot().findall(f"{XHTML}head/{XHTML}title")
     if len(titles) != 1 or len(titles[0]):
@@ -582,8 +622,10 @@ def merge_chapters(
     package: Package, op: models.ChapterMerge, overlay: dict[str, bytes], deletions: set[str]
 ) -> Change:
     nav = chapter_navigation(package, op)
-    index, _, first = plain_chapter(package, nav, op.resource, op.expected_sha256)
-    following_index, node, second = plain_chapter(package, nav, op.following, op.following_sha256)
+    index, _, first, _ = plain_chapter(package, nav, op.resource, op.expected_sha256)
+    following_index, node, second, _ = plain_chapter(
+        package, nav, op.following, op.following_sha256
+    )
     if following_index != index + 1 or (
         not op.migrate_references and cross_directory(op.resource, op.following)
     ):

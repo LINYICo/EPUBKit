@@ -1,6 +1,5 @@
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, get_args
 from zipfile import ZipFile
@@ -133,19 +132,6 @@ def query_many(
     repairable: bool = False,
     sha256: str | None = None,
 ) -> list[QueryResult]:
-    @lru_cache(maxsize=4)
-    def small_document(resource: str) -> Any:
-        return document.read_document(package, resource)
-
-    @lru_cache(maxsize=1)
-    def large_document(resource: str) -> Any:
-        return document.read_document(package, resource)
-
-    def reader(resource: str) -> Any:
-        if package.archive.getinfo(resource).file_size <= 2 * 1024**2:
-            return small_document(resource)
-        return large_document(resource)
-
     requests = []
     reference_groups: dict[str | None, list[tuple[int, QueryRequest]]] = {}
     for index, options in enumerate(queries):
@@ -164,6 +150,7 @@ def query_many(
     resource_rows = None
     results = []
     reference_results: dict[int, QueryResult] = {}
+    reader = None
     size = 0
     for index, query in enumerate(requests):
         try:
@@ -182,6 +169,10 @@ def query_many(
                     spine_rows = package.reading_order()
                 if query.kind == "resources" and reuse_resources and resource_rows is None:
                     resource_rows = package.resources()
+                if query.kind in {"content", "nodes"}:
+                    if reader is None:
+                        reader = document.BatchDocuments(package, requests)
+                    reader.index = index
                 result = query_package(
                     package, query, reader, spine_rows=spine_rows, resource_rows=resource_rows
                 )
@@ -194,8 +185,6 @@ def query_many(
         except EPUBError as exc:
             exc.details = {**(exc.details or {}), "query_index": index}
             raise
-    small_document.cache_clear()
-    large_document.cache_clear()
     return results
 
 

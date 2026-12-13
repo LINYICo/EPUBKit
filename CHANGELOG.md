@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Move body blocks into the new chapter during a split. Preserve document declarations, namespace bindings and whitespace without copying the full chapter.
+- Keep only reusable XHTML documents in the bounded batch cache. Skip the second reference scan for CSS pseudo-classes without ID selectors and preserve reference pagination.
+
 - Scan filtered references once when no scoped external ID selectors need resolution. Track only documents with conflicting anchor IDs across linked and imported stylesheets.
 - Reuse open chapter and navigation trees during reference checks. Serialize edited trees after relocation and preserve nested navigation links across chapter directories.
 

@@ -6,6 +6,7 @@ import pytest
 from PIL import Image
 
 from epubkit.book.archive import path_digest, write_candidate
+from epubkit.book.package import parse_xml, xml_bytes
 from epubkit.engine import query_book
 from epubkit.models import (
     AssetEdit,
@@ -30,6 +31,7 @@ from epubkit.models import (
 )
 from epubkit.publication.build import create
 from epubkit.publication.export import export
+from epubkit.tools.content.chapters import simple_doctype, split_body
 from epubkit.tools.content.document import DocumentEdits, node_sha256
 from epubkit.tools.css.syntax import css
 from epubkit.tools.resources.references import ReferenceScan, independent_attribute_selector
@@ -276,6 +278,31 @@ def test_split_merge_with_epubcheck(tmp_path: Path) -> None:
         assert b"../images/art.png" in after.read(FIRST)
         assert before.read(SECOND) == after.read(SECOND)
         assert before.read(IMAGE) == after.read(IMAGE)
+
+
+@pytest.mark.parametrize(
+    "doctype", [b"", b"<!DOCTYPE html>", b'<!DOCTYPE html [<!ATTLIST p class CDATA "example">]>']
+)
+def test_split_preserves_document_context_and_moves_blocks(doctype: bytes) -> None:
+    tree = parse_xml(
+        doctype
+        + b'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh"><head><title>Book</title></head>'
+        b'<body xmlns:epub="http://www.idpf.org/2007/ops" epub:type="chapter">  '
+        b'<p>A</p> <p>B</p> <p epub:type="subtitle"><span xml:id="end">C</span></p> </body> </html>',
+        xhtml=True,
+    )
+    root = tree.getroot()
+    body = root[1]
+    first, middle, last = body
+    second = split_body(tree, body, 1, simple_doctype(doctype))
+    target = second.getroot()[1]
+    assert list(body) == [first] and list(target) == [middle, last]
+    assert target.text == body.text and target.tail == body.tail and last.tail == " "
+    assert target.attrib == body.attrib and target.nsmap == body.nsmap
+    assert second.getroot().attrib == root.attrib
+    assert second.getroot()[0] is not root[0]
+    assert xml_bytes(tree).split(b"<html")[0] == xml_bytes(second).split(b"<html")[0]
+    assert parse_xml(xml_bytes(second), xhtml=True).xpath("string(//@xml:id)") == "end"
 
 
 def test_split_invalid_boundary(tmp_path: Path, accept_candidate: None) -> None:

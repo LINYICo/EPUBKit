@@ -401,6 +401,32 @@ def parse_fragment(markup: str) -> Any:
     return root
 
 
+class BatchDocuments:
+    def __init__(self, package: Package, requests: list[QueryRequest]) -> None:
+        self.package = package
+        self.last = {
+            query.resource: index
+            for index, query in enumerate(requests)
+            if query.kind == "nodes" or (query.kind == "content" and query.text is not None)
+        }
+        self.index = 0
+        self.small: dict[str, Any] = {}
+        self.large: dict[str, Any] = {}
+
+    def __call__(self, resource: str) -> Any:
+        small = self.package.archive.getinfo(resource).file_size <= 2 * 1024**2
+        cache, limit = (self.small, 4) if small else (self.large, 1)
+        tree = cache.pop(resource, None)
+        reuse = self.index < max(self.last.get(resource, -1), self.last.get(None, -1))
+        if tree is None:
+            if reuse and len(cache) == limit:
+                del cache[next(iter(cache))]
+            tree = read_document(self.package, resource)
+        if reuse:
+            cache[resource] = tree
+        return tree
+
+
 def query_documents(package: Package, resource: str | None) -> list[models.DocumentInfo]:
     documents = package.documents()
     if resource is not None:

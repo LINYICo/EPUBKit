@@ -23,6 +23,9 @@ EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introd
 
 ## Chapter editing and navigation · 2026-12-13
 
+- [lxml element ownership](https://lxml.de/tutorial.html#elements-are-lists) allows moving blocks by appending them to the destination. Preserve the [document type and internal subset](https://lxml.de/apidoc/lxml.etree.html#lxml.etree.DocInfo) when creating a second document. Setting [DocInfo.public_id](https://lxml.de/apidoc/lxml.etree.html#lxml.etree.DocInfo.public_id) to None creates a plain declaration without an external identifier.
+- [Python 3.15 dictionary ordering](https://docs.python.org/3.15/builtins/stdtypes.html#mapping-types-dict) places a removed and reinserted key last. Batch reads use this order for bounded eviction within a single request.
+
 - [lxml XPath return values](https://lxml.de/xpathxslt.html#xpath-return-values) can retain their originating tree. Use plain strings for ID sets and keep parsed trees local to the edit.
 
 - [EPUB 3.3 navigation](https://www.w3.org/TR/epub-33/#sec-nav-toc) defines the table of contents. Whole-chapter links in spine order are an editing precondition. Nested fragment links remain separate.
