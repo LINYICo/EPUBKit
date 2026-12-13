@@ -223,7 +223,7 @@ def node_markup(node: Any) -> str:
 
 
 def node_sha256(node: Any) -> str:
-    return slot_digest(node_markup(node))
+    return hashlib.sha256(etree.tostring(node, encoding="UTF-8", with_tail=False)).hexdigest()
 
 
 def unique_ids(tree: Any, message: str) -> set[str]:
@@ -238,30 +238,23 @@ def edit_markup(
     node: Any,
     op: models.NodeEdit | models.MetadataNodeEdit,
     resource: str,
-    before: str,
     fragment: Any,
 ) -> Change | None:
     if op.position is not None:
         node.insert(op.position, fragment)
-        after = node_markup(node)
+        after = node_sha256(node)
     elif fragment is not None:
         fragment.tail = node.tail
         node.getparent().replace(node, fragment)
-        after = node_markup(fragment)
+        after = node_sha256(fragment)
     else:
         opf.detach_node(node)
         after = None
     kind = "Metadata" if isinstance(op, models.MetadataNodeEdit) else "Node"
     unique_ids(tree, f"{kind} edit introduces duplicate IDs")
-    if before == after:
+    if op.expected_sha256 == after:
         return None
-    return Change.at(
-        op.operation,
-        resource,
-        op.expected_sha256,
-        slot_digest(after) if after is not None else None,
-        path=op.path,
-    )
+    return Change.at(op.operation, resource, op.expected_sha256, after, path=op.path)
 
 
 def transfer_nodes(
@@ -297,11 +290,10 @@ def query_nodes(
 ) -> QueryResult:
     if request.resource is None:
         raise EPUBError("INVALID_QUERY", "Node query requires a resource")
-    if reader is not None:
-        if request.resource not in package.document_paths():
-            raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
-        return query_document_nodes(reader(request.resource), request)
-    return query_document_nodes(ContentEdits(package).document(request.resource), request)
+    if request.resource not in package.document_paths():
+        raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
+    tree = reader(request.resource) if reader else read_document(package, request.resource)
+    return query_document_nodes(tree, request)
 
 
 def query_document_nodes(tree: Any, request: QueryRequest) -> QueryResult:
@@ -340,19 +332,19 @@ def query_node_rows(resource: str, nodes: Iterable[Any], request: QueryRequest) 
 
     def project(node: Any) -> models.NodeInfo:
         nonlocal remaining_markup
-        markup = node_markup(node)
+        markup = node_markup(node) if request.include_markup and remaining_markup else None
         info = models.NodeInfo(
             resource=resource,
             path=element_path(node),
             tag=node.tag,
-            sha256=slot_digest(markup),
+            sha256=slot_digest(markup) if markup is not None else node_sha256(node),
             children=len(node),
             markup=markup
-            if request.include_markup and len(markup) <= min(100_000, remaining_markup)
+            if markup is not None and len(markup) <= min(100_000, remaining_markup)
             else None,
         )
         if info.markup is not None:
-            remaining_markup -= len(markup)
+            remaining_markup -= len(info.markup)
         return info
 
     matches, next_offset = page_items(nodes, request, project)
@@ -634,41 +626,63 @@ class DocumentEdits:
             setattr(node, slot, prefix + replacement + suffix)
         return self.text_change("content.text_range", op.start, op.start_offset, actual, op.value)
 
-    def edit_attribute(self, op: models.AttributeEdit) -> Change | None:
+    def checked_node(
+        self, op: models.NodeEdit | models.AttributeEdit | models.InlineDeclarationEdit
+    ) -> Any:
         node = locate_element(self.document(op.resource), op.path)
+        scope = "body" if isinstance(op, models.InlineDeclarationEdit) else op.scope
         digest = node_sha256(node)
-        if not scoped_node(node, op.scope) or digest != op.expected_sha256:
+        if not scoped_node(node, scope) or digest != op.expected_sha256:
             raise EPUBError(
                 "STALE_TARGET",
                 "Node digest differs or node is ineligible",
                 {"actual": {"expected_sha256": digest}},
             )
+        return node
+
+    def write_attribute(
+        self, node: Any, op: models.AttributeEdit | models.InlineDeclarationEdit, value: str | None
+    ) -> Change | None:
+        inline = isinstance(op, models.InlineDeclarationEdit)
+        name = "style" if inline else op.name
+        before = node.get(name)
+        if not inline and before != op.expected:
+            raise EPUBError(
+                "STALE_TARGET",
+                "Attribute differs from expectation",
+                {"actual": {"expected": before}},
+            )
+        if before == value:
+            return None
+        if not inline and name == "style" and value is not None:
+            from epubkit.tools.css.syntax import parse_declarations, validate_declarations
+
+            validate_declarations(
+                parse_declarations(value), "Invalid inline style declaration list"
+            )
+        if value is None:
+            del node.attrib[name]
+        else:
+            node.set(name, value)
+        self.dirty.add(op.resource)
+        return Change(
+            field=op.operation,
+            resource=op.resource,
+            before=before,
+            after=value,
+            path=op.path,
+            declaration=op.index if inline else None,
+        )
+
+    def edit_attribute(self, op: models.AttributeEdit) -> Change | None:
+        node = self.checked_node(op)
         if op.name not in EDITABLE_ATTRIBUTES and op.name not in ELEMENT_ATTRIBUTES.get(
             node.tag, ()
         ):
             raise EPUBError(
                 "UNSUPPORTED_TARGET", "Attribute requires a specialized or explicit node operation"
             )
-        if node.get(op.name) != op.expected:
-            raise EPUBError(
-                "STALE_TARGET",
-                "Attribute differs from expectation",
-                {"actual": {"expected": node.get(op.name)}},
-            )
-        if op.expected == op.value:
-            return None
-        if op.name == "style" and op.value is not None:
-            from epubkit.tools.css.syntax import parse_declarations, validate_declarations
-
-            validate_declarations(
-                parse_declarations(op.value), "Invalid inline style declaration list"
-            )
-        if op.value is None:
-            del node.attrib[op.name]
-        else:
-            node.set(op.name, op.value)
-        self.dirty.add(op.resource)
-        return Change.at(op.operation, op.resource, op.expected, op.value, path=op.path)
+        return self.write_attribute(node, op, op.value)
 
     def transfer(self, op: models.NodeTransfer) -> Change:
         tree = self.document(op.resource)
@@ -698,12 +712,7 @@ class DocumentEdits:
         )
 
     def edit_node(self, op: models.NodeEdit) -> Change | None:
-        tree = self.document(op.resource)
-        node = locate_element(tree, op.path)
-        if not scoped_node(node, op.scope):
-            raise EPUBError("STALE_TARGET", "Node is ineligible or digest differs")
-        before = node_markup(node)
-        require_target_digest(slot_digest(before), op.expected_sha256, "Node digest differs")
+        node = self.checked_node(op)
         if op.position is not None:
             if op.position > len(node) or (op.scope == "head" and node.tag != XHTML + "head"):
                 raise EPUBError("INVALID_NODE", "Invalid child insertion position or parent")
@@ -711,7 +720,7 @@ class DocumentEdits:
             raise EPUBError("INVALID_NODE", "Cannot replace or remove body/head")
         parse = head_fragment if op.scope == "head" else parse_fragment
         fragment = parse(op.markup) if op.markup is not None else None
-        change = edit_markup(tree, node, op, op.resource, before, fragment)
+        change = edit_markup(self.trees[op.resource], node, op, op.resource, fragment)
         if change is not None:
             self.dirty.add(op.resource)
         return change

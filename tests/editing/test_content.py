@@ -75,6 +75,21 @@ def find(source: Path, text: str = "猫", **kwargs: object) -> QueryResult:
     return query_book(QueryRequest.model_validate({"source": str(source), "text": text, **kwargs}))
 
 
+def test_node_digest_matches_markup_without_tail(monkeypatch: pytest.MonkeyPatch) -> None:
+    from epubkit.tools.content import document
+
+    root = etree.fromstring(
+        '<div xmlns="http://www.w3.org/1999/xhtml" xmlns:e="urn:test"><p e:type="注">猫 &amp; 🐈<!--note--></p>tail</div>'.encode()
+    )
+    expected = slot_digest(document.node_markup(root[0]))
+
+    def unexpected_markup(node):
+        pytest.fail("Digest-only reads should not construct Unicode markup")
+
+    monkeypatch.setattr(document, "node_markup", unexpected_markup)
+    assert node_sha256(root[0]) == expected
+
+
 def test_query_pagination_and_order(publication: Path) -> None:
     first = find(publication, limit=2, include_digest=True)
     assert first.source_sha256 == path_digest(publication)

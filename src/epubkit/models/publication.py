@@ -20,10 +20,13 @@ class ChapterJSON(Contract):
     blocks: Annotated[list[TextBlock], Field(min_length=1, max_length=100_000)]
 
 
-class CreateChapter(Contract):
-    title: base.TitleText
+class SourceFile(Contract):
     source: str
     sha256: SHA256
+
+
+class CreateChapter(SourceFile):
+    title: base.TitleText
     format: Literal["txt", "xhtml", "html", "json"]
     nav_depth: Annotated[int, Field(ge=0, le=32)] = 0
     viewport: Viewport | None = None
@@ -32,23 +35,17 @@ class CreateChapter(Contract):
     ) = None
 
 
-class CreateImage(Contract):
-    source: str
-    sha256: SHA256
+class CreateImage(SourceFile):
     filename: Annotated[
         str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(png|jpg|jpeg|gif|webp)$", max_length=128)
     ]
 
 
-class CreateStylesheet(Contract):
-    source: str
-    sha256: SHA256
+class CreateStylesheet(SourceFile):
     filename: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.css$", max_length=128)]
 
 
-class CreateFont(Contract):
-    source: str
-    sha256: SHA256
+class CreateFont(SourceFile):
     filename: Annotated[
         str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(ttf|otf|woff|woff2)$", max_length=128)
     ]

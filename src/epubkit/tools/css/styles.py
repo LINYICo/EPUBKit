@@ -134,13 +134,10 @@ def edit_css_items(
             "INVALID_CSS",
             "Expected an existing CSS rule" if rule else "Expected existing declaration",
         )
-    if op.operation.endswith("_remove"):
-        if op.css is not None:
-            raise EPUBError("INVALID_CSS", "Removal cannot supply CSS")
+    if op.css is None or op.operation.endswith("_remove"):
+        op.check_fields()
         items.pop(index)
         return False
-    if op.css is None:
-        raise EPUBError("INVALID_CSS", "Writing CSS requires a value")
     if rule:
         new = css.parse_one_rule(op.css)
         if not valid_rule(new):
@@ -181,6 +178,7 @@ class StylesheetData:
         self.bom = data.startswith(b"\xef\xbb\xbf")
         self.dirty = False
         self.reference_free = False
+        self._digest: str | None = None
 
     def inventory(self, issues: list[str]) -> Iterator[models.StyleInventoryEntry]:
         return inventory_rules(
@@ -188,7 +186,9 @@ class StylesheetData:
         )
 
     def snapshot(self) -> str:
-        return document.slot_digest(css.serialize(self.rules))
+        if self._digest is None:
+            self._digest = document.slot_digest(css.serialize(self.rules))
+        return self._digest
 
     def query(self, request: QueryRequest) -> QueryResult:
         return query_rule_rows(self.rules, self.snapshot(), request)
@@ -198,6 +198,7 @@ class StylesheetData:
             raise EPUBError("INVALID_CSS", "Expected valid UTF-8 stylesheet")
         before = self.snapshot()
         require_target_digest(before, operation.expected_sha256, "Stylesheet snapshot differs")
+        self._digest = None
         self.reference_free = edit_rules(self.rules, operation)
         after = self.snapshot()
         if before == after:
@@ -293,9 +294,9 @@ def edit_embedded(
 ) -> Change | None:
     assert op.path is not None
     node = embedded_node(edits.document(op.resource), op.path)
-    before = document.node_sha256(node)
-    if before != op.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Embedded stylesheet node digest differs")
+    before = require_target_digest(
+        document.node_sha256(node), op.expected_sha256, "Embedded stylesheet node digest differs"
+    )
     rules = css.parse_stylesheet(node.text or "")
     if any(rule.type == "error" for rule in rules):
         raise EPUBError("INVALID_CSS", "Embedded stylesheet contains parse errors")
@@ -342,8 +343,6 @@ def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> Que
     rows = []
     for index in range(request.offset, min(end, len(rules))):
         rule = rules[index]
-        if rule.type == "error":
-            continue
         text = css.serialize([rule])
         rows.append(
             models.RuleInfo(
@@ -362,29 +361,11 @@ def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> Que
 
 
 def edit_inline(edits: document.DocumentEdits, op: models.InlineDeclarationEdit) -> Change | None:
-    node = document.locate_element(edits.document(op.resource), op.path)
-    if not document.scoped_node(node, "body") or document.node_sha256(node) != op.expected_sha256:
-        raise EPUBError("STALE_TARGET", "Inline style node digest differs")
-    before = node.get("style")
-    declarations = syntax.parse_declarations(before or "")
+    node = edits.checked_node(op)
+    declarations = syntax.parse_declarations(node.get("style", ""))
     syntax.validate_declarations(declarations, "Unsupported inline declaration list")
     edit_css_items(declarations, op)
-    after = css.serialize(declarations) if declarations else None
-    if after == before:
-        return None
-    if after is None:
-        del node.attrib["style"]
-    else:
-        node.set("style", after)
-    edits.dirty.add(op.resource)
-    return Change(
-        field=op.operation,
-        before=before,
-        after=after,
-        resource=op.resource,
-        path=op.path,
-        declaration=op.index,
-    )
+    return edits.write_attribute(node, op, css.serialize(declarations) if declarations else None)
 
 
 def inventory_declarations(
@@ -452,23 +433,23 @@ def inventory_rules(
 
 def query_style_inventory(package: Package, request: QueryRequest) -> QueryResult:
     paths = stylesheet_paths(package)
-    documents = package.document_paths()
-    if request.resource is not None and request.resource not in paths | documents:
-        raise EPUBError("INVALID_TARGET", "Expected declared CSS or XHTML resource")
+    resources = paths | package.document_paths()
+    if request.resource is not None:
+        if request.resource not in resources:
+            raise EPUBError("INVALID_TARGET", "Expected declared CSS or XHTML resource")
+        resources = {request.resource}
     issues: list[str] = []
 
     def entries() -> Iterator[models.StyleInventoryEntry]:
         total = 0
-        for resource in sorted(paths | documents):
-            if request.resource is not None and resource != request.resource:
-                continue
+        for resource in sorted(resources):
             total += package.archive.getinfo(resource).file_size
             reject_if(total > 128 * 1024**2, "RESOURCE_LIMIT", "Style inventory exceeds byte limit")
             if resource in paths:
                 yield from Stylesheet(package, resource).inventory(issues)
                 continue
             tree = document.read_document(package, resource)
-            for node in tree.iter():
+            for node in tree.iter("*"):
                 if node.tag == XHTML + "style":
                     yield from inventory_rules(
                         css.parse_stylesheet(node.text or ""),
@@ -478,9 +459,9 @@ def query_style_inventory(package: Package, request: QueryRequest) -> QueryResul
                         checksum=document.node_sha256(node),
                         path=document.element_path(node),
                     )
-                if document.scoped_node(node, "body") and node.get("style") is not None:
+                if (style := node.get("style")) is not None and document.eligible(node):
                     yield from inventory_declarations(
-                        syntax.parse_declarations(node.get("style")),
+                        syntax.parse_declarations(style),
                         issues,
                         resource=resource,
                         origin="inline",
@@ -568,7 +549,7 @@ def copy_style_between(
             raise EPUBError("INVALID_TARGET", "Undeclared stylesheet dependency")
         return relative_href(destination, target)
 
-    scan = ReferenceScan(package, relocate=relocate)
+    scan = ReferenceScan(package, rewrite=relocate)
     if node.tag == XHTML + "link":
         clone.set("href", scan.uri(source, "href", node.get("href", "")))
     else:

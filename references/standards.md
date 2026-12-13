@@ -2,6 +2,11 @@
 
 EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introducing newer authoring features requires approval. Use the latest official stable EPUBCheck and the documented approval policy for existing errors.
 
+## Editing and digests · 2026-12-13
+
+- [lxml serialization](https://lxml.de/apidoc/lxml.etree.html#lxml.etree.tostring) uses UTF-8 bytes with the element tail excluded for node digests. Check the same digest against the UTF-8 encoding of returned markup.
+- [Pydantic models](https://docs.pydantic.dev/latest/concepts/models/) share the resource, path and digest fields of related edit requests. Compare the generated operation schemas after changes to common fields.
+
 ## Reference scanning and contracts · 2026-12-13
 
 - [Selectors Level 4](https://www.w3.org/TR/selectors-4/#the-nth-child-pseudo) and [reverse counting](https://www.w3.org/TR/selectors-4/#the-nth-last-child-pseudo) define a selector list after `of`. Track ID selectors there during inspection and editing of existing styles.

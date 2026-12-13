@@ -71,9 +71,8 @@ def fragment(package: Package, markup: str) -> Any:
 def edit_metadata(package: Package, op: models.MetadataNodeEdit) -> Change | None:
     require_epub3(package)
     node = document.locate_element(package.tree, op.path)
-    before = document.node_markup(node)
     require_target_digest(
-        document.slot_digest(before), op.expected_sha256, "Metadata node digest differs"
+        document.node_sha256(node), op.expected_sha256, "Metadata node digest differs"
     )
     if op.position is not None:
         if node is not package.metadata or op.position > len(node):
@@ -93,7 +92,7 @@ def edit_metadata(package: Package, op: models.MetadataNodeEdit) -> Change | Non
         node.get("id") != new.get("id") or node.get(XML_ID) is not None or node.tag != new.tag
     ):
         raise EPUBError("REFERENCED_METADATA", "Replacement must preserve element type and ID")
-    change = document.edit_markup(package.tree, node, op, package.path, before, new)
+    change = document.edit_markup(package.tree, node, op, package.path, new)
     if change is not None:
         package.dirty = True
     return change

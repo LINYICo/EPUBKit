@@ -243,13 +243,16 @@ class NavigationEntry(Contract):
     section_sha256: SHA256 | None = None
 
 
+ReferenceStatus = Literal["local", "external", "missing", "unsupported"]
+
+
 class ReferenceInfo(Contract):
     source: str
     attribute: str
     href: str
     target: str | None
     fragment: str | None = None
-    status: Literal["local", "external", "missing", "unsupported"]
+    status: ReferenceStatus
 
 
 class StyleInventoryEntry(Contract):

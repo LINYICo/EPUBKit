@@ -469,7 +469,7 @@ def rebase_chapter(package: Package, tree: Any, source: str, destination: str) -
     scan = references.ReferenceScan(
         package,
         virtual_resources={destination},
-        relocate=lambda _, attr, href, target, fragment, node: rebase_href(
+        rewrite=lambda _, attr, href, target, fragment, node: rebase_href(
             destination, href, target, fragment
         ),
     )

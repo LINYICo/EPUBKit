@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Hash XHTML and metadata nodes directly as UTF-8 bytes. Share node guards and attribute writes across XHTML and inline CSS edits.
+- Reuse the current external stylesheet digest between edits. Keep reference queries separate from the mutually exclusive resource, anchor and relocation rewrites.
+
 - Count and rename ID selectors in the `of` lists of `:nth-child()` and `:nth-last-child()`. Reject out-of-range Draft page offsets at input validation.
 - Share chapter imports across creation, editing and Draft. Check transaction dispatch for missing operation types.
 

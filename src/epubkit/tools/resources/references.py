@@ -14,6 +14,7 @@ from epubkit.book.archive import check_name, has_member, member_digest, read_xml
 from epubkit.book.package import Package
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import name_set, reject_if, require_target_digest
+from epubkit.models.query import ReferenceStatus
 from epubkit.tools.css.syntax import (
     REFERENCE_GROUPS,
     css,
@@ -163,7 +164,7 @@ class ReferencePages:
         href: str,
         target: str | None,
         fragment: str | None,
-        status: Literal["local", "external", "missing", "unsupported"],
+        status: ReferenceStatus,
     ) -> None:
         if self.resource is not None and target != self.resource:
             return
@@ -197,11 +198,9 @@ class ReferencePages:
 @dataclass(eq=False)
 class ReferenceScan:
     package: Package
-    rename: models.ResourceRename | None = None
+    rewrite: models.ResourceRename | models.AnchorRename | Relocator | None = None
     count_targets: InitVar[set[str] | None] = None
-    anchor: models.AnchorRename | None = None
     external_selectors: SelectorOwners = field(default_factory=dict)
-    relocate: Relocator | None = None
     xml_trees: dict[str, Any] = field(default_factory=dict)
     virtual_resources: set[str] = field(default_factory=set)
     scope: StylesheetScope | None = None
@@ -211,7 +210,8 @@ class ReferenceScan:
     def __post_init__(
         self, count_targets: set[str] | None, relocating_ids: set[str] | None
     ) -> None:
-        anchor = self.anchor
+        anchor = self.rewrite if isinstance(self.rewrite, models.AnchorRename) else None
+        self.anchor = anchor
         self.anchor_ids = {anchor.expected_id, anchor.value} if anchor is not None else set()
         self.affected_ids = relocating_ids or self.anchor_ids
         self.stylesheet_resources: set[str] = set()
@@ -260,7 +260,7 @@ class ReferenceScan:
         target = None
         fragment = None
         decoded_fragment = None
-        status: Literal["local", "external", "missing", "unsupported"] = "unsupported"
+        status: ReferenceStatus = "unsupported"
         parsed = None
         stylesheet = link_rel and "stylesheet" in link_rel
         try:
@@ -315,14 +315,19 @@ class ReferenceScan:
             raise EPUBError("RESOURCE_LIMIT", "Reference count exceeds limit")
         if self.pages is not None:
             self.pages.add(source, attribute, href, target, fragment, status)
-        if status != "local" or target is None or parsed is None:
+        rewrite = self.rewrite
+        if rewrite is None or status != "local" or target is None or parsed is None:
             return href
-        if self.anchor and target == self.anchor.resource and decoded_fragment is not None:
-            if decoded_fragment.startswith("epubcfi("):
-                self.issue(source, "CFI fragment requires explicit anchor analysis")
-            if decoded_fragment == self.anchor.expected_id:
-                self.count += 1
-                return href.rsplit("#", 1)[0] + "#" + quote(self.anchor.value, safe="-._~")
+        if isinstance(rewrite, models.ResourceRename):
+            moving_target = target == rewrite.resource
+            moving_source = source == rewrite.resource
+            self.count += moving_target
+            if moving_target or moving_source:
+                new_source = rewrite.destination if moving_source else source
+                new_target = rewrite.destination if moving_target else target
+                if parsed.path or new_source != new_target:
+                    return paths.relative_href(new_source, new_target) + href[len(parsed.path) :]
+            return href
         if (
             attribute == "css.url"
             and target == source
@@ -330,25 +335,22 @@ class ReferenceScan:
             and decoded_fragment in self.affected_ids
         ):
             self.issue(source, "External CSS fragment has uncertain document scope")
-        if self.relocate is not None:
-            if (
-                source == self.package.path
-                and attribute == "href"
-                and origin is not None
-                and origin.tag == "{http://www.idpf.org/2007/opf}item"
-            ):
-                return href
-            return self.relocate(source, attribute, href, target, fragment, origin)
-        if self.rename is not None:
-            moving_target = target == self.rename.resource
-            moving_source = source == self.rename.resource
-            self.count += moving_target
-            if moving_target or moving_source:
-                new_source = self.rename.destination if moving_source else source
-                new_target = self.rename.destination if moving_target else target
-                if parsed.path or new_source != new_target:
-                    return paths.relative_href(new_source, new_target) + href[len(parsed.path) :]
-        return href
+        if isinstance(rewrite, models.AnchorRename):
+            if target == rewrite.resource and decoded_fragment is not None:
+                if decoded_fragment.startswith("epubcfi("):
+                    self.issue(source, "CFI fragment requires explicit anchor analysis")
+                if decoded_fragment == rewrite.expected_id:
+                    self.count += 1
+                    return href.rsplit("#", 1)[0] + "#" + quote(rewrite.value, safe="-._~")
+            return href
+        if (
+            source == self.package.path
+            and attribute == "href"
+            and origin is not None
+            and origin.tag == "{http://www.idpf.org/2007/opf}item"
+        ):
+            return href
+        return rewrite(source, attribute, href, target, fragment, origin)
 
     def idrefs(self, source: str, attribute: str, value: str, origin: Any) -> str:
         parts = re.split(r"([ \t\r\n]+)", value)
@@ -566,18 +568,17 @@ class ReferenceScan:
             self.issue(source, "HTML base element is not supported")
             return False
         changed = False
-        if self.anchor is not None and source == self.anchor.resource:
-            old = self.anchor.expected_id
-            new = self.anchor.value
+        anchor = self.anchor if self.anchor and source == self.anchor.resource else None
+        if anchor:
+            old, new = anchor.expected_id, anchor.value
             matches = tree.xpath("//*[@id=$value or @xml:id=$value]", value=old)
-            collisions = tree.xpath("//*[@id=$value or @xml:id=$value]", value=new)
             if (
                 len(matches) != 1
                 or matches[0].get("id") != old
                 or matches[0].get("{http://www.w3.org/XML/1998/namespace}id") is not None
             ):
                 raise EPUBError("STALE_TARGET", "Expected one plain XHTML ID")
-            if old != new and collisions:
+            if old != new and tree.xpath("boolean(//*[@id=$value or @xml:id=$value])", value=new):
                 raise EPUBError("DUPLICATE_ID", "Anchor destination already exists")
             if not matches[0].tag.startswith(f"{{{XHTML}}}"):
                 raise EPUBError("UNSUPPORTED_TARGET", "Anchor must be an XHTML element")
@@ -619,10 +620,9 @@ class ReferenceScan:
                 ):
                     new = self.idrefs(source, attribute, value, node)
                 elif (
-                    self.anchor is not None
-                    and source == self.anchor.resource
+                    anchor
                     and attribute not in {"id", "{http://www.w3.org/XML/1998/namespace}id", "style"}
-                    and self.anchor.expected_id in value.split()
+                    and anchor.expected_id in value.split()
                 ):
                     self.issue(source, f"Unmapped anchor-dependent attribute: {local}")
                     continue
@@ -689,9 +689,9 @@ class ReferenceScan:
                     self.issue(resource, f"Unsupported media type: {item.media_type}")
             except (EPUBError, ValueError, RecursionError) as exc:
                 self.issue(resource, str(exc))
-        scanned = declared | {"mimetype", "META-INF/container.xml", package.path}
+        declared.update(("mimetype", "META-INF/container.xml", package.path))
         for info in package.archive.infolist():
-            if not info.is_dir() and info.filename not in scanned:
+            if not info.is_dir() and info.filename not in declared:
                 self.issue(info.filename, "Unscanned archive member")
 
 
@@ -712,7 +712,7 @@ def relocate_references(
     ids: set[str],
     overlay: dict[str, bytes],
 ) -> set[str]:
-    scan = ReferenceScan(package, relocate=relocate, xml_trees=trees, relocating_ids=ids).checked()
+    scan = ReferenceScan(package, rewrite=relocate, xml_trees=trees, relocating_ids=ids).checked()
     overlay.update(scan.overlay)
     return scan.changed_trees
 
@@ -777,8 +777,8 @@ def rename(
     if isinstance(op, models.AnchorRename):
         field, before, after = op.operation, op.expected_id, op.value
         selectors, _ = stylesheet_scan(package, source, tracked_ids=frozenset((before, after)))
-        scan = ReferenceScan(package, anchor=op, external_selectors=selectors)
     else:
+        selectors = {}
         field, before, after = "resource.path", source, op.destination
         if (
             not package.resource_path_allowed(after)
@@ -790,8 +790,9 @@ def rename(
             )
         if before != after:
             package.require_available_resource_path(after, replacing=before)
-        scan = ReferenceScan(package, rename=op)
-    scan.checked("Cannot safely rename with unresolved reference coverage")
+    scan = ReferenceScan(package, rewrite=op, external_selectors=selectors).checked(
+        "Cannot safely rename with unresolved reference coverage"
+    )
     reject_if(scan.count != op.expected_references, "STALE_TARGET", "Reference count differs")
     if before == after:
         return None

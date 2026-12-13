@@ -157,6 +157,26 @@ def test_invalid_value(book: Path, tmp_path: Path, value: str) -> None:
     assert not output.exists()
 
 
+def test_sheet_digest_once_per_revision(book: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with ZipFile(book) as archive:
+        sheet = Stylesheet(Package(archive), RESOURCE)
+    serialize = css.serialize
+    calls = 0
+
+    def counted(tokens):
+        nonlocal calls
+        if tokens is sheet.rules:
+            calls += 1
+        return serialize(tokens)
+
+    monkeypatch.setattr(css, "serialize", counted)
+    for value in ("2em", "3em"):
+        row = next(sheet.inventory([]))
+        change = sheet.edit(edit(row, value))
+        assert change and change.after == sheet.snapshot()
+    assert calls == 3
+
+
 def test_stale_style_rolls_back(book: Path, tmp_path: Path) -> None:
     row = rows(book)[0]
     output = tmp_path / "output.epub"

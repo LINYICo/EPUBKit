@@ -254,33 +254,30 @@ class NodeEdit(base.ConditionalOperation):
     position: base.NonNegativeInt | None = None
 
 
-class NodeTransfer(Contract):
+class ElementTarget(Contract):
+    resource: str
+    path: ElementPath
+    expected_sha256: SHA256
+
+
+class TransferTarget(ElementTarget):
+    parent_path: ElementPath
+    parent_sha256: SHA256
+    position: base.NonNegativeInt
+
+
+class NodeTransfer(TransferTarget):
     operation: Literal["content.node_move", "content.node_copy"]
-    resource: str
-    path: ElementPath
-    expected_sha256: SHA256
-    parent_path: ElementPath
-    parent_sha256: SHA256
-    position: base.NonNegativeInt
 
 
-class NodeMoveBetween(Contract):
+class NodeMoveBetween(TransferTarget):
     operation: Literal["content.node_move_between", "content.node_copy_between"]
-    resource: str
-    path: ElementPath
-    expected_sha256: SHA256
     destination: str
-    parent_path: ElementPath
-    parent_sha256: SHA256
-    position: base.NonNegativeInt
 
 
-class AttributeEdit(Contract):
+class AttributeEdit(ElementTarget):
     scope: Literal["body", "head"] = "body"
     operation: Literal["content.attribute"]
-    resource: str
-    path: ElementPath
-    expected_sha256: SHA256
     name: base.ShortText
     expected: str | None
     value: base.BoundedText | None
@@ -289,14 +286,17 @@ class AttributeEdit(Contract):
 RulePath = Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=32)]
 
 
-class StylesheetEdit(base.ConditionalOperation):
+class CssEdit(base.ConditionalOperation):
     field_error = "INVALID_CSS"
-    parent_path: RulePath = Field(default_factory=list)
     resource: str
-    path: ElementPath | None = None
     expected_sha256: SHA256
     index: base.NonNegativeInt
     css: base.NonEmptyText | None = None
+
+
+class StylesheetEdit(CssEdit):
+    parent_path: RulePath = Field(default_factory=list)
+    path: ElementPath | None = None
 
 
 class RuleEdit(StylesheetEdit):
@@ -312,25 +312,17 @@ class DeclarationEdit(StylesheetEdit):
     rule: base.NonNegativeInt
 
 
-class StyleCopyBetween(Contract):
+class StyleCopyBetween(ElementTarget):
     operation: Literal["style.copy_between"]
-    resource: str
-    path: ElementPath
-    expected_sha256: SHA256
     destination: str
     head_sha256: SHA256
     position: base.NonNegativeInt
 
 
-class InlineDeclarationEdit(base.ConditionalOperation):
-    field_error = "INVALID_CSS"
+class InlineDeclarationEdit(CssEdit):
     field_policies = edit_fields("style.inline", "css")
     operation: Literal["style.inline_add", "style.inline_replace", "style.inline_remove"]
-    resource: str
     path: ElementPath
-    expected_sha256: SHA256
-    index: base.NonNegativeInt
-    css: base.NonEmptyText | None = None
 
 
 class AssetEdit(base.ConditionalOperation):
