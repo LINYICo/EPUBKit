@@ -166,6 +166,10 @@ TARGET_FIELDS = base.name_set(
 )
 
 
+def recovery_hint(source: Literal["draft", "epub"], **lookup: object) -> dict[str, object]:
+    return {"action": "review_and_requery", "source_kind": source, **lookup}
+
+
 def operation_error(
     exc: EPUBError,
     index: int,
@@ -193,12 +197,9 @@ def operation_error(
         elif queries := recovery_queries(operation):
             lookup["queries"] = [query.model_dump(exclude_unset=True) for query in queries]
         if lookup:
-            recovery["recovery"] = {
-                "action": "review_and_requery",
-                "source_kind": "draft" if draft else "epub",
-                "prefix_count": index,
-                **lookup,
-            }
+            recovery["recovery"] = recovery_hint(
+                "draft" if draft else "epub", prefix_count=index, **lookup
+            )
     expected_key = "target_expected" if "expected" in (exc.details or {}) else "expected"
     exc.details = {
         "operation_index": index,

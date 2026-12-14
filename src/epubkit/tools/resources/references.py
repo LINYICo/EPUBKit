@@ -1,6 +1,6 @@
 import posixpath
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import InitVar, dataclass, field
 from typing import Any, Literal
 from urllib.parse import SplitResult, quote, unquote, urlsplit
@@ -148,9 +148,6 @@ class StylesheetScope:
 
 class ReferencePages:
     def __init__(self, requests: list[QueryRequest]) -> None:
-        if not requests or any(request.resource != requests[0].resource for request in requests):
-            raise EPUBError("INVALID_QUERY", "Reference pages require one target")
-        self.resource = requests[0].resource
         self.total = 0
         self.windows: list[tuple[int, int, list[models.ReferenceInfo]]] = [
             (page.offset, 0 if page.count_only else page.offset + page.limit, [])
@@ -166,8 +163,6 @@ class ReferencePages:
         fragment: str | None,
         status: ReferenceStatus,
     ) -> None:
-        if self.resource is not None and target != self.resource:
-            return
         for start, end, rows in self.windows:
             if start <= self.total < end:
                 rows.append(
@@ -205,7 +200,8 @@ class ReferenceScan:
     virtual_resources: set[str] = field(default_factory=set)
     scope: StylesheetScope | None = None
     relocating_ids: InitVar[set[str] | None] = None
-    pages: ReferencePages | None = None
+    pages: dict[str | None, ReferencePages] | None = None
+    inventory: list[models.ResourceInfo] | None = None
 
     def __post_init__(
         self, count_targets: set[str] | None, relocating_ids: set[str] | None
@@ -322,7 +318,10 @@ class ReferenceScan:
         if self.scanned_count > MAX_REFERENCES:
             raise EPUBError("RESOURCE_LIMIT", "Reference count exceeds limit")
         if self.pages is not None:
-            self.pages.add(source, attribute, href, target, fragment, status)
+            if (page := self.pages.get(None)) is not None:
+                page.add(source, attribute, href, target, fragment, status)
+            if target is not None and (page := self.pages.get(target)) is not None:
+                page.add(source, attribute, href, target, fragment, status)
         rewrite = self.rewrite
         if rewrite is None or status != "local" or target is None or parsed is None:
             return href
@@ -667,7 +666,7 @@ class ReferenceScan:
 
     def run(self) -> None:
         package = self.package
-        resources = package.resources()
+        resources = self.inventory if self.inventory is not None else package.resources()
         if self.xml(package.path, package.tree):
             package.dirty = True
         declared = set()
@@ -709,7 +708,7 @@ def check_references(package: Package, *, xml_trees: dict[str, Any] | None = Non
 
 def incoming_references(package: Package, resource: str, xml_trees: dict[str, Any]) -> QueryResult:
     pages = ReferencePages([QueryRequest(source="", kind="references", resource=resource, limit=3)])
-    ReferenceScan(package, pages=pages, xml_trees=xml_trees).checked()
+    ReferenceScan(package, pages={resource: pages}, xml_trees=xml_trees).checked()
     return pages.results([])[0]
 
 
@@ -719,44 +718,90 @@ def relocate_references(
     relocate: Relocator,
     ids: set[str],
     overlay: dict[str, bytes],
+    *,
+    inventory: list[models.ResourceInfo] | None = None,
 ) -> set[str]:
-    scan = ReferenceScan(package, rewrite=relocate, xml_trees=trees, relocating_ids=ids).checked()
+    scan = ReferenceScan(
+        package, inventory=inventory, rewrite=relocate, xml_trees=trees, relocating_ids=ids
+    ).checked()
     overlay.update(scan.overlay)
     return scan.changed_trees
 
 
-def stylesheet_scan(
-    package: Package,
-    owner: str | None,
-    *,
-    pages: ReferencePages | None = None,
-    tracked_ids: frozenset[str] = frozenset(),
-) -> tuple[SelectorOwners, list[str]]:
-    documents = package.document_paths() if owner else set()
+def stylesheet_scan(package: Package, owner: str, *, tracked_ids: frozenset[str]) -> SelectorOwners:
+    documents = package.document_paths()
     targets = package.resource_paths({"text/css"}) if owner in documents else set()
-    if not targets and pages is None:
-        return {}, []
-    scope = StylesheetScope(tracked_ids) if targets else None
-    scan = ReferenceScan(package, count_targets=targets, scope=scope, pages=pages)
+    if not targets:
+        return {}
+    scope = StylesheetScope(tracked_ids)
+    scan = ReferenceScan(package, count_targets=targets, scope=scope)
     scan.run()
-    if owner and scope and scope.candidates and not scan.issues:
-        return scope.resolve(owner, documents, scan.counts), []
-    return {}, scan.issues
+    return (
+        scope.resolve(owner, documents, scan.counts) if scope.candidates and not scan.issues else {}
+    )
 
 
-def query_reference_pages(package: Package, requests: list[QueryRequest]) -> list[QueryResult]:
-    pages = ReferencePages(requests)
-    selectors, issues = stylesheet_scan(package, pages.resource, pages=pages)
-    if selectors:
-        pages = ReferencePages(requests)
-        scan = ReferenceScan(package, external_selectors=selectors, pages=pages)
-        scan.run()
-        issues = scan.issues
-    return pages.results(issues)
+def query_reference_pages(
+    package: Package, requests: list[QueryRequest], inventory: list[models.ResourceInfo]
+) -> Iterator[QueryResult]:
+    groups: dict[str | None, list[QueryRequest]] = {}
+    for request in requests:
+        groups.setdefault(request.resource, []).append(request)
+    css_paths = {
+        item.resource
+        for item in inventory
+        if item.media_type == "text/css" and item.resource is not None
+    }
+    scoped = (
+        {
+            item.resource
+            for item in inventory
+            if item.media_type == "application/xhtml+xml" and item.resource
+        }
+        if css_paths
+        else set()
+    )
+    documents = None
+    results: dict[str | None, Iterator[QueryResult]] = {}
+    for request in requests:
+        target = request.resource
+        if target and documents is None:
+            documents = package.document_paths()
+        if target not in results:
+            resolve = target in scoped
+            pages = {
+                key: ReferencePages(batch)
+                for key, batch in groups.items()
+                if (key in scoped) == resolve
+            }
+            scan = ReferenceScan(
+                package,
+                inventory=inventory,
+                pages=pages,
+                scope=StylesheetScope() if resolve else None,
+                count_targets=css_paths if resolve else None,
+            )
+            scan.run()
+            for key, page in pages.items():
+                issues = scan.issues
+                if key and documents and scan.scope and scan.scope.candidates and not issues:
+                    selectors = scan.scope.resolve(key, documents, scan.counts)
+                    if selectors:
+                        page = ReferencePages(groups[key])
+                        selected = ReferenceScan(
+                            package,
+                            inventory=inventory,
+                            pages={key: page},
+                            external_selectors=selectors,
+                        )
+                        selected.run()
+                        issues = selected.issues
+                results[key] = iter(page.results(issues))
+        yield next(results[target])
 
 
 def query_references(package: Package, request: QueryRequest) -> QueryResult:
-    return query_reference_pages(package, [request])[0]
+    return next(query_reference_pages(package, [request], package.resources()))
 
 
 def rename(
@@ -784,7 +829,7 @@ def rename(
     )
     if isinstance(op, models.AnchorRename):
         field, before, after = op.operation, op.expected_id, op.value
-        selectors, _ = stylesheet_scan(package, source, tracked_ids=frozenset((before, after)))
+        selectors = stylesheet_scan(package, source, tracked_ids=frozenset((before, after)))
     else:
         selectors = {}
         field, before, after = "resource.path", source, op.destination

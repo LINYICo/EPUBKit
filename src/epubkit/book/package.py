@@ -244,9 +244,11 @@ class Package:
             items[identifier] = item
         return items
 
-    def resources(self) -> list[models.ResourceInfo]:
+    def resources(self, items: dict[str, Any] | None = None) -> list[models.ResourceInfo]:
         result = []
-        for identifier, item in self.manifest_items().items():
+        if items is None:
+            items = self.manifest_items()
+        for identifier, item in items.items():
             resource = None
             issue = None
             try:
@@ -272,8 +274,11 @@ class Package:
         media: Container[str] | None = None,
         *,
         code: str = "INVALID_TARGET",
+        inventory: list[models.ResourceInfo] | None = None,
     ) -> models.ResourceInfo:
-        matches = [item for item in self.resources() if item.resource == resource]
+        if inventory is None:
+            inventory = self.resources()
+        matches = [item for item in inventory if item.resource == resource]
         if len(matches) != 1 or (media is not None and matches[0].media_type not in media):
             raise EPUBError(code, message)
         return matches[0]
@@ -290,8 +295,9 @@ class Package:
         reject_if(len(nodes) != 1, "INVALID_SPINE", "Expected one spine")
         return nodes[0]
 
-    def reading_order(self) -> list[models.SpineEntry]:
-        items = self.manifest_items()
+    def reading_order(self, items: dict[str, Any] | None = None) -> list[models.SpineEntry]:
+        if items is None:
+            items = self.manifest_items()
         result = []
         for node in self.spine_node().findall(OPF + "itemref"):
             identifier = node.get("idref")

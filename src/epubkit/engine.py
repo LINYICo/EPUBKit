@@ -75,6 +75,13 @@ class QuerySession:
         return self.package.resources()
 
     @cached_property
+    def reference_results(self) -> Iterator[QueryResult]:
+        assert self.requests is not None
+        return references.query_reference_pages(
+            self.package, [q for q in self.requests if q.kind == "references"], self.resources
+        )
+
+    @cached_property
     def spine(self) -> list[models.SpineEntry]:
         return self.package.reading_order()
 
@@ -129,7 +136,11 @@ class QuerySession:
             return fonts.query_fonts(package, request, self.resources)
 
         if request.kind == "references":
-            return references.query_references(package, request)
+            return (
+                next(self.reference_results)
+                if self.requests is not None
+                else references.query_references(package, request)
+            )
 
         if request.kind == "navigation":
             result = self.nav_reader.query(request)
@@ -159,7 +170,6 @@ def query_many(
     sha256: str | None = None,
 ) -> list[QueryResult]:
     requests = []
-    reference_groups: dict[str | None, list[QueryRequest]] = {}
     for index, options in enumerate(queries):
         try:
             validate_query(options)
@@ -168,23 +178,12 @@ def query_many(
             raise
         request = QueryRequest(source=source, repairable=repairable, **options.model_dump())
         requests.append(request)
-        if request.kind == "references":
-            reference_groups.setdefault(request.resource, []).append(request)
     session = QuerySession(package, requests)
     results = []
-    reference_results: dict[str | None, Iterator[QueryResult]] = {}
     size = 0
     for index, query in enumerate(requests):
         try:
-            if query.kind == "references":
-                target = query.resource
-                if target not in reference_results:
-                    reference_results[target] = iter(
-                        references.query_reference_pages(package, reference_groups.pop(target))
-                    )
-                result = next(reference_results[target])
-            else:
-                result = session.query(query, index)
+            result = session.query(query, index)
             if query.include_digest:
                 result.source_sha256 = sha256
             size += len(result.model_dump_json().encode("utf-8"))

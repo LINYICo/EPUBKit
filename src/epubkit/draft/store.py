@@ -15,6 +15,7 @@ from epubkit.draft.contracts import DraftBackup, DraftCreate, DraftMetadata, Dra
 from epubkit.jsonio import load_json
 from epubkit.models import EPUBError
 from epubkit.models.base import reject_if
+from epubkit.models.query import recovery_hint
 from epubkit.publication.atomic import output_path, sync_directory
 
 APPLICATION_ID = 0x45504B54
@@ -163,11 +164,7 @@ def require_revision(book: sqlite3.Row, expected: int) -> None:
                 "expected": expected,
                 "actual": book["revision"],
                 "current_revision": book["revision"],
-                "recovery": {
-                    "action": "review_and_requery",
-                    "source_kind": "draft",
-                    "query": {"kind": "summary"},
-                },
+                "recovery": recovery_hint("draft", query={"kind": "summary"}),
             },
         )
 

@@ -484,6 +484,14 @@ def test_nth_selector_references(book: Path, tmp_path: Path, accept_candidate: N
             },
         )
     refs = book_query(source, "references", resource=chapter)
+    queries = [
+        QueryOptions(kind="references", resource=target)
+        for target in [sheet, chapter, None, "OPS/nav.xhtml", IMAGE]
+    ]
+    batch = query_batch(BatchQuery(operation="query.batch", source=str(source), queries=queries))
+    assert batch["results"] == [
+        book_query(source, "references", resource=q.resource).model_dump() for q in queries
+    ]
     counts = book_query(source, "references", resource=chapter, count_only=True)
     assert refs.coverage_complete and counts.coverage_complete and refs.total == counts.total
     assert [r.attribute for r in refs.references if r.fragment == "old"] == ["css.id-selector"] * 2
@@ -776,6 +784,9 @@ def test_reference_batch_reuses_scan(book: Path) -> None:
     queries = [
         QueryOptions(kind="references", resource=IMAGE, limit=2),
         QueryOptions(kind="references", limit=1),
+        QueryOptions(kind="references", resource="OPS/Styles/main.css"),
+        QueryOptions(kind="references", resource="OPS/not-present.png"),
+        QueryOptions(kind="resources", resource=IMAGE),
         QueryOptions(kind="references", resource=IMAGE, offset=2, limit=2),
         QueryOptions(kind="references", resource=IMAGE, offset=1, limit=2),
         QueryOptions(kind="references", resource=IMAGE, offset=10),
@@ -789,7 +800,7 @@ def test_reference_batch_reuses_scan(book: Path) -> None:
     with patch.object(ReferenceScan, "run", autospec=True, side_effect=ReferenceScan.run) as scan:
         result = query_batch(BatchQuery(operation="query.batch", source=str(book), queries=queries))
     assert result["results"] == expected
-    assert scan.call_count == 2
+    assert scan.call_count == 1
 
 
 @pytest.mark.parametrize("pixel", [(1, 2, 4, 0), (1, 2, 3, 1)])

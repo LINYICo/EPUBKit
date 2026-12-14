@@ -18,8 +18,11 @@ NavSection = Literal["toc", "landmarks", "page-list"]
 NAV_SECTIONS: tuple[NavSection, ...] = ("toc", "landmarks", "page-list")
 
 
-def navigation_resources(package: Package) -> dict[str, NavFormat]:
-    items = package.manifest_items()
+def navigation_resources(
+    package: Package, items: dict[str, Any] | None = None
+) -> dict[str, NavFormat]:
+    if items is None:
+        items = package.manifest_items()
     navs = [item for item in items.values() if "nav" in item.get("properties", "").split()]
     result: dict[str, NavFormat] = {}
     if package.version == "3.0":

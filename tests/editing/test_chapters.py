@@ -1,12 +1,13 @@
 import json
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import pytest
 from PIL import Image
 
 from epubkit.book.archive import path_digest, write_candidate
-from epubkit.book.package import parse_xml, xml_bytes
+from epubkit.book.package import Package, parse_xml, xml_bytes
 from epubkit.engine import query_book
 from epubkit.models import (
     AssetEdit,
@@ -436,7 +437,12 @@ def test_merge_scans_source_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         original(scan)
 
     monkeypatch.setattr(ReferenceScan, "run", counted)
-    run_edits(book, tmp_path / "merged.epub", merge_pair(book))
+    merge = merge_pair(book)
+    with patch.object(
+        Package, "manifest_items", autospec=True, side_effect=Package.manifest_items
+    ) as reads:
+        run_edits(book, tmp_path / "merged.epub", merge)
+    assert reads.call_count == 2
     assert len(scans) == 2
     assert {FIRST, SECOND} <= scans[0] and len(scans[0]) == 3
 

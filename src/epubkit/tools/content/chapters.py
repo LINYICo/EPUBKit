@@ -36,10 +36,15 @@ class ChapterNavigation:
     paths: list[str | None]
     order: list[str]
     migrate: bool
+    manifest: dict[str, Any]
+    inventory: list[models.ResourceInfo] | None = None
 
     def check_incoming(self, package: Package, chapters: dict[str, Any]) -> None:
         scan = references.ReferenceScan(
-            package, count_targets=set(chapters), xml_trees=self.trees(None, chapters)
+            package,
+            inventory=self.inventory,
+            count_targets=set(chapters),
+            xml_trees=self.trees(None, chapters),
         ).checked()
         if any(count != 2 for count in scan.counts.values()):
             raise EPUBError("REFERENCED_CHAPTER", "Chapter has additional incoming references")
@@ -67,7 +72,8 @@ def chapter_navigation(package: Package, op: ChapterEdit) -> ChapterNavigation:
     if package.version != "3.0":
         raise EPUBError("UNSUPPORTED_VERSION", "Chapter structure edits require EPUB 3")
     spine = package.spine_node()
-    order = package.reading_order()
+    manifest = package.manifest_items()
+    order = package.reading_order(manifest)
     if [entry.idref for entry in order] != expected:
         raise EPUBError("STALE_TARGET", "Spine order differs from expectation")
     if len(set(expected)) != len(expected) or any(not e.linear or e.properties for e in order):
@@ -87,7 +93,7 @@ def chapter_navigation(package: Package, op: ChapterEdit) -> ChapterNavigation:
         )
     ):
         raise EPUBError("UNSUPPORTED_SPINE", "Complex spine structure is unsupported")
-    navs = navdoc.navigation_resources(package)
+    navs = navdoc.navigation_resources(package, manifest)
     reject_if(len(navs) != 1 and not migrate, "UNSUPPORTED_NAVIGATION", "Expected only EPUB 3 NAV")
     resource = next(path for path, kind in navs.items() if kind == "nav")
     tree = ContentEdits(package).document(resource)
@@ -101,7 +107,7 @@ def chapter_navigation(package: Package, op: ChapterEdit) -> ChapterNavigation:
     resources = [entry.resource for entry in order]
     ncx = next((path for path, kind in navs.items() if kind == "ncx"), None)
     nav = ChapterNavigation(
-        spine, ordered, resource, tree, ordered, ncx, resources, expected, migrate
+        spine, ordered, resource, tree, ordered, ncx, resources, expected, migrate, manifest
     )
     if complex_navigation:
         links = ((node, node.get("href")) for node in ordered.iter(XHTML + "a"))
@@ -336,13 +342,19 @@ def remove_chapter(
 
 
 def chapter_target(package: Package, nav: ChapterNavigation, resource: str) -> tuple[int, Any]:
+    if nav.inventory is None:
+        nav.inventory = package.resources(nav.manifest)
+        nav.manifest = {key: nav.manifest[key] for key in nav.order}
     item = package.require_resource(
-        resource, "Expected one declared Spine chapter", {"application/xhtml+xml"}
+        resource,
+        "Expected one declared Spine chapter",
+        {"application/xhtml+xml"},
+        inventory=nav.inventory,
     )
     identifier = item.id
     reject_if(identifier not in nav.order, "INVALID_TARGET", "Expected one declared Spine chapter")
     index = nav.order.index(identifier)
-    node = package.manifest_items()[identifier]
+    node = nav.manifest[identifier]
     if not opf.ordinary_manifest_item(node):
         raise EPUBError("UNSUPPORTED_TARGET", "Chapter has additional manifest semantics")
     if identifier in opf.package_id_references(
@@ -600,7 +612,9 @@ def split_chapter(
         )
         trees = nav.trees(ncx_tree, {op.resource: tree})
         relocate = split_relocator(op, known, moved, body)
-        references.relocate_references(package, trees, relocate, moved, overlay)
+        references.relocate_references(
+            package, trees, relocate, moved, overlay, inventory=nav.inventory
+        )
     else:
         nav.check_incoming(package, {op.resource: tree})
     second = split_body(tree, body, op.boundary, simple)
@@ -672,7 +686,9 @@ def merge_chapters(
             )
         trees = nav.trees(ncx_tree, {op.resource: first, op.following: second})
         relocate = merge_relocator(package.path, op, following_ids, boundary, nav.ncx)
-        references.relocate_references(package, trees, relocate, following_ids, overlay)
+        references.relocate_references(
+            package, trees, relocate, following_ids, overlay, inventory=nav.inventory
+        )
     else:
         nav.check_incoming(package, {op.resource: first, op.following: second})
     if head_signature(first) != head_signature(second):
