@@ -122,7 +122,7 @@ def recovery_queries(op: Contract) -> list[QueryOptions]:
             QueryOptions(kind="nodes", resource=op.resource, path=op.path),
             QueryOptions(kind="nodes", resource=destination, path=op.parent_path),
         ]
-    if isinstance(op, (edit.RuleEdit, edit.DeclarationEdit)):
+    if isinstance(op, edit.RuleListEdit):
         return [
             QueryOptions(
                 kind="rules", resource=op.resource, path=op.path, rule_parent=op.parent_path
@@ -138,11 +138,21 @@ def recovery_queries(op: Contract) -> list[QueryOptions]:
         return [
             QueryOptions(kind="navigation", resource=op.resource, navigation_section=op.section)
         ]
-    if isinstance(op, (edit.AssetEdit, edit.ResourceRename)):
-        return [
-            QueryOptions(kind="resources", resource=op.resource, include_digest=True),
-            QueryOptions(kind="references", resource=op.resource),
-        ]
+    if isinstance(op, (edit.ChapterEdit, edit.AssetEdit, edit.ResourceRename)):
+        queries = []
+        if isinstance(op, edit.ChapterEdit):
+            queries.extend((QueryOptions(kind="spine"), QueryOptions(kind="navigation")))
+            if isinstance(op, edit.ChapterAdd):
+                return queries
+        target = op.resource
+        if isinstance(op, edit.ChapterMerge):
+            queries.append(
+                QueryOptions(kind="resources", resource=op.resource, include_digest=True)
+            )
+            target = op.following
+        queries.append(QueryOptions(kind="resources", resource=target, include_digest=True))
+        queries.append(QueryOptions(kind="references", resource=target))
+        return queries
     if isinstance(op, edit.PackageAttribute):
         return [QueryOptions(kind="package", path=op.path)]
     if isinstance(op, edit.SpineReorder):
@@ -152,7 +162,7 @@ def recovery_queries(op: Contract) -> list[QueryOptions]:
 
 TARGET_FIELDS = base.name_set(
     "resource path target field id rule index declaration container_path destination "
-    "parent_path section offset idref name"
+    "parent_path section offset idref name following"
 )
 
 
@@ -169,10 +179,14 @@ def operation_error(
         name: value
         for name, value in data.items()
         if name.startswith("expected")
-        or name in {"slot_sha256", "parent_sha256", "navigation_sha256"}
+        or name in {"slot_sha256", "parent_sha256", "navigation_sha256", "following_sha256"}
     }
     recovery: dict[str, object] = {}
-    if exc.code == "STALE_TARGET":
+    if exc.code == "STALE_TARGET" or (
+        exc.code == "REFERENCED_RESOURCE"
+        and isinstance(operation, edit.AssetEdit)
+        and "coverage_complete" in (exc.details or {})
+    ):
         lookup: dict[str, object] = {}
         if draft in ("chapters", "resources"):
             lookup["query"] = {"kind": draft}

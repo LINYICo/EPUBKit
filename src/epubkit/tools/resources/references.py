@@ -228,10 +228,18 @@ class ReferenceScan:
             self.issues.append(message)
 
     def require_complete(
-        self, message: str, *, complete: bool = True, code: str = "INCOMPLETE_REFERENCES"
+        self,
+        message: str,
+        *,
+        complete: bool = True,
+        code: str = "INCOMPLETE_REFERENCES",
+        total: int | None = None,
     ) -> None:
         if self.issues or not complete:
-            raise EPUBError(code, message, {"issues": self.issues})
+            details: dict[str, object] = {"issues": self.issues}
+            if total is not None:
+                details.update(total=total, coverage_complete=not self.issues)
+            raise EPUBError(code, message, details)
 
     def hyperlink(self, source: str, attribute: str, parsed: SplitResult, origin: Any) -> bool:
         if origin is None or attribute != "href":

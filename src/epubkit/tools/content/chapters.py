@@ -353,13 +353,21 @@ def chapter_target(package: Package, nav: ChapterNavigation, resource: str) -> t
 
 
 def plain_chapter(
-    package: Package, nav: ChapterNavigation, resource: str, digest: str
+    package: Package,
+    nav: ChapterNavigation,
+    resource: str,
+    digest: str,
+    *,
+    field: str = "expected_sha256",
 ) -> tuple[int, Any, Any, bool]:
     index, node = chapter_target(package, nav, resource)
     try:
         data = read_xml(package.archive, resource)
         require_target_digest(
-            hashlib.sha256(data).hexdigest(), digest, "Chapter digest differs from expectation"
+            hashlib.sha256(data).hexdigest(),
+            digest,
+            "Chapter digest differs from expectation",
+            field=field,
         )
         tree = xhtml.parse_document(data)
     except EPUBError as exc:
@@ -630,7 +638,7 @@ def merge_chapters(
     nav = chapter_navigation(package, op)
     index, _, first, _ = plain_chapter(package, nav, op.resource, op.expected_sha256)
     following_index, node, second, _ = plain_chapter(
-        package, nav, op.following, op.following_sha256
+        package, nav, op.following, op.following_sha256, field="following_sha256"
     )
     if following_index != index + 1 or (
         not op.migrate_references and cross_directory(op.resource, op.following)

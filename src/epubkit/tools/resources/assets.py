@@ -88,6 +88,7 @@ def edit_asset(
                 "Asset has references or incomplete coverage",
                 complete=scan.counts[resource] == 1,
                 code="REFERENCED_RESOURCE",
+                total=scan.counts[resource],
             )
             node.getparent().remove(node)
             package.dirty = True

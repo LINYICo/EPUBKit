@@ -29,6 +29,7 @@ from epubkit.models import (
     TextLocation,
     TextRangeReplace,
 )
+from epubkit.models.query import QueryOptions
 from epubkit.publication.build import create
 from epubkit.publication.export import export
 from epubkit.tools.content.chapters import simple_doctype, split_body
@@ -388,20 +389,40 @@ def test_unused_removal_with_epubcheck(tmp_path: Path) -> None:
     assert not book_query(output, "unused").resources
 
 
-def test_used_image_removal_rejected(tmp_path: Path, accept_candidate: None) -> None:
-    book = publication(tmp_path)
+@pytest.mark.parametrize("incomplete", [False, True])
+def test_image_removal_reports_coverage(
+    tmp_path: Path, accept_candidate: None, incomplete: bool
+) -> None:
+    book = publication(tmp_path, unused=incomplete)
+    target = IMAGE
+    if incomplete:
+        target = "EPUB/images/unused.png"
+        with ZipFile(book) as archive:
+            book = tmp_path / "remote.epub"
+            data = archive.read(SECOND).replace(
+                b"</body>", b'<img src="https://example.org/art.png"/></body>'
+            )
+            write_candidate(archive, book, {SECOND: data})
+    before = path_digest(book)
     output = tmp_path / "cleaned.epub"
-    with pytest.raises(EPUBError, match="references or incomplete coverage"):
+    with pytest.raises(EPUBError, match="references or incomplete coverage") as failure:
         run_edits(
             book,
             output,
             AssetEdit(
                 operation="resource.remove",
-                resource=IMAGE,
-                expected_sha256=resource_digest(book, IMAGE),
+                resource=target,
+                expected_sha256=resource_digest(book, target),
             ),
         )
-    assert not output.exists()
+    details = failure.value.details
+    assert details and details["coverage_complete"] is not incomplete
+    assert details["total"] == (1 if incomplete else 3)
+    assert bool(details["issues"]) == incomplete
+    recovery = details["recovery"]
+    assert isinstance(recovery, dict)
+    assert {"kind": "references", "resource": target} in recovery["queries"]
+    assert path_digest(book) == before and not output.exists()
 
 
 @pytest.mark.usefixtures("accept_candidate")
@@ -480,6 +501,61 @@ def test_linked_nested_split_merge(tmp_path: Path, destination: str) -> None:
         assert b">Art</a>" in archive.read(nav)
         assert b"first.xhtml#caption" in archive.read(nav)
     assert path_digest(source) == original
+
+
+def test_stale_merge_recovers_split_preview(tmp_path: Path, accept_candidate: None) -> None:
+    book = linked_chapters(tmp_path)
+    output = tmp_path / "revised.epub"
+    plan = split_plan(book, output)
+    destination = "EPUB/parts/deep/third.xhtml"
+    plan.operations[0] = plan.operations[0].model_copy(
+        update={"destination": destination, "migrate_references": True}
+    )
+    initial = execute(
+        plan, prepare=True, staged_queries=[QueryOptions(kind="resources", include_digest=True)]
+    )
+    assert initial.staged_results
+    hashes = {r.resource: r.sha256 for r in initial.staged_results[0].resources}
+    first = hashes[FIRST]
+    assert first
+    merge = ChapterMerge(
+        operation="chapter.merge",
+        resource=FIRST,
+        following=destination,
+        expected_order=["chapter-1", "chapter-new", "chapter-2"],
+        expected_sha256=first,
+        following_sha256="0" * 64,
+        migrate_references=True,
+    )
+    plan.operations.append(merge)
+    with pytest.raises(EPUBError) as failure:
+        execute(plan, prepare=True)
+    details = failure.value.details
+    assert details and details["actual"] == {"following_sha256": hashes[destination]}
+    assert details["target"] == {"resource": FIRST, "following": destination}
+    assert (
+        isinstance(details["expected"], dict)
+        and details["expected"]["following_sha256"] == merge.following_sha256
+    )
+    recovery = details["recovery"]
+    assert isinstance(recovery, dict) and recovery["prefix_count"] == 1
+    plan.operations = plan.operations[: recovery["prefix_count"]]
+    queries = [QueryOptions.model_validate(row) for row in recovery["queries"]]
+    result = execute(plan, prepare=True, staged_queries=queries)
+    assert result.staged_results
+    rows = result.staged_results
+    assert {row.resource: row.sha256 for page in rows for row in page.resources} == {
+        FIRST: first,
+        destination: hashes[destination],
+    }
+    assert [item.idref for page in rows for item in page.spine] == merge.expected_order
+    assert any(n.label == "Caption" and n.depth == 2 for page in rows for n in page.navigation)
+    assert any(
+        page.coverage_complete
+        and any(r.source == SECOND and r.target == destination for r in page.references)
+        for page in rows
+    )
+    assert path_digest(book) == plan.source_sha256 and not output.exists()
 
 
 def test_linked_merge_requires_boundary_id(tmp_path: Path, accept_candidate: None) -> None:
