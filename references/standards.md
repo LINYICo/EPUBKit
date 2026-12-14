@@ -58,6 +58,7 @@ EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introd
 
 ## Toolchain and reference scans · 2026-12-13
 
+- 2026-12-14. Declare the project license in [project.license-files](https://packaging.python.org/en/latest/specifications/pyproject-toml/#license-files) and verify that [uv_build](https://docs.astral.sh/uv/concepts/build-backend/) includes the file in both distributions.
 - [uv 0.13.15](https://github.com/astral-sh/uv/releases/tag/0.13.15) includes CPython 3.15.3 in its managed downloads. Use the bundled catalog and pin the matching [uv_build backend](https://docs.astral.sh/uv/concepts/build-backend/).
 - During [lxml traversal](https://lxml.de/apidoc/lxml.etree.html#lxml.etree._Element.iter), reuse the namespace and local name for consecutive identical expanded tags. Inspect attributes and style content on every element.
 

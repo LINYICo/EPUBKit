@@ -16,6 +16,7 @@ from PIL import Image
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
+from epubkit.book import package as opf
 from epubkit.book.archive import path_digest
 from epubkit.cli import app
 from epubkit.draft import (
@@ -44,8 +45,8 @@ from epubkit.draft import (
     undo_draft,
     workspace,
 )
-from epubkit.draft import native as draft_native
 from epubkit.models import (
+    AttributeEdit,
     ChapterMerge,
     ChapterSplit,
     CreateChapter,
@@ -428,6 +429,9 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         "red",
         checksum,
     )
+    heading = QueryResult.model_validate(
+        {"nodes": native(nodes.model_copy(update={"path": [2, 1]}))["nodes"]}
+    ).nodes[0]
     operations: list[DraftOperation] = [
         replace_match(match, "Edited"),
         TextReplace.model_validate(
@@ -440,6 +444,15 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
                 "value": "Edited Again",
             }
         ),
+        AttributeEdit(
+            operation="content.attribute",
+            resource=heading.resource,
+            path=heading.path,
+            expected_sha256=heading.sha256,
+            name="title",
+            expected=None,
+            value="Heading",
+        ),
         RuleEdit(
             operation="style.rule_replace",
             resource="EPUB/styles/style.css",
@@ -448,6 +461,12 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             css="p { color: blue; }",
         ),
     ]
+    before = path_digest(path)
+    with pytest.raises(EPUBError) as failure:
+        run_draft(path, 1, operations[0], operations[2], operations[1])
+    assert failure.value.code == "INVALID_BINDING"
+    assert failure.value.details and failure.value.details["operation_index"] == 2
+    assert path_digest(path) == before
     write = Mock(wraps=store.update_resource)
     monkeypatch.setattr(store, "update_resource", write)
     parse = Mock(wraps=document.parse_document)
@@ -455,9 +474,8 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     run_draft(path, 1, *operations)
     assert parse.call_count == 1
     assert write.call_count == 2
-    assert "Edited Again" in str(
-        draft_query(path, "text", resource="EPUB/text/first.xhtml")["text"]
-    )
+    markup = str(draft_query(path, "text", resource=heading.resource)["text"])
+    assert "Edited Again" in markup and 'title="Heading"' in markup
     assert "blue" in str(draft_query(path, "text", resource="EPUB/styles/style.css")["text"])
     before = path_digest(path)
     with pytest.raises(EPUBError, match="Text slot digest"):
@@ -495,8 +513,8 @@ def test_deferred_text_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             run_draft(source, 1, *ops)
         assert error.value.details and error.value.details["operation_index"] == 1
     assert path_digest(source) == before
-    serialize = Mock(wraps=draft_native.xml_bytes)
-    monkeypatch.setattr(draft_native, "xml_bytes", serialize)
+    serialize = Mock(wraps=opf.xml_bytes)
+    monkeypatch.setattr(opf, "xml_bytes", serialize)
     run_draft(source, 1, *ops)
     assert serialize.call_count == 2
     assert "猫 猫" in str(draft_query(source, "text", resource=resource)["text"])

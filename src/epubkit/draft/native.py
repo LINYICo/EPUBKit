@@ -1,8 +1,7 @@
 import sqlite3
-from dataclasses import dataclass
 
+from epubkit.book import package as opf
 from epubkit.book.archive import MAX_XML_BYTES, read_input
-from epubkit.book.package import xml_bytes
 from epubkit.draft import store
 from epubkit.draft.contracts import (
     DRAFT_NATIVE_QUERY_KINDS,
@@ -10,13 +9,11 @@ from epubkit.draft.contracts import (
     DraftChapterPut,
     DraftOperation,
 )
-from epubkit.models import EPUBError, QueryRequest, TextLocation, TextReplace
+from epubkit.models import EPUBError, QueryRequest, TextLocation, TextReplace, edit
 from epubkit.models.edit import DocumentOperation as NativeEdit
-from epubkit.models.edit import RuleListEdit
 from epubkit.models.query import validate_query
 from epubkit.publication.build import validate_asset
 from epubkit.tools.content import document as xhtml
-from epubkit.tools.content.document import DocumentEdits
 from epubkit.tools.content.editing import TextBindings, apply_document_edit
 from epubkit.tools.content.importer import import_chapter
 from epubkit.tools.css.styles import StylesheetData, query_embedded
@@ -64,24 +61,35 @@ def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
     store.put_resource(connection, "EPUB/" + href, media, data, operation.expected_sha256)
 
 
-@dataclass(slots=True)
-class DraftTextEdits:
-    digest: str
-    document: DocumentEdits
-    stored_size: int
-    slot: TextLocation | None = None
-    remaining: int = 0
+class DraftDocument(xhtml.DocumentEdits):
+    def __init__(self, row: sqlite3.Row):
+        if row["media_type"] != "application/xhtml+xml":
+            raise EPUBError("INVALID_TARGET", "Expected a draft XHTML document")
+        self.resource = row["path"]
+        self.digest = row["sha256"]
+        self.stored_size = len(row["data"])
+        self.slot: TextLocation | None = None
+        self.remaining = 0
+        super().__init__({self.resource}, {self.resource: row["data"]}.pop)
 
-    def check_growth(self, connection: sqlite3.Connection, operation: TextReplace) -> None:
-        if self.slot == operation.target:
+    def check_growth(self, connection: sqlite3.Connection, operation: NativeEdit) -> None:
+        if isinstance(operation, TextReplace) and self.slot == operation.target:
             self.remaining -= len("&amp;") * len(operation.value)
             if self.remaining >= 0:
                 return
-        size = len(xml_bytes(self.document.document(operation.target.resource)))
-        self.slot = operation.target
+        self.slot = operation.target if isinstance(operation, TextReplace) else None
+        size = len(opf.xml_bytes(self.trees[self.resource]))
         self.remaining = min(
             MAX_XML_BYTES - size, store.check_limits(connection, growth=size - self.stored_size)
         )
+
+
+def reusable_resource(operation: DraftOperation | None) -> str | None:
+    if isinstance(operation, TextReplace):
+        return operation.target.resource
+    if isinstance(operation, (edit.AttributeEdit, edit.InlineDeclarationEdit)):
+        return operation.resource
+    return None
 
 
 def edit_native(
@@ -89,42 +97,34 @@ def edit_native(
     operation: NativeEdit,
     staged: TextBindings | None = None,
     index: int = 0,
-    previous: DraftTextEdits | None = None,
+    previous: DraftDocument | None = None,
     following: DraftOperation | None = None,
-) -> DraftTextEdits | None:
-    text = isinstance(operation, TextReplace)
-    resource = operation.target.resource if text else operation.resource
-    if previous is not None:
-        edits = previous
-    else:
+) -> DraftDocument | None:
+    resource = (
+        operation.target.resource if isinstance(operation, TextReplace) else operation.resource
+    )
+    edits = previous
+    if edits is None:
         row = store.resource_for(connection, resource)
-        digest = row["sha256"]
-        if isinstance(operation, RuleListEdit) and operation.path is None:
+        if isinstance(operation, edit.RuleListEdit) and operation.path is None:
             if row["media_type"] != "text/css":
                 raise EPUBError("INVALID_TARGET", "Expected a draft stylesheet")
+            digest = row["sha256"]
             sheet = StylesheetData(resource, row["data"])
             del row
-            if sheet.edit(operation) is not None:
-                store.update_resource(connection, resource, sheet.serialize(), expected=digest)
+            sheet.edit(operation)
+            if sheet.output is not None:
+                store.update_resource(connection, resource, sheet.output, expected=digest)
             return None
-        if row["media_type"] != "application/xhtml+xml":
-            raise EPUBError("INVALID_TARGET", "Expected a draft XHTML document")
-        edits = DraftTextEdits(
-            digest, DocumentEdits({resource}, {resource: row["data"]}.pop), len(row["data"])
-        )
+        edits = DraftDocument(row)
         del row
-    change = apply_document_edit(edits.document, operation, staged, index)
-    if text and isinstance(following, TextReplace) and following.target.resource == resource:
+    change = apply_document_edit(edits, operation, staged, index)
+    if reusable_resource(following) == resource == reusable_resource(operation):
         if change is not None:
             edits.check_growth(connection, operation)
         return edits
-    if resource in edits.document.dirty:
-        store.update_resource(
-            connection,
-            resource,
-            xml_bytes(edits.document.document(resource)),
-            expected=edits.digest,
-        )
+    for path, data in edits.drain():
+        store.update_resource(connection, path, data, expected=edits.digest)
     return None
 
 

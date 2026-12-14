@@ -208,7 +208,7 @@ def test_transaction_flush_releases_parsed_documents() -> None:
     tree.getroot().find(".//{http://www.w3.org/1999/xhtml}p").text = "Changed"
     edits.dirty.add(resource)
     overlay: dict[str, bytes] = {}
-    edits.flush(overlay, release=True)
+    overlay.update(edits.drain())
     assert set(overlay) == {resource}
     assert b"Changed" in overlay[resource]
     assert not edits.trees and not edits.dirty

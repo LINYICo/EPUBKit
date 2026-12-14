@@ -238,11 +238,11 @@ class StyleEdits:
         change = sheet.edit(op)
         return change, change is None or sheet.reference_free
 
-    def flush(self, overlay: dict[str, bytes]) -> None:
+    def drain(self) -> Iterator[tuple[str, bytes]]:
         while self.sheets:
             resource, sheet = self.sheets.popitem()
             if sheet.output is not None:
-                overlay[resource] = sheet.output
+                yield resource, sheet.output
 
 
 def selector_match(resource: str, node: Any) -> models.SelectorMatch:
@@ -589,7 +589,7 @@ def copy_style_between(
         raise EPUBError("OUTPUT_CONFLICT", "Destination already contains stylesheet")
     head.insert(op.position, clone)
     edits.dirty.add(destination)
-    edits.flush(overlay)
+    overlay.update(edits.drain())
     return Change.at(
         op.operation,
         destination,

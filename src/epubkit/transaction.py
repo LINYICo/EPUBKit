@@ -7,7 +7,7 @@ from epubkit.book import archive as storage
 from epubkit.book.archive import ArchiveView
 from epubkit.book.package import Package
 from epubkit.models import Change, EPUBError, edit
-from epubkit.models.query import QueryOptions, operation_error
+from epubkit.models.query import QueryOptions
 from epubkit.publication.atomic import output_path
 from epubkit.tools.content import editing
 from epubkit.tools.content.document import ContentEdits
@@ -134,12 +134,10 @@ def stage_edits(
 
     def flush() -> None:
         nonlocal content, styles
-        if content is not None:
-            content.flush(overlay, release=True)
-            content = None
-        if styles is not None:
-            styles.flush(overlay)
-            styles = None
+        for editor in (content, styles):
+            if editor is not None:
+                overlay.update(editor.drain())
+        content = styles = None
         if not (overlay or renames or additions or deletions):
             return
         view.apply(overlay, renames, additions, deletions)
@@ -149,89 +147,87 @@ def stage_edits(
         deletions.clear()
 
     structural = False
-    text_digests = editing.text_bindings(request.operations)
-    for index, op in enumerate(request.operations):
-        try:
-            editing.prepare_edit(op, text_digests)
-            resource_operation = isinstance(op, edit.ResourceOperation)
-            if resource_operation:
-                flush()
-                structural |= isinstance(op, edit.StructuralResource)
-            if isinstance(op, models.FontDeobfuscate):
-                if index != 0 or request.allow_existing_errors:
-                    raise EPUBError(
-                        "PROTECTED_BOOK", "Obfuscation removal must be first and strictly validated"
-                    )
-                changes.extend(fonts.remove_obfuscation(package, op, overlay, deletions))
-                package.protected = False
-                change = None
-            elif isinstance(op, models.MetadataReplace):
-                change = package.replace(op)
-            elif isinstance(op, models.MetadataAdd):
-                change = package.add(op)
-            elif isinstance(op, models.MetadataRemove):
-                change = package.remove(op)
-            elif isinstance(op, models.MetadataNodeEdit):
-                change = metadata.edit_metadata(package, op)
-            elif isinstance(op, models.IdentifierReplace):
-                change = metadata.replace_identifier(document_edits(), op)
-            elif isinstance(op, models.CoverSet):
-                change = images.set_cover(package, op)
-            elif isinstance(op, models.CoverReplace):
-                structural |= op.destination is not None
-                change = images.replace_cover(package, overlay, op, additions)
-                inputs.append((Path(op.image).absolute(), op.image_sha256))
-            elif isinstance(op, models.ChapterAdd):
-                change = chapters.add_chapter(package, op, overlay, additions, inputs)
-            elif isinstance(op, models.ChapterSplit):
-                change = chapters.split_chapter(package, op, overlay, additions)
-            elif isinstance(op, models.ChapterMerge):
-                change = chapters.merge_chapters(package, op, overlay, deletions)
-            elif isinstance(op, models.ChapterRemove):
-                change = chapters.remove_chapter(package, op, overlay, deletions)
-            elif isinstance(op, models.AssetEdit):
-                change = edit_asset(package, op, overlay, additions, deletions, inputs)
-            elif isinstance(op, models.NodeMoveBetween):
-                change = chapters.move_between(package, op, overlay)
-            elif isinstance(op, models.StyleCopyBetween):
-                change = stylesheets.copy_style_between(package, op, overlay)
-            elif isinstance(op, (models.ResourceRename, models.AnchorRename)):
-                change = references.rename(package, op, overlay, renames)
-            elif isinstance(op, edit.FontWrite):
-                if isinstance(op, models.FontEmbed):
-                    change = fonts.embed_font(package, op, overlay, additions)
-                else:
-                    change = fonts.replace_font(package, op, overlay)
-                inputs.append((Path(op.font).absolute(), op.font_sha256))
-            elif isinstance(op, models.ImageTransform):
-                change = images.transform_image(package, op, additions)
-            elif isinstance(op, edit.RuleListEdit) and op.path is None:
-                if styles is None:
-                    styles = stylesheets.StyleEdits(package)
-                assert styles is not None
-                change, reference_free = styles.replace(op)
-                structural |= isinstance(op, models.RuleEdit) or not reference_free
-            elif isinstance(op, (models.PackageAttribute, models.SpineItemEdit)):
-                change = edit_package(package, op)
-            elif isinstance(op, models.SpineReorder):
-                change = package.reorder(op)
-            elif isinstance(op, models.NavigationTreeEdit):
-                structural = True
-                change = navigation.edit_tree(document_edits(), op)
-            elif isinstance(op, models.NavigationRename):
-                change = navigation.rename(document_edits(), op)
-            elif isinstance(op, edit.DocumentOperation):
-                structural |= not isinstance(op, edit.TextEdit)
-                change = editing.apply_document_edit(document_edits(), op, text_digests, index)
+
+    def apply(op: edit.Operation, index: int, text_digests: editing.TextBindings | None) -> None:
+        nonlocal styles, structural
+        resource_operation = isinstance(op, edit.ResourceOperation)
+        if resource_operation:
+            flush()
+            structural |= isinstance(op, edit.StructuralResource)
+        if isinstance(op, models.FontDeobfuscate):
+            if index != 0 or request.allow_existing_errors:
+                raise EPUBError(
+                    "PROTECTED_BOOK", "Obfuscation removal must be first and strictly validated"
+                )
+            changes.extend(fonts.remove_obfuscation(package, op, overlay, deletions))
+            package.protected = False
+            change = None
+        elif isinstance(op, models.MetadataReplace):
+            change = package.replace(op)
+        elif isinstance(op, models.MetadataAdd):
+            change = package.add(op)
+        elif isinstance(op, models.MetadataRemove):
+            change = package.remove(op)
+        elif isinstance(op, models.MetadataNodeEdit):
+            change = metadata.edit_metadata(package, op)
+        elif isinstance(op, models.IdentifierReplace):
+            change = metadata.replace_identifier(document_edits(), op)
+        elif isinstance(op, models.CoverSet):
+            change = images.set_cover(package, op)
+        elif isinstance(op, models.CoverReplace):
+            structural |= op.destination is not None
+            change = images.replace_cover(package, overlay, op, additions)
+            inputs.append((Path(op.image).absolute(), op.image_sha256))
+        elif isinstance(op, models.ChapterAdd):
+            change = chapters.add_chapter(package, op, overlay, additions, inputs)
+        elif isinstance(op, models.ChapterSplit):
+            change = chapters.split_chapter(package, op, overlay, additions)
+        elif isinstance(op, models.ChapterMerge):
+            change = chapters.merge_chapters(package, op, overlay, deletions)
+        elif isinstance(op, models.ChapterRemove):
+            change = chapters.remove_chapter(package, op, overlay, deletions)
+        elif isinstance(op, models.AssetEdit):
+            change = edit_asset(package, op, overlay, additions, deletions, inputs)
+        elif isinstance(op, models.NodeMoveBetween):
+            change = chapters.move_between(package, op, overlay)
+        elif isinstance(op, models.StyleCopyBetween):
+            change = stylesheets.copy_style_between(package, op, overlay)
+        elif isinstance(op, (models.ResourceRename, models.AnchorRename)):
+            change = references.rename(package, op, overlay, renames)
+        elif isinstance(op, edit.FontWrite):
+            if isinstance(op, models.FontEmbed):
+                change = fonts.embed_font(package, op, overlay, additions)
             else:
-                assert_never(op)
-            if change is not None:
-                changes.append(change)
-            if resource_operation:
-                flush()
-        except EPUBError as exc:
-            operation_error(exc, index, op)
-            raise
+                change = fonts.replace_font(package, op, overlay)
+            inputs.append((Path(op.font).absolute(), op.font_sha256))
+        elif isinstance(op, models.ImageTransform):
+            change = images.transform_image(package, op, additions)
+        elif isinstance(op, edit.RuleListEdit) and op.path is None:
+            if styles is None:
+                styles = stylesheets.StyleEdits(package)
+            assert styles is not None
+            change, reference_free = styles.replace(op)
+            structural |= isinstance(op, models.RuleEdit) or not reference_free
+        elif isinstance(op, (models.PackageAttribute, models.SpineItemEdit)):
+            change = edit_package(package, op)
+        elif isinstance(op, models.SpineReorder):
+            change = package.reorder(op)
+        elif isinstance(op, models.NavigationTreeEdit):
+            structural = True
+            change = navigation.edit_tree(document_edits(), op)
+        elif isinstance(op, models.NavigationRename):
+            change = navigation.rename(document_edits(), op)
+        elif isinstance(op, edit.DocumentOperation):
+            structural |= not isinstance(op, edit.TextEdit)
+            change = editing.apply_document_edit(document_edits(), op, text_digests, index)
+        else:
+            assert_never(op)
+        if change is not None:
+            changes.append(change)
+        if resource_operation:
+            flush()
+
+    editing.run_batch(request.operations, apply)
     flush()
     if package.version == "2.0":
         changes.extend(upgrade(package, additions, overlay))

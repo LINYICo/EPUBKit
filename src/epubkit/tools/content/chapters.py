@@ -751,5 +751,5 @@ def move_between(package: Package, op: models.NodeMoveBetween, overlay: dict[str
     if not copying and ncx is not None and ncx in changes:
         sync_ncx_order(edits.trees[ncx], ncx, package, edits.trees)
         edits.dirty.add(ncx)
-    edits.flush(overlay, release=True)
+    overlay.update(edits.drain())
     return change

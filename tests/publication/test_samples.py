@@ -80,6 +80,15 @@ def test_packaged_samples(tmp_path: Path, pytestconfig: pytest.Config) -> None:
     (wheel,) = tmp_path.glob("*.whl")
     (source,) = tmp_path.glob("*.tar.gz")
     with ZipFile(wheel) as binary, tarfile.open(source) as archive:
+        license_text = (pytestconfig.rootpath / "LICENSE").read_bytes()
+        (license_file,) = (
+            name for name in binary.namelist() if name.endswith(".dist-info/licenses/LICENSE")
+        )
+        assert binary.read(license_file) == license_text
+        stream = archive.extractfile(f"{source.name.removesuffix('.tar.gz')}/LICENSE")
+        assert stream is not None
+        with stream:
+            assert stream.read() == license_text
         members = {
             name.partition("/src/")[2]: name for name in archive.getnames() if "/src/" in name
         }

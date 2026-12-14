@@ -224,8 +224,8 @@ def test_staged_text_digest_matches_literal(values: list[str]) -> None:
         current = value
     expected: dict[str, bytes] = {}
     actual: dict[str, bytes] = {}
-    literal.flush(expected)
-    staged.flush(actual)
+    expected.update(literal.drain())
+    actual.update(staged.drain())
     assert actual == expected
     root = etree.fromstring(actual.get(resource, raw))
     assert root.findtext(".//{http://www.w3.org/1999/xhtml}p") == values[-1]

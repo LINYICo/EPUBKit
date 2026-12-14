@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Share operation validation, text bindings and error reporting across Draft and EPUB edits. Reuse one parsed chapter for adjacent text, attribute and inline style edits in Draft.
+- Include the project license in the wheel and source distribution.
+
 - Reuse the XHTML manifest and requested member digests within each query batch. Keep interleaved reference pages in request order.
 - Release raw Draft chapter bytes after parsing, verify resource path keys on read and check the previous digest when writing native edits.
 - Share candidate checks and publication results across creation, edits and preview commits.

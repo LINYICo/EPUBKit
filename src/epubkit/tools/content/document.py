@@ -722,15 +722,12 @@ class DocumentEdits:
             self.dirty.add(op.resource)
         return change
 
-    def flush(self, overlay: dict[str, bytes], *, release: bool = False) -> None:
-        if release:
-            for resource in self.trees.keys() - self.dirty:
-                del self.trees[resource]
-        for resource in self.dirty:
-            tree = self.trees.pop(resource) if release else self.trees[resource]
-            overlay[resource] = opf.xml_bytes(tree)
-        if release:
-            self.dirty.clear()
+    def drain(self) -> Iterator[tuple[str, bytes]]:
+        for resource in self.trees.keys() - self.dirty:
+            del self.trees[resource]
+        while self.dirty:
+            resource = self.dirty.pop()
+            yield resource, opf.xml_bytes(self.trees.pop(resource))
 
 
 class ContentEdits(DocumentEdits):

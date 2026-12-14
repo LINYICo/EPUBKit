@@ -1,31 +1,39 @@
-from collections.abc import Iterable
+from collections.abc import Callable, Sequence
+from typing import Literal
 
 from epubkit import models
-from epubkit.models import Change, Contract
+from epubkit.models import Change, Contract, EPUBError
 from epubkit.models.base import ConditionalOperation
 from epubkit.models.edit import DocumentOperation
+from epubkit.models.query import operation_error
 from epubkit.tools.content.document import DocumentEdits
 lazy from epubkit.tools.css.styles import edit_embedded, edit_inline
 
 TextBindings = dict[int, tuple[models.TextLocation, str]]
 
 
-def text_bindings(operations: Iterable[Contract]) -> TextBindings | None:
-    return (
-        {}
-        if any(
-            isinstance(item, models.TextReplace) and not isinstance(item.slot_sha256, str)
-            for item in operations
-        )
-        else None
-    )
-
-
-def prepare_edit(operation: Contract, staged: TextBindings | None) -> None:
-    if isinstance(operation, ConditionalOperation):
-        operation.check_fields()
-    if staged is not None and not isinstance(operation, models.TextReplace):
-        staged.clear()
+def run_batch[Op: Contract](
+    operations: Sequence[Op],
+    apply: Callable[[Op, int, TextBindings | None], None],
+    *,
+    draft_kind: Callable[[Op], Literal["chapters", "resources", "native"]] | None = None,
+) -> None:
+    staged: TextBindings | None = None
+    if any(
+        isinstance(op, models.TextReplace) and not isinstance(op.slot_sha256, str)
+        for op in operations
+    ):
+        staged = {}
+    for index, op in enumerate(operations):
+        try:
+            if isinstance(op, ConditionalOperation):
+                op.check_fields()
+            if staged is not None and not isinstance(op, models.TextReplace):
+                staged.clear()
+            apply(op, index, staged)
+        except EPUBError as exc:
+            operation_error(exc, index, op, draft=draft_kind(op) if draft_kind else None)
+            raise
 
 
 def apply_document_edit(

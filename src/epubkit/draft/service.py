@@ -1,5 +1,5 @@
 import json
-from typing import get_args
+from typing import Literal, get_args
 
 from pydantic import TypeAdapter
 
@@ -8,103 +8,99 @@ from epubkit.draft.native import edit_native, put_asset, put_chapter, query_nati
 from epubkit.draft.snapshot import edit_structure, publish_draft, query_draft_references
 from epubkit.jsonio import load_json
 from epubkit.models import EPUBError, base, edit
-from epubkit.models.query import operation_error
-from epubkit.tools.content.editing import prepare_edit, text_bindings
+from epubkit.tools.content.editing import TextBindings, run_batch
+
+
+def recovery_kind(
+    operation: contracts.DraftOperation,
+) -> Literal["chapters", "resources", "native"]:
+    if isinstance(operation, (contracts.DraftAssetPut, contracts.DraftAssetRemove)):
+        return "resources"
+    if isinstance(
+        operation, (contracts.DraftChapterPut, contracts.DraftChapterRemove, edit.ChapterStructure)
+    ):
+        return "chapters"
+    return "native"
 
 
 def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
     with store.workspace(request.source, write=True) as connection:
         book = store.book_for(connection, request.expected_revision)
-        tags = []
         operations = request.operations
-        text_digests = text_bindings(operations)
-        text_edits = None
-        for index, operation in enumerate(operations):
-            try:
-                prepare_edit(operation, text_digests)
-                tags.append(operation.operation)
-                if isinstance(operation, contracts.DraftChapterPut):
-                    put_chapter(connection, book, operation)
-                elif isinstance(operation, contracts.DraftAssetPut):
-                    put_asset(connection, operation)
-                elif isinstance(operation, contracts.DraftAssetRemove):
-                    row = store.resource_for(connection, operation.resource)
-                    if row["media_type"] == "application/xhtml+xml":
-                        raise EPUBError("INVALID_TARGET", "Use chapter removal for XHTML")
-                    base.require_target_digest(
-                        row["sha256"], operation.expected_sha256, "Asset digest differs"
+        document = None
+
+        def apply(
+            operation: contracts.DraftOperation, index: int, text_digests: TextBindings | None
+        ) -> None:
+            nonlocal document
+            if isinstance(operation, contracts.DraftChapterPut):
+                put_chapter(connection, book, operation)
+            elif isinstance(operation, contracts.DraftAssetPut):
+                put_asset(connection, operation)
+            elif isinstance(operation, contracts.DraftAssetRemove):
+                row = store.resource_for(connection, operation.resource)
+                if row["media_type"] == "application/xhtml+xml":
+                    raise EPUBError("INVALID_TARGET", "Use chapter removal for XHTML")
+                base.require_target_digest(
+                    row["sha256"], operation.expected_sha256, "Asset digest differs"
+                )
+                cover = store.cover_for(
+                    connection.execute("SELECT cover FROM book WHERE id=1").fetchone()
+                )
+                if cover is not None and operation.resource == "EPUB/images/" + cover.filename:
+                    raise EPUBError("INVALID_COVER", "Clear the cover declaration first")
+                connection.execute("DELETE FROM resources WHERE path=?", (operation.resource,))
+                del row
+            elif isinstance(operation, contracts.DraftMetadataSet):
+                store.check_metadata(operation.metadata)
+                connection.execute(
+                    "UPDATE metadata SET value=? WHERE id=1",
+                    (operation.metadata.model_dump_json(),),
+                )
+            elif isinstance(operation, contracts.DraftCoverSet):
+                cover = operation.cover
+                if cover is not None:
+                    row = connection.execute(
+                        "SELECT media_type FROM resources WHERE path=?",
+                        ("EPUB/images/" + cover.filename,),
+                    ).fetchone()
+                    if row is None or not row["media_type"].startswith("image/"):
+                        raise EPUBError("INVALID_COVER", "Cover image is not in draft")
+                    if (cover.viewport is not None) != (book["layout"] == "pre-paginated"):
+                        raise EPUBError("INVALID_VIEWPORT", "Invalid cover viewport")
+                connection.execute(
+                    "UPDATE book SET cover=? WHERE id=1",
+                    (cover.model_dump_json() if cover is not None else None,),
+                )
+            elif isinstance(operation, contracts.DraftChapterRemove):
+                row = store.chapter_row(connection, operation.id)
+                if row is None or row["sha256"] != operation.expected_sha256:
+                    raise EPUBError(
+                        "STALE_TARGET", "Chapter digest differs", store.chapter_details(row)
                     )
-                    cover = store.cover_for(
-                        connection.execute("SELECT cover FROM book WHERE id=1").fetchone()
-                    )
-                    if cover is not None and operation.resource == "EPUB/images/" + cover.filename:
-                        raise EPUBError("INVALID_COVER", "Clear the cover declaration first")
-                    connection.execute("DELETE FROM resources WHERE path=?", (operation.resource,))
-                    del row
-                elif isinstance(operation, contracts.DraftMetadataSet):
-                    store.check_metadata(operation.metadata)
-                    connection.execute(
-                        "UPDATE metadata SET value=? WHERE id=1",
-                        (operation.metadata.model_dump_json(),),
-                    )
-                elif isinstance(operation, contracts.DraftCoverSet):
-                    cover = operation.cover
-                    if cover is not None:
-                        row = connection.execute(
-                            "SELECT media_type FROM resources WHERE path=?",
-                            ("EPUB/images/" + cover.filename,),
-                        ).fetchone()
-                        if row is None or not row["media_type"].startswith("image/"):
-                            raise EPUBError("INVALID_COVER", "Cover image is not in draft")
-                        if (cover.viewport is not None) != (book["layout"] == "pre-paginated"):
-                            raise EPUBError("INVALID_VIEWPORT", "Invalid cover viewport")
-                    connection.execute(
-                        "UPDATE book SET cover=? WHERE id=1",
-                        (cover.model_dump_json() if cover is not None else None,),
-                    )
-                elif isinstance(operation, contracts.DraftChapterRemove):
-                    row = store.chapter_row(connection, operation.id)
-                    if row is None or row["sha256"] != operation.expected_sha256:
-                        raise EPUBError(
-                            "STALE_TARGET", "Chapter digest differs", store.chapter_details(row)
-                        )
-                    connection.execute("DELETE FROM chapters WHERE id=?", (operation.id,))
-                    connection.execute("DELETE FROM resources WHERE path=?", (row["resource"],))
-                elif isinstance(operation, contracts.DraftReorder):
-                    ids = {row[0] for row in connection.execute("SELECT id FROM chapters")}
-                    if len(operation.order) != len(ids) or set(operation.order) != ids:
-                        raise EPUBError("INVALID_ORDER", "Expected an exact chapter order")
-                    connection.executemany(
-                        "UPDATE chapters SET position=? WHERE id=?", enumerate(operation.order)
-                    )
-                elif isinstance(
-                    operation, (edit.ChapterSplit, edit.ChapterMerge, edit.NodeMoveBetween)
-                ):
-                    edit_structure(connection, operation)
-                    continue
-                else:
-                    following = operations[index + 1] if index + 1 < len(operations) else None
-                    text_edits = edit_native(
-                        connection, operation, text_digests, index, text_edits, following
-                    )
-                    if text_edits is not None:
-                        continue
-                store.check_limits(connection)
-            except EPUBError as exc:
-                match operation:
-                    case contracts.DraftAssetPut() | contracts.DraftAssetRemove():
-                        kind = "resources"
-                    case (
-                        contracts.DraftChapterPut()
-                        | contracts.DraftChapterRemove()
-                        | edit.ChapterSplit()
-                        | edit.ChapterMerge()
-                    ):
-                        kind = "chapters"
-                    case _:
-                        kind = "native"
-                operation_error(exc, index, operation, draft=kind)
-                raise
+                connection.execute("DELETE FROM chapters WHERE id=?", (operation.id,))
+                connection.execute("DELETE FROM resources WHERE path=?", (row["resource"],))
+            elif isinstance(operation, contracts.DraftReorder):
+                ids = {row[0] for row in connection.execute("SELECT id FROM chapters")}
+                if len(operation.order) != len(ids) or set(operation.order) != ids:
+                    raise EPUBError("INVALID_ORDER", "Expected an exact chapter order")
+                connection.executemany(
+                    "UPDATE chapters SET position=? WHERE id=?", enumerate(operation.order)
+                )
+            elif isinstance(operation, (edit.ChapterStructure, edit.NodeMoveBetween)):
+                edit_structure(connection, operation)
+                return
+            else:
+                following = operations[index + 1] if index + 1 < len(operations) else None
+                document = edit_native(
+                    connection, operation, text_digests, index, document, following
+                )
+                if document is not None:
+                    return
+            store.check_limits(connection)
+
+        run_batch(operations, apply, draft_kind=recovery_kind)
+        tags = [op.operation for op in operations]
         revision = request.expected_revision + 1
         connection.execute("UPDATE book SET revision=? WHERE id=1", (revision,))
         connection.execute("INSERT INTO revisions VALUES (?, ?)", (revision, json.dumps(tags)))
@@ -182,11 +178,7 @@ def query_draft(request: contracts.DraftQuery) -> dict[str, object]:
         result["next_offset"] = (
             request.offset + request.limit if len(rows) > request.limit else None
         )
-        page = [dict(row) for row in rows[: request.limit]]
-        if request.kind == "history":
-            for entry in page:
-                entry["operations"] = load_json(entry["operations"])
-        elif request.kind == "fonts":
+        if request.kind == "fonts":
             from epubkit.tools.fonts.core import inspect_font
 
             page = [
@@ -196,8 +188,13 @@ def query_draft(request: contracts.DraftQuery) -> dict[str, object]:
                     store.resource_for(connection, row["path"])["data"],
                     request.characters,
                 ).model_dump()
-                for row in page
+                for row in rows[: request.limit]
             ]
+        else:
+            page = [dict(row) for row in rows[: request.limit]]
+            if request.kind == "history":
+                for entry in page:
+                    entry["operations"] = load_json(entry["operations"])
         result[request.kind] = page
         return result
 
