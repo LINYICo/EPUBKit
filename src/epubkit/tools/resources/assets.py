@@ -15,7 +15,7 @@ from epubkit.tools.resources.references import ReferenceScan
 def query_bytes(package: Package, request: QueryRequest) -> QueryResult:
     if request.resource is None or package.protected:
         raise EPUBError("INVALID_TARGET", "Byte query requires an unprotected declared resource")
-    package.require_resource(request.resource, "Expected one declared resource")
+    package.resources().require(request.resource, "Expected one declared resource")
     info = package.archive.getinfo(request.resource)
     if request.byte_offset > info.file_size:
         raise EPUBError("INVALID_QUERY", "Byte offset exceeds resource size")
@@ -69,9 +69,11 @@ def edit_asset(
         media = set(opf.ASSET_EXTENSIONS)
         if op.operation == "resource.remove":
             media.update(opf.FONT_MEDIA)
-        item = package.require_resource(resource, "Expected one supported declared asset", media)
+        items = package.manifest_items()
+        resources = package.resources(items)
+        item = resources.require(resource, "Expected one supported declared asset", media)
         media_type = item.media_type
-        node = package.manifest_items()[item.id]
+        node = items[item.id]
         cover = package.cover()
         if (cover is not None and cover.resource == resource) or not opf.ordinary_manifest_item(
             node
@@ -82,7 +84,7 @@ def edit_asset(
         if op.operation == "resource.remove":
             if item.id in opf.package_id_references(package, excluding=(node,), include_ids=True):
                 raise EPUBError("REFERENCED_RESOURCE", "Asset has package ID references")
-            scan = ReferenceScan(package, count_targets={resource})
+            scan = ReferenceScan(resources, count_targets={resource})
             scan.run()
             scan.require_complete(
                 "Asset has references or incomplete coverage",

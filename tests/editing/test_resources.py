@@ -101,12 +101,12 @@ def test_reference_coverage_guard(book: Path) -> None:
 def test_unique_manifest_resource(book: Path) -> None:
     with ZipFile(book) as archive:
         package = Package(archive)
-        assert package.require_resource(IMAGE, "Expected image", {"image/png"}).id == "image"
+        assert package.resources().require(IMAGE, "Expected image", {"image/png"}).id == "image"
         with pytest.raises(EPUBError, match="Expected image") as failure:
-            package.require_resource(IMAGE, "Expected image", {"text/css"}, code="INVALID_COVER")
+            package.resources().require(IMAGE, "Expected image", {"text/css"}, code="INVALID_COVER")
         assert failure.value.code == "INVALID_COVER"
         with pytest.raises(EPUBError, match="Missing resource") as failure:
-            package.require_resource("missing.png", "Missing resource")
+            package.resources().require("missing.png", "Missing resource")
         assert failure.value.code == "INVALID_TARGET"
 
         original = package.manifest_items()["image"]
@@ -115,7 +115,7 @@ def test_unique_manifest_resource(book: Path) -> None:
         duplicate.set("media-type", "text/css")
         original.getparent().append(duplicate)
         with pytest.raises(EPUBError, match="Expected image"):
-            package.require_resource(IMAGE, "Expected image", {"image/png"})
+            package.resources().require(IMAGE, "Expected image", {"image/png"})
 
 
 def plan(book: Path, output: Path) -> EditRequest:
@@ -778,6 +778,15 @@ def test_reference_batch_rejects_invalid_page_before_scan(
         query_batch(request)
     assert failure.value.code == "INVALID_QUERY"
     assert failure.value.details == {"query_index": 1}
+
+
+def test_unused_reads_manifest_once(book: Path) -> None:
+    with patch.object(
+        Package, "manifest_items", autospec=True, side_effect=Package.manifest_items
+    ) as reads:
+        result = book_query(book, "unused")
+    assert not result.issues and not result.resources
+    assert reads.call_count == 1
 
 
 def test_reference_batch_reuses_scan(book: Path) -> None:

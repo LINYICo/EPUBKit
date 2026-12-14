@@ -142,6 +142,32 @@ def detach_node(node: Any) -> None:
     node.tail = None
 
 
+class Resources(list[models.ResourceInfo]):
+    def __init__(self, package: Package):
+        super().__init__()
+        self.package = package
+
+    def require(
+        self,
+        resource: str,
+        message: str,
+        media: Container[str] | None = None,
+        *,
+        code: str = "INVALID_TARGET",
+    ) -> models.ResourceInfo:
+        matches = [item for item in self if item.resource == resource]
+        if len(matches) != 1 or (media is not None and matches[0].media_type not in media):
+            raise EPUBError(code, message)
+        return matches[0]
+
+    def paths(self, media: Container[str] | None = None) -> set[str]:
+        return {
+            item.resource
+            for item in self
+            if item.resource is not None and (media is None or item.media_type in media)
+        }
+
+
 class Package:
     def __init__(self, archive: ZipFile | ArchiveView):
         container = read_resource_xml(archive, "META-INF/container.xml")
@@ -244,8 +270,8 @@ class Package:
             items[identifier] = item
         return items
 
-    def resources(self, items: dict[str, Any] | None = None) -> list[models.ResourceInfo]:
-        result = []
+    def resources(self, items: dict[str, Any] | None = None) -> Resources:
+        result = Resources(self)
         if items is None:
             items = self.manifest_items()
         for identifier, item in items.items():
@@ -266,29 +292,6 @@ class Package:
                 )
             )
         return result
-
-    def require_resource(
-        self,
-        resource: str,
-        message: str,
-        media: Container[str] | None = None,
-        *,
-        code: str = "INVALID_TARGET",
-        inventory: list[models.ResourceInfo] | None = None,
-    ) -> models.ResourceInfo:
-        if inventory is None:
-            inventory = self.resources()
-        matches = [item for item in inventory if item.resource == resource]
-        if len(matches) != 1 or (media is not None and matches[0].media_type not in media):
-            raise EPUBError(code, message)
-        return matches[0]
-
-    def resource_paths(self, media: Container[str] | None = None) -> set[str]:
-        return {
-            item.resource
-            for item in self.resources()
-            if item.resource is not None and (media is None or item.media_type in media)
-        }
 
     def spine_node(self) -> Any:
         nodes = self.tree.getroot().findall(OPF + "spine")

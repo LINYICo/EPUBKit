@@ -6,7 +6,7 @@ lazy import cssselect2
 
 from epubkit import models
 from epubkit.book.archive import MAX_XML_BYTES, read_xml
-from epubkit.book.package import Package
+from epubkit.book.package import Package, Resources
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import name_set, reject_if, require_target_digest
 from epubkit.models.edit import RuleListEdit, StyleEdit
@@ -15,11 +15,6 @@ from epubkit.tools.content import document
 from epubkit.tools.content.document import XHTML
 from epubkit.tools.css import syntax
 from epubkit.tools.css.syntax import css
-
-
-def stylesheet_paths(package: Package) -> set[str]:
-    return package.resource_paths({"text/css"})
-
 
 DECLARATION_RULES = {"font-face", "page", "counter-style"}
 
@@ -229,7 +224,7 @@ class Stylesheet(StylesheetData):
 class StyleEdits:
     def __init__(self, package: Package):
         self.package = package
-        self.paths = stylesheet_paths(package)
+        self.paths = package.resources().paths({"text/css"})
         self.sheets: dict[str, Stylesheet] = {}
 
     def replace(self, op: RuleListEdit) -> tuple[Change | None, bool]:
@@ -430,15 +425,9 @@ def inventory_rules(
 
 
 class StylesheetReader:
-    def __init__(
-        self, package: Package, rows: list[models.ResourceInfo], requests: list[QueryRequest] | None
-    ):
-        self.package = package
-        self.paths = {
-            row.resource
-            for row in rows
-            if row.media_type == "text/css" and row.resource is not None
-        }
+    def __init__(self, resources: Resources, requests: list[QueryRequest] | None):
+        self.package = resources.package
+        self.paths = resources.paths({"text/css"})
         self.last_sheet = {
             q.resource: index
             for index, q in enumerate(requests or ())
@@ -568,8 +557,9 @@ def copy_style_between(
         raise EPUBError("UNSUPPORTED_TARGET", "Unsupported stylesheet attributes")
     clone = deepcopy(node)
     clone.tail = None
-    declared = package.resource_paths()
-    stylesheets = stylesheet_paths(package)
+    resources = package.resources()
+    declared = resources.paths()
+    stylesheets = resources.paths({"text/css"})
 
     def relocate(
         resource: str, attribute: str, href: str, target: str, fragment: str | None, origin: Any

@@ -21,7 +21,7 @@ from epubkit.models.query import (
 )
 from epubkit.models.results import PREVIEW_MODELS, PUBLICATION_MODELS
 lazy from epubkit import draft
-lazy from epubkit.book.package import Package
+lazy from epubkit.book.package import Package, Resources
 lazy from epubkit.tools import navigation
 lazy from epubkit.tools.content import document
 lazy from epubkit.tools.css import styles
@@ -71,14 +71,14 @@ class QuerySession:
         return document.DocumentReader(self.package, self.requests)
 
     @cached_property
-    def resources(self) -> list[models.ResourceInfo]:
+    def resources(self) -> Resources:
         return self.package.resources()
 
     @cached_property
     def reference_results(self) -> Iterator[QueryResult]:
         assert self.requests is not None
         return references.query_reference_pages(
-            self.package, [q for q in self.requests if q.kind == "references"], self.resources
+            self.resources, [q for q in self.requests if q.kind == "references"]
         )
 
     @cached_property
@@ -91,7 +91,7 @@ class QuerySession:
 
     @cached_property
     def stylesheets(self) -> styles.StylesheetReader:
-        return styles.StylesheetReader(self.package, self.resources, self.requests)
+        return styles.StylesheetReader(self.resources, self.requests)
 
     def query(self, request: QueryRequest, index: int = 0) -> QueryResult:
         package = self.package
@@ -133,7 +133,7 @@ class QuerySession:
             return query_package_nodes(package, request)
 
         if request.kind == "fonts":
-            return fonts.query_fonts(package, request, self.resources)
+            return fonts.query_fonts(self.resources, request)
 
         if request.kind == "references":
             return (

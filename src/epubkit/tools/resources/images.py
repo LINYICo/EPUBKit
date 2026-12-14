@@ -137,7 +137,8 @@ def set_cover(package: Package, op: CoverSet) -> Change | None:
         )
     item = None
     if op.resource is not None:
-        declared = package.require_resource(
+        items = package.manifest_items()
+        declared = package.resources(items).require(
             op.resource,
             "Cover must be a declared image",
             set(MEDIA_TYPES.values()) | {"image/svg+xml"},
@@ -148,7 +149,7 @@ def set_cover(package: Package, op: CoverSet) -> Change | None:
             or member_digest(package.archive, op.resource) != op.expected_sha256
         ):
             raise EPUBError("STALE_TARGET", "New cover digest differs")
-        item = package.manifest_items()[declared.id]
+        item = items[declared.id]
     elif op.expected_sha256 is not None:
         raise EPUBError("INVALID_COVER", "Removal does not accept a new image digest")
     if before == op.resource:
@@ -169,7 +170,7 @@ def verify_lossless_pixels(source: Image.Image, decoded: Image.Image) -> None:
 
 
 def transform_image(package: Package, op: ImageTransform, additions: dict[str, bytes]) -> Change:
-    item = package.require_resource(
+    item = package.resources().require(
         op.resource, "Expected one declared raster image", MEDIA_TYPES.values()
     )
     package.require_available_resource_path(op.destination)

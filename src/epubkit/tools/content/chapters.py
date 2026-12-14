@@ -34,17 +34,13 @@ class ChapterNavigation:
     root: Any
     ncx: str | None
     paths: list[str | None]
-    order: list[str]
     migrate: bool
-    manifest: dict[str, Any]
-    inventory: list[models.ResourceInfo] | None = None
+    spine_items: list[Any]
+    inventory: opf.Resources
 
-    def check_incoming(self, package: Package, chapters: dict[str, Any]) -> None:
+    def check_incoming(self, chapters: dict[str, Any]) -> None:
         scan = references.ReferenceScan(
-            package,
-            inventory=self.inventory,
-            count_targets=set(chapters),
-            xml_trees=self.trees(None, chapters),
+            self.inventory, count_targets=set(chapters), xml_trees=self.trees(None, chapters)
         ).checked()
         if any(count != 2 for count in scan.counts.values()):
             raise EPUBError("REFERENCED_CHAPTER", "Chapter has additional incoming references")
@@ -106,8 +102,10 @@ def chapter_navigation(package: Package, op: ChapterEdit) -> ChapterNavigation:
         )
     resources = [entry.resource for entry in order]
     ncx = next((path for path, kind in navs.items() if kind == "ncx"), None)
+    spine_items = [manifest[key] for key in expected]
+    inventory = package.resources(manifest)
     nav = ChapterNavigation(
-        spine, ordered, resource, tree, ordered, ncx, resources, expected, migrate, manifest
+        spine, ordered, resource, tree, ordered, ncx, resources, migrate, spine_items, inventory
     )
     if complex_navigation:
         links = ((node, node.get("href")) for node in ordered.iter(XHTML + "a"))
@@ -275,7 +273,7 @@ def add_chapter(
     inputs: list[tuple[Path, str]],
 ) -> Change:
     nav = chapter_navigation(package, op)
-    references.check_references(package, xml_trees={nav.resource: nav.tree})
+    references.check_references(nav.inventory, xml_trees={nav.resource: nav.tree})
     if op.position > len(nav.spine) or not op.resource.endswith(".xhtml"):
         raise EPUBError("INVALID_TARGET", "Invalid chapter position or extension")
     package.require_available_resource_path(op.resource)
@@ -303,7 +301,7 @@ def remove_chapter(
 ) -> Change:
     nav = chapter_navigation(package, op)
     reject_if(len(nav.spine) <= 1, "REQUIRED_CHAPTER", "Cannot remove the last chapter")
-    index, node = chapter_target(package, nav, op.resource)
+    index, node = chapter_target(nav, op.resource)
     require_target_digest(
         member_digest(package.archive, op.resource),
         op.expected_sha256,
@@ -316,7 +314,7 @@ def remove_chapter(
     if "".join(anchor.itertext()) != op.expected_label:
         raise EPUBError("STALE_TARGET", "Chapter label differs from expectation")
     incoming = references.incoming_references(
-        package, op.resource, xml_trees={nav.resource: nav.tree}
+        nav.inventory, op.resource, xml_trees={nav.resource: nav.tree}
     )
     links = list(item.iter(XHTML + "a"))
     if not links_to(links, nav.resource, op.resource) or incoming.total != len(links) + 1:
@@ -341,24 +339,17 @@ def remove_chapter(
     return Change.at("chapter.remove", op.resource, op.expected_label, None)
 
 
-def chapter_target(package: Package, nav: ChapterNavigation, resource: str) -> tuple[int, Any]:
-    if nav.inventory is None:
-        nav.inventory = package.resources(nav.manifest)
-        nav.manifest = {key: nav.manifest[key] for key in nav.order}
-    item = package.require_resource(
-        resource,
-        "Expected one declared Spine chapter",
-        {"application/xhtml+xml"},
-        inventory=nav.inventory,
+def chapter_target(nav: ChapterNavigation, resource: str) -> tuple[int, Any]:
+    item = nav.inventory.require(
+        resource, "Expected one declared Spine chapter", {"application/xhtml+xml"}
     )
-    identifier = item.id
-    reject_if(identifier not in nav.order, "INVALID_TARGET", "Expected one declared Spine chapter")
-    index = nav.order.index(identifier)
-    node = nav.manifest[identifier]
+    reject_if(resource not in nav.paths, "INVALID_TARGET", "Expected one declared Spine chapter")
+    index = nav.paths.index(resource)
+    node = nav.spine_items[index]
     if not opf.ordinary_manifest_item(node):
         raise EPUBError("UNSUPPORTED_TARGET", "Chapter has additional manifest semantics")
-    if identifier in opf.package_id_references(
-        package, excluding=(node, nav.spine[index]), include_ids=True
+    if item.id in opf.package_id_references(
+        nav.inventory.package, excluding=(node, nav.spine[index]), include_ids=True
     ):
         raise EPUBError("REFERENCED_CHAPTER", "Chapter manifest ID has another package reference")
     return index, node
@@ -372,7 +363,7 @@ def plain_chapter(
     *,
     field: str = "expected_sha256",
 ) -> tuple[int, Any, Any, bool]:
-    index, node = chapter_target(package, nav, resource)
+    index, node = chapter_target(nav, resource)
     try:
         data = read_xml(package.archive, resource)
         require_target_digest(
@@ -612,11 +603,9 @@ def split_chapter(
         )
         trees = nav.trees(ncx_tree, {op.resource: tree})
         relocate = split_relocator(op, known, moved, body)
-        references.relocate_references(
-            package, trees, relocate, moved, overlay, inventory=nav.inventory
-        )
+        references.relocate_references(nav.inventory, trees, relocate, moved, overlay)
     else:
-        nav.check_incoming(package, {op.resource: tree})
+        nav.check_incoming({op.resource: tree})
     second = split_body(tree, body, op.boundary, simple)
     rebase_chapter(package, second, op.resource, op.destination)
     titles = second.getroot().findall(f"{XHTML}head/{XHTML}title")
@@ -686,11 +675,9 @@ def merge_chapters(
             )
         trees = nav.trees(ncx_tree, {op.resource: first, op.following: second})
         relocate = merge_relocator(package.path, op, following_ids, boundary, nav.ncx)
-        references.relocate_references(
-            package, trees, relocate, following_ids, overlay, inventory=nav.inventory
-        )
+        references.relocate_references(nav.inventory, trees, relocate, following_ids, overlay)
     else:
-        nav.check_incoming(package, {op.resource: first, op.following: second})
+        nav.check_incoming({op.resource: first, op.following: second})
     if head_signature(first) != head_signature(second):
         raise EPUBError("UNSUPPORTED_TARGET", "Chapter heads must match after URI relocation")
     body.extend(list(next_body))

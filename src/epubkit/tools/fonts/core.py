@@ -10,7 +10,15 @@ lazy from tinycss2 import serializer
 
 from epubkit import models
 from epubkit.book.archive import has_member, read_input, read_xml
-from epubkit.book.package import DC, FONT_FORMAT_MEDIA, FONT_MEDIA, OCF, Package, parse_xml
+from epubkit.book.package import (
+    DC,
+    FONT_FORMAT_MEDIA,
+    FONT_MEDIA,
+    OCF,
+    Package,
+    Resources,
+    parse_xml,
+)
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import reject_if
@@ -169,7 +177,7 @@ def obfuscation_entries(package: Package) -> tuple[str, set[str]]:
     root = tree.getroot()
     if root.tag != OCF + "encryption" or root.attrib or not len(root):
         raise EPUBError("PROTECTED_BOOK", "Unknown encryption container")
-    declared = package.resource_paths(FONT_MEDIA)
+    declared = package.resources().paths(FONT_MEDIA)
     resources: set[str] = set()
     if tree.xpath("//processing-instruction() | //comment()"):
         raise EPUBError("PROTECTED_BOOK", "Encryption extensions require explicit analysis")
@@ -266,9 +274,8 @@ def remove_obfuscation(
     return changes
 
 
-def query_fonts(
-    package: Package, request: QueryRequest, resources: list[models.ResourceInfo]
-) -> QueryResult:
+def query_fonts(resources: Resources, request: QueryRequest) -> QueryResult:
+    package = resources.package
     items = [item for item in resources if item.media_type in FONT_MEDIA]
     items = select_resource(items, request.resource, "Resource is not a declared font")
     page, next_offset = page_slice(items, request)
@@ -332,7 +339,7 @@ def verify_embedding_font(data: bytes, format: str) -> None:
 def replace_font(
     package: Package, op: models.FontReplace, overlay: dict[str, bytes]
 ) -> Change | None:
-    package.require_resource(op.resource, "Expected one declared font resource", FONT_MEDIA)
+    package.resources().require(op.resource, "Expected one declared font resource", FONT_MEDIA)
     original = font_data(package, op.resource)
     before = hashlib.sha256(original).hexdigest()
     reject_if(before != op.expected_sha256, "STALE_TARGET", "Font digest differs from expectation")
@@ -412,7 +419,7 @@ def embed_font(
         raise EPUBError("UNSUPPORTED_VERSION", "Font embedding currently requires EPUB 3")
     if Path(op.resource).suffix.lower() != "." + op.format:
         raise EPUBError("INVALID_TARGET", "Font extension must match requested format")
-    package.require_resource(
+    package.resources().require(
         op.stylesheet, "Expected one declared external stylesheet", {"text/css"}
     )
     stylesheet = read_xml(package.archive, op.stylesheet)
