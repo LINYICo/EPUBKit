@@ -16,9 +16,10 @@ def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
     with store.workspace(request.source, write=True) as connection:
         book = store.book_for(connection, request.expected_revision)
         tags = []
-        text_digests = text_bindings(request.operations)
+        operations = request.operations
+        text_digests = text_bindings(operations)
         text_edits = None
-        for index, operation in enumerate(request.operations):
+        for index, operation in enumerate(operations):
             try:
                 prepare_edit(operation, text_digests)
                 tags.append(operation.operation)
@@ -82,18 +83,9 @@ def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
                     edit_structure(connection, operation)
                     continue
                 else:
-                    following = (
-                        request.operations[index + 1]
-                        if index + 1 < len(request.operations)
-                        else None
-                    )
+                    following = operations[index + 1] if index + 1 < len(operations) else None
                     text_edits = edit_native(
-                        connection,
-                        operation,
-                        text_digests,
-                        index,
-                        previous=text_edits,
-                        following=following if isinstance(following, edit.TextReplace) else None,
+                        connection, operation, text_digests, index, text_edits, following
                     )
                     if text_edits is not None:
                         continue

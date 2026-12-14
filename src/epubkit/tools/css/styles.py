@@ -249,7 +249,7 @@ def selector_match(resource: str, node: Any) -> models.SelectorMatch:
     )
 
 
-def query_selector(package: Package, request: QueryRequest) -> QueryResult:
+def query_selector(reader: document.DocumentReader, request: QueryRequest) -> QueryResult:
     if request.selector is None:
         raise EPUBError("INVALID_QUERY", "Selector query requires selector")
     try:
@@ -265,13 +265,11 @@ def query_selector(package: Package, request: QueryRequest) -> QueryResult:
         raise EPUBError("INVALID_SELECTOR", str(exc)) from exc
     if any(item.pseudo_element is not None for item in compiled):
         raise EPUBError("UNSUPPORTED_SELECTOR", "Pseudo-elements are not actual DOM elements")
-    documents = document.query_documents(package, request.resource)
+    documents = reader.select(request.resource)
 
     def matching_nodes() -> Iterator[tuple[str, Any]]:
         for doc in documents:
-            root = cssselect2.ElementWrapper.from_xml_root(
-                document.read_document(package, doc.resource).getroot()
-            )
+            root = cssselect2.ElementWrapper.from_xml_root(reader(doc.resource).getroot())
             for element in root.iter_subtree():
                 if any(item.test(element) for item in compiled):
                     yield doc.resource, element.etree_element
@@ -320,11 +318,11 @@ def query_embedded(tree: Any, request: QueryRequest) -> QueryResult:
     )
 
 
-def query_embedded_rules(package: Package, request: QueryRequest) -> QueryResult:
-    if request.resource not in package.document_paths():
+def query_embedded_rules(reader: document.DocumentReader, request: QueryRequest) -> QueryResult:
+    if request.resource not in reader.paths:
         raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
     assert request.resource is not None
-    return query_embedded(document.read_document(package, request.resource), request)
+    return query_embedded(reader(request.resource), request)
 
 
 def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> QueryResult:
@@ -433,32 +431,33 @@ class StylesheetReader:
             if row.media_type == "text/css" and row.resource is not None
         }
         self.last_sheet = {
-            q.resource: q
-            for q in requests or ()
+            q.resource: index
+            for index, q in enumerate(requests or ())
             if q.kind in ("style_inventory", "rules") and q.path is None
         }
         self.sheet: Stylesheet | None = None
 
-    def read(self, resource: str, request: QueryRequest) -> Stylesheet:
+    def read(self, resource: str, index: int) -> Stylesheet:
         if self.sheet is None or self.sheet.resource != resource:
             self.sheet = None
             self.sheet = Stylesheet(self.package, resource)
         sheet = self.sheet
-        if self.last_sheet.get(resource, request) is request:
-            self.last_sheet.pop(resource, None)
+        if self.last_sheet.get(resource, -1) <= index:
             self.sheet = None
         return sheet
 
-    def query(self, request: QueryRequest) -> QueryResult:
+    def query(self, request: QueryRequest, reader: document.DocumentReader) -> QueryResult:
         package = self.package
         paths = self.paths
         if request.kind == "rules":
             if request.resource is None or request.resource not in paths:
                 raise EPUBError("INVALID_QUERY", "Rule query requires declared stylesheet")
-            return self.read(request.resource, request).query(request)
-        resources = paths | package.document_paths()
-        if request.resource is not None:
-            if request.resource not in resources:
+            return self.read(request.resource, reader.index).query(request)
+        documents = reader.paths
+        if request.resource is None:
+            resources = paths | documents
+        else:
+            if request.resource not in paths and request.resource not in documents:
                 raise EPUBError("INVALID_TARGET", "Expected declared CSS or XHTML resource")
             resources = {request.resource}
         issues: list[str] = []
@@ -471,9 +470,9 @@ class StylesheetReader:
                     total > 128 * 1024**2, "RESOURCE_LIMIT", "Style inventory exceeds byte limit"
                 )
                 if resource in paths:
-                    yield from self.read(resource, request).inventory(issues)
+                    yield from self.read(resource, reader.index).inventory(issues)
                     continue
-                tree = document.read_document(package, resource)
+                tree = reader(resource)
                 for node in tree.iter("*"):
                     if node.tag == XHTML + "style":
                         yield from inventory_rules(

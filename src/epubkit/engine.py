@@ -65,7 +65,10 @@ class QuerySession:
         self.package = package
         self.requests = requests
         self.last = {q.kind: q for q in requests or ()}
-        self.reader: document.BatchDocuments | None = None
+
+    @cached_property
+    def reader(self) -> document.DocumentReader:
+        return document.DocumentReader(self.package, self.requests)
 
     @cached_property
     def resources(self) -> list[models.ResourceInfo]:
@@ -106,19 +109,15 @@ class QuerySession:
                 page = [item.model_copy(deep=True, update=update) for item in page]
             return QueryResult(resources=page, issues=issues, next_offset=following)
 
-        if request.kind in ("content", "nodes"):
-            if self.requests is not None:
-                if self.reader is None:
-                    self.reader = document.BatchDocuments(package, self.requests)
-                self.reader.index = index
-            return document.query_content(package, request, self.reader)
-
-        if request.kind == "selector":
-            return styles.query_selector(package, request)
-        if request.kind == "rules" and request.path is not None:
-            return styles.query_embedded_rules(package, request)
-        if request.kind in ("rules", "style_inventory"):
-            return self.stylesheets.query(request)
+        if request.kind in ("content", "nodes", "selector", "rules", "style_inventory"):
+            self.reader.index = index
+            if request.kind in ("content", "nodes"):
+                return self.reader.query(request)
+            if request.kind == "selector":
+                return styles.query_selector(self.reader, request)
+            if request.kind == "rules" and request.path is not None:
+                return styles.query_embedded_rules(self.reader, request)
+            return self.stylesheets.query(request, self.reader)
 
         if request.kind == "bytes":
             return query_bytes(package, request)

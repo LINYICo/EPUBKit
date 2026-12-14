@@ -1,7 +1,7 @@
 import hashlib
 from collections.abc import Callable, Iterable, Iterator
 from copy import deepcopy
-from functools import partial
+from functools import cached_property
 from itertools import chain, islice
 from sys import maxsize
 from typing import Any, Literal
@@ -383,19 +383,36 @@ def parse_fragment(markup: str) -> Any:
     return root
 
 
-class BatchDocuments:
-    def __init__(self, package: Package, requests: list[QueryRequest]) -> None:
+class DocumentReader:
+    def __init__(self, package: Package, requests: list[QueryRequest] | None) -> None:
         self.package = package
-        self.documents = package.documents()
-        self.parser = opf.xml_parser()
         self.last = {
             query.resource: index
-            for index, query in enumerate(requests)
-            if query.kind == "nodes" or (query.kind == "content" and query.text is not None)
+            for index, query in enumerate(requests or ())
+            if query.kind in ("nodes", "selector", "style_inventory")
+            or (query.kind == "rules" and query.path is not None)
+            or (query.kind == "content" and query.text is not None)
         }
         self.index = 0
         self.small: dict[str, Any] = {}
         self.large: dict[str, Any] = {}
+
+    @cached_property
+    def documents(self) -> list[models.DocumentInfo]:
+        return self.package.documents()
+
+    @cached_property
+    def paths(self) -> set[str]:
+        return {row.resource for row in self.documents}
+
+    @cached_property
+    def parser(self) -> Any:
+        return opf.xml_parser()
+
+    def select(self, resource: str | None) -> list[models.DocumentInfo]:
+        return select_resource(
+            self.documents, resource, "Resource is not a declared XHTML document"
+        )
 
     def __call__(self, resource: str) -> Any:
         small = self.package.archive.getinfo(resource).file_size <= 2 * 1024**2
@@ -410,32 +427,17 @@ class BatchDocuments:
             cache[resource] = tree
         return tree
 
-
-def query_documents(
-    package: Package, resource: str | None, reader: BatchDocuments | None = None
-) -> list[models.DocumentInfo]:
-    documents = reader.documents if reader else package.documents()
-    return select_resource(documents, resource, "Resource is not a declared XHTML document")
-
-
-def query_content(
-    package: Package, request: QueryRequest, reader: BatchDocuments | None = None
-) -> QueryResult:
-    documents = query_documents(package, request.resource, reader)
-    if request.kind == "nodes":
-        if request.resource is None:
-            raise EPUBError("INVALID_QUERY", "Node query requires a resource")
-        tree = reader(request.resource) if reader else read_document(package, request.resource)
-        return query_document_nodes(tree, request)
-    if request.text is None:
-        page, following = page_slice(documents, request)
-        return QueryResult(
-            documents=[doc.model_copy() for doc in page] if reader else page, next_offset=following
+    def query(self, request: QueryRequest) -> QueryResult:
+        documents = self.select(request.resource)
+        if request.kind == "nodes":
+            assert request.resource is not None
+            return query_document_nodes(self(request.resource), request)
+        if request.text is None:
+            page, following = page_slice(documents, request)
+            return QueryResult(documents=[doc.model_copy() for doc in page], next_offset=following)
+        return query_document_matches(
+            ((doc.resource, self(doc.resource)) for doc in documents), request
         )
-    read = reader or partial(read_document, package, parser=opf.xml_parser())
-    return query_document_matches(
-        ((doc.resource, read(doc.resource)) for doc in documents), request
-    )
 
 
 def query_document_matches(

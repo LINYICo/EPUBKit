@@ -1,13 +1,5 @@
 # Content, metadata and cover
 
-## Query semantics
-
-| Kind | Selection and result |
-| --- | --- |
-| `content` | Optional resource and literal text; XHTML inventory or exact text/tail matches |
-| `metadata` | Root and direct children, optionally one path; node hashes and bounded markup |
-| `nodes` | Resource, optional path or XPath; `node_scope` body/head |
-
 ## Metadata and cover
 
 Plain metadata edits reject duplicates/ambiguity and blank required title or language. Identified nodes, the last required values and managed modification timestamps are protected. EPUB 3 metadata node edits support selected DC, property metadata and metadata link elements with valid refinement targets; replacement preserves node type and ID. Identifier replacement preserves the ID and updates the associated NCX UID where supported. Migrate EPUB 2 before these EPUB 3-specific operations.

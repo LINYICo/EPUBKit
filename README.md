@@ -108,7 +108,7 @@ The [sample library](src/epubkit/samples/README.md) provides pinned EPUB 2 and E
 
 ## Development
 
-Develop and test locally on `main`. GitHub stores the synchronized repository. GitHub Actions is disabled. Restore the environment variables from Install in each new shell, then run the [local checks](tests/README.md).
+Restore the [install environment](#install) in each shell. Follow the [development rules](AGENTS.md) and [local checks](tests/README.md).
 
 ```sh
 uv sync --locked --python 3.15.3

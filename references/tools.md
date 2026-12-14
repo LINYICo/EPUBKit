@@ -18,10 +18,6 @@ Discover operations with `epubkit tools`; use `--schema --operation OPERATION` f
 | Revision-bound workspaces | [Drafts](drafts.md) |
 | Official sources and API review | [Standards](standards.md) |
 
-## Preferred operations
-
-Use `style.declaration_replace` with the current stylesheet snapshot. Before `resource.remove`, inspect the resource and require complete reference coverage.
-
 ## Queries and errors
 
 Native EPUB queries and edit requests omit a top-level operation tag; other request families use their explicit tag. `query.batch` returns one verified source digest and ordered results; `query_index` identifies a failed query.
@@ -44,4 +40,4 @@ Errors return `error.code`, `error.message` and optional details/notes, with non
 | `expected_references` | Count from the complete matching reference query |
 | `expected_revision` | Current committed draft revision |
 
-Element paths are one-based element-child positions with root implicit. Node insertion positions and CSS token-list indices are zero-based and include comments; CSS indices also include whitespace. Text offsets are Python Unicode code points. Re-query or bind the actual staged precondition after preceding edits. For consecutive `content.replace_text` operations (including draft edits), `slot_sha256` may be an object such as `{"operation_index": 0}` referencing the zero-based index of an earlier successful text edit in the same uninterrupted text-edit sequence. The referenced operation must have the exact same resource, element path and slot. Other operation types invalidate bindings; current offset and expected text still apply.
+Element paths are one-based element-child positions with root implicit. Node insertion positions and CSS token-list indices are zero-based and include comments; CSS indices also include whitespace. Text offsets are Python Unicode code points. Re-query or bind the actual staged precondition after preceding edits. For consecutive `content.replace_text` operations (including draft edits), `slot_sha256` may be an object such as `{"operation_index": 0}` referencing the zero-based index of an earlier successful text edit in the same uninterrupted text-edit sequence. Match resource, path and slot. Recheck the current offset and expected text.

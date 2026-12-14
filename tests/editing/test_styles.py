@@ -19,6 +19,7 @@ from epubkit.models import (
 )
 from epubkit.models.query import QueryOptions
 from epubkit.tools import navigation
+from epubkit.tools.content import document
 from epubkit.tools.css.styles import Stylesheet
 from epubkit.tools.css.syntax import (
     GROUP_RULES,
@@ -663,7 +664,8 @@ def test_custom_property_allows_empty_value(book: Path) -> None:
         assert (row.property, row.value) == ("--empty", "")
 
 
-def test_shared_batch_readers(book: Path) -> None:
+def test_shared_batch_readers(book: Path, tmp_path: Path) -> None:
+    book = inventory_book(book, tmp_path)
     queries = [
         QueryOptions(kind="resources", include_digest=True),
         QueryOptions(kind="rules", resource=RESOURCE, limit=1),
@@ -672,10 +674,15 @@ def test_shared_batch_readers(book: Path) -> None:
         QueryOptions(kind="navigation", offset=1),
         QueryOptions(kind="rules", resource=RESOURCE, offset=1),
         QueryOptions(kind="fonts"),
+        QueryOptions(kind="nodes", resource=CHAPTER),
+        QueryOptions(kind="selector", resource=CHAPTER, selector="p.lead"),
+        QueryOptions(kind="style_inventory", resource=CHAPTER),
+        QueryOptions(kind="rules", resource=CHAPTER, path=[1, 3]),
     ]
     expected = [query_book(QueryRequest(source=str(book), **q.model_dump())) for q in queries]
     with (
         ZipFile(book) as archive,
+        patch.object(document, "read_document", wraps=document.read_document) as read,
         patch.object(
             Package, "resources", autospec=True, side_effect=Package.resources
         ) as manifest,
@@ -687,3 +694,4 @@ def test_shared_batch_readers(book: Path) -> None:
         actual = query_many(Package(archive), queries, source=str(book), sha256=path_digest(book))
     assert actual == expected
     assert (manifest.call_count, parse.call_count, nav.call_count) == (1, 1, 1)
+    assert sum(call.args[1] == CHAPTER for call in read.call_args_list) == 1

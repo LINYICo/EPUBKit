@@ -4,7 +4,12 @@ from dataclasses import dataclass
 from epubkit.book.archive import MAX_XML_BYTES, read_input
 from epubkit.book.package import xml_bytes
 from epubkit.draft import store
-from epubkit.draft.contracts import DRAFT_NATIVE_QUERY_KINDS, DraftAssetPut, DraftChapterPut
+from epubkit.draft.contracts import (
+    DRAFT_NATIVE_QUERY_KINDS,
+    DraftAssetPut,
+    DraftChapterPut,
+    DraftOperation,
+)
 from epubkit.models import (
     DeclarationEdit,
     EPUBError,
@@ -73,6 +78,17 @@ class DraftTextEdits:
     slot: TextLocation | None = None
     remaining: int = 0
 
+    def check_growth(self, connection: sqlite3.Connection, operation: TextReplace) -> None:
+        if self.slot == operation.target:
+            self.remaining -= len("&amp;") * len(operation.value)
+            if self.remaining >= 0:
+                return
+        size = len(xml_bytes(self.document.document(operation.target.resource)))
+        self.slot = operation.target
+        self.remaining = min(
+            MAX_XML_BYTES - size, store.check_limits(connection, growth=size - self.stored_size)
+        )
+
 
 def edit_native(
     connection: sqlite3.Connection,
@@ -80,7 +96,7 @@ def edit_native(
     staged: TextBindings | None = None,
     index: int = 0,
     previous: DraftTextEdits | None = None,
-    following: TextReplace | None = None,
+    following: DraftOperation | None = None,
 ) -> DraftTextEdits | None:
     text = isinstance(operation, TextReplace)
     resource = operation.target.resource if text else operation.resource
@@ -104,18 +120,9 @@ def edit_native(
         )
         del row
     change = apply_document_edit(edits.document, operation, staged, index)
-    if text and following is not None and following.target.resource == resource:
-        if change is None:
-            return edits
-        if edits.slot == operation.target:
-            edits.remaining -= len("&amp;") * len(operation.value)
-            if edits.remaining >= 0:
-                return edits
-        size = len(xml_bytes(edits.document.document(resource)))
-        edits.slot = operation.target
-        edits.remaining = min(
-            MAX_XML_BYTES - size, store.check_limits(connection, growth=size - edits.stored_size)
-        )
+    if text and isinstance(following, TextReplace) and following.target.resource == resource:
+        if change is not None:
+            edits.check_growth(connection, operation)
         return edits
     if resource in edits.document.dirty:
         store.update_resource(
@@ -134,6 +141,7 @@ def query_native(connection: sqlite3.Connection, request: QueryRequest) -> dict[
     row = store.resource_for(connection, request.resource)
     if row["media_type"] == "application/xhtml+xml":
         tree = xhtml.parse_document(row["data"])
+        del row
         if request.kind == "content":
             result = xhtml.query_document_matches([(request.resource, tree)], request)
         elif request.kind == "nodes":
@@ -144,6 +152,7 @@ def query_native(connection: sqlite3.Connection, request: QueryRequest) -> dict[
             raise EPUBError("INVALID_QUERY", "Unsupported XHTML draft query")
     elif row["media_type"] == "text/css":
         sheet = StylesheetData(request.resource, row["data"])
+        del row
         if request.kind == "rules" and request.path is None:
             result = sheet.query(request)
         elif request.kind == "style_inventory":

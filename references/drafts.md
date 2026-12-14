@@ -1,8 +1,6 @@
 # Drafts
 
-A `.epubkit` workspace stores a new book in SQLite. Use native transactions for existing EPUBs. Draft requests use explicit operation tags.
-
-See [nested discovery](tools.md) for supported operations and enclosing fields. Native edits reuse resource guards; supported structural edits include split/merge and cross-document movement. Unlike ordinary `publication.create`, `draft.chapter_put` requires an explicit chapter filename. Use stable chapter IDs in `draft.reorder.order`; `expected_order` is a precondition only for structural operations whose schema declares it. A native query binds the same source and a single resource. For chapter and resource inventories, an optional `resource` restricts the result to the exact stored ZIP path before pagination. Native responses are always compact and retain explicit empty results, issues and pagination, with the committed revision. `--compact` does not change this format.
+Use a `.epubkit` workspace for a new book and [transactions](transactions.md) for an existing EPUB. Discover [nested operations](tools.md) before building a request. Reorder by stable chapter IDs. Bind native queries to the same workspace and one resource. For inventories, filter by stored ZIP path before paging.
 
 Clear cover selection before removing its image. Unresolved references may persist during ordinary editing; structural edits and publication check the whole reference graph. Integrity is storage validation, not EPUB conformance.
 
@@ -14,13 +12,11 @@ Draft metadata `extra` accepts the same explicit accessibility property entries 
 
 ## Storage and publication
 
-The database uses STRICT tables for book identity and layout, metadata, chapter order, resource bytes and revision summaries. Each edit batch holds a single immediate write transaction. It either advances the revision once or rolls back. The limits are 256 MiB for the database, 64 MiB of resources, 32 MiB per resource, 1,000 chapters and 3,000 resources.
+An edit batch advances the revision once or rolls back. Budget 256 MiB for the database, 64 MiB for resources, 32 MiB per resource, 1,000 chapters and 3,000 resources.
 
-Each structural edit verifies resource digests in both snapshots. Only unchanged reflowable XHTML can reuse import validation during that edit. The final reference scan still checks the entire snapshot.
+Structural edits use stable chapter IDs in the expected order. Splitting and merging require a flat reflowable table of contents without a cover. Split destinations belong under `EPUB/text/`.
 
-Structural edits use stable chapter IDs in the expected order. Splitting and merging require a flat reflowable table of contents without a cover. Split destinations belong under `EPUB/text/`. Structural checks and reference queries write a compressed snapshot one verified resource at a time. Snapshots exceeding 4 MiB of compressed data roll over to a temporary file that closes after use.
-
-Publication streams the requested revision directly into the candidate EPUB. The database read transaction closes before EPUBCheck runs. A prepared candidate binds the database digest, revision and candidate digest. Prepare again if the workspace changes.
+A prepared publication binds the workspace digest, revision and candidate digest. Prepare again if the workspace changes.
 
 ## Checkpoints and recovery
 

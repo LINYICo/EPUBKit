@@ -183,8 +183,9 @@ def code_comments(source: str) -> list[str]:
     ]
 
 
-def test_production_source_has_no_prose_comments() -> None:
-    root = Path(__file__).resolve().parents[1] / "src" / "epubkit"
+@pytest.mark.parametrize("folder", ["src", "tests"])
+def test_source_has_no_prose_comments(folder: str) -> None:
+    root = Path(__file__).resolve().parents[1] / folder
     for path in root.rglob("*.py"):
         assert not (comments := code_comments(path.read_text(encoding="utf-8"))), (
             f"{path.relative_to(root)}: express the rule in code or a test: {comments}"
@@ -211,3 +212,10 @@ def test_transaction_flush_releases_parsed_documents() -> None:
     assert set(overlay) == {resource}
     assert b"Changed" in overlay[resource]
     assert not edits.trees and not edits.dirty
+
+
+def test_local_verification_only() -> None:
+    workflows = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    assert not [p for p in workflows.glob("*") if p.suffix.lower() in {".yml", ".yaml"}], (
+        "Run verification locally using tests/README.md"
+    )
