@@ -22,8 +22,6 @@ def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
             try:
                 prepare_edit(operation, text_digests)
                 tags.append(operation.operation)
-                if not isinstance(operation, edit.TextReplace):
-                    text_edits = None
                 if isinstance(operation, contracts.DraftChapterPut):
                     put_chapter(connection, book, operation)
                 elif isinstance(operation, contracts.DraftAssetPut):
@@ -84,9 +82,21 @@ def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
                     edit_structure(connection, operation)
                     continue
                 else:
-                    text_edits = edit_native(
-                        connection, operation, text_digests, index, previous=text_edits
+                    following = (
+                        request.operations[index + 1]
+                        if index + 1 < len(request.operations)
+                        else None
                     )
+                    text_edits = edit_native(
+                        connection,
+                        operation,
+                        text_digests,
+                        index,
+                        previous=text_edits,
+                        following=following if isinstance(following, edit.TextReplace) else None,
+                    )
+                    if text_edits is not None:
+                        continue
                 store.check_limits(connection)
             except EPUBError as exc:
                 match operation:

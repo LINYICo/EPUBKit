@@ -320,17 +320,11 @@ def query_embedded(tree: Any, request: QueryRequest) -> QueryResult:
     )
 
 
-def query_rules(package: Package, request: QueryRequest) -> QueryResult:
-    resource = request.resource
-    if resource is None:
-        raise EPUBError("INVALID_QUERY", "Rule query requires a resource")
-    if request.path is not None:
-        if resource not in package.document_paths():
-            raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
-        return query_embedded(document.read_document(package, resource), request)
-    if resource not in stylesheet_paths(package):
-        raise EPUBError("INVALID_QUERY", "Rule query requires declared stylesheet")
-    return Stylesheet(package, resource).query(request)
+def query_embedded_rules(package: Package, request: QueryRequest) -> QueryResult:
+    if request.resource not in package.document_paths():
+        raise EPUBError("INVALID_TARGET", "Expected declared XHTML document")
+    assert request.resource is not None
+    return query_embedded(document.read_document(package, request.resource), request)
 
 
 def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> QueryResult:
@@ -428,45 +422,79 @@ def inventory_rules(
             issues.append(f"{resource}: unexpanded {rule.type} rule at {list(address)}")
 
 
-def query_style_inventory(package: Package, request: QueryRequest) -> QueryResult:
-    paths = stylesheet_paths(package)
-    resources = paths | package.document_paths()
-    if request.resource is not None:
-        if request.resource not in resources:
-            raise EPUBError("INVALID_TARGET", "Expected declared CSS or XHTML resource")
-        resources = {request.resource}
-    issues: list[str] = []
+class StylesheetReader:
+    def __init__(
+        self, package: Package, rows: list[models.ResourceInfo], requests: list[QueryRequest] | None
+    ):
+        self.package = package
+        self.paths = {
+            row.resource
+            for row in rows
+            if row.media_type == "text/css" and row.resource is not None
+        }
+        self.last_sheet = {
+            q.resource: q
+            for q in requests or ()
+            if q.kind in ("style_inventory", "rules") and q.path is None
+        }
+        self.sheet: Stylesheet | None = None
 
-    def entries() -> Iterator[models.StyleInventoryEntry]:
-        total = 0
-        for resource in sorted(resources):
-            total += package.archive.getinfo(resource).file_size
-            reject_if(total > 128 * 1024**2, "RESOURCE_LIMIT", "Style inventory exceeds byte limit")
-            if resource in paths:
-                yield from Stylesheet(package, resource).inventory(issues)
-                continue
-            tree = document.read_document(package, resource)
-            for node in tree.iter("*"):
-                if node.tag == XHTML + "style":
-                    yield from inventory_rules(
-                        css.parse_stylesheet(node.text or ""),
-                        issues,
-                        resource=resource,
-                        origin="embedded",
-                        checksum=document.node_sha256(node),
-                        path=document.element_path(node),
-                    )
-                if (style := node.get("style")) is not None and document.eligible(node):
-                    yield from inventory_declarations(
-                        syntax.parse_declarations(style),
-                        issues,
-                        resource=resource,
-                        origin="inline",
-                        checksum=document.node_sha256(node),
-                        path=document.element_path(node),
-                    )
+    def read(self, resource: str, request: QueryRequest) -> Stylesheet:
+        if self.sheet is None or self.sheet.resource != resource:
+            self.sheet = None
+            self.sheet = Stylesheet(self.package, resource)
+        sheet = self.sheet
+        if self.last_sheet.get(resource, request) is request:
+            self.last_sheet.pop(resource, None)
+            self.sheet = None
+        return sheet
 
-    return inventory_page(entries(), issues, request)
+    def query(self, request: QueryRequest) -> QueryResult:
+        package = self.package
+        paths = self.paths
+        if request.kind == "rules":
+            if request.resource is None or request.resource not in paths:
+                raise EPUBError("INVALID_QUERY", "Rule query requires declared stylesheet")
+            return self.read(request.resource, request).query(request)
+        resources = paths | package.document_paths()
+        if request.resource is not None:
+            if request.resource not in resources:
+                raise EPUBError("INVALID_TARGET", "Expected declared CSS or XHTML resource")
+            resources = {request.resource}
+        issues: list[str] = []
+
+        def entries() -> Iterator[models.StyleInventoryEntry]:
+            total = 0
+            for resource in sorted(resources):
+                total += package.archive.getinfo(resource).file_size
+                reject_if(
+                    total > 128 * 1024**2, "RESOURCE_LIMIT", "Style inventory exceeds byte limit"
+                )
+                if resource in paths:
+                    yield from self.read(resource, request).inventory(issues)
+                    continue
+                tree = document.read_document(package, resource)
+                for node in tree.iter("*"):
+                    if node.tag == XHTML + "style":
+                        yield from inventory_rules(
+                            css.parse_stylesheet(node.text or ""),
+                            issues,
+                            resource=resource,
+                            origin="embedded",
+                            checksum=document.node_sha256(node),
+                            path=document.element_path(node),
+                        )
+                    if (style := node.get("style")) is not None and document.eligible(node):
+                        yield from inventory_declarations(
+                            syntax.parse_declarations(style),
+                            issues,
+                            resource=resource,
+                            origin="inline",
+                            checksum=document.node_sha256(node),
+                            path=document.element_path(node),
+                        )
+
+        return inventory_page(entries(), issues, request)
 
 
 def inventory_page(

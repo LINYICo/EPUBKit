@@ -266,8 +266,10 @@ def remove_obfuscation(
     return changes
 
 
-def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
-    items = [item for item in package.resources() if item.media_type in FONT_MEDIA]
+def query_fonts(
+    package: Package, request: QueryRequest, resources: list[models.ResourceInfo]
+) -> QueryResult:
+    items = [item for item in resources if item.media_type in FONT_MEDIA]
     items = select_resource(items, request.resource, "Resource is not a declared font")
     page, next_offset = page_slice(items, request)
     result = QueryResult(fonts=[], next_offset=next_offset)

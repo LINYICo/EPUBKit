@@ -4,6 +4,8 @@ EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introd
 
 ## Batch queries and Draft writes · 2026-12-14
 
+- [Python cached properties](https://docs.python.org/3/library/functools.html#functools.cached_property) keep read-only inventories and navigation readers on a single query session. External CSS queries retain at most one parsed sheet.
+- [XML character data](https://www.w3.org/TR/xml/#syntax) and [UTF-8 serialization](https://lxml.de/apidoc/lxml.etree.html#lxml.etree.tostring) bound additional text in an already rewritten slot by five bytes per character (`&amp;`). Measure the first change, slot switches and uncertain sizes exactly. Check the final serialized resource before committing.
 - [Pydantic model copies](https://docs.pydantic.dev/latest/concepts/models/#model-copy) isolate mutable page results. Keep member digests local to a batch and omit them from requests that do not select them.
 - [SQLite conditional updates](https://www.sqlite.org/lang_update.html) and [cursor row counts](https://docs.python.org/3.15/library/sqlite3.html#sqlite3.Cursor.rowcount) guard native Draft writes against a stale resource digest inside the existing transaction.
 

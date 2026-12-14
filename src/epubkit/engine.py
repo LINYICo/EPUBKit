@@ -1,5 +1,6 @@
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
+from functools import cached_property
 from pathlib import Path
 from typing import get_args
 from zipfile import ZipFile
@@ -59,63 +60,85 @@ def open_package(
             )
 
 
-def query_package(
-    package: Package,
-    request: QueryRequest,
-    reader: document.BatchDocuments | None = None,
-    *,
-    spine_rows: list[models.SpineEntry] | None = None,
-    resource_rows: list[models.ResourceInfo] | None = None,
-) -> QueryResult:
-    if request.kind == "spine":
-        values = package.reading_order() if spine_rows is None else spine_rows
-        page, next_offset = page_slice(values, request)
-        return QueryResult(
-            spine=(page if spine_rows is None else [row.model_copy(deep=True) for row in page]),
-            next_offset=next_offset,
-        )
-    if request.kind in ("resources", "unused"):
-        issues: list[str] = []
-        if request.kind == "unused":
-            resources, issues = references.unused_images(package)
-        else:
-            resources = package.resources() if resource_rows is None else resource_rows
-        page, following = page_slice(select_resource(resources, request.resource), request)
-        if request.include_digest:
-            for item in page:
-                if item.resource is not None and item.sha256 is None:
-                    item.sha256 = storage.member_digest(package.archive, item.resource)
-        if request.kind == "resources" and resource_rows is not None:
-            update = None if request.include_digest else {"sha256": None}
-            page = [item.model_copy(deep=True, update=update) for item in page]
-        return QueryResult(resources=page, issues=issues, next_offset=following)
+class QuerySession:
+    def __init__(self, package: Package, requests: list[QueryRequest] | None = None):
+        self.package = package
+        self.requests = requests
+        self.last = {q.kind: q for q in requests or ()}
+        self.reader: document.BatchDocuments | None = None
 
-    if request.kind in ("content", "nodes"):
-        return document.query_content(package, request, reader)
+    @cached_property
+    def resources(self) -> list[models.ResourceInfo]:
+        return self.package.resources()
 
-    if request.kind in ("selector", "style_inventory", "rules"):
-        return {
-            "selector": styles.query_selector,
-            "style_inventory": styles.query_style_inventory,
-            "rules": styles.query_rules,
-        }[request.kind](package, request)
+    @cached_property
+    def spine(self) -> list[models.SpineEntry]:
+        return self.package.reading_order()
 
-    if request.kind == "bytes":
-        return query_bytes(package, request)
+    @cached_property
+    def nav_reader(self) -> navigation.NavigationReader:
+        return navigation.NavigationReader(self.package)
 
-    if request.kind in ("package", "metadata"):
-        return query_package_nodes(package, request)
+    @cached_property
+    def stylesheets(self) -> styles.StylesheetReader:
+        return styles.StylesheetReader(self.package, self.resources, self.requests)
 
-    if request.kind == "fonts":
-        return fonts.query_fonts(package, request)
+    def query(self, request: QueryRequest, index: int = 0) -> QueryResult:
+        package = self.package
+        if request.kind == "spine":
+            page, next_offset = page_slice(self.spine, request)
+            if self.last.get("spine", request) is not request:
+                page = [row.model_copy(deep=True) for row in page]
+            return QueryResult(spine=page, next_offset=next_offset)
+        if request.kind in ("resources", "unused"):
+            issues: list[str] = []
+            if request.kind == "unused":
+                resources, issues = references.unused_images(package)
+            else:
+                resources = self.resources
+            page, following = page_slice(select_resource(resources, request.resource), request)
+            if request.include_digest:
+                for item in page:
+                    if item.resource is not None and item.sha256 is None:
+                        item.sha256 = storage.member_digest(package.archive, item.resource)
+            if request.kind == "resources" and self.requests is not None:
+                update = None if request.include_digest else {"sha256": None}
+                page = [item.model_copy(deep=True, update=update) for item in page]
+            return QueryResult(resources=page, issues=issues, next_offset=following)
 
-    if request.kind == "references":
-        return references.query_references(package, request)
+        if request.kind in ("content", "nodes"):
+            if self.requests is not None:
+                if self.reader is None:
+                    self.reader = document.BatchDocuments(package, self.requests)
+                self.reader.index = index
+            return document.query_content(package, request, self.reader)
 
-    if request.kind == "navigation":
-        return navigation.query_navigation(package, request)
+        if request.kind == "selector":
+            return styles.query_selector(package, request)
+        if request.kind == "rules" and request.path is not None:
+            return styles.query_embedded_rules(package, request)
+        if request.kind in ("rules", "style_inventory"):
+            return self.stylesheets.query(request)
 
-    raise EPUBError("INVALID_QUERY", "Unknown query kind")
+        if request.kind == "bytes":
+            return query_bytes(package, request)
+
+        if request.kind in ("package", "metadata"):
+            return query_package_nodes(package, request)
+
+        if request.kind == "fonts":
+            return fonts.query_fonts(package, request, self.resources)
+
+        if request.kind == "references":
+            return references.query_references(package, request)
+
+        if request.kind == "navigation":
+            result = self.nav_reader.query(request)
+            if self.last.get("navigation") is request:
+                del self.nav_reader
+            return result
+
+        raise EPUBError("INVALID_QUERY", "Unknown query kind")
 
 
 def query_book(request: QueryRequest) -> QueryResult:
@@ -123,7 +146,7 @@ def query_book(request: QueryRequest) -> QueryResult:
     with open_package(
         Path(request.source), request.repairable, request.include_digest, "query"
     ) as (package, sha256, _):
-        result = query_package(package, request)
+        result = QuerySession(package).query(request)
     result.source_sha256 = sha256
     return result
 
@@ -148,13 +171,9 @@ def query_many(
         requests.append(request)
         if request.kind == "references":
             reference_groups.setdefault(request.resource, []).append(request)
-    reuse_spine = sum(query.kind == "spine" for query in requests) > 1
-    reuse_resources = sum(query.kind == "resources" for query in requests) > 1
-    spine_rows = None
-    resource_rows = None
+    session = QuerySession(package, requests)
     results = []
     reference_results: dict[str | None, Iterator[QueryResult]] = {}
-    reader = None
     size = 0
     for index, query in enumerate(requests):
         try:
@@ -166,17 +185,7 @@ def query_many(
                     )
                 result = next(reference_results[target])
             else:
-                if query.kind == "spine" and reuse_spine and spine_rows is None:
-                    spine_rows = package.reading_order()
-                if query.kind == "resources" and reuse_resources and resource_rows is None:
-                    resource_rows = package.resources()
-                if query.kind in {"content", "nodes"}:
-                    if reader is None:
-                        reader = document.BatchDocuments(package, requests)
-                    reader.index = index
-                result = query_package(
-                    package, query, reader, spine_rows=spine_rows, resource_rows=resource_rows
-                )
+                result = session.query(query, index)
             if query.include_digest:
                 result.source_sha256 = sha256
             size += len(result.model_dump_json().encode("utf-8"))

@@ -1,11 +1,12 @@
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import pytest
 
 from epubkit.book.archive import path_digest, write_candidate
 from epubkit.book.package import Package
-from epubkit.engine import query_book
+from epubkit.engine import query_book, query_many
 from epubkit.models import (
     DeclarationEdit,
     EditRequest,
@@ -16,6 +17,8 @@ from epubkit.models import (
     StyleCopyBetween,
     StyleInventoryEntry,
 )
+from epubkit.models.query import QueryOptions
+from epubkit.tools import navigation
 from epubkit.tools.css.styles import Stylesheet
 from epubkit.tools.css.syntax import (
     GROUP_RULES,
@@ -658,3 +661,29 @@ def test_custom_property_allows_empty_value(book: Path) -> None:
         )
         row = next(sheet.inventory([]))
         assert (row.property, row.value) == ("--empty", "")
+
+
+def test_shared_batch_readers(book: Path) -> None:
+    queries = [
+        QueryOptions(kind="resources", include_digest=True),
+        QueryOptions(kind="rules", resource=RESOURCE, limit=1),
+        QueryOptions(kind="navigation"),
+        QueryOptions(kind="style_inventory", resource=RESOURCE, selector="p.lead"),
+        QueryOptions(kind="navigation", offset=1),
+        QueryOptions(kind="rules", resource=RESOURCE, offset=1),
+        QueryOptions(kind="fonts"),
+    ]
+    expected = [query_book(QueryRequest(source=str(book), **q.model_dump())) for q in queries]
+    with (
+        ZipFile(book) as archive,
+        patch.object(
+            Package, "resources", autospec=True, side_effect=Package.resources
+        ) as manifest,
+        patch.object(css, "parse_stylesheet_bytes", wraps=css.parse_stylesheet_bytes) as parse,
+        patch.object(
+            navigation, "navigation_resources", wraps=navigation.navigation_resources
+        ) as nav,
+    ):
+        actual = query_many(Package(archive), queries, source=str(book), sha256=path_digest(book))
+    assert actual == expected
+    assert (manifest.call_count, parse.call_count, nav.call_count) == (1, 1, 1)

@@ -2,9 +2,17 @@ import sqlite3
 from dataclasses import dataclass
 
 from epubkit.book.archive import MAX_XML_BYTES, read_input
+from epubkit.book.package import xml_bytes
 from epubkit.draft import store
 from epubkit.draft.contracts import DRAFT_NATIVE_QUERY_KINDS, DraftAssetPut, DraftChapterPut
-from epubkit.models import DeclarationEdit, EPUBError, QueryRequest, RuleEdit, TextReplace
+from epubkit.models import (
+    DeclarationEdit,
+    EPUBError,
+    QueryRequest,
+    RuleEdit,
+    TextLocation,
+    TextReplace,
+)
 from epubkit.models.edit import DocumentOperation as NativeEdit
 from epubkit.models.query import validate_query
 from epubkit.publication.build import validate_asset
@@ -59,9 +67,11 @@ def put_asset(connection: sqlite3.Connection, operation: DraftAssetPut) -> None:
 
 @dataclass(slots=True)
 class DraftTextEdits:
-    resource: str
     digest: str
     document: DocumentEdits
+    stored_size: int
+    slot: TextLocation | None = None
+    remaining: int = 0
 
 
 def edit_native(
@@ -70,10 +80,11 @@ def edit_native(
     staged: TextBindings | None = None,
     index: int = 0,
     previous: DraftTextEdits | None = None,
+    following: TextReplace | None = None,
 ) -> DraftTextEdits | None:
     text = isinstance(operation, TextReplace)
     resource = operation.target.resource if text else operation.resource
-    if text and previous is not None and previous.resource == resource:
+    if previous is not None:
         edits = previous
     else:
         row = store.resource_for(connection, resource)
@@ -89,18 +100,31 @@ def edit_native(
         if row["media_type"] != "application/xhtml+xml":
             raise EPUBError("INVALID_TARGET", "Expected a draft XHTML document")
         edits = DraftTextEdits(
-            resource, digest, DocumentEdits({resource}, {resource: row["data"]}.pop)
+            digest, DocumentEdits({resource}, {resource: row["data"]}.pop), len(row["data"])
         )
         del row
-    apply_document_edit(edits.document, operation, staged, index)
-    overlay: dict[str, bytes] = {}
-    edits.document.flush(overlay)
-    if resource in overlay:
-        edits.digest = store.update_resource(
-            connection, resource, overlay[resource], expected=edits.digest
+    change = apply_document_edit(edits.document, operation, staged, index)
+    if text and following is not None and following.target.resource == resource:
+        if change is None:
+            return edits
+        if edits.slot == operation.target:
+            edits.remaining -= len("&amp;") * len(operation.value)
+            if edits.remaining >= 0:
+                return edits
+        size = len(xml_bytes(edits.document.document(resource)))
+        edits.slot = operation.target
+        edits.remaining = min(
+            MAX_XML_BYTES - size, store.check_limits(connection, growth=size - edits.stored_size)
         )
-        edits.document.dirty.clear()
-    return edits if text else None
+        return edits
+    if resource in edits.document.dirty:
+        store.update_resource(
+            connection,
+            resource,
+            xml_bytes(edits.document.document(resource)),
+            expected=edits.digest,
+        )
+    return None
 
 
 def query_native(connection: sqlite3.Connection, request: QueryRequest) -> dict[str, object]:

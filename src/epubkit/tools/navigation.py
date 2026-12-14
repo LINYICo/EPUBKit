@@ -139,22 +139,30 @@ def entries(
             )
 
 
-def query_navigation(package: Package, request: QueryRequest) -> QueryResult:
-    navs = navigation_resources(package)
-    if request.resource is not None:
-        reject_if(request.resource not in navs, "INVALID_TARGET", "Unknown navigation resource")
-        navs = {request.resource: navs[request.resource]}
-    edits = ContentEdits(package)
-    matches, next_offset = page_items(
-        (
-            entry
-            for resource, format in navs.items()
-            for entry, _ in entries(edits, resource, format, request.navigation_section)
-        ),
-        request,
-        lambda entry: entry,
-    )
-    return QueryResult(navigation=matches, next_offset=next_offset)
+class NavigationReader:
+    def __init__(self, package: Package):
+        self.navs = navigation_resources(package)
+        self.package = package
+        self.edits: ContentEdits | None = None
+
+    def query(self, request: QueryRequest) -> QueryResult:
+        navs = self.navs
+        if request.resource is not None:
+            reject_if(request.resource not in navs, "INVALID_TARGET", "Unknown navigation resource")
+            navs = {request.resource: navs[request.resource]}
+        if self.edits is None:
+            self.edits = ContentEdits(self.package)
+        edits = self.edits
+        matches, next_offset = page_items(
+            (
+                entry
+                for resource, format in navs.items()
+                for entry, _ in entries(edits, resource, format, request.navigation_section)
+            ),
+            request,
+            lambda entry: entry,
+        )
+        return QueryResult(navigation=matches, next_offset=next_offset)
 
 
 def rename(edits: ContentEdits, op: models.NavigationRename) -> Change | None:

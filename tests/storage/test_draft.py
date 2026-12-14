@@ -40,9 +40,11 @@ from epubkit.draft import (
     publish_draft,
     query_draft,
     recover_draft,
+    store,
     undo_draft,
     workspace,
 )
+from epubkit.draft import native as draft_native
 from epubkit.models import (
     ChapterMerge,
     ChapterSplit,
@@ -446,10 +448,13 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             css="p { color: blue; }",
         ),
     ]
+    write = Mock(wraps=store.update_resource)
+    monkeypatch.setattr(store, "update_resource", write)
     parse = Mock(wraps=document.parse_document)
     monkeypatch.setattr(document, "parse_document", parse)
     run_draft(path, 1, *operations)
     assert parse.call_count == 1
+    assert write.call_count == 2
     assert "Edited Again" in str(
         draft_query(path, "text", resource="EPUB/text/first.xhtml")["text"]
     )
@@ -458,6 +463,43 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(EPUBError, match="Text slot digest"):
         run_draft(path, 2, *operations)
     assert path_digest(path) == before
+
+
+def test_deferred_text_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = new_draft(tmp_path)
+    run_draft(source, 0, chapter(tmp_path, "first"))
+    resource = "EPUB/text/first.xhtml"
+    result = draft_query(
+        source, "native", native=QueryRequest(source=str(source), resource=resource, text="Text")
+    )
+    match = QueryResult.model_validate({"matches": result["matches"]}).matches[0]
+    first = replace_match(match, "Edit")
+    ops = [first]
+    for index, value in enumerate(("A&B", "猫", "猫")):
+        ops.append(
+            TextReplace.model_validate(
+                {
+                    **first.model_dump(),
+                    "expected": ops[-1].value,
+                    "value": value,
+                    "slot_sha256": {"operation_index": index},
+                }
+            )
+        )
+    before = path_digest(source)
+    with closing(sqlite3.connect(source)) as connection:
+        size = connection.execute("SELECT sum(length(data)) FROM resources").fetchone()[0]
+    with monkeypatch.context() as limits:
+        limits.setattr(store, "MAX_DRAFT_BYTES", size + 2)
+        with pytest.raises(EPUBError, match="size exceeds") as error:
+            run_draft(source, 1, *ops)
+        assert error.value.details and error.value.details["operation_index"] == 1
+    assert path_digest(source) == before
+    serialize = Mock(wraps=draft_native.xml_bytes)
+    monkeypatch.setattr(draft_native, "xml_bytes", serialize)
+    run_draft(source, 1, *ops)
+    assert serialize.call_count == 2
+    assert "猫 猫" in str(draft_query(source, "text", resource=resource)["text"])
 
 
 def no_materialization(*args: object, **kwargs: object) -> None:

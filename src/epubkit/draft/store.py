@@ -286,14 +286,16 @@ def resource_for(connection: sqlite3.Connection, resource: str) -> sqlite3.Row:
     return row
 
 
-def check_limits(connection: sqlite3.Connection) -> None:
+def check_limits(connection: sqlite3.Connection, *, growth: int = 0) -> int:
     count, size = connection.execute(
         "SELECT count(*), coalesce(sum(length(data)), 0) FROM resources"
     ).fetchone()
-    if count > 3000 or size > MAX_DRAFT_BYTES:
+    remaining = MAX_DRAFT_BYTES - size - growth
+    if count > 3000 or remaining < 0:
         raise EPUBError("RESOURCE_LIMIT", "Draft resource count or size exceeds limit")
     if connection.execute("SELECT count(*) FROM chapters").fetchone()[0] > 1000:
         raise EPUBError("RESOURCE_LIMIT", "Draft chapter count exceeds limit")
+    return remaining
 
 
 def chapter_contract(chapter: sqlite3.Row, source: str) -> models.CreateChapter:
