@@ -391,6 +391,17 @@ class QueryResult(Contract):
         )
 
 
+def select_resource[T: DocumentInfo | ResourceInfo](
+    items: list[T], resource: str | None, missing: str | None = None
+) -> list[T]:
+    if resource is None:
+        return items
+    selected = [item for item in items if item.resource == resource]
+    if not selected and missing:
+        raise EPUBError("INVALID_TARGET", missing)
+    return selected
+
+
 def page_slice[T](items: list[T], request: QueryOptions) -> tuple[list[T], int | None]:
     end = request.offset + request.limit
     return items[request.offset : end], end if end < len(items) else None

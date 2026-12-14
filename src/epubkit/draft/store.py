@@ -253,27 +253,36 @@ def put_resource(
     return digest
 
 
-def update_resource(connection: sqlite3.Connection, path: str, data: bytes) -> str:
+def update_resource(
+    connection: sqlite3.Connection, path: str, data: bytes, *, expected: str | None = None
+) -> str:
     digest = checksum(data)
     cursor = connection.execute(
-        "UPDATE resources SET data=?, sha256=? WHERE path=? AND path_key=?",
-        (data, digest, path, path.casefold()),
+        "UPDATE resources SET data=?, sha256=? WHERE path=? AND path_key=? AND (? IS NULL OR sha256=?)",
+        (data, digest, path, path.casefold(), expected, expected),
     )
-    reject_if(cursor.rowcount != 1, "INVALID_TARGET", "Draft resource does not exist")
+    if cursor.rowcount != 1:
+        if expected is not None:
+            raise EPUBError("STALE_TARGET", "Draft resource digest differs")
+        raise EPUBError("INVALID_TARGET", "Draft resource does not exist")
     return digest
 
 
-def verified_resource_data(row: sqlite3.Row, message: str) -> bytes:
-    data = row["data"]
-    reject_if(checksum(data) != row["sha256"], "INVALID_DRAFT", message)
-    return data
+def verify_resource(row: sqlite3.Row) -> None:
+    resource = row["path"]
+    reject_if(resource.casefold() != row["path_key"], "INVALID_DRAFT", "Invalid resource path key")
+    reject_if(
+        checksum(row["data"]) != row["sha256"],
+        "INVALID_DRAFT",
+        f"Resource digest mismatch: {resource}",
+    )
 
 
 def resource_for(connection: sqlite3.Connection, resource: str) -> sqlite3.Row:
     row = connection.execute("SELECT * FROM resources WHERE path=?", (resource,)).fetchone()
     if row is None:
         raise EPUBError("INVALID_TARGET", "Draft resource does not exist")
-    verified_resource_data(row, "Resource digest mismatch")
+    verify_resource(row)
     return row
 
 
@@ -355,9 +364,7 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
     )
     for row in rows:
         resource = row["path"]
-        if resource.casefold() != row["path_key"]:
-            raise EPUBError("INVALID_DRAFT", "Invalid resource path key")
-        verified_resource_data(row, f"Resource digest mismatch: {resource}")
+        verify_resource(row)
         if resource == cover_path:
             cover_media = row["media_type"]
         if row["resource"] is not None:
@@ -370,6 +377,7 @@ def check_integrity(connection: sqlite3.Connection, book: sqlite3.Row) -> None:
             raise EPUBError("INVALID_DRAFT", "Unassociated chapter resource")
         else:
             asset_contract(row, resource, integrity=True)
+        del row
     if cover is not None:
         if cover_media is None:
             raise EPUBError("INVALID_TARGET", "Draft resource does not exist")

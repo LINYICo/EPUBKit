@@ -2,6 +2,11 @@
 
 EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introducing newer authoring features requires approval. Use the latest official stable EPUBCheck and the documented approval policy for existing errors.
 
+## Batch queries and Draft writes · 2026-12-14
+
+- [Pydantic model copies](https://docs.pydantic.dev/latest/concepts/models/#model-copy) isolate mutable page results. Keep member digests local to a batch and omit them from requests that do not select them.
+- [SQLite conditional updates](https://www.sqlite.org/lang_update.html) and [cursor row counts](https://docs.python.org/3.15/library/sqlite3.html#sqlite3.Cursor.rowcount) guard native Draft writes against a stale resource digest inside the existing transaction.
+
 ## Editing and digests · 2026-12-13
 
 - [lxml serialization](https://lxml.de/apidoc/lxml.etree.html#lxml.etree.tostring) uses UTF-8 bytes with the element tail excluded for node digests. Check the same digest against the UTF-8 encoding of returned markup.

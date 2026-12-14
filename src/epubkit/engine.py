@@ -1,7 +1,7 @@
-from collections.abc import Callable, Generator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, get_args
+from typing import get_args
 from zipfile import ZipFile
 
 from epubkit import models
@@ -10,7 +10,14 @@ from epubkit.book.archive import MAX_XML_BYTES, path_digest
 from epubkit.models import EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import operation_schema, operation_tags
 from epubkit.models.edit import EditRequestFields
-from epubkit.models.query import BatchQuery, QueryKind, page_slice, query_schema, validate_query
+from epubkit.models.query import (
+    BatchQuery,
+    QueryKind,
+    page_slice,
+    query_schema,
+    select_resource,
+    validate_query,
+)
 from epubkit.models.results import PREVIEW_MODELS, PUBLICATION_MODELS
 lazy from epubkit import draft
 lazy from epubkit.book.package import Package
@@ -55,7 +62,7 @@ def open_package(
 def query_package(
     package: Package,
     request: QueryRequest,
-    reader: Callable[[str], Any] | None = None,
+    reader: document.BatchDocuments | None = None,
     *,
     spine_rows: list[models.SpineEntry] | None = None,
     resource_rows: list[models.ResourceInfo] | None = None,
@@ -73,21 +80,18 @@ def query_package(
             resources, issues = references.unused_images(package)
         else:
             resources = package.resources() if resource_rows is None else resource_rows
-        if request.resource is not None:
-            resources = [item for item in resources if item.resource == request.resource]
-        resource_page, next_offset = page_slice(resources, request)
-        if request.kind == "resources" and resource_rows is not None:
-            resource_page = [row.model_copy(deep=True) for row in resource_page]
+        page, following = page_slice(select_resource(resources, request.resource), request)
         if request.include_digest:
-            for item in resource_page:
-                if item.resource is not None:
+            for item in page:
+                if item.resource is not None and item.sha256 is None:
                     item.sha256 = storage.member_digest(package.archive, item.resource)
-        return QueryResult(resources=resource_page, issues=issues, next_offset=next_offset)
+        if request.kind == "resources" and resource_rows is not None:
+            update = None if request.include_digest else {"sha256": None}
+            page = [item.model_copy(deep=True, update=update) for item in page]
+        return QueryResult(resources=page, issues=issues, next_offset=following)
 
-    if request.kind == "content":
+    if request.kind in ("content", "nodes"):
         return document.query_content(package, request, reader)
-    if request.kind == "nodes":
-        return document.query_nodes(package, request, reader)
 
     if request.kind in ("selector", "style_inventory", "rules"):
         return {
@@ -133,7 +137,7 @@ def query_many(
     sha256: str | None = None,
 ) -> list[QueryResult]:
     requests = []
-    reference_groups: dict[str | None, list[tuple[int, QueryRequest]]] = {}
+    reference_groups: dict[str | None, list[QueryRequest]] = {}
     for index, options in enumerate(queries):
         try:
             validate_query(options)
@@ -143,27 +147,24 @@ def query_many(
         request = QueryRequest(source=source, repairable=repairable, **options.model_dump())
         requests.append(request)
         if request.kind == "references":
-            reference_groups.setdefault(request.resource, []).append((index, request))
+            reference_groups.setdefault(request.resource, []).append(request)
     reuse_spine = sum(query.kind == "spine" for query in requests) > 1
     reuse_resources = sum(query.kind == "resources" for query in requests) > 1
     spine_rows = None
     resource_rows = None
     results = []
-    reference_results: dict[int, QueryResult] = {}
+    reference_results: dict[str | None, Iterator[QueryResult]] = {}
     reader = None
     size = 0
     for index, query in enumerate(requests):
         try:
             if query.kind == "references":
-                if index not in reference_results:
-                    group = reference_groups.pop(query.resource)
-                    pages = references.query_reference_pages(
-                        package, [request for _, request in group]
+                target = query.resource
+                if target not in reference_results:
+                    reference_results[target] = iter(
+                        references.query_reference_pages(package, reference_groups.pop(target))
                     )
-                    reference_results.update(
-                        (key, page) for (key, _), page in zip(group, pages, strict=True)
-                    )
-                result = reference_results.pop(index)
+                result = next(reference_results[target])
             else:
                 if query.kind == "spine" and reuse_spine and spine_rows is None:
                     spine_rows = package.reading_order()

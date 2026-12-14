@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reuse the XHTML manifest and requested member digests within each query batch. Keep interleaved reference pages in request order.
+- Release raw Draft chapter bytes after parsing, verify resource path keys on read and check the previous digest when writing native edits.
+- Share candidate checks and publication results across creation, edits and preview commits.
+
 - Hash XHTML and metadata nodes directly as UTF-8 bytes. Share node guards and attribute writes across XHTML and inline CSS edits.
 - Reuse the current external stylesheet digest between edits. Keep reference queries separate from the mutually exclusive resource, anchor and relocation rewrites.
 

@@ -8,7 +8,7 @@ from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import Package
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import name_set, reject_if, require_target_digest
-from epubkit.models.query import page_items
+from epubkit.models.query import page_items, page_slice
 from epubkit.tools.content import document
 from epubkit.tools.content.document import XHTML
 from epubkit.tools.css import syntax
@@ -339,10 +339,9 @@ def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> Que
     if any(rule.type == "error" for rule in top):
         raise EPUBError("INVALID_CSS", "Stylesheet contains parse errors")
     rules, _ = nested_rules(top, request.rule_parent)
-    end = request.offset + request.limit
+    page, following = page_slice(rules, request)
     rows = []
-    for index in range(request.offset, min(end, len(rules))):
-        rule = rules[index]
+    for index, rule in enumerate(page, request.offset):
         text = css.serialize([rule])
         rows.append(
             models.RuleInfo(
@@ -355,9 +354,7 @@ def query_rule_rows(top: list[Any], checksum: str, request: QueryRequest) -> Que
                 stylesheet_sha256=checksum,
             )
         )
-    return QueryResult(
-        rules=rows, stylesheet_sha256=checksum, next_offset=end if end < len(rules) else None
-    )
+    return QueryResult(rules=rows, stylesheet_sha256=checksum, next_offset=following)
 
 
 def edit_inline(edits: document.DocumentEdits, op: models.InlineDeclarationEdit) -> Change | None:

@@ -14,7 +14,7 @@ from epubkit.book.package import DC, FONT_FORMAT_MEDIA, FONT_MEDIA, OCF, Package
 from epubkit.book.paths import relative_href, resolve_resource
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import reject_if
-from epubkit.models.query import page_slice
+from epubkit.models.query import page_slice, select_resource
 
 MAX_FONT_BYTES = 32 * 1024**2
 
@@ -268,9 +268,7 @@ def remove_obfuscation(
 
 def query_fonts(package: Package, request: QueryRequest) -> QueryResult:
     items = [item for item in package.resources() if item.media_type in FONT_MEDIA]
-    if request.resource is not None:
-        items = [item for item in items if item.resource == request.resource]
-        reject_if(not items, "INVALID_TARGET", "Resource is not a declared font")
+    items = select_resource(items, request.resource, "Resource is not a declared font")
     page, next_offset = page_slice(items, request)
     result = QueryResult(fonts=[], next_offset=next_offset)
     obfuscated: set[str] = set()

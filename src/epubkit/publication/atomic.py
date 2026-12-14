@@ -44,12 +44,13 @@ def sync_directory(path: Path) -> None:
 def validate_and_publish(
     candidate: Path,
     output: Path,
+    result: EditResult,
     verify_inputs: Callable[[], None],
     expected_digest: str | None = None,
     *,
     overwrite_sha256: str | None = None,
     baseline_source: Path | None = None,
-) -> dict[str, object]:
+) -> EditResult:
     candidate_digest = path_digest(candidate)
     if expected_digest is not None:
         require_source_digest(
@@ -135,12 +136,8 @@ def validate_and_publish(
         os.close(candidate_fd)
         os.close(directory_fd)
     report["output_sha256"] = candidate_digest
-    return report
-
-
-def mark_published(result: EditResult, report: dict[str, object]) -> EditResult:
     result.validation = report
     result.validated = not bool(report.get("baseline_errors_preserved"))
     result.published = True
-    result.output_sha256 = str(report["output_sha256"])
+    result.output_sha256 = candidate_digest
     return result

@@ -1,11 +1,13 @@
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
 from typer.testing import CliRunner
 
+from epubkit.book import archive as storage
 from epubkit.book.archive import path_digest, write_candidate
 from epubkit.book.package import Package, etree
 from epubkit.cli import app
@@ -375,28 +377,25 @@ def test_search_wide_document_and_large_slot() -> None:
     assert result.next_offset is None
 
 
-def test_batch_query_matches_single_queries_and_reuses_document(
-    publication: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_batch_query_matches_single_queries_and_reuses_document(publication: Path) -> None:
     from epubkit.tools.content import document
 
-    calls: list[str] = []
-    original = document.read_document
-
-    def read(package: Any, resource: str, parser: Any = None) -> Any:
-        calls.append(resource)
-        return original(package, resource, parser)
-
-    monkeypatch.setattr(document, "read_document", read)
     queries = [
         QueryOptions(resource=RESOURCE, text="猫"),
         QueryOptions(resource=RESOURCE, kind="nodes"),
         QueryOptions(resource=RESOURCE, text="Other"),
     ]
-    result = query_batch(
-        BatchQuery(operation="query.batch", source=str(publication), queries=queries)
-    )
-    assert calls == [RESOURCE]
+    queries.extend([QueryOptions(limit=1), QueryOptions(offset=1, limit=1)])
+    with (
+        patch.object(document, "read_document", wraps=document.read_document) as read,
+        patch.object(
+            Package, "documents", autospec=True, side_effect=Package.documents
+        ) as documents,
+    ):
+        result = query_batch(
+            BatchQuery(operation="query.batch", source=str(publication), queries=queries)
+        )
+        assert read.call_count == documents.call_count == 1
     assert result["source_sha256"] == path_digest(publication)
     assert result["results"] == [
         query_book(QueryRequest(source=str(publication), **options.model_dump())).model_dump()
@@ -537,9 +536,7 @@ def test_compact_query_batch_reuses_multiple_documents(
     assert len(rows[0]["matches"]) == 4
 
 
-def test_batch_inventory_reuses_rows_without_leaking_digests(
-    publication: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_batch_inventory_reuses_rows_without_leaking_digests(publication: Path) -> None:
     queries = [
         QueryOptions(kind="spine", limit=1),
         QueryOptions(kind="spine", offset=1, limit=1),
@@ -551,25 +548,17 @@ def test_batch_inventory_reuses_rows_without_leaking_digests(
     expected = [
         query_book(QueryRequest(source=str(publication), **query.model_dump())) for query in queries
     ]
-    calls = {"spine": 0, "resources": 0}
-    original_spine = Package.reading_order
-    original_resources = Package.resources
-
-    def spine(package: Package) -> Any:
-        calls["spine"] += 1
-        return original_spine(package)
-
-    def resources(package: Package) -> Any:
-        calls["resources"] += 1
-        return original_resources(package)
-
-    monkeypatch.setattr(Package, "reading_order", spine)
-    monkeypatch.setattr(Package, "resources", resources)
     with ZipFile(publication) as archive:
-        actual = query_many(
-            Package(archive), queries, source=str(publication), sha256=path_digest(publication)
-        )
-    assert calls == {"spine": 1, "resources": 1}
+        package = Package(archive)
+        with (
+            patch.object(package, "reading_order", wraps=package.reading_order) as spine,
+            patch.object(package, "resources", wraps=package.resources) as resources,
+            patch.object(storage, "member_digest", wraps=storage.member_digest) as digest,
+        ):
+            actual = query_many(
+                package, queries, source=str(publication), sha256=path_digest(publication)
+            )
+        assert spine.call_count == resources.call_count == digest.call_count == 1
     assert actual == expected
     actual[0].spine[0].properties.append("mutated")
     assert "mutated" not in actual[2].spine[0].properties

@@ -41,6 +41,7 @@ def edit_draft(request: contracts.DraftEdit) -> dict[str, object]:
                     if cover is not None and operation.resource == "EPUB/images/" + cover.filename:
                         raise EPUBError("INVALID_COVER", "Clear the cover declaration first")
                     connection.execute("DELETE FROM resources WHERE path=?", (operation.resource,))
+                    del row
                 elif isinstance(operation, contracts.DraftMetadataSet):
                     store.check_metadata(operation.metadata)
                     connection.execute(

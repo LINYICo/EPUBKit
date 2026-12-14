@@ -1,6 +1,7 @@
 import hashlib
 from collections.abc import Callable, Iterable, Iterator
 from copy import deepcopy
+from functools import partial
 from itertools import chain, islice
 from sys import maxsize
 from typing import Any, Literal
@@ -11,7 +12,7 @@ from epubkit.book.archive import read_xml
 from epubkit.book.package import Package, etree
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import name_set, reject_if, require_target_digest
-from epubkit.models.query import page_items
+from epubkit.models.query import page_items, page_slice, select_resource
 
 XHTML = "{http://www.w3.org/1999/xhtml}"
 EDITABLE_ATTRIBUTES = opf.ARIA_IDREF_ATTRIBUTES | name_set(
@@ -285,17 +286,6 @@ def transfer_nodes(
     return node, parent
 
 
-def query_nodes(
-    package: Package, request: QueryRequest, reader: Callable[[str], Any] | None = None
-) -> QueryResult:
-    if request.resource is None:
-        raise EPUBError("INVALID_QUERY", "Node query requires a resource")
-    if request.resource not in package.document_paths():
-        raise EPUBError("INVALID_TARGET", "Resource is not a declared XHTML document")
-    tree = reader(request.resource) if reader else read_document(package, request.resource)
-    return query_document_nodes(tree, request)
-
-
 def query_document_nodes(tree: Any, request: QueryRequest) -> QueryResult:
     if request.resource is None:
         raise EPUBError("INVALID_QUERY", "Node query requires a resource")
@@ -396,6 +386,8 @@ def parse_fragment(markup: str) -> Any:
 class BatchDocuments:
     def __init__(self, package: Package, requests: list[QueryRequest]) -> None:
         self.package = package
+        self.documents = package.documents()
+        self.parser = opf.xml_parser()
         self.last = {
             query.resource: index
             for index, query in enumerate(requests)
@@ -413,42 +405,36 @@ class BatchDocuments:
         if tree is None:
             if reuse and len(cache) == limit:
                 del cache[next(iter(cache))]
-            tree = read_document(self.package, resource)
+            tree = read_document(self.package, resource, self.parser)
         if reuse:
             cache[resource] = tree
         return tree
 
 
-def query_documents(package: Package, resource: str | None) -> list[models.DocumentInfo]:
-    documents = package.documents()
-    if resource is not None:
-        documents = [doc for doc in documents if doc.resource == resource]
-        reject_if(not documents, "INVALID_TARGET", "Resource is not a declared XHTML document")
-    return documents
+def query_documents(
+    package: Package, resource: str | None, reader: BatchDocuments | None = None
+) -> list[models.DocumentInfo]:
+    documents = reader.documents if reader else package.documents()
+    return select_resource(documents, resource, "Resource is not a declared XHTML document")
 
 
 def query_content(
-    package: Package, request: QueryRequest, reader: Callable[[str], Any] | None = None
+    package: Package, request: QueryRequest, reader: BatchDocuments | None = None
 ) -> QueryResult:
-    documents = query_documents(package, request.resource)
+    documents = query_documents(package, request.resource, reader)
+    if request.kind == "nodes":
+        if request.resource is None:
+            raise EPUBError("INVALID_QUERY", "Node query requires a resource")
+        tree = reader(request.resource) if reader else read_document(package, request.resource)
+        return query_document_nodes(tree, request)
     if request.text is None:
-        end = request.offset + request.limit
+        page, following = page_slice(documents, request)
         return QueryResult(
-            documents=documents[request.offset : end],
-            next_offset=end if end < len(documents) else None,
+            documents=[doc.model_copy() for doc in page] if reader else page, next_offset=following
         )
-    parser = opf.xml_parser()
+    read = reader or partial(read_document, package, parser=opf.xml_parser())
     return query_document_matches(
-        (
-            (
-                doc.resource,
-                reader(doc.resource)
-                if reader is not None
-                else read_document(package, doc.resource, parser),
-            )
-            for doc in documents
-        ),
-        request,
+        ((doc.resource, read(doc.resource)) for doc in documents), request
     )
 
 

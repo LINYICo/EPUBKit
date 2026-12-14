@@ -73,30 +73,31 @@ def edit_native(
 ) -> DraftTextEdits | None:
     text = isinstance(operation, TextReplace)
     resource = operation.target.resource if text else operation.resource
-    if isinstance(operation, (RuleEdit, DeclarationEdit)) and operation.path is None:
-        row = store.resource_for(connection, resource)
-        if row["media_type"] != "text/css":
-            raise EPUBError("INVALID_TARGET", "Expected a draft stylesheet")
-        sheet = StylesheetData(resource, row["data"])
-        change = sheet.edit(operation)
-        if change is not None:
-            store.put_resource(connection, resource, "text/css", sheet.serialize(), row["sha256"])
-        return None
     if text and previous is not None and previous.resource == resource:
         edits = previous
     else:
         row = store.resource_for(connection, resource)
+        digest = row["sha256"]
+        if isinstance(operation, (RuleEdit, DeclarationEdit)) and operation.path is None:
+            if row["media_type"] != "text/css":
+                raise EPUBError("INVALID_TARGET", "Expected a draft stylesheet")
+            sheet = StylesheetData(resource, row["data"])
+            del row
+            if sheet.edit(operation) is not None:
+                store.update_resource(connection, resource, sheet.serialize(), expected=digest)
+            return None
         if row["media_type"] != "application/xhtml+xml":
             raise EPUBError("INVALID_TARGET", "Expected a draft XHTML document")
         edits = DraftTextEdits(
-            resource, row["sha256"], DocumentEdits({resource}, lambda _: row["data"])
+            resource, digest, DocumentEdits({resource}, {resource: row["data"]}.pop)
         )
+        del row
     apply_document_edit(edits.document, operation, staged, index)
     overlay: dict[str, bytes] = {}
     edits.document.flush(overlay)
     if resource in overlay:
-        edits.digest = store.put_resource(
-            connection, resource, "application/xhtml+xml", overlay[resource], edits.digest
+        edits.digest = store.update_resource(
+            connection, resource, overlay[resource], expected=edits.digest
         )
         edits.document.dirty.clear()
     return edits if text else None

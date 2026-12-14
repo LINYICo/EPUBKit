@@ -2,6 +2,7 @@ from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import pytest
@@ -771,29 +772,24 @@ def test_reference_batch_rejects_invalid_page_before_scan(
     assert failure.value.details == {"query_index": 1}
 
 
-def test_reference_batch_reuses_scan(book: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_reference_batch_reuses_scan(book: Path) -> None:
     queries = [
         QueryOptions(kind="references", resource=IMAGE, limit=2),
+        QueryOptions(kind="references", limit=1),
         QueryOptions(kind="references", resource=IMAGE, offset=2, limit=2),
         QueryOptions(kind="references", resource=IMAGE, offset=1, limit=2),
         QueryOptions(kind="references", resource=IMAGE, offset=10),
         QueryOptions(kind="references", resource=IMAGE, count_only=True),
+        QueryOptions(kind="references", count_only=True),
     ]
     expected = [
         query_book(QueryRequest(source=str(book), **options.model_dump())).model_dump()
         for options in queries
     ]
-    calls = []
-    original = ReferenceScan.run
-
-    def run(scan: ReferenceScan) -> None:
-        calls.append(scan)
-        original(scan)
-
-    monkeypatch.setattr(ReferenceScan, "run", run)
-    result = query_batch(BatchQuery(operation="query.batch", source=str(book), queries=queries))
+    with patch.object(ReferenceScan, "run", autospec=True, side_effect=ReferenceScan.run) as scan:
+        result = query_batch(BatchQuery(operation="query.batch", source=str(book), queries=queries))
     assert result["results"] == expected
-    assert len(calls) == 1
+    assert scan.call_count == 2
 
 
 @pytest.mark.parametrize("pixel", [(1, 2, 4, 0), (1, 2, 3, 1)])

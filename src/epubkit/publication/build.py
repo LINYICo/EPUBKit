@@ -9,10 +9,10 @@ from epubkit import models
 from epubkit.book import archive as storage
 from epubkit.book import package
 from epubkit.book.archive import MAX_XML_BYTES
-from epubkit.book.package import OPF, Package, etree
+from epubkit.book.package import OPF, etree
 from epubkit.models import Change, Contract, EPUBError
 from epubkit.models.base import reject_if
-from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
+from epubkit.publication.atomic import output_path
 from epubkit.tools.content.document import XHTML
 from epubkit.tools.content.importer import (
     EPUB_NS,
@@ -221,11 +221,7 @@ def finish_creation(
     prepare: bool,
     extra_change: Change | None = None,
 ) -> models.EditResult:
-    from epubkit.tools.resources.references import ReferenceScan
-
-    with ZipFile(candidate) as archive:
-        storage.check_archive(archive)
-        ReferenceScan(Package(archive)).checked("Imported content contains unresolved references")
+    from epubkit.preview import finish_candidate
 
     def verify_inputs() -> None:
         storage.verify_input_digests(inputs, "Input source changed during creation")
@@ -239,9 +235,4 @@ def finish_creation(
     )
     if extra_change is not None:
         result.changes.append(extra_change)
-    if prepare:
-        from epubkit.preview import store_preview
-
-        verify_inputs()
-        return store_preview(candidate, result, request, inputs)
-    return mark_published(result, validate_and_publish(candidate, output, verify_inputs))
+    return finish_candidate(candidate, result, request, inputs, verify_inputs, prepare=prepare)

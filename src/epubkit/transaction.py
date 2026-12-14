@@ -8,7 +8,7 @@ from epubkit.book.archive import ArchiveView
 from epubkit.book.package import Package
 from epubkit.models import Change, EPUBError, edit
 from epubkit.models.query import QueryOptions, operation_error
-from epubkit.publication.atomic import mark_published, output_path, validate_and_publish
+from epubkit.publication.atomic import output_path
 from epubkit.tools.content import editing
 from epubkit.tools.content.document import ContentEdits
 lazy from epubkit import engine, preview
@@ -101,23 +101,15 @@ def execute(
             with storage.candidate_path(output) as candidate:
                 view.write(candidate)
                 del package, view
-                with ZipFile(candidate) as changed_archive:
-                    storage.check_archive(changed_archive)
-                    if structural:
-                        references.check_references(Package(changed_archive))
-                if prepare:
-                    verify_source()
-                    return preview.store_preview(
-                        candidate, result, request, [(source, request.source_sha256), *inputs]
-                    )
-                report = validate_and_publish(
+                return preview.finish_candidate(
                     candidate,
-                    output,
+                    result,
+                    request,
+                    inputs,
                     verify_source,
-                    overwrite_sha256=overwrite_sha256,
-                    baseline_source=source if request.allow_existing_errors else None,
+                    prepare=prepare,
+                    structural=structural,
                 )
-                return mark_published(result, report)
 
 
 def stage_edits(

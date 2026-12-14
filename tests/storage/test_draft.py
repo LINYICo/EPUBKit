@@ -7,6 +7,8 @@ import sys
 import tempfile
 from contextlib import closing
 from pathlib import Path
+from typing import Literal
+from unittest.mock import Mock
 from zipfile import ZipFile
 
 import pytest
@@ -133,6 +135,15 @@ def chapter(
     )
 
 
+def stylesheet(tmp_path: Path, name: str = "style.css") -> DraftAssetPut:
+    css = tmp_path / name
+    css.write_text("p { color: red; }", encoding="utf-8")
+    return DraftAssetPut(
+        operation="draft.asset_put",
+        asset=CreateStylesheet(source=str(css), sha256=path_digest(css), filename=name),
+    )
+
+
 @pytest.mark.epubcheck
 @pytest.mark.parametrize("fixed", [False, True])
 def test_draft_roundtrip_with_epubcheck(tmp_path: Path, fixed: bool) -> None:
@@ -142,8 +153,6 @@ def test_draft_roundtrip_with_epubcheck(tmp_path: Path, fixed: bool) -> None:
     image = tmp_path / "cover.png"
     with Image.new("RGB", (40, 60), "blue") as bitmap:
         bitmap.save(image)
-    css = tmp_path / "style.css"
-    css.write_text("p { color: red; }", encoding="utf-8")
     result = run_draft(
         path,
         0,
@@ -154,10 +163,7 @@ def test_draft_roundtrip_with_epubcheck(tmp_path: Path, fixed: bool) -> None:
             operation="draft.asset_put",
             asset=CreateImage(source=str(image), sha256=path_digest(image), filename="cover.png"),
         ),
-        DraftAssetPut(
-            operation="draft.asset_put",
-            asset=CreateStylesheet(source=str(css), sha256=path_digest(css), filename="style.css"),
-        ),
+        stylesheet(tmp_path),
         DraftCoverSet(
             operation="draft.cover_set",
             cover=CreateCover(
@@ -174,7 +180,7 @@ def test_draft_roundtrip_with_epubcheck(tmp_path: Path, fixed: bool) -> None:
     first_path.unlink()
     Path(second.chapter.source).unlink()
     image.unlink()
-    css.unlink()
+    (tmp_path / "style.css").unlink()
     summary = draft_query(path)
     assert summary["revision"] == 1 and summary["chapter_count"] == 2
     rows = draft_query(path, "chapters", limit=1)
@@ -259,26 +265,20 @@ def test_draft_accessibility_metadata_and_external_link(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("kind", ["chapters", "resources"])
-def test_draft_inventory_resource_filter(tmp_path: Path, kind: str) -> None:
+def test_draft_inventory_resource_filter(
+    tmp_path: Path, kind: Literal["chapters", "resources"]
+) -> None:
     path = new_draft(tmp_path)
     run_draft(path, 0, chapter(tmp_path, "first"), chapter(tmp_path, "second"))
-    request = DraftQuery.model_validate(
-        {
-            "operation": "draft.query",
-            "source": str(path),
-            "kind": kind,
-            "resource": "EPUB/text/second.xhtml",
-            "limit": 1,
-        }
-    )
+    resource = "EPUB/text/second.xhtml"
     original = path_digest(path)
-    result = query_draft(request)
+    result = draft_query(path, kind, resource=resource, limit=1)
     rows = result[kind]
     assert isinstance(rows, list) and len(rows) == 1
-    assert rows[0]["resource" if kind == "chapters" else "path"] == ("EPUB/text/second.xhtml")
+    assert rows[0]["resource" if kind == "chapters" else "path"] == resource
     assert result["revision"] == 1 and result["next_offset"] is None
-    for update in ({"resource": "absent.xhtml"}, {"offset": 1}):
-        empty = query_draft(request.model_copy(update=update))
+    for target, offset in (("absent.xhtml", 0), (resource, 1)):
+        empty = draft_query(path, kind, resource=target, offset=offset)
         assert empty[kind] == [] and empty["next_offset"] is None
     assert path_digest(path) == original
 
@@ -314,12 +314,7 @@ def test_draft_chapter_filename_required_before_edit(tmp_path: Path, missing: bo
 
 def test_stale_asset_rolls_back_prefix(tmp_path: Path) -> None:
     path = new_draft(tmp_path)
-    css = tmp_path / "style.css"
-    css.write_text("p { color: red; }")
-    asset = DraftAssetPut(
-        operation="draft.asset_put",
-        asset=CreateStylesheet(source=str(css), sha256=path_digest(css), filename=css.name),
-    )
+    asset = stylesheet(tmp_path)
     before = path_digest(path)
     with pytest.raises(EPUBError) as error:
         run_draft(path, 0, asset, asset)
@@ -370,17 +365,7 @@ def test_empty_draft_cannot_publish(tmp_path: Path) -> None:
 
 def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = new_draft(tmp_path)
-    css = tmp_path / "style.css"
-    css.write_text("p { color: red; }", encoding="utf-8")
-    run_draft(
-        path,
-        0,
-        chapter(tmp_path, "first"),
-        DraftAssetPut(
-            operation="draft.asset_put",
-            asset=CreateStylesheet(source=str(css), sha256=path_digest(css), filename="style.css"),
-        ),
-    )
+    run_draft(path, 0, chapter(tmp_path, "first"), stylesheet(tmp_path))
 
     def native(request: QueryRequest) -> dict[str, object]:
         return draft_query(path, "native", native=request)
@@ -461,16 +446,10 @@ def test_native_draft_edits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             css="p { color: blue; }",
         ),
     ]
-    parse = document.parse_document
-    parsed = []
-
-    def record_parse(data: bytes, parser: object = None) -> object:
-        parsed.append(data)
-        return parse(data, parser)
-
-    monkeypatch.setattr(document, "parse_document", record_parse)
+    parse = Mock(wraps=document.parse_document)
+    monkeypatch.setattr(document, "parse_document", parse)
     run_draft(path, 1, *operations)
-    assert len(parsed) == 1
+    assert parse.call_count == 1
     assert "Edited Again" in str(
         draft_query(path, "text", resource="EPUB/text/first.xhtml")["text"]
     )
@@ -496,9 +475,8 @@ def test_draft_removal_and_reference_diagnostics(
         "</head><body><p>Text</p></body></html>",
         encoding="utf-8",
     )
-    stylesheet = tmp_path / "a.css"
-    stylesheet.write_text("p { color: red; }", encoding="utf-8")
-    digest = path_digest(stylesheet)
+    sheet = stylesheet(tmp_path, "a.css")
+    digest = sheet.asset.sha256
     resource = "EPUB/styles/a.css"
     run_draft(
         source,
@@ -514,10 +492,7 @@ def test_draft_removal_and_reference_diagnostics(
                 filename="first.xhtml",
             ),
         ),
-        DraftAssetPut(
-            operation="draft.asset_put",
-            asset=CreateStylesheet(source=str(stylesheet), sha256=digest, filename="a.css"),
-        ),
+        sheet,
     )
     query = DraftQuery(
         operation="draft.query", source=str(source), kind="references", resource=resource
@@ -641,8 +616,6 @@ def test_draft_split_merge(
     order = ["first", *(f"extra-{i}" for i in range(1, count))]
     text = "Synthetic chapter 猫.\n" * 1000
     run_draft(source, 0, *(chapter(tmp_path, name, text=text) for name in order))
-
-    from unittest.mock import Mock
 
     from epubkit.publication import build
 
@@ -974,8 +947,6 @@ def test_invalid_history_json_is_rejected(tmp_path: Path) -> None:
 
 
 def test_fixed_xhtml_parsed_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from unittest.mock import Mock
-
     from epubkit.book.package import etree
 
     path = new_draft(tmp_path, fixed=True)
@@ -1008,3 +979,12 @@ def test_integrity_rejects_mismatched_chapters(tmp_path: Path, sql: str) -> None
     with pytest.raises(EPUBError) as error:
         draft_query(path, "integrity")
     assert error.value.code == "INVALID_DRAFT" and path_digest(path) == before
+
+
+def test_resource_read_rejects_corrupt_path_key(tmp_path: Path) -> None:
+    path = new_draft(tmp_path)
+    run_draft(path, 0, chapter(tmp_path, "first"))
+    with workspace(str(path), write=True) as db:
+        db.execute("UPDATE resources SET path_key='wrong'")
+    with pytest.raises(EPUBError, match="Invalid resource path key"):
+        draft_query(path, "text", resource="EPUB/text/first.xhtml")

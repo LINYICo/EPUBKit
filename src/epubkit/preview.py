@@ -1,10 +1,12 @@
 import hashlib
 import os
 import stat
+from collections.abc import Callable
 from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
 from time import time
 from uuid import uuid4
+from zipfile import ZipFile
 
 from epubkit import models
 from epubkit.book import archive
@@ -39,20 +41,44 @@ def cleanup_after_failure(directory: Path, error: BaseException) -> None:
         error.add_note(f"Preview cleanup incomplete: {directory}: {exc}")
 
 
-def store_preview(
-    candidate: Path, result: models.EditResult, plan: Contract, inputs: list[tuple[Path, str]]
+def finish_candidate(
+    candidate: Path,
+    result: models.EditResult,
+    plan: Contract,
+    inputs: list[tuple[Path, str]],
+    verify_inputs: Callable[[], None],
+    *,
+    prepare: bool,
+    structural: bool = True,
 ) -> models.EditResult:
-    overwrite = (
-        plan.source_sha256
-        if isinstance(plan, models.EditRequest) and plan.overwrite_source
-        else None
-    )
-    baseline = (
-        str(Path(plan.source).absolute())
-        if isinstance(plan, models.EditRequest) and plan.allow_existing_errors
-        else None
-    )
+    edit = plan if isinstance(plan, models.EditRequest) else None
+    overwrite = edit.source_sha256 if edit and edit.overwrite_source else None
+    baseline = Path(edit.source).absolute() if edit and edit.allow_existing_errors else None
+    with ZipFile(candidate) as book:
+        archive.check_archive(book)
+        if structural:
+            from epubkit.book.package import Package
+            from epubkit.tools.resources.references import ReferenceScan, check_references
+
+            if edit:
+                check_references(Package(book))
+            else:
+                ReferenceScan(Package(book)).checked(
+                    "Imported content contains unresolved references"
+                )
+    if not prepare:
+        return atomic.validate_and_publish(
+            candidate,
+            Path(result.path),
+            result,
+            verify_inputs,
+            overwrite_sha256=overwrite,
+            baseline_source=baseline,
+        )
+    verify_inputs()
     output = atomic.output_path(result.path, overwrite)
+    if edit:
+        inputs = [(Path(edit.source).absolute(), edit.source_sha256), *inputs]
     token = uuid4().hex
     directory = preview_directory(output, token)
     stored = directory / "candidate.epub"
@@ -67,7 +93,7 @@ def store_preview(
         ],
         result=result,
         overwrite_sha256=overwrite,
-        baseline_source=baseline,
+        baseline_source=str(baseline) if baseline else None,
     )
     data = manifest.model_dump_json().encode()
     if len(data) > MAX_MANIFEST_BYTES:
@@ -167,9 +193,10 @@ def action(request: models.PreviewAction) -> models.EditResult:
                 )
 
             verify_inputs()
-            report = atomic.validate_and_publish(
+            atomic.validate_and_publish(
                 candidate,
                 output,
+                manifest.result,
                 verify_inputs,
                 manifest.candidate_sha256,
                 overwrite_sha256=manifest.overwrite_sha256,
@@ -177,7 +204,6 @@ def action(request: models.PreviewAction) -> models.EditResult:
                 if manifest.baseline_source
                 else None,
             )
-            atomic.mark_published(manifest.result, report)
         except BaseException as exc:
             cleanup_after_failure(directory, exc)
             raise
