@@ -9,6 +9,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from epubkit.book import archive as storage
 from epubkit.book.archive import (
     MIMETYPE,
     ArchiveView,
@@ -230,6 +231,19 @@ def test_staged_text_digest_matches_literal(values: list[str]) -> None:
     assert root.findtext(".//{http://www.w3.org/1999/xhtml}p") == values[-1]
     assert root.findtext(".//{http://www.w3.org/1999/xhtml}title") == "Book"
     assert digests[len(values) - 1] == (location, slot_digest(values[-1]))
+
+
+def test_staged_byte_limit_follows_replacements_and_renames(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(storage, "MAX_STAGED_BYTES", 6)
+    view = ArchiveView(None)
+    view.apply({}, {}, {"a": b"1234", "b": b"56"}, set())
+    view.apply({"a": b"1"}, {"a": "c"}, {"d": b"23456"}, {"b"})
+    assert storage.read_xml(view, "c") == b"1"
+    with pytest.raises(EPUBError) as failure:
+        view.apply({"c": b"12"}, {}, {}, set())
+    assert failure.value.code == "RESOURCE_LIMIT"
 
 
 def test_large_staged_members_stream_to_candidate(

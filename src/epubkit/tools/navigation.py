@@ -41,13 +41,17 @@ def navigation_resources(
     return result
 
 
+def read_ncx(package: Package, resource: str) -> Any:
+    tree = parse_xml(read_xml(package.archive, resource), ncx=True)
+    reject_if(tree.getroot().tag != NCX + "ncx", "INVALID_NAVIGATION", "Invalid NCX root")
+    return tree
+
+
 def read_navigation(edits: ContentEdits, resource: str, format: NavFormat) -> Any:
     if format == "nav":
         return edits.document(resource)
     if resource not in edits.trees:
-        tree = parse_xml(read_xml(edits.package.archive, resource), ncx=True)
-        reject_if(tree.getroot().tag != NCX + "ncx", "INVALID_NAVIGATION", "Invalid NCX root")
-        edits.trees[resource] = tree
+        edits.trees[resource] = read_ncx(edits.package, resource)
     return edits.trees[resource]
 
 

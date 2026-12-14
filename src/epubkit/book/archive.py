@@ -217,8 +217,11 @@ def read_xml(archive: ZipFile | ArchiveView, name: str) -> bytes:
     info = archive.getinfo(name)
     if info.file_size > MAX_XML_BYTES:
         raise EPUBError("RESOURCE_LIMIT", f"XML exceeds limit: {name}")
-    with archive.open(info) as stream:
-        data = stream.read(info.file_size + 1)
+    if isinstance(archive, ArchiveView) and name in archive._data:
+        data = archive._data[name]
+    else:
+        with archive.open(info) as stream:
+            data = stream.read(info.file_size + 1)
     if len(data) != info.file_size:
         raise EPUBError("INVALID_ARCHIVE", f"ZIP member size differs: {name}")
     return data
@@ -233,9 +236,9 @@ def has_member(archive: ZipFile | ArchiveView, name: str, *, file_only: bool = F
 
 
 def member_digest(archive: ZipFile | ArchiveView, name: str) -> str:
+    if isinstance(archive, ArchiveView) and name in archive._data:
+        return hashlib.sha256(archive._data[name]).hexdigest()
     with archive.open(name) as stream:
-        if isinstance(stream, BytesIO):
-            return hashlib.file_digest(stream, "sha256").hexdigest()
         checksum = hashlib.sha256()
         while chunk := stream.read(1024 * 1024):
             checksum.update(chunk)
@@ -294,7 +297,8 @@ class ArchiveView:
             {info.filename: info for info in source.infolist()} if source is not None else {}
         )
         self.origins: dict[str, str | None] = {}
-        self.data: dict[str, bytes] = {}
+        self._data: dict[str, bytes] = {}
+        self._staged_bytes = 0
 
     def getinfo(self, name: str) -> ZipInfo:
         return self._entries[name]
@@ -307,8 +311,8 @@ class ArchiveView:
 
     def open(self, item: str | ZipInfo) -> IO[bytes]:
         name = item if isinstance(item, str) else item.filename
-        if name in self.data:
-            return BytesIO(self.data[name])
+        if name in self._data:
+            return BytesIO(self._data[name])
         origin = self.origins.get(name, name)
         if origin is None or self.source is None:
             raise EPUBError("INVALID_ARCHIVE", "Missing staged bytes")
@@ -326,33 +330,35 @@ class ArchiveView:
         additions: dict[str, bytes],
         deletions: set[str],
     ) -> None:
-        if not (overlay or renames or additions or deletions):
-            return
         for name, data in overlay.items():
             info = copy(self.getinfo(name))
             info.file_size = len(data)
             self._entries[name] = info
-            self.data[name] = data
+            self._staged_bytes += len(data) - len(self._data.get(name, b""))
+            self._data[name] = data
         for name in deletions:
             del self._entries[name]
             self.origins.pop(name, None)
-            self.data.pop(name, None)
+            self._staged_bytes -= len(self._data.pop(name, b""))
         for old, new in renames.items():
             self.require_available(new)
-            info = copy(self._entries.pop(old))
+            info = self._entries.pop(old)
+            if old not in overlay:
+                info = copy(info)
             info.filename = info.orig_filename = new
             self._entries[new] = info
             self.origins[new] = self.origins.pop(old, old)
-            if old in self.data:
-                self.data[new] = self.data.pop(old)
+            if old in self._data:
+                self._data[new] = self._data.pop(old)
         for name, data in additions.items():
             self.require_available(name)
             info = ZipInfo(name)
             info.file_size = len(data)
             self._entries[name] = info
             self.origins[name] = None
-            self.data[name] = data
-        if sum(map(len, self.data.values())) > MAX_STAGED_BYTES:
+            self._data[name] = data
+            self._staged_bytes += len(data)
+        if self._staged_bytes > MAX_STAGED_BYTES:
             raise EPUBError("RESOURCE_LIMIT", "Staged resource bytes exceed transaction limit")
         if len(self._entries) > MAX_ENTRIES:
             raise EPUBError("ARCHIVE_LIMIT", "Staged archive member count exceeds limit")
@@ -384,12 +390,12 @@ class ArchiveView:
                     info.external_attr = item.external_attr
                     info.comment = item.comment
                     info.create_system = item.create_system
-                    if name in self.data:
-                        write_member(output, info, self.data[name])
+                    if name in self._data:
+                        write_member(output, info, self._data[name])
                     else:
                         info.file_size = item.file_size
                         with self.source.open(item) as source, output.open(info, "w") as target:
                             copyfileobj(source, target, length=1024**2)
             for name, origin in self.origins.items():
                 if origin is None:
-                    write_member(output, name, self.data[name])
+                    write_member(output, name, self._data[name])

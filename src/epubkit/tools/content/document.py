@@ -64,15 +64,19 @@ def parse_document(data: bytes, parser: Any = None) -> Any:
     return tree
 
 
+def editable_child(node: Any) -> bool:
+    tag = node.tag
+    if tag == XHTML + "body":
+        return node.getparent() is not None and node.getparent().tag == XHTML + "html"
+    return isinstance(tag, str) and tag.startswith(XHTML) and tag[len(XHTML) :] not in EXCLUDED
+
+
 def eligible(node: Any) -> bool:
-    for ancestor in (node, *node.iterancestors()):
-        if not isinstance(ancestor.tag, str) or not ancestor.tag.startswith(XHTML):
+    for ancestor in chain((node,), node.iterancestors()):
+        if not editable_child(ancestor):
             return False
-        name = ancestor.tag[len(XHTML) :]
-        if name in EXCLUDED:
-            return False
-        if name == "body":
-            return ancestor.getparent().tag == XHTML + "html"
+        if ancestor.tag == XHTML + "body":
+            return True
     return False
 
 
@@ -107,12 +111,7 @@ def search_slots(tree: Any) -> Iterator[tuple[list[int], Literal["text", "tail"]
                 counts[-1] += 1
                 path.append(counts[-1])
             counts.append(0)
-            if tag == XHTML + "body":
-                editable = node.getparent().tag == XHTML + "html"
-            else:
-                editable = (
-                    allowed[-1] and tag.startswith(XHTML) and tag[len(XHTML) :] not in EXCLUDED
-                )
+            editable = (tag == XHTML + "body" or allowed[-1]) and editable_child(node)
             allowed.append(editable)
             if editable and node.text:
                 yield path, "text", node.text
@@ -130,7 +129,8 @@ def element_path(node: Any) -> list[int]:
     while node.getparent() is not None:
         path.append(1 + sum(1 for _ in node.itersiblings("*", preceding=True)))
         node = node.getparent()
-    return list(reversed(path))
+    path.reverse()
+    return path
 
 
 def locate_element(tree: Any, path: list[int]) -> Any:
@@ -265,17 +265,16 @@ def transfer_nodes(
     parent = locate_element(second, op.parent_path)
     cross_document = isinstance(op, models.NodeMoveBetween)
     valid = eligible(node) and eligible(parent) and node.tag != XHTML + "body"
-    if not valid and not cross_document:
-        raise EPUBError("STALE_TARGET", "Node transfer digest differs or target is ineligible")
-    digest, parent_digest = node_sha256(node), node_sha256(parent)
-    if not valid or digest != op.expected_sha256 or parent_digest != op.parent_sha256:
-        if not cross_document:
-            raise EPUBError("STALE_TARGET", "Node transfer digest differs or target is ineligible")
-        raise EPUBError(
-            "STALE_TARGET",
-            "Node or destination digest differs",
-            {"actual": {"expected_sha256": digest, "parent_sha256": parent_digest}},
-        )
+    if valid or cross_document:
+        digest, parent_digest = node_sha256(node), node_sha256(parent)
+        valid = valid and digest == op.expected_sha256 and parent_digest == op.parent_sha256
+        if cross_document and not valid:
+            raise EPUBError(
+                "STALE_TARGET",
+                "Node or destination digest differs",
+                {"actual": {"expected_sha256": digest, "parent_sha256": parent_digest}},
+            )
+    reject_if(not valid, "STALE_TARGET", "Node transfer digest differs or target is ineligible")
     if op.position > len(parent) or (
         not cross_document and (node is parent or node in parent.iterancestors())
     ):
@@ -283,6 +282,8 @@ def transfer_nodes(
             "INVALID_NODE",
             "Invalid transfer position" if cross_document else "Invalid transfer destination",
         )
+    if cross_document and not all(map(editable_child, node.iterdescendants())):
+        raise EPUBError("UNSUPPORTED_TARGET", "Transferred subtree contains unsupported markup")
     return node, parent
 
 
@@ -675,28 +676,36 @@ class DocumentEdits:
     def transfer(self, op: models.NodeTransfer) -> Change:
         tree = self.document(op.resource)
         node, destination = transfer_nodes(tree, tree, op)
+        return self.insert_transfer(node, destination, op)
+
+    def insert_transfer(
+        self, node: Any, parent: Any, op: models.NodeTransfer | models.NodeMoveBetween
+    ) -> Change:
+        target = op.destination if isinstance(op, models.NodeMoveBetween) else op.resource
         position = op.position
-        if op.operation == "content.node_copy":
-            if node.xpath(".//@id | .//@xml:id"):
+        if op.operation in {"content.node_copy", "content.node_copy_between"}:
+            if target == op.resource and node.xpath(".//@id | .//@xml:id"):
                 raise EPUBError(
                     "DUPLICATE_ID", "Copying identified nodes requires explicit new IDs"
                 )
-            moved = deepcopy(node)
-            moved.tail = None
+            if (
+                target != op.resource
+                and node.nsmap == parent.nsmap == {None: XHTML[1:-1]}
+                and op.resource not in self.dirty
+            ):
+                del self.trees[op.resource]
+            else:
+                node = deepcopy(node)
+            node.tail = None
         else:
-            parent = node.getparent()
-            if parent is destination and parent.index(node) < position:
+            if node.getparent() is parent and parent.index(node) < position:
                 position -= 1
             opf.detach_node(node)
-            moved = node
-        destination.insert(position, moved)
-        self.dirty.add(op.resource)
+            self.dirty.add(op.resource)
+        parent.insert(position, node)
+        self.dirty.add(target)
         return Change.at(
-            op.operation,
-            op.resource,
-            op.expected_sha256,
-            node_sha256(moved),
-            path=element_path(moved),
+            op.operation, target, op.expected_sha256, node_sha256(node), path=element_path(node)
         )
 
     def edit_node(self, op: models.NodeEdit) -> Change | None:

@@ -140,6 +140,8 @@ def stage_edits(
         if styles is not None:
             styles.flush(overlay)
             styles = None
+        if not (overlay or renames or additions or deletions):
+            return
         view.apply(overlay, renames, additions, deletions)
         overlay.clear()
         renames.clear()
@@ -161,10 +163,9 @@ def stage_edits(
                         "PROTECTED_BOOK", "Obfuscation removal must be first and strictly validated"
                     )
                 changes.extend(fonts.remove_obfuscation(package, op, overlay, deletions))
-                flush()
                 package.protected = False
-                continue
-            if isinstance(op, models.MetadataReplace):
+                change = None
+            elif isinstance(op, models.MetadataReplace):
                 change = package.replace(op)
             elif isinstance(op, models.MetadataAdd):
                 change = package.add(op)

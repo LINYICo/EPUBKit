@@ -696,7 +696,10 @@ def test_node_move_between(tmp_path: Path, cross_directory: bool) -> None:
         assert b"second.xhtml#caption" in nav
 
 
-def test_node_move_between_preserves_source_tail(tmp_path: Path, accept_candidate: None) -> None:
+@pytest.mark.parametrize("operation", ["content.node_move_between", "content.node_copy_between"])
+def test_transfer_preserves_source_tail(
+    tmp_path: Path, accept_candidate: None, operation: str
+) -> None:
     source = linked_chapters(tmp_path)
     tailed = tmp_path / "tailed.epub"
     with ZipFile(source) as archive:
@@ -704,11 +707,38 @@ def test_node_move_between_preserves_source_tail(tmp_path: Path, accept_candidat
         write_candidate(archive, tailed, {FIRST: first})
     original = path_digest(tailed)
     output = tmp_path / "moved-tail.epub"
-    assert execute(node_move_request(tailed, output, SECOND)).validated
+    request = node_move_request(tailed, output, SECOND)
+    request.operations[0] = request.operations[0].model_copy(update={"operation": operation})
+    assert execute(request).validated
     with ZipFile(output) as archive:
+        if operation == "content.node_copy_between":
+            assert archive.read(FIRST) == first
         assert b"Outside tail" in archive.read(FIRST)
         assert b"Outside tail" not in archive.read(SECOND)
     assert path_digest(tailed) == original
+
+
+def test_copy_preserves_inherited_prefix(tmp_path: Path, accept_candidate: None) -> None:
+    source = linked_chapters(tmp_path)
+    scoped = tmp_path / "scoped.epub"
+    with ZipFile(source) as archive:
+        first = (
+            archive.read(FIRST)
+            .replace(b"<html ", b'<html xmlns:ex="urn:source" ')
+            .replace(b"<img ", b'<img ex:label="art" ')
+        )
+        second = archive.read(SECOND).replace(b"<html ", b'<html xmlns:ex="urn:destination" ')
+        write_candidate(archive, scoped, {FIRST: first, SECOND: second})
+    output = tmp_path / "copy.epub"
+    request = node_move_request(scoped, output, SECOND)
+    request.operations[0] = request.operations[0].model_copy(
+        update={"operation": "content.node_copy_between"}
+    )
+    execute(request)
+    with ZipFile(output) as archive:
+        assert archive.read(FIRST) == first
+        data = archive.read(SECOND)
+        assert b'xmlns:ex="urn:source"' in data and b'ex:label="art"' in data
 
 
 @pytest.mark.parametrize("conflict", ["id", "idref"])
