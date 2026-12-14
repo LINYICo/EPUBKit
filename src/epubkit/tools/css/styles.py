@@ -1,3 +1,4 @@
+import hashlib
 from collections.abc import Iterable, Iterator
 from typing import Any
 
@@ -8,6 +9,7 @@ from epubkit.book.archive import MAX_XML_BYTES, read_xml
 from epubkit.book.package import Package
 from epubkit.models import Change, EPUBError, QueryRequest, QueryResult
 from epubkit.models.base import name_set, reject_if, require_target_digest
+from epubkit.models.edit import RuleListEdit, StyleEdit
 from epubkit.models.query import page_items, page_slice
 from epubkit.tools.content import document
 from epubkit.tools.content.document import XHTML
@@ -119,9 +121,7 @@ def single_declaration(source: str, *, inline: bool = False) -> Any:
     return parsed[0]
 
 
-def edit_css_items(
-    items: list[Any], op: models.RuleEdit | models.DeclarationEdit | models.InlineDeclarationEdit
-) -> bool:
+def edit_css_items(items: list[Any], op: StyleEdit) -> bool:
     index = op.index
     rule = isinstance(op, models.RuleEdit)
     adding = op.operation.endswith("_add")
@@ -152,7 +152,7 @@ def edit_css_items(
     return isinstance(op, models.DeclarationEdit) and reference_free_replacement(previous, new)
 
 
-def edit_rules(top: list[Any], op: models.RuleEdit | models.DeclarationEdit) -> bool:
+def edit_rules(top: list[Any], op: RuleListEdit) -> bool:
     rules, parents = nested_rules(top, op.parent_path)
     if isinstance(op, models.RuleEdit):
         reference_free = edit_css_items(rules, op)
@@ -176,7 +176,7 @@ class StylesheetData:
         self.rules, encoding = css.parse_stylesheet_bytes(data)
         self.encoding = encoding.name
         self.bom = data.startswith(b"\xef\xbb\xbf")
-        self.dirty = False
+        self.output: bytes | None = None
         self.reference_free = False
         self._digest: str | None = None
 
@@ -191,23 +191,34 @@ class StylesheetData:
         return self._digest
 
     def query(self, request: QueryRequest) -> QueryResult:
+        if request.kind == "style_inventory":
+            issues: list[str] = []
+            return inventory_page(self.inventory(issues), issues, request)
         return query_rule_rows(self.rules, self.snapshot(), request)
 
-    def edit(self, operation: models.RuleEdit | models.DeclarationEdit) -> Change | None:
+    def edit(self, operation: RuleListEdit) -> Change | None:
         if self.encoding != "utf-8" or any(rule.type == "error" for rule in self.rules):
             raise EPUBError("INVALID_CSS", "Expected valid UTF-8 stylesheet")
         before = self.snapshot()
         require_target_digest(before, operation.expected_sha256, "Stylesheet snapshot differs")
-        self._digest = None
         self.reference_free = edit_rules(self.rules, operation)
-        after = self.snapshot()
+        changed = self.output is not None
+        self.output = None
+        data = syntax.stylesheet_bytes(self.rules, bom=self.bom)
+        after = hashlib.sha256(memoryview(data)[3:] if self.bom else data).hexdigest()
+        self._digest = after
+        if changed or before != after:
+            self.output = data
         if before == after:
             return None
-        self.dirty = True
         return Change.at(operation.operation, self.resource, before, after)
 
     def serialize(self) -> bytes:
-        return syntax.stylesheet_bytes(self.rules, bom=self.bom)
+        return (
+            self.output
+            if self.output is not None
+            else syntax.stylesheet_bytes(self.rules, bom=self.bom)
+        )
 
 
 class Stylesheet(StylesheetData):
@@ -221,7 +232,7 @@ class StyleEdits:
         self.paths = stylesheet_paths(package)
         self.sheets: dict[str, Stylesheet] = {}
 
-    def replace(self, op: models.RuleEdit | models.DeclarationEdit) -> tuple[Change | None, bool]:
+    def replace(self, op: RuleListEdit) -> tuple[Change | None, bool]:
         if op.path is not None:
             raise EPUBError("INVALID_TARGET", "Embedded CSS requires a document node")
         if op.resource not in self.paths:
@@ -235,8 +246,8 @@ class StyleEdits:
     def flush(self, overlay: dict[str, bytes]) -> None:
         while self.sheets:
             resource, sheet = self.sheets.popitem()
-            if sheet.dirty:
-                overlay[resource] = sheet.serialize()
+            if sheet.output is not None:
+                overlay[resource] = sheet.output
 
 
 def selector_match(resource: str, node: Any) -> models.SelectorMatch:
@@ -287,9 +298,7 @@ def embedded_node(tree: Any, path: list[int]) -> Any:
     return node
 
 
-def edit_embedded(
-    edits: document.DocumentEdits, op: models.RuleEdit | models.DeclarationEdit
-) -> Change | None:
+def edit_embedded(edits: document.DocumentEdits, op: RuleListEdit) -> Change | None:
     assert op.path is not None
     node = embedded_node(edits.document(op.resource), op.path)
     before = require_target_digest(
@@ -456,10 +465,12 @@ class StylesheetReader:
         documents = reader.paths
         if request.resource is None:
             resources = paths | documents
-        else:
-            if request.resource not in paths and request.resource not in documents:
-                raise EPUBError("INVALID_TARGET", "Expected declared CSS or XHTML resource")
+        elif request.resource in paths:
+            return self.read(request.resource, reader.index).query(request)
+        elif request.resource in documents:
             resources = {request.resource}
+        else:
+            raise EPUBError("INVALID_TARGET", "Expected declared CSS or XHTML resource")
         issues: list[str] = []
 
         def entries() -> Iterator[models.StyleInventoryEntry]:

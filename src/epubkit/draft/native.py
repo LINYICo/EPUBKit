@@ -10,22 +10,16 @@ from epubkit.draft.contracts import (
     DraftChapterPut,
     DraftOperation,
 )
-from epubkit.models import (
-    DeclarationEdit,
-    EPUBError,
-    QueryRequest,
-    RuleEdit,
-    TextLocation,
-    TextReplace,
-)
+from epubkit.models import EPUBError, QueryRequest, TextLocation, TextReplace
 from epubkit.models.edit import DocumentOperation as NativeEdit
+from epubkit.models.edit import RuleListEdit
 from epubkit.models.query import validate_query
 from epubkit.publication.build import validate_asset
 from epubkit.tools.content import document as xhtml
 from epubkit.tools.content.document import DocumentEdits
 from epubkit.tools.content.editing import TextBindings, apply_document_edit
 from epubkit.tools.content.importer import import_chapter
-from epubkit.tools.css.styles import StylesheetData, inventory_page, query_embedded
+from epubkit.tools.css.styles import StylesheetData, query_embedded
 
 
 def put_chapter(
@@ -105,7 +99,7 @@ def edit_native(
     else:
         row = store.resource_for(connection, resource)
         digest = row["sha256"]
-        if isinstance(operation, (RuleEdit, DeclarationEdit)) and operation.path is None:
+        if isinstance(operation, RuleListEdit) and operation.path is None:
             if row["media_type"] != "text/css":
                 raise EPUBError("INVALID_TARGET", "Expected a draft stylesheet")
             sheet = StylesheetData(resource, row["data"])
@@ -151,15 +145,11 @@ def query_native(connection: sqlite3.Connection, request: QueryRequest) -> dict[
         else:
             raise EPUBError("INVALID_QUERY", "Unsupported XHTML draft query")
     elif row["media_type"] == "text/css":
+        if request.kind not in ("rules", "style_inventory") or request.path is not None:
+            raise EPUBError("INVALID_QUERY", "Unsupported CSS draft query")
         sheet = StylesheetData(request.resource, row["data"])
         del row
-        if request.kind == "rules" and request.path is None:
-            result = sheet.query(request)
-        elif request.kind == "style_inventory":
-            issues: list[str] = []
-            result = inventory_page(sheet.inventory(issues), issues, request)
-        else:
-            raise EPUBError("INVALID_QUERY", "Unsupported CSS draft query")
+        result = sheet.query(request)
     else:
         raise EPUBError("INVALID_TARGET", "Expected a textual draft resource")
     return result.compact_dump()

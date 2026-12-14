@@ -20,7 +20,7 @@ from epubkit.models import (
 from epubkit.models.query import QueryOptions
 from epubkit.tools import navigation
 from epubkit.tools.content import document
-from epubkit.tools.css.styles import Stylesheet
+from epubkit.tools.css.styles import Stylesheet, StylesheetData
 from epubkit.tools.css.syntax import (
     GROUP_RULES,
     REFERENCE_GROUPS,
@@ -161,9 +161,9 @@ def test_invalid_value(book: Path, tmp_path: Path, value: str) -> None:
     assert not output.exists()
 
 
-def test_sheet_digest_once_per_revision(book: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    with ZipFile(book) as archive:
-        sheet = Stylesheet(Package(archive), RESOURCE)
+@pytest.mark.parametrize("prefix", [b"", b"\xef\xbb\xbf"])
+def test_sheet_digest_once_per_revision(prefix: bytes, monkeypatch: pytest.MonkeyPatch) -> None:
+    sheet = StylesheetData(RESOURCE, prefix + CSS.encode())
     serialize = css.serialize
     calls = 0
 
@@ -178,7 +178,12 @@ def test_sheet_digest_once_per_revision(book: Path, monkeypatch: pytest.MonkeyPa
         row = next(sheet.inventory([]))
         change = sheet.edit(edit(row, value))
         assert change and change.after == sheet.snapshot()
+    data = sheet.serialize()
+    assert data == prefix + CSS.replace("1em;", "3em;").encode()
     assert calls == 3
+    assert StylesheetData(RESOURCE, data).snapshot() == sheet.snapshot()
+    assert sheet.edit(edit(next(sheet.inventory([])), "3em")) is None
+    assert sheet.output == data
 
 
 def test_stale_style_rolls_back(book: Path, tmp_path: Path) -> None:

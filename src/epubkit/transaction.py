@@ -204,7 +204,7 @@ def stage_edits(
                 inputs.append((Path(op.font).absolute(), op.font_sha256))
             elif isinstance(op, models.ImageTransform):
                 change = images.transform_image(package, op, additions)
-            elif isinstance(op, (models.RuleEdit, models.DeclarationEdit)) and op.path is None:
+            elif isinstance(op, edit.RuleListEdit) and op.path is None:
                 if styles is None:
                     styles = stylesheets.StyleEdits(package)
                 assert styles is not None

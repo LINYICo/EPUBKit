@@ -4,6 +4,7 @@ EPUBKit writes EPUB 3.3. Draft specifications inform interpretation only. Introd
 
 ## Batch queries and Draft writes · 2026-12-14
 
+- For external CSS, [SHA-256](https://docs.python.org/3/library/hashlib.html#hashlib.sha256) covers the serialized UTF-8 rules. A [memoryview](https://docs.python.org/3/library/stdtypes.html#memoryview) excludes the encoding marker from the snapshot while preserving it in the output bytes.
 - [Python cached properties](https://docs.python.org/3/library/functools.html#functools.cached_property) keep read-only inventories and navigation readers on a single query session. External CSS queries retain at most one parsed sheet.
 - [XML character data](https://www.w3.org/TR/xml/#syntax) and [UTF-8 serialization](https://lxml.de/apidoc/lxml.etree.html#lxml.etree.tostring) bound additional text in an already rewritten slot by five bytes per character (`&amp;`). Measure the first change, slot switches and uncertain sizes exactly. Check the final serialized resource before committing.
 - [Pydantic model copies](https://docs.pydantic.dev/latest/concepts/models/#model-copy) isolate mutable page results. Keep member digests local to a batch and omit them from requests that do not select them.
