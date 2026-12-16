@@ -8,12 +8,12 @@ Follow the [test guide](../tests/README.md). An initial authorized `uv build` ca
 
 ## Toolchain
 
-Reviewed 2026-12-12. Updated uv and uv_build on 2026-12-13. [Project metadata](../pyproject.toml) defines package constraints. See [API usage](standards.md#dependency-apis).
+Reviewed 2026-12-16. [Project metadata](../pyproject.toml) defines package constraints. See [API usage](standards.md#dependency-apis).
 
 | Component | Version | Official documentation |
 | --- | --- | --- |
 | CPython | 3.15.3 | [Release](https://www.python.org/downloads/release/python-3153/), [library](https://docs.python.org/3.15/) |
-| uv / uv_build | 0.13.15 | [Release](https://github.com/astral-sh/uv/releases/tag/0.13.15), [build backend](https://docs.astral.sh/uv/concepts/build-backend/) |
+| uv / uv_build | 0.13.16 | [Release](https://github.com/astral-sh/uv/releases/tag/0.13.16), [build backend](https://docs.astral.sh/uv/concepts/build-backend/) |
 | Pydantic | 2.14.4 | [API / migration](https://docs.pydantic.dev/latest/migration/) |
 | Typer | 0.29.3 | [Release notes](https://typer.tiangolo.com/release-notes/) |
 | lxml | 6.2.1 | [API](https://lxml.de/api.html) |
@@ -25,7 +25,7 @@ Reviewed 2026-12-12. Updated uv and uv_build on 2026-12-13. [Project metadata](.
 | Ruff | 0.17.7 | [Rules](https://docs.astral.sh/ruff/rules/) |
 | ty | 1.4.0 | [Documentation](https://docs.astral.sh/ty/) |
 | pytest | 9.2.0 | [Deprecations](https://docs.pytest.org/en/stable/deprecations.html) |
-| Hypothesis | 6.173.2 | [Documentation](https://hypothesis.readthedocs.io/en/latest/), [changelog](https://hypothesis.readthedocs.io/en/latest/changelog.html) |
+| Hypothesis | 6.177.0 | [Documentation](https://hypothesis.readthedocs.io/en/latest/), [changelog](https://hypothesis.readthedocs.io/en/latest/changelog.html) |
 | jsonschema | 4.26.0 | [JSON Schema validation](https://pypi.org/project/jsonschema/4.26.0/) |
 | Memray | 1.21.0 | [Documentation](https://bloomberg.github.io/memray/) |
 | Java | 27.0.1.1 | [Homebrew](https://formulae.brew.sh/formula/openjdk), [Temurin](https://adoptium.net/support/) |
