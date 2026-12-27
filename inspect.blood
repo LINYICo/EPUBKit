@@ -23,6 +23,7 @@ priv struct Reference {
 priv struct Book {
     priv ok: bool = true
     priv opf: str = ""
+    priv opf_sha256: str = ""
     priv version: str = ""
     priv manifest: Vec<Item> = []
     priv spine: Vec<Reference> = []
@@ -35,12 +36,12 @@ priv struct Book {
     priv no_direct_reference: Vec<str> = []
 }
 
-priv fn inspect(path: str) -> str needs { std.sys.Fs, std.sys.Random } {
+priv fn inspect(path: str, change: Option<Change>) -> str needs { std.sys.Fs, std.sys.Random } {
     let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_LIMIT) ?? return error("READ_FAILED_OR_TOO_LARGE")
-    inspect_bytes(bytes.view_of())
+    inspect_bytes(bytes.view_of(), change)
 }
 
-priv fn inspect_bytes(data: [u8]) -> str needs { std.sys.Random } {
+priv fn inspect_bytes(data: [u8], change: Option<Change> = .None) -> str needs { std.sys.Random } {
     if header_error(data) is .Some(code) { return error(code) }
     let limits = zip.Options {
         max_archive_bytes: FILE_LIMIT
@@ -67,6 +68,7 @@ priv fn inspect_bytes(data: [u8]) -> str needs { std.sys.Random } {
     let .Some(package_index) = archive.find(book.opf) else { return error("MISSING_PACKAGE") }
     let package_bytes = archive.bytes_at(package_index, xml_limits) ?? return error("PACKAGE_READ_FAILED")
     if scan(package_bytes.view_of(), "package", mut book, mut context) is .Some(code) { return error(code) }
+    book.opf_sha256 = fingerprint(package_bytes.view_of())
     let ids = std.SecureMap.new<str, u64>() ?? return error("INDEX_FAILED")
     let paths = std.SecureMap.new<str, u64>() ?? return error("INDEX_FAILED")
     let total = book.manifest.len()
@@ -88,10 +90,12 @@ priv fn inspect_bytes(data: [u8]) -> str needs { std.sys.Random } {
         if index == container || index == package_index { continue }
         let plain = archive.bytes_at(index, limits) ?? return error("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { return error("MIMETYPE_MISMATCH") }
+        if change.is_some() { continue }
         let number = resources.paths.get(archive.entries()[index].path) ?? continue
         let item = book.manifest[number].clone()
         analyze(item, number, plain.view_of(), mut resources, mut book)
     }
+    if change is .Some(edit) { return preview(book, context.spans, package_bytes.view_of(), edit) }
     check_links(mut book, mut resources)
     std.json.encode(book)
 }

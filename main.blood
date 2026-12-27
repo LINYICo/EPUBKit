@@ -5,6 +5,7 @@ namespace epubkit
 priv struct Request {
     priv operation: str
     priv source: Option<str>
+    priv change: Option<Change>
 }
 
 priv fn error(code: str) -> str {
@@ -13,14 +14,16 @@ priv fn error(code: str) -> str {
 
 priv fn dispatch(raw: str) -> str needs { std.sys.Fs, std.sys.Random } {
     let request = std.json.decode<Request>(raw) ?? return error("INVALID_REQUEST")
+    let editing = request.operation == "metadata.preview"
+    if editing != request.change.is_some() { return error("INVALID_REQUEST") }
     if request.operation == "tools" {
         if request.source.is_some() { return error("INVALID_REQUEST") }
-        return r#"{"ok":true,"operations":["tools","container.probe","book.inspect"]}"#
+        return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview"]}"#
     }
-    if request.operation != "container.probe" && request.operation != "book.inspect" { return error("UNKNOWN_OPERATION") }
+    if !editing && request.operation != "container.probe" && request.operation != "book.inspect" { return error("UNKNOWN_OPERATION") }
     let .Some(path) = request.source else { return error("SOURCE_REQUIRED") }
     if !path.starts_with("/") || path.contains("\0") { return error("INVALID_PATH") }
-    if request.operation == "book.inspect" { return inspect(path) }
+    if editing || request.operation == "book.inspect" { return inspect(path, request.change) }
     probe(path) ?? error("READ_FAILED")
 }
 

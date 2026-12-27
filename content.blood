@@ -28,10 +28,12 @@ priv struct Document {
 priv struct Content {
     priv doc: Document = Document {}
     priv ids: Vec<str> = []
+    priv spans: Vec<Span> = []
     priv nav: bool = false
 }
 
 priv fn has_token(value: str, word: str) -> bool {
+    if value.is_empty() { return false }
     value.replace("\t", " ").replace("\r", " ").replace("\n", " ").split(" ").contains(word)
 }
 

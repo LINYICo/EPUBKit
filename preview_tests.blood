@@ -1,0 +1,83 @@
+namespace epubkit
+
+priv fn edit_opf() -> str {
+    let meta = r#"<p:metadata xmlns:d="http://purl.org/dc/elements/1.1/"><d:title>海 &amp; <![CDATA[风]]></d:title><d:creator>甲</d:creator><d:creator>乙</d:creator><d:identifier>urn:isbn:123</d:identifier></p:metadata>"#
+    OPF.replace(r#"<p:metadata xmlns:p="urn:other"><p:manifest/></p:metadata>"#, meta)
+}
+
+priv fn title_change(opf: str) -> Change {
+    Change { opf_sha256: fingerprint(opf), index: 0, name: "title", before: "海 & 风", after: "山 & <水>" }
+}
+
+test "preview changes one field by index and preserves byte order mark and attributes" {
+    provide { std.sys.Random.Live } {
+        let opf = "\u{feff}${edit_opf()}".replace("<d:creator>乙", "<d:creator id=\"second\">乙")
+        let bytes = sample(OCF, opf)?
+        let change = Change { opf_sha256: fingerprint(opf), index: 2, name: "creator", before: "乙", after: "甲 & 乙" }
+        let result = std.json.decode<Preview>(inspect_bytes(bytes.view_of(), .Some(change.clone())))?
+        assert !result.written
+        assert result.proposed_opf_sha256 == fingerprint(opf.replace(">乙</d:creator>", ">甲 &amp; 乙</d:creator>"))
+    }
+}
+
+test "preview requires matching package and original field" {
+    provide { std.sys.Random.Live } {
+        let opf = edit_opf().replace("<![CDATA[风]]>", "风")
+        let bytes = sample(OCF, opf)?
+        let change = title_change(opf)
+        assert inspect_bytes(bytes.view_of(), .Some(change.clone())).contains("proposed_opf_sha256")
+        change.before = "other"
+        assert inspect_bytes(bytes.view_of(), .Some(change.clone())) == error("FIELD_MISMATCH")
+        change.index = 100
+        assert inspect_bytes(bytes.view_of(), .Some(change.clone())) == error("FIELD_NOT_FOUND")
+        change.opf_sha256 = "stale"
+        assert inspect_bytes(bytes.view_of(), .Some(change.clone())) == error("STALE_PACKAGE")
+    }
+}
+
+test "preview refuses complex content, identifiers and invalid text" {
+    provide { std.sys.Random.Live } {
+        let bytes = sample(OCF, edit_opf())?
+        let change = title_change(edit_opf())
+        assert inspect_bytes(bytes.view_of(), .Some(change.clone())) == error("COMPLEX_FIELD")
+        change.index = 3
+        change.name = "identifier"
+        change.before = "urn:isbn:123"
+        assert inspect_bytes(bytes.view_of(), .Some(change.clone())) == error("PROTECTED_FIELD")
+        change.index = 1
+        change.name = "creator"
+        change.before = "甲"
+        change.after = "甲"
+        assert inspect_bytes(bytes.view_of(), .Some(change.clone())) == error("NO_CHANGE")
+        change.after = " "
+        assert inspect_bytes(bytes.view_of(), .Some(change.clone())) == error("EMPTY_VALUE")
+        change.after = "a\0b"
+        assert inspect_bytes(bytes.view_of(), .Some(change.clone())) == error("INVALID_VALUE")
+    }
+}
+
+test "preview dispatch rejects write requests and leaves source unchanged" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let opf = edit_opf().replace("<![CDATA[风]]>", "风")
+        let bytes = sample(OCF, opf)?
+        std.sys.Fs.write("/a.epub", bytes)?
+        let change = std.json.encode(title_change(opf))
+        let raw = "{\"operation\":\"metadata.preview\",\"source\":\"/a.epub\",\"change\":$change}"
+        assert dispatch(raw).contains(r#""written":false"#)
+        assert dispatch(raw.replace("metadata.preview", "book.inspect")) == error("INVALID_REQUEST")
+        assert dispatch(raw.replace("\"change\":", "\"overwrite\":true,\"change\":")) == error("INVALID_REQUEST")
+        assert dispatch(r#"{"operation":"metadata.preview","source":"/a.epub"}"#) == error("INVALID_REQUEST")
+        assert std.sys.Fs.read("/a.epub")? == bytes
+    }
+}
+
+test "allow the legacy XHTML 1.1 declaration without resolving external entities" {
+    let doctype = "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.1//EN\"\r\n  \"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd\">"
+    let book = Book {}
+    let content = Content {}
+    assert scan("$doctype$NOTES", "html", mut book, mut content).is_none()
+    assert content.doc.notes == 1
+    assert scan("$doctype$doctype$NOTES", "html", mut book, mut content) == .Some("UNSUPPORTED_DECLARATION")
+    assert scan("<!DOCTYPE html SYSTEM 'file:///local'>$NOTES", "html", mut book, mut content) == .Some("UNSUPPORTED_DECLARATION")
+    assert scan("<!DOCTYPE html [<!ENTITY x 'unsafe'>]>$NOTES", "html", mut book, mut content).is_some()
+}

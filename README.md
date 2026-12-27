@@ -15,8 +15,9 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | `tools` | Available operation names |
 | `container.probe` | Matching first ZIP header and file size |
 | `book.inspect` | Package, metadata, manifest, spine, covers, navigation and reference checks |
+| `metadata.preview` | One proposed text replacement, old and new OPF fingerprints, and write status |
 
-Both file operations require an absolute regular file path. They refuse final-component symlinks. Parent directories may contain symlinks.
+All file operations require an absolute regular file path. They refuse final-component symlinks. Parent directories may contain symlinks.
 
 The probe reads up to 58 bytes. It checks the [OCF mimetype](https://www.w3.org/TR/epub-33/#sec-zip-container-mime) entry's signature, flags, compression, sizes, name, extra field length, value and CRC-32. A truncated archive can pass this check.
 
@@ -31,13 +32,19 @@ Inspection includes the probe, checks the ZIP directory and entry integrity, the
 
 An archive can pass inspection with document issues. Check each `issue` before using the results. Unreadable documents keep their paths and issue codes. Incoming fragments for these documents stay unchecked. External links are never fetched.
 
+### Metadata preview
+
+The [skill](SKILL.md#metadata-preview) can preview a replacement for one plain-text title, creator, publisher, description, subject or rights field. The request must match the inspected OPF SHA-256, metadata index, field name and original value. Fields containing markup or CDATA are excluded.
+
+The tool escapes the replacement, splices it into the original OPF bytes in memory and parses the proposed package again relative to its original directory. It verifies the new value and returns the proposed OPF SHA-256. The rest of the archive undergoes integrity checks without another chapter analysis. No archive is created. A preview on an EPUB 2 package does not convert it to EPUB 3.
+
 ### Limits
 
 - ZIP input up to 128 MiB, 10,000 entries, 64 MiB per expanded entry and 512 MiB expanded in total.
 - One rendition with a UTF-8 container and OPF, each up to 4 MiB. Up to 64 nested elements, 128 attributes per tag, 128 active namespace bindings and 256 KiB per XML token.
 - OPF versions `2.0` and `3.0`, up to 10,000 manifest items and 10,000 spine references. Paths and hrefs up to 4,096 bytes.
 - Up to 4,096 metadata fields. XHTML, NCX and CSS analysis uses up to 4 MiB per file and 16 MiB total in archive order. IDs, links and headings share a budget of 30,000 records per file and 100,000 per book. Exceeding a content budget reports `CONTENT_LIMIT` for the affected file.
-- Unsupported cases include mimetype data descriptors, DTDs other than a simple HTML doctype, `xml:base`, remote resources and manifest URLs with queries or fragments.
+- Unsupported cases include mimetype data descriptors, DTDs other than a simple HTML doctype or the recognized XHTML 1.1 public declaration, `xml:base`, remote resources and manifest URLs with queries or fragments.
 
 The XML reader checks selected structure and references. It does not validate all XML rules, verify note semantics, assess rendering or establish EPUB conformance. Use official [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) separately for conformance checks.
 

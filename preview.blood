@@ -1,0 +1,62 @@
+namespace epubkit
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Change {
+    priv opf_sha256: str
+    priv index: u64
+    priv name: str
+    priv before: str
+    priv after: str
+}
+
+@derive(Copy)
+priv struct Span {
+    priv start: u64
+    priv end: u64
+}
+
+@derive(std.Json)
+priv struct Preview {
+    priv ok: bool = true
+    priv written: bool = false
+    priv opf: str
+    priv version: str
+    priv change: Change
+    priv proposed_opf_sha256: str
+}
+
+priv fn fingerprint(data: [u8]) -> str {
+    let digest = std.crypto.sha256(data)
+    let hex = ""
+    std.enc.push_hex(mut hex, digest, 32)
+    hex
+}
+
+priv fn preview(book: Book, spans: Vec<Span>, data: [u8], change: Change) -> str {
+    if change.opf_sha256 != book.opf_sha256 { return error("STALE_PACKAGE") }
+    if change.index >= book.metadata.len() || change.index >= spans.len() { return error("FIELD_NOT_FOUND") }
+    let field = book.metadata[change.index]
+    if field.name != change.name || field.value != change.before { return error("FIELD_MISMATCH") }
+    let editable: Vec<str> = ["title", "creator", "publisher", "description", "subject", "rights"]
+    if !editable.contains(field.name) { return error("PROTECTED_FIELD") }
+    if change.before == change.after { return error("NO_CHANGE") }
+    if change.after.trim().is_empty() { return error("EMPTY_VALUE") }
+    for c in change.after.chars() {
+        if (c < 32 && c != 9 && c != 10) || c == 65534 || c == 65535 { return error("INVALID_VALUE") }
+    }
+    let span = spans[change.index]
+    if span.end < span.start || span.end > data.len() { return error("COMPLEX_FIELD") }
+    let original = std.text.from_utf8_lossy(data[span.start..span.end])
+    if original.contains("<") { return error("COMPLEX_FIELD") }
+    let proposed = std.bytes.Bytes.new()
+    proposed.push_bytes(data[..span.start])
+    xml.escape_text(mut proposed, change.after)
+    proposed.push_bytes(data[span.end..])
+    if proposed.len() > XML_LIMIT { return error("PACKAGE_LIMIT") }
+    let verified = Book { opf: book.opf.clone() }
+    let context = Content {}
+    if scan(proposed.view_of(), "package", mut verified, mut context).is_some() { return error("PREVIEW_INVALID") }
+    if verified.metadata.len() != book.metadata.len() || verified.metadata[change.index].value != change.after { return error("PREVIEW_INVALID") }
+    std.json.encode(Preview { opf: book.opf.clone(), version: book.version.clone(), change: change.clone(), proposed_opf_sha256: fingerprint(proposed.view_of()) })
+}

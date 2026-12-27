@@ -1,6 +1,6 @@
 ---
 name: epubkit
-description: Inspect EPUB metadata, covers, navigation, reading order, notes and resource links using read-only Blood tools.
+description: Inspect EPUB metadata, preview corrections, inspect covers, navigation, reading order, notes and resource links using read-only Blood tools.
 ---
 
 # EPUBKit
@@ -24,3 +24,13 @@ Check `documents[].issue` even when `ok` is true. Distinguish `missing_anchor`, 
 On failure, report `error.code`. Check source access and [limits](README.md#limits) for read or ZIP errors. Unsupported features can occur in legal books. Preserve the source and avoid inferring validity from a probe after inspection fails.
 
 Use official EPUBCheck separately for requested conformance checks. Editing and publishing are unavailable.
+
+## Metadata preview
+
+For a requested correction, inspect first. Select one zero-based `metadata` entry. Copy its exact name and value and the OPF digest from that response. Send the proposed plain text as `after`.
+
+```json
+{"operation":"metadata.preview","source":"/absolute/path/book.epub","change":{"opf_sha256":"<digest from inspection>","index":0,"name":"title","before":"Old title","after":"New title"}}
+```
+
+Show the user the field, old value and proposed value. Report that nothing was written. On `STALE_PACKAGE` or `FIELD_MISMATCH`, inspect again and reassess the target. Never substitute another occurrence automatically. The digest covers the OPF only. A preview grants no write permission.

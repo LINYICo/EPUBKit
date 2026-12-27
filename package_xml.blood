@@ -74,6 +74,7 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
     let package = root == "package"
     let expected = if container { "urn:oasis:names:tc:opendocument:xmlns:container" } else if package { "http://www.idpf.org/2007/opf" } else if root == "ncx" { "http://www.daisy.org/z3986/2005/ncx/" } else { "http://www.w3.org/1999/xhtml" }
     let seen = false
+    let declared = false
     let manifest = false
     let spine = false
     loop {
@@ -82,7 +83,10 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
         let .Token { token } = step else { return .Some("INVALID_XML") }
         let buf = reader.buffer()
         if token.kind is .Declaration {
-            if root == "html" && !seen && std.bytes.eq(token.content(buf), "DOCTYPE html") { continue }
+            if root == "html" && !seen && !declared && html_declaration(token.content(buf)) {
+                declared = true
+                continue
+            }
             return .Some("UNSUPPORTED_DECLARATION")
         }
         if token.kind is .Text || token.kind is .Cdata {
@@ -102,6 +106,7 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
         if token.kind is .EndTag {
             let frame = stack.pop() ?? return .Some("INVALID_XML")
             if frame.name != name { return .Some("INVALID_XML") }
+            if package && stack.len() == 2 && frame.field < content.spans.len() { content.spans[frame.field].end = start + token.start }
             while bindings.len() > frame.bindings { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
             continue
         }
@@ -161,6 +166,7 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
                 if ns == "dc" || (role == "meta" && attribute(token, buf, "property") == "dcterms:modified") {
                     if book.metadata.len() >= 4096 { return .Some("METADATA_LIMIT") }
                     frame.field = book.metadata.len()
+                    content.spans.push(Span { start: start + token.end, end: 0 })
                     let field = if ns == "dc" { std.text.from_utf8_lossy(token.local(buf)) } else { "dcterms:modified" }
                     book.metadata.push(Field { name: move field, id: attribute(token, buf, "id") })
                 }
@@ -181,4 +187,15 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
     if package && book.manifest.is_empty() { return .Some("EMPTY_MANIFEST") }
     if package && book.spine.is_empty() { return .Some("EMPTY_SPINE") }
     .None
+}
+
+priv fn html_declaration(raw: [u8]) -> bool {
+    if raw.len() > 512 { return false }
+    let text = std.text.from_utf8_lossy(raw).replace("\r", " ").replace("\n", " ").replace("\t", " ").replace("'", "\"")
+    let words: Vec<str> = []
+    for part in text.split(" ") {
+        if !part.is_empty() { words.push(part.clone()) }
+    }
+    let value = std.text.join(words, " ")
+    value == "DOCTYPE html" || value == r#"DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd""#
 }
