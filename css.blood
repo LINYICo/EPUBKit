@@ -52,7 +52,10 @@ priv fn css_links(data: [u8], mut doc: Document) -> Option<str> {
         if i >= n || data[i] != 41 || href.contains("\\") { return .Some("UNSUPPORTED_CSS_URL") }
         i += 1
         if doc.links.len() >= 30000 { return .Some("CONTENT_LIMIT") }
-        if !href.starts_with("data:") { doc.links.push(Link { kind: "url", href: move href }) }
+        if !href.starts_with("data:") {
+            let offset = if quoted { start + 1 } else { start }
+            doc.links.push(Link { kind: "url", href: move href, offset: .Some(offset) })
+        }
     }
     .None
 }

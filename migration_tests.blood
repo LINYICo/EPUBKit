@@ -1,0 +1,108 @@
+namespace epubkit
+
+test "person attributes become escaped refinements while unknown roles survive" {
+    provide { std.sys.Random.Live } {
+        let people = r#"<dc:creator xmlns:x="http://www.idpf.org/2007/opf" x:role="aut" x:file-as="A &amp; B">A</dc:creator><dc:contributor xmlns:x="http://www.idpf.org/2007/opf" x:role="custom">B</dc:contributor>"#
+        let opf = LEGACY.replace("</metadata>", "$people</metadata>")
+        let book = Book { opf: "OPS/book.opf" }
+        let context = Content {}
+        assert scan(opf, "package", mut book, mut context).is_none()
+        let out = std.bytes.Bytes.new()
+        assert migrate_package(opf, context.layout, false, "2026-12-28T00:00:00Z", mut out).is_none()
+        let xml = out.to_str()?
+        assert xml.contains("id=\"epubkit-person-3\"")
+        assert xml.contains("refines=\"#epubkit-person-3\" property=\"role\" scheme=\"marc:relators\">aut</meta>")
+        assert xml.contains("property=\"file-as\">A &amp; B</meta>")
+        assert xml.contains("x:role=\"custom\"")
+        let bytes = legacy(opf)?.to_bytes()
+        let result = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .None, .Some(plan_for(bytes.view_of())?)))?
+        assert result.migrated_attributes == 2 && result.remaining_attributes == 1
+    }
+}
+
+priv fn aliased() -> str {
+    LEGACY.replace("<meta name=\"cover\"", "<meta name=\"cover\" content=\"old-art\"/><meta name=\"cover\"").replace("<manifest>", "<manifest><item id=\"old-art\" href=\"cover.jpg\" media-type=\"image/jpeg\"/>")
+}
+
+test "cover aliases are merged only when equivalent and unreferenced" {
+    provide { std.sys.Random.Live } {
+        let bytes = legacy(aliased())?.to_bytes()
+        let report = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        assert report.covers.len() == 1 && report.duplicate_cover_id == "old-art"
+        let result = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .None, .Some(plan_for(bytes.view_of())?)))?
+        assert result.merged_cover_id == "old-art" && result.cover_marked
+        let single = legacy(LEGACY)?.to_bytes()
+        let baseline = std.json.decode<UpgradePreview>(inspect_bytes(single.view_of(), .None, .Some(plan_for(single.view_of())?)))?
+        assert baseline.proposed_opf_sha256 == result.proposed_opf_sha256
+        let used = legacy(aliased().replace("</spine>", "<itemref idref=\"old-art\"/></spine>"))?.to_bytes()
+        assert inspect_bytes(used.view_of(), .None, .Some(plan_for(used.view_of())?)) == error("COVER_REFERENCE")
+        let rich = legacy(aliased().replace("id=\"old-art\"", "id=\"old-art\" fallback=\"p\""))?.to_bytes()
+        assert inspect_bytes(rich.view_of(), .None, .Some(plan_for(rich.view_of())?)) == error("COVER_REVIEW")
+    }
+}
+
+test "paragraph repairs require an exact mismatch and a clean second parse" {
+    provide { std.sys.Random.Live } {
+        for body in ["<p>字", "字</p>", "<p><p>字"] {
+            let a = legacy(LEGACY)?
+            let raw = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>$body</body></html>"
+            a.put("OPS/p.xhtml", raw, .Deflated)?
+            let bytes = a.to_bytes()
+            let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+            let doc = b.documents[1]
+            let .Some(m) = doc.mismatch else { assert false; return }
+            let insert = m.expected == "p"
+            let edit = Repair { path: doc.path.clone(), repair_sha256: doc.repair_sha256.clone(), offset: m.offset, before: if insert { "" } else { "</p>" }, after: if insert { "</p>" } else { "" } }
+            let result = inspect_bytes(bytes.view_of(), .None, .None, .Some(edit))
+            if body == "<p><p>字" { assert result == error("PREVIEW_INVALID") } else { assert result.contains("proposed_sha256") }
+        }
+    }
+}
+
+test "CSS repair binds the chosen URL to its digest and byte offset" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let opf = LEGACY.replace("</manifest>", "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/></manifest>")
+        let a = legacy(opf)?
+        let raw = "/*图*/p{background:url('bad.jpg')}h1{background:url('bad.jpg')}"
+        a.put("OPS/style.css", raw, .Stored)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/book.epub", bytes)?
+        let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        let css = b.documents[2]
+        let edit = Repair { path: css.path.clone(), offset: css.links[1].offset ?? 0, repair_sha256: css.repair_sha256.clone(), before: "bad.jpg", after: "cover.jpg" }
+        let json = std.json.encode(edit)
+        let result = std.json.decode<RepairPreview>(dispatch("{\"operation\":\"repair.preview\",\"source\":\"/book.epub\",\"repair\":$json}"))?
+        assert !result.written && result.proposed_sha256 == fingerprint(raw.replace("h1{background:url('bad.jpg')", "h1{background:url('cover.jpg')"))
+        assert std.sys.Fs.read("/book.epub")? == bytes
+        edit.after = "missing.jpg"
+        assert inspect_bytes(bytes.view_of(), .None, .None, .Some(edit.clone())) == error("MISSING_RESOURCE")
+        edit.repair_sha256 = "stale"
+        assert inspect_bytes(bytes.view_of(), .None, .None, .Some(edit)) == error("STALE_RESOURCE")
+    }
+}
+
+test "conflicting generated person IDs and references block migration" {
+    provide { std.sys.Random.Live } {
+        for conflict in ["id=\"epubkit-person-3\"", "refines=\"#epubkit-person-3\""] {
+            let people = "<dc:creator xmlns:x=\"http://www.idpf.org/2007/opf\" x:role=\"trl\">A</dc:creator><meta $conflict property=\"role\">aut</meta>"
+            let opf = LEGACY.replace("</metadata>", "$people</metadata>")
+            let bytes = legacy(opf)?.to_bytes()
+            let plan = plan_for(bytes.view_of())?
+            assert inspect_bytes(bytes.view_of(), .None, .Some(plan)) == error("METADATA_ID_CONFLICT")
+        }
+    }
+}
+
+test "manifest membership wins over a web-like relative name" {
+    provide { std.sys.Random.Live } {
+        let index = Index {
+            paths: std.SecureMap.new<str, u64>()?
+            anchors: std.SecureMap.new<str, bool>()?
+            linked: [false]
+            scanned: [false]
+        }
+        assert link_status("p.xhtml", "www.example.org", mut index) == "possible_web_url"
+        index.paths.insert("www.example.org", 0)
+        assert link_status("p.xhtml", "www.example.org", mut index) == "resolved"
+    }
+}

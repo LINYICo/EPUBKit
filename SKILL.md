@@ -47,4 +47,16 @@ Inspect first. Check for version `2.0` and a successful navigation trial. Copy `
 {"operation":"upgrade.preview","source":"/absolute/path/book.epub","upgrade":{"opf_sha256":"<OPF digest>","navigation_sha256":"<navigation digest>","modified":"2026-12-28T00:00:00Z"}}
 ```
 
-On stale input, inspect again. Report the [preview limits](README.md#upgrade-preview), cover status, count of preserved entries, legacy attributes and unresolved links. For tag mismatches use `documents[].mismatch.offset` in the uncompressed file. No output file or EPUBCheck result is produced.
+On stale input, inspect again. Report the [preview limits](README.md#upgrade-preview), cover status, count of preserved entries, migrated and remaining attributes, any merged cover ID and unresolved links. For tag mismatches use `documents[].mismatch.offset` in the uncompressed file. No output file or EPUBCheck result is produced.
+
+## Resource repair preview
+
+Run `book.inspect` first. Use the document's archive path and `repair_sha256`. Copy the zero-based byte offset from the mismatch or CSS link. Never use a character index. The example uses a placeholder offset.
+
+```json
+{"operation":"repair.preview","source":"/absolute/path/book.epub","repair":{"path":"OPS/style.css","repair_sha256":"<resource digest>","offset":123,"before":"missing.jpg","after":"cover.jpg"}}
+```
+
+- For CSS, choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
+- For XHTML, insert `</p>` before `</body>` when the expected tag is `p`. Remove a stray `</p>` when the expected tag is `body`. Use an empty string on the missing side.
+- On `STALE_RESOURCE` or `RESOURCE_MISMATCH`, inspect again. On `PREVIEW_INVALID`, report that the single edit failed verification. Show the proposed change and state that no file was written.

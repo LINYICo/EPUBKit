@@ -11,13 +11,16 @@ priv struct Upgrade {
     priv modified: str
 }
 
-@derive(Copy)
 priv struct Layout {
     priv version: Span = Span { start: 0, end: 0 }
     priv metadata_count: u64 = 0
     priv metadata_end: u64 = 0
     priv manifest_end: u64 = 0
     priv legacy_attributes: u64 = 0
+    priv patches: Vec<Patch> = []
+    priv refinements: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv migrated: u64 = 0
+    priv person_conflict: bool = false
     priv cover: u64 = 0
     priv id_conflict: bool = false
 }
@@ -33,6 +36,9 @@ priv struct UpgradePreview {
     priv entries: u64
     priv cover_marked: bool
     priv legacy_attributes: u64
+    priv migrated_attributes: u64
+    priv remaining_attributes: u64
+    priv merged_cover_id: str
     priv unresolved_links: u64
     priv proposed_opf_sha256: str
     priv repack_trial: RepackTrial
@@ -76,31 +82,18 @@ priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: Navigatio
             if link.status != "resolved" && link.status != "external" { unresolved += 1 }
         }
     }
-    let v = layout.version
-    let m = layout.metadata_end
-    let end = layout.manifest_end
-    if layout.metadata_count != 1 || v.end <= v.start || v.end > m || m >= end || end >= data.len() { return error("PACKAGE_LAYOUT") }
+    let merge = !book.duplicate_cover_id.is_empty()
+    if book.cover_declarations.len() > 1 && !merge { return error("COVER_REVIEW") }
     let out = std.bytes.Bytes.new()
-    out.push_bytes(data[..v.start])
-    out.push_str("3.0")
-    out.push_bytes(data[v.end..m])
-    out.push_str("<meta xmlns=\"http://www.idpf.org/2007/opf\" property=\"dcterms:modified\">${plan.modified}</meta>")
-    if layout.cover > 0 {
-        if layout.cover <= m || layout.cover >= end { return error("PACKAGE_LAYOUT") }
-        out.push_bytes(data[m..layout.cover])
-        out.push_str(" properties=\"cover-image\"")
-        out.push_bytes(data[layout.cover..end])
-    } else {
-        out.push_bytes(data[m..end])
-    }
-    out.push_str("<item xmlns=\"http://www.idpf.org/2007/opf\" id=\"$NAV_ID\" href=\"$NAV_FILE\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>")
-    out.push_bytes(data[end..])
+    if migrate_package(data, layout, merge, plan.modified, mut out) is .Some(code) { return error(code) }
     if out.len() > XML_LIMIT { return error("PACKAGE_LIMIT") }
     let verified = Book { opf: book.opf.clone() }
-    let context = Content {}
-    if scan(out.view_of(), "package", mut verified, mut context).is_some() { return error("PREVIEW_INVALID") }
-    if verified.version != "3.0" || verified.manifest.len() != book.manifest.len() + 1 || verified.spine.len() != book.spine.len() || verified.metadata.len() != book.metadata.len() + 1 { return error("PREVIEW_INVALID") }
-    let added = verified.manifest[book.manifest.len()]
+    let context = Content { watch_id: book.duplicate_cover_id.clone() }
+    if scan(out.view_of(), "package", mut verified, mut context) is .Some(code) { return error(code) }
+    let expected = book.manifest.len() + (if merge { 0u64 } else { 1u64 })
+    if context.layout.legacy_attributes + layout.migrated != layout.legacy_attributes { return error("PREVIEW_INVALID") }
+    if verified.version != "3.0" || verified.manifest.len() != expected || verified.spine.len() != book.spine.len() || verified.metadata.len() != book.metadata.len() + 1 { return error("PREVIEW_INVALID") }
+    let added = verified.manifest[expected - 1]
     if added.path != path || added.properties != "nav" || verified.metadata[book.metadata.len()].value != plan.modified { return error("PREVIEW_INVALID") }
     let repack = RepackTrial {}
     if repack_trial(mut archive, book.opf, out.view_of(), limits, mut repack, path, nav) is .Some(code) { return error(code) }
@@ -110,6 +103,9 @@ priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: Navigatio
         entries: trial.entries
         cover_marked: cover_present || layout.cover > 0
         legacy_attributes: layout.legacy_attributes
+        migrated_attributes: layout.migrated
+        remaining_attributes: context.layout.legacy_attributes
+        merged_cover_id: book.duplicate_cover_id.clone()
         unresolved_links: unresolved
         proposed_opf_sha256: fingerprint(out.view_of())
         repack_trial: move repack

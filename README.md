@@ -17,6 +17,7 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | `book.inspect` | Package, metadata, manifest, spine, covers, navigation and reference checks |
 | `metadata.preview` | One proposed text replacement, old and new OPF fingerprints, and write status |
 | `upgrade.preview` | Guarded EPUB 2 package and navigation migration trial targeting EPUB 3.3 |
+| `repair.preview` | One guarded XHTML or CSS replacement and the proposed resource digest |
 
 All file operations require an absolute regular file path. They refuse final-component symlinks. Parent directories may contain symlinks.
 
@@ -51,7 +52,15 @@ The tool escapes the replacement, splices it into the original OPF bytes in memo
 
 The NCX and OPF must share a directory. The reserved path `epubkit-nav.xhtml` and ID `epubkit-nav` must be free. Conflicting cover declarations, unreadable documents, missing core metadata, signature or encryption declarations and stale inputs stop the trial.
 
-The preview preserves legacy OPF attributes and chapter markup. Review `legacy_attributes` and `unresolved_links` even on success. These counts cover OPF-namespaced attributes on direct metadata children and detected links with a status other than resolved or external. A zero count cannot establish conformance. The candidate stays in memory with `written: false` and `validated: false`.
+For creators and contributors without IDs, the trial converts supported OPF roles (`aut`, `trl`, `own`, `bkp`) and sort names to [EPUB metadata refinements](https://www.w3.org/TR/epub-33/#sec-pkg-metadata). It preserves other attributes for review. Compare `legacy_attributes`, `migrated_attributes` and `remaining_attributes`. Review `unresolved_links` even on success. A zero count cannot establish conformance. The candidate stays in memory with `written: false` and `validated: false`.
+
+For two EPUB 2 cover IDs naming the same image with identical href and media type, inspection reports both declarations and analyzes the image once. The upgrade trial can omit the first redundant declaration and manifest entry when both are simple empty elements with no extra attributes and no detected OPF dependency on the removed ID. The image stays in the archive. Other duplicate paths remain errors.
+
+### Repair preview
+
+The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, zero-based byte offset and exact original text. A single misplaced paragraph end tag at a body boundary can be inserted or removed if the resulting document parses. CSS previews can retarget one missing local URL to another manifest resource. They check the URL token before and after the edit. The agent determines whether the replacement is appropriate.
+
+A preview returns the proposed resource digest without writing or repacking. It cannot certify rendering, CSS grammar or EPUB conformance. A relative path beginning with `www.` that is absent from the manifest gets `possible_web_url`. It stays unresolved until reviewed.
 
 ### Limits
 

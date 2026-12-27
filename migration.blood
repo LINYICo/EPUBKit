@@ -1,0 +1,75 @@
+namespace epubkit
+
+priv fn cover_alias(book: Book, first: Item, second: Item) -> bool {
+    if book.version != "2.0" || book.cover_declarations.len() != 2 || !book.duplicate_cover_id.is_empty() { return false }
+    if !first.media_type.starts_with("image/") || first.media_type != second.media_type || first.href != second.href { return false }
+    book.cover_declarations.contains(first.id) && book.cover_declarations.contains(second.id)
+}
+
+priv struct Patch {
+    priv start: u64
+    priv end: u64
+    priv replacement: str = ""
+    priv duplicate: bool = false
+}
+
+priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, start: u64, person: bool, number: u64, mut layout: Layout) {
+    let attrs = token.attrs(buf)
+    let target = "epubkit-person-$number"
+    let generated = false
+    while attrs.next(buf) is .Some(attr) {
+        let prefix = std.text.from_utf8_lossy(attr.prefix(buf))
+        if prefix.is_empty() || namespace_kind(bindings, prefix) != .Some("main") { continue }
+        layout.legacy_attributes += 1
+        if !person || layout.refinements.len() > XML_LIMIT { continue }
+        let role = attr.named(buf, "role")
+        if !role && !attr.named(buf, "file-as") { continue }
+        let value = attr.value(buf)
+        if value.trim().is_empty() { continue }
+        if role && value != "aut" && value != "trl" && value != "own" && value != "bkp" { continue }
+        if !generated {
+            let at = start + token.name_end
+            layout.patches.push(Patch { start: at, end: at, replacement: " id=\"$target\"" })
+            generated = true
+        }
+        layout.patches.push(Patch { start: start + attr.name_start, end: start + attr.value_end + 1 })
+        let property = if role { "role" } else { "file-as" }
+        layout.refinements.push_str("<meta xmlns=\"http://www.idpf.org/2007/opf\" refines=\"#$target\" property=\"$property\"")
+        if role { layout.refinements.push_str(" scheme=\"marc:relators\"") }
+        layout.refinements.push_str(">")
+        xml.escape_text(mut layout.refinements, value)
+        layout.refinements.push_str("</meta>")
+        layout.migrated += 1
+    }
+}
+
+priv fn migrate_package(data: [u8], layout: Layout, merge: bool, modified: str, mut out: std.bytes.Bytes) -> Option<str> {
+    let v = layout.version
+    let m = layout.metadata_end
+    let end = layout.manifest_end
+    if layout.metadata_count != 1 || v.end <= v.start || v.end > m || m >= end || end >= data.len() { return .Some("PACKAGE_LAYOUT") }
+    if layout.migrated > 0 && layout.person_conflict { return .Some("METADATA_ID_CONFLICT") }
+    out.push_bytes(data[..v.start])
+    out.push_str("3.0")
+    let at = v.end
+    let removed: u64 = 0
+    for patch in layout.patches {
+        if patch.duplicate {
+            if !merge { continue }
+            removed += 1
+        }
+        if patch.start < at || patch.end < patch.start || patch.end > end { return .Some("PACKAGE_LAYOUT") }
+        out.push_bytes(data[at..patch.start])
+        out.push_str(patch.replacement)
+        if patch.start == m {
+            out.push_bytes(layout.refinements.view_of())
+            out.push_str("<meta xmlns=\"http://www.idpf.org/2007/opf\" property=\"dcterms:modified\">$modified</meta>")
+        }
+        at = patch.end
+    }
+    if merge && removed != 2 { return .Some("COVER_REVIEW") }
+    out.push_bytes(data[at..end])
+    out.push_str("<item xmlns=\"http://www.idpf.org/2007/opf\" id=\"$NAV_ID\" href=\"$NAV_FILE\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>")
+    out.push_bytes(data[end..])
+    .None
+}

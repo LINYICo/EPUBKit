@@ -113,6 +113,7 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
                 if frame.role == "metadata" {
                     content.layout.metadata_count += 1
                     content.layout.metadata_end = start + token.start
+                    content.layout.patches.push(Patch { start: start + token.start, end: start + token.start })
                 }
                 if frame.role == "manifest" { content.layout.manifest_end = start + token.start }
             }
@@ -125,6 +126,7 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
         let attrs = token.attrs(buf)
         while attrs.next(buf) is .Some(attr) {
             let key = std.text.from_utf8_slice(attr.qualified(buf)) ?? return .Some("INVALID_XML")
+            if !content.watch_id.is_empty() && key != "properties" && attr.value(buf).contains(content.watch_id) { return .Some("COVER_REFERENCE") }
             if key == "xml:base" { return .Some("UNSUPPORTED_BASE") }
             if key == "xmlns" || key.starts_with("xmlns:") {
                 if bindings.len() >= 128 { return .Some("NAMESPACE_LIMIT") }
@@ -139,6 +141,7 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
         let role = if ns == "main" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
         let depth = stack.len()
         if package && attribute(token, buf, "id") == NAV_ID { content.layout.id_conflict = true }
+        if package && (attribute(token, buf, "id").starts_with("epubkit-person-") || attribute(token, buf, "refines").starts_with("#epubkit-person-")) { content.layout.person_conflict = true }
         if depth == 0 {
             if seen || role != root { return .Some("INVALID_ROOT") }
             seen = true
@@ -178,13 +181,14 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
             let parent = stack[1].role
             if package && parent == "manifest" && role == "item" && !book.legacy_cover_id.is_empty() && attribute(token, buf, "id") == book.legacy_cover_id && token.attr_qualified(buf, "properties").is_none() {
                 content.layout.cover = start + token.name_end
+                content.layout.patches.push(Patch { start: start + token.name_end, end: start + token.name_end, replacement: " properties=\"cover-image\"" })
+            }
+            if package && parent == "manifest" && role == "item" && book.cover_declarations.len() == 2 && attribute(token, buf, "id") == book.cover_declarations[0] && token.kind is .EmptyTag && token.attr_count == 3 {
+                content.layout.patches.push(Patch { start: start + token.start, end: start + token.end, duplicate: true })
             }
             if package && parent == "metadata" {
-                let attrs = token.attrs(buf)
-                while attrs.next(buf) is .Some(attr) {
-                    let prefix = std.text.from_utf8_lossy(attr.prefix(buf))
-                    if !prefix.is_empty() && namespace_kind(bindings, prefix) == .Some("main") { content.layout.legacy_attributes += 1 }
-                }
+                let person = book.version == "2.0" && ns == "dc" && (std.bytes.eq(token.local(buf), "creator") || std.bytes.eq(token.local(buf), "contributor")) && token.attr_qualified(buf, "id").is_none()
+                migration_fields(token, buf, bindings, start, person, book.metadata.len(), mut content.layout)
                 if ns == "dc" || (role == "meta" && attribute(token, buf, "property") == "dcterms:modified") {
                     if book.metadata.len() >= 4096 { return .Some("METADATA_LIMIT") }
                     frame.field = book.metadata.len()
@@ -192,7 +196,14 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
                     let field = if ns == "dc" { std.text.from_utf8_lossy(token.local(buf)) } else { "dcterms:modified" }
                     book.metadata.push(Field { name: move field, id: attribute(token, buf, "id") })
                 }
-                if role == "meta" && attribute(token, buf, "name") == "cover" { book.legacy_cover_id = attribute(token, buf, "content") }
+                if role == "meta" && attribute(token, buf, "name") == "cover" {
+                    if book.cover_declarations.is_empty() && token.kind is .EmptyTag && token.attr_count == 2 {
+                        content.layout.patches.push(Patch { start: start + token.start, end: start + token.end, duplicate: true })
+                    }
+                    if book.cover_declarations.len() >= 2 { return .Some("COVER_REVIEW") }
+                    book.legacy_cover_id = attribute(token, buf, "content")
+                    book.cover_declarations.push(book.legacy_cover_id.clone())
+                }
             }
             let relevant = if container { parent == "rootfiles" } else { parent == "manifest" || parent == "spine" }
             if relevant {

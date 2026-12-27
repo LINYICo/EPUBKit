@@ -1,0 +1,66 @@
+namespace epubkit
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Repair {
+    priv path: str
+    priv repair_sha256: str
+    priv offset: u64
+    priv before: str
+    priv after: str
+}
+
+@derive(std.Json)
+priv struct RepairPreview {
+    priv ok: bool = true
+    priv written: bool = false
+    priv repair: Repair
+    priv proposed_sha256: str
+}
+
+priv fn css_target(data: [u8], offset: u64, href: str) -> bool {
+    let doc = Document {}
+    if css_links(data, mut doc).is_some() { return false }
+    for link in doc.links {
+        if link.offset == .Some(offset) && link.href == href { return true }
+    }
+    false
+}
+
+priv fn repair_preview(edit: Repair, item: Item, data: [u8], index: Index) -> str {
+    if data.len() > XML_LIMIT { return error("CONTENT_LIMIT") }
+    if edit.repair_sha256 != fingerprint(data) { return error("STALE_RESOURCE") }
+    if edit.offset > data.len() || !std.bytes.starts_with(data[edit.offset..], edit.before) { return error("RESOURCE_MISMATCH") }
+    let css = item.media_type == "text/css"
+    let book = Book {}
+    if css {
+        if edit.before.is_empty() || !css_target(data, edit.offset, edit.before) { return error("RESOURCE_MISMATCH") }
+        let old = resolve(item.path, edit.before) ?? return error("UNSUPPORTED_HREF")
+        if index.paths.contains(old) { return error("EXISTING_TARGET") }
+        for c in edit.after.chars() {
+            if c <= 32 || c == 34 || c == 39 || c == 40 || c == 41 || c == 92 { return error("UNSUPPORTED_HREF") }
+        }
+        let target = resolve(item.path, edit.after) ?? return error("UNSUPPORTED_HREF")
+        if !index.paths.contains(target) || target == item.path { return error("MISSING_RESOURCE") }
+    } else if item.media_type == "application/xhtml+xml" {
+        let original = Content {}
+        if scan(data, "html", mut book, mut original) != .Some("INVALID_XML") { return error("XHTML_REVIEW") }
+        let .Some(m) = original.doc.mismatch else { return error("XHTML_REVIEW") }
+        if m.offset != edit.offset { return error("RESOURCE_MISMATCH") }
+        let insert = m.expected == "p" && m.found == "body" && edit.before == "" && edit.after == "</p>"
+        let remove = m.expected == "body" && m.found == "p" && edit.before == "</p>" && edit.after == ""
+        if !insert && !remove { return error("XHTML_REVIEW") }
+    } else { return error("UNSUPPORTED_RESOURCE") }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(data[..edit.offset])
+    out.push_str(edit.after)
+    out.push_bytes(data[edit.offset + edit.before.len()..])
+    if out.len() > XML_LIMIT { return error("CONTENT_LIMIT") }
+    let check = Content {}
+    if css {
+        if !css_target(out.view_of(), edit.offset, edit.after) { return error("PREVIEW_INVALID") }
+    } else {
+        if scan(out.view_of(), "html", mut book, mut check).is_some() { return error("PREVIEW_INVALID") }
+    }
+    std.json.encode(RepairPreview { repair: edit.clone(), proposed_sha256: fingerprint(out.view_of()) })
+}
