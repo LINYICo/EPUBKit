@@ -1,0 +1,35 @@
+namespace epubkit
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Request {
+    priv operation: str
+    priv source: Option<str>
+}
+
+priv fn error(code: str) -> str {
+    "{\"ok\":false,\"error\":{\"code\":\"${code}\"}}"
+}
+
+priv fn dispatch(raw: str) -> str needs { std.sys.Fs } {
+    let request = std.json.decode<Request>(raw) ?? return error("INVALID_REQUEST")
+    if request.operation == "tools" {
+        if request.source.is_some() { return error("INVALID_REQUEST") }
+        return r#"{"ok":true,"operations":["tools","container.probe"]}"#
+    }
+    if request.operation != "container.probe" { return error("UNKNOWN_OPERATION") }
+    let .Some(path) = request.source else { return error("SOURCE_REQUIRED") }
+    if !path.starts_with("/") || path.contains("\0") { return error("INVALID_PATH") }
+    probe(path) ?? error("READ_FAILED")
+}
+
+priv fn respond() -> str needs { std.sys.Stdio, std.sys.Fs } {
+    let data = std.sys.Stdio.read_all_bytes(16384) ?? return error("INPUT_LIMIT_OR_IO")
+    let raw = data.to_str() ?? return error("INVALID_UTF8")
+    dispatch(raw)
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let response = respond()
+    std.sys.Stdio.write_out("$response\n")?
+}

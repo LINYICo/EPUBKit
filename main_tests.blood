@@ -1,0 +1,94 @@
+namespace epubkit
+
+test "discovery needs no file" {
+    provide { std.sys.MemFs } {
+        assert dispatch(r#"{"operation":"tools"}"#).contains("container.probe")
+    }
+}
+
+test "invalid JSON never dispatches" {
+    provide { std.sys.MemFs } {
+        for raw in ["", "[]", "null", "{}", "{", r#"{"operation":1}"#, r#"{"operation":"tools"}{}"#, r#"{"operation":"tools","extra":3}"#, r#"{"operation":"tools","operation":"tools"}"#] {
+            assert dispatch(raw) == error("INVALID_REQUEST")
+        }
+    }
+}
+
+test "reject writes and misplaced sources" {
+    provide { std.sys.MemFs } {
+        assert dispatch(r#"{"operation":"publish"}"#) == error("UNKNOWN_OPERATION")
+        assert dispatch(r#"{"operation":"tools","source":"/a"}"#) == error("INVALID_REQUEST")
+        assert dispatch(r#"{"operation":"container.probe"}"#) == error("SOURCE_REQUIRED")
+        assert dispatch(r#"{"operation":"container.probe","source":"book.epub"}"#) == error("INVALID_PATH")
+        assert dispatch(r#"{"operation":"container.probe","source":"/a\u0000b"}"#) == error("INVALID_PATH")
+        assert dispatch(r#"{"operation":"container.probe","source":"/missing"}"#) == error("READ_FAILED")
+    }
+}
+
+priv fn fixture() -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(0x04034b50)
+    b.push_u16_le(20)
+    b.push_u16_le(0x800)
+    b.push_u16_le(0)
+    b.push_u32_le(0)
+    b.push_u32_le(0x2cab616f)
+    b.push_u32_le(20)
+    b.push_u32_le(20)
+    b.push_u16_le(8)
+    b.push_u16_le(0)
+    b.push_str("mimetypeapplication/epub+zip")
+    b
+}
+
+test "all truncated prefixes are bounded" {
+    let b = fixture()
+    for i in 0..58 {
+        assert header_error(b.view_of()[0..i]) == .Some("TRUNCATED_HEADER")
+    }
+    assert header_error(b.view_of()).is_none()
+}
+
+test "header fields fail independently" {
+    let b = fixture()
+    b.put_u16_le(6, 0)
+    assert header_error(b.view_of()).is_none()
+    b.put_u16_le(6, 1)
+    assert header_error(b.view_of()) == .Some("ENCRYPTED_MIMETYPE")
+    b.put_u16_le(6, 8)
+    assert header_error(b.view_of()) == .Some("DESCRIPTOR_UNCHECKED")
+    b.put_u16_le(6, 32)
+    assert header_error(b.view_of()) == .Some("UNSUPPORTED_FLAGS")
+    b.put_u16_le(6, 0)
+    b.put_u16_le(8, 8)
+    assert header_error(b.view_of()) == .Some("COMPRESSED_MIMETYPE")
+    b.put_u16_le(8, 0)
+    b.put_u16_le(28, 1)
+    assert header_error(b.view_of()) == .Some("MIMETYPE_EXTRA_FIELD")
+}
+
+test "bad signature length name value and CRC" {
+    let b = fixture()
+    b.put_u32_le(14, 0)
+    assert header_error(b.view_of()) == .Some("MIMETYPE_CRC")
+    b.put_u16_le(38, 0)
+    assert header_error(b.view_of()) == .Some("MIMETYPE_VALUE")
+    b.put_u32_le(22, 21)
+    assert header_error(b.view_of()) == .Some("MIMETYPE_LENGTH")
+    b.put_u16_le(30, 0)
+    assert header_error(b.view_of()) == .Some("MIMETYPE_NOT_FIRST")
+    b.put_u32_le(0, 0)
+    assert header_error(b.view_of()) == .Some("NOT_ZIP_HEADER")
+}
+
+test "probe reads a bounded prefix and leaves the input alone" {
+    provide { std.sys.MemFs } {
+        let path = "/中文 book.epub"
+        let b = fixture()
+        b.push_str("trailing bytes")
+        std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move b))?
+        let before = std.sys.Fs.read(path)?
+        assert dispatch(r#"{"operation":"container.probe","source":"/中文 book.epub"}"#) == r#"{"ok":true,"mimetype_header":true,"file_bytes":72}"#
+        assert std.sys.Fs.read(path)? == before
+    }
+}

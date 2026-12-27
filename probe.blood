@@ -1,0 +1,32 @@
+namespace epubkit
+
+priv fn probe(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let stat = std.sys.Fs.stat_fd(fd)?
+    if !(stat.kind is .File) { return error("NOT_REGULAR") }
+    if stat.len < 58 { return error("TRUNCATED_HEADER") }
+    let data = std.sys.Fs.read_exact_at(fd, 0, 58)?
+    if header_error(data.view_of()) is .Some(code) { return error(code) }
+    "{\"ok\":true,\"mimetype_header\":true,\"file_bytes\":${stat.len}}"
+}
+
+priv fn header_error(data: [u8]) -> Option<str> {
+    if data.len() < 58 { return .Some("TRUNCATED_HEADER") }
+    if std.bytes.load_u32_le(data, 0) != 0x04034b50 { return .Some("NOT_ZIP_HEADER") }
+    if std.bytes.load_u16_le(data, 26) != 8 || !std.bytes.starts_with(data[30..], "mimetype") {
+        return .Some("MIMETYPE_NOT_FIRST")
+    }
+    if std.bytes.load_u16_le(data, 28) != 0 { return .Some("MIMETYPE_EXTRA_FIELD") }
+    let flags = std.bytes.load_u16_le(data, 6)
+    if flags & 1 != 0 { return .Some("ENCRYPTED_MIMETYPE") }
+    if flags & 8 != 0 { return .Some("DESCRIPTOR_UNCHECKED") }
+    if flags & 0xf7ff != 0 { return .Some("UNSUPPORTED_FLAGS") }
+    if std.bytes.load_u16_le(data, 8) != 0 { return .Some("COMPRESSED_MIMETYPE") }
+    if std.bytes.load_u32_le(data, 18) != 20 || std.bytes.load_u32_le(data, 22) != 20 {
+        return .Some("MIMETYPE_LENGTH")
+    }
+    if !std.bytes.starts_with(data[38..], "application/epub+zip") { return .Some("MIMETYPE_VALUE") }
+    if std.bytes.load_u32_le(data, 14) != std.hash.crc32(data[38..58]) { return .Some("MIMETYPE_CRC") }
+    .None
+}
