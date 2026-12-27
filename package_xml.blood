@@ -83,7 +83,7 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
         let .Token { token } = step else { return .Some("INVALID_XML") }
         let buf = reader.buffer()
         if token.kind is .Declaration {
-            if root == "html" && !seen && !declared && html_declaration(token.content(buf)) {
+            if !seen && !declared && known_declaration(root, token.content(buf)) {
                 declared = true
                 continue
             }
@@ -189,7 +189,7 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
     .None
 }
 
-priv fn html_declaration(raw: [u8]) -> bool {
+priv fn known_declaration(root: str, raw: [u8]) -> bool {
     if raw.len() > 512 { return false }
     let text = std.text.from_utf8_lossy(raw).replace("\r", " ").replace("\n", " ").replace("\t", " ").replace("'", "\"")
     let words: Vec<str> = []
@@ -197,5 +197,7 @@ priv fn html_declaration(raw: [u8]) -> bool {
         if !part.is_empty() { words.push(part.clone()) }
     }
     let value = std.text.join(words, " ")
+    if root == "ncx" { return value == r#"DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd""# }
+    if root != "html" { return false }
     value == "DOCTYPE html" || value == r#"DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd""#
 }

@@ -24,6 +24,7 @@ priv struct Preview {
     priv version: str
     priv change: Change
     priv proposed_opf_sha256: str
+    priv repack_trial: Option<RepackTrial> = .None
 }
 
 priv fn fingerprint(data: [u8]) -> str {
@@ -33,7 +34,7 @@ priv fn fingerprint(data: [u8]) -> str {
     hex
 }
 
-priv fn preview(book: Book, spans: Vec<Span>, data: [u8], change: Change) -> str {
+priv fn preview(book: Book, spans: Vec<Span>, data: [u8], change: Change, mut archive: zip.Archive, limits: zip.Options) -> str {
     if change.opf_sha256 != book.opf_sha256 { return error("STALE_PACKAGE") }
     if change.index >= book.metadata.len() || change.index >= spans.len() { return error("FIELD_NOT_FOUND") }
     let field = book.metadata[change.index]
@@ -58,5 +59,11 @@ priv fn preview(book: Book, spans: Vec<Span>, data: [u8], change: Change) -> str
     let context = Content {}
     if scan(proposed.view_of(), "package", mut verified, mut context).is_some() { return error("PREVIEW_INVALID") }
     if verified.metadata.len() != book.metadata.len() || verified.metadata[change.index].value != change.after { return error("PREVIEW_INVALID") }
-    std.json.encode(Preview { opf: book.opf.clone(), version: book.version.clone(), change: change.clone(), proposed_opf_sha256: fingerprint(proposed.view_of()) })
+    let result = Preview { opf: book.opf.clone(), version: book.version.clone(), change: change.clone(), proposed_opf_sha256: fingerprint(proposed.view_of()) }
+    if book.version == "3.0" {
+        let trial = RepackTrial {}
+        if repack_trial(mut archive, book.opf, proposed.view_of(), limits, mut trial) is .Some(code) { trial.issue = move code }
+        result.repack_trial = .Some(move trial)
+    }
+    std.json.encode(result)
 }

@@ -34,6 +34,7 @@ priv struct Book {
     priv documents: Vec<Document> = []
     priv covers: Vec<Cover> = []
     priv no_direct_reference: Vec<str> = []
+    priv navigation_trial: Option<NavigationTrial> = .None
 }
 
 priv fn inspect(path: str, change: Option<Change>) -> str needs { std.sys.Fs, std.sys.Random } {
@@ -95,7 +96,12 @@ priv fn inspect_bytes(data: [u8], change: Option<Change> = .None) -> str needs {
         let item = book.manifest[number].clone()
         analyze(item, number, plain.view_of(), mut resources, mut book)
     }
-    if change is .Some(edit) { return preview(book, context.spans, package_bytes.view_of(), edit) }
+    if change is .Some(edit) { return preview(book, context.spans, package_bytes.view_of(), edit, mut archive, limits) }
     check_links(mut book, mut resources)
+    if book.version == "2.0" {
+        let trial = NavigationTrial {}
+        if navigation_trial(book, mut trial) is .Some(code) { trial.issue = move code }
+        book.navigation_trial = .Some(move trial)
+    }
     std.json.encode(book)
 }

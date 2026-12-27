@@ -36,7 +36,13 @@ An archive can pass inspection with document issues. Check each `issue` before u
 
 The [skill](SKILL.md#metadata-preview) can preview a replacement for one plain-text title, creator, publisher, description, subject or rights field. The request must match the inspected OPF SHA-256, metadata index, field name and original value. Fields containing markup or CDATA are excluded.
 
-The tool escapes the replacement, splices it into the original OPF bytes in memory and parses the proposed package again relative to its original directory. It verifies the new value and returns the proposed OPF SHA-256. The rest of the archive undergoes integrity checks without another chapter analysis. No archive is created. A preview on an EPUB 2 package does not convert it to EPUB 3.
+The tool escapes the replacement, splices it into the original OPF bytes in memory and parses the proposed package again relative to its original directory. It verifies the new value and returns the proposed OPF SHA-256. The rest of the archive undergoes integrity checks without another chapter analysis. A preview on an EPUB 2 package does not convert it to EPUB 3.
+
+### In-memory checks
+
+- For EPUB 2, `book.inspect` follows the spine's NCX ID. The `navigation_trial` builds an XHTML table of contents in memory, assuming the same directory as the NCX. It reads the result back and compares every label, target, level and position. Only resolved targets and up to 29 levels are supported. The fingerprint covers the generated XHTML. This check excludes page lists and other NCX features.
+- For EPUB 3, `metadata.preview` runs a `repack_trial`. It replaces the OPF in memory, reopens the ZIP, checks the mimetype header, compares entry order, methods, sizes and checksums, and verifies the OPF bytes and unrelated compressed payloads. ZIP headers, timestamps, extra fields and comments can change. Signature or encryption declarations block this step.
+- Check the applicable trial's `issue` even when `ok` is true. An empty issue and a populated digest indicate a successful round trip. No file is saved. Neither trial upgrades a book, updates modification timestamps or certifies EPUB 3.3 conformance.
 
 ### Limits
 
@@ -44,10 +50,10 @@ The tool escapes the replacement, splices it into the original OPF bytes in memo
 - One rendition with a UTF-8 container and OPF, each up to 4 MiB. Up to 64 nested elements, 128 attributes per tag, 128 active namespace bindings and 256 KiB per XML token.
 - OPF versions `2.0` and `3.0`, up to 10,000 manifest items and 10,000 spine references. Paths and hrefs up to 4,096 bytes.
 - Up to 4,096 metadata fields. XHTML, NCX and CSS analysis uses up to 4 MiB per file and 16 MiB total in archive order. IDs, links and headings share a budget of 30,000 records per file and 100,000 per book. Exceeding a content budget reports `CONTENT_LIMIT` for the affected file.
-- Unsupported cases include mimetype data descriptors, DTDs other than a simple HTML doctype or the recognized XHTML 1.1 public declaration, `xml:base`, remote resources and manifest URLs with queries or fragments.
+- Unsupported cases include mimetype data descriptors, DTDs other than a simple HTML doctype or the recognized XHTML 1.1 and NCX 2005-1 public declarations, `xml:base`, remote resources and manifest URLs with queries or fragments.
 
 The XML reader checks selected structure and references. It does not validate all XML rules, verify note semantics, assess rendering or establish EPUB conformance. Use official [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) separately for conformance checks.
 
 ## Verification
 
-Run `blood --frozen test --engine native`, `blood --frozen check` and `blood --frozen lint`. Tests use synthetic data. Exercise the process separately with a JSON request over stdin.
+Run `blood --frozen test --engine native`, `blood --frozen check` and `blood --frozen lint`. Automated tests use synthetic data. Follow the local two-book regression rotation in AGENTS.md. Exercise the process separately with a JSON request over stdin.

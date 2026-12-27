@@ -1,0 +1,38 @@
+namespace epubkit
+
+@derive(std.Json)
+priv struct RepackTrial {
+    priv issue: str = ""
+    priv unchanged_entries: u64 = 0
+    priv archive_bytes: u64 = 0
+    priv archive_sha256: str = ""
+}
+
+priv fn repack_trial(mut archive: zip.Archive, opf: str, proposed: [u8], limits: zip.Options, mut trial: RepackTrial) -> Option<str> {
+    if archive.find("META-INF/signatures.xml").is_some() { return .Some("SIGNED_PACKAGE") }
+    if archive.find("META-INF/encryption.xml").is_some() { return .Some("ENCRYPTION_REVIEW") }
+    let .Some(index) = archive.find(opf) else { return .Some("MISSING_PACKAGE") }
+    let method = archive.entries()[index].method
+    archive.put(opf, proposed, method) ?? return .Some("REPACK_FAILED")
+    let bytes = archive.to_bytes()
+    if header_error(bytes.view_of()).is_some() { return .Some("REPACK_HEADER") }
+    let reopened = zip.Archive.from_bytes_with(bytes.view_of(), limits) ?? return .Some("REPACK_REJECTED")
+    if reopened.entries().len() != archive.entries().len() { return .Some("REPACK_COUNT") }
+    for i in 0..archive.entries().len() {
+        let expected = archive.entries()[i]
+        let actual = reopened.entries()[i]
+        if expected.path != actual.path || expected.method != actual.method || expected.crc32 != actual.crc32 || expected.uncompressed_size != actual.uncompressed_size {
+            return .Some("REPACK_ENTRY")
+        }
+        if actual.path == opf {
+            let restored = reopened.bytes_at(i, limits) ?? return .Some("REPACK_PACKAGE")
+            if !std.bytes.eq(restored.view_of(), proposed) { return .Some("REPACK_PACKAGE") }
+        } else {
+            if !std.bytes.eq(expected.raw_compressed.view_of(), actual.raw_compressed.view_of()) { return .Some("REPACK_PAYLOAD") }
+            trial.unchanged_entries += 1
+        }
+    }
+    trial.archive_bytes = bytes.len()
+    trial.archive_sha256 = fingerprint(bytes.view_of())
+    .None
+}

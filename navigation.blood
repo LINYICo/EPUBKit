@@ -1,0 +1,71 @@
+namespace epubkit
+
+@derive(std.Json)
+priv struct NavigationTrial {
+    priv source: str = ""
+    priv entries: u64 = 0
+    priv depth: u64 = 0
+    priv issue: str = ""
+    priv xhtml_sha256: str = ""
+}
+
+priv fn navigation_trial(book: Book, mut trial: NavigationTrial) -> Option<str> {
+    for item in book.manifest {
+        if item.id == book.ncx_id && item.media_type == "application/x-dtbncx+xml" {
+            trial.source = item.path.clone()
+            break
+        }
+    }
+    if trial.source.is_empty() { return .Some("MISSING_NCX") }
+    for doc in book.documents {
+        if doc.path != trial.source { continue }
+        if !doc.issue.is_empty() { return .Some(doc.issue.clone()) }
+        trial.entries = doc.links.len()
+        if doc.links.is_empty() { return .Some("EMPTY_TOC") }
+        let out = std.bytes.Bytes.new()
+        out.push_str(r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc">"#)
+        let level: u64 = 0
+        for link in doc.links {
+            if link.kind != "toc" || link.label.trim().is_empty() { return .Some("INVALID_TOC_ENTRY") }
+            if link.status != "resolved" || link.href.starts_with("#") { return .Some("UNRESOLVED_TOC_TARGET") }
+            if link.level == 0 || link.level > level + 1 || link.level > 29 { return .Some("TOC_DEPTH") }
+            if link.level > level {
+                out.push_str("<ol>")
+            } else {
+                out.push_str("</li>")
+                while level > link.level {
+                    out.push_str("</ol></li>")
+                    level -= 1
+                }
+            }
+            level = link.level
+            if level > trial.depth { trial.depth = level }
+            out.push_str("<li><a href=\"")
+            xml.escape_attr(mut out, link.href)
+            out.push_str("\">")
+            xml.escape_text(mut out, link.label)
+            out.push_str("</a>")
+            if out.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
+        }
+        while level > 0 {
+            out.push_str("</li></ol>")
+            level -= 1
+        }
+        out.push_str("</nav></body></html>")
+        if out.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
+        let scratch = Book {}
+        let content = Content { nav: true }
+        if scan(out.view_of(), "html", mut scratch, mut content).is_some() { return .Some("NAVIGATION_INVALID") }
+        if content.doc.links.len() != doc.links.len() { return .Some("NAVIGATION_MISMATCH") }
+        for i in 0..doc.links.len() {
+            let before = doc.links[i]
+            let after = content.doc.links[i]
+            if after.kind != "toc" || before.level != after.level || before.href != after.href || before.label != after.label {
+                return .Some("NAVIGATION_MISMATCH")
+            }
+        }
+        trial.xhtml_sha256 = fingerprint(out.view_of())
+        return .None
+    }
+    .Some("MISSING_NCX")
+}

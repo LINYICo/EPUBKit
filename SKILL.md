@@ -1,6 +1,6 @@
 ---
 name: epubkit
-description: Inspect EPUB metadata, preview corrections, inspect covers, navigation, reading order, notes and resource links using read-only Blood tools.
+description: Inspect EPUB structure and links, preview metadata corrections and check navigation or archive round trips in memory.
 ---
 
 # EPUBKit
@@ -34,3 +34,7 @@ For a requested correction, inspect first. Select one zero-based `metadata` entr
 ```
 
 Show the user the field, old value and proposed value. Report that nothing was written. On `STALE_PACKAGE` or `FIELD_MISMATCH`, inspect again and reassess the target. Never substitute another occurrence automatically. The digest covers the OPF only. A preview grants no write permission.
+
+## Round-trip evidence
+
+Read the [in-memory check limits](README.md#in-memory-checks). For EPUB 2 inspection, report `navigation_trial.entries`, `depth` and any `issue` when assessing an upgrade. For an EPUB 3 metadata preview, check `repack_trial.issue` before reporting the count of unchanged compressed entries. Treat a missing digest as an incomplete check. Never claim conversion, a saved file or publication readiness from these results.
