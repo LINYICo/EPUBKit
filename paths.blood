@@ -1,0 +1,32 @@
+namespace epubkit
+
+priv fn safe_name(path: str) -> bool {
+    if path.is_empty() || path.len() > 4096 || path.contains("\\") || path.contains(":") { return false }
+    for c in path.chars() {
+        if c < 32 || c == 127 { return false }
+    }
+    for part in path.split("/") {
+        if part == "" || part == "." || part == ".." { return false }
+    }
+    true
+}
+
+priv fn resolve(opf: str, href: str) -> Option<str> {
+    if href.is_empty() || href.len() > 4096 || href.contains("?") || href.contains("#") { return .None }
+    let parts = opf.split("/")
+    let _ = parts.pop() ?? return .None
+    for part in href.split("/") {
+        if part == "." { continue }
+        if part == ".." {
+            let _ = parts.pop() ?? return .None
+            continue
+        }
+        let decoded = ""
+        std.url.decode_segment(part, mut decoded) ?? return .None
+        if decoded.contains("/") || !safe_name(decoded) { return .None }
+        parts.push(move decoded)
+    }
+    let path = std.text.join(parts, "/")
+    if !safe_name(path) || href.ends_with("/.") || href.ends_with("/..") || href == "." || href == ".." { return .None }
+    .Some(move path)
+}

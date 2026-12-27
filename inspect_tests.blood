@@ -1,0 +1,99 @@
+namespace epubkit
+
+priv const OCF: str = r#"<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#
+priv const OPF: str = r#"<p:package xmlns:p="http://www.idpf.org/2007/opf" version="3.0"><p:metadata xmlns:p="urn:other"><p:manifest/></p:metadata><p:manifest><p:item id="a" href="../Text/章%201.xhtml" media-type="application/xhtml+xml" properties="nav"/></p:manifest><p:spine><p:itemref idref="a" linear="no"/></p:spine></p:package>"#
+
+priv fn sample(ocf: str, opf: str) -> Vec<u8> fails { zip.Error } {
+    let a = zip.Archive.new()
+    a.put("mimetype", "application/epub+zip", .Stored)?
+    a.put(CONTAINER, ocf, .Deflated)?
+    a.put("OPS/book.opf", opf, .Deflated)?
+    a.put("Text/章 1.xhtml", "abc", .Stored)?
+    a.to_bytes()
+}
+
+test "inspect nested OPF and scoped prefixes" {
+    provide { std.sys.Random.Live } {
+        let bytes = sample(OCF, OPF)?
+        let result = inspect_bytes(bytes.view_of())
+        assert result.contains("Text/章 1.xhtml")
+        assert result.contains(r#""linear":false"#)
+        assert result.contains(r#""version":"3.0""#)
+        assert inspect_bytes(bytes.view_of()[..58]) == error("ZIP_REJECTED")
+    }
+}
+
+test "local href resolution stays inside the archive" {
+    for href in ["../../a", "%2e%2e/a", "/a", "a//b", "a%2fb", "a%5Cb", "a%00", "a%", "a#frag", "a?q", "https://example.org"] {
+        assert resolve("OPS/book.opf", href).is_none()
+    }
+    assert resolve("book.opf", "./a+b%20c") == .Some("a+b c")
+}
+
+priv fn checked(ocf: str, opf: str) -> str needs { std.sys.Random } fails { zip.Error } {
+    let bytes = sample(ocf, opf)?
+    inspect_bytes(bytes.view_of())
+}
+
+test "package versions and reading order" {
+    provide { std.sys.Random.Live } {
+        let v2 = OPF.replace("3.0", "2.0").replace(r#" linear="no""#, "")
+        let result = checked(OCF, v2)?
+        assert result.contains(r#""version":"2.0""#)
+        assert result.contains(r#""linear":true"#)
+        assert checked(OCF, OPF.replace("3.0", "4.0"))? == error("UNSUPPORTED_VERSION")
+        assert checked(OCF, OPF.replace("idref=", "bad="))? == error("INVALID_ITEMREF")
+        assert checked(OCF, OPF.replace("idref=\"a\"", "idref=\"b\""))? == error("MISSING_IDREF")
+        assert checked(OCF, OPF.replace("章", "other"))? == error("MISSING_RESOURCE")
+        let extra = r#"<p:item id="b" href="../Text/章%201.xhtml" media-type="text/plain"/>"#
+        let twice = OPF.replace("</p:manifest>", "$extra</p:manifest>")
+        assert checked(OCF, twice.replace("id=\"b\"", "id=\"a\""))? == error("DUPLICATE_ID")
+        assert checked(OCF, twice)? == error("DUPLICATE_RESOURCE")
+    }
+}
+
+test "reject ambiguous XML and unsafe references" {
+    provide { std.sys.Random.Live } {
+        assert checked(OCF.replace("OPS/", "../"), OPF)? == error("INVALID_ROOTFILE")
+        assert checked(OCF.replace("OPS/", "x/"), OPF)? == error("MISSING_PACKAGE")
+        assert checked(OCF.replace("</rootfiles>", "<rootfile/></rootfiles>"), OPF)? == error("MULTIPLE_RENDITIONS")
+        assert checked(OCF.replace("xmlns=", "other="), OPF)? == error("INVALID_ROOT")
+        assert checked(OCF, OPF.replace("../Text", "../../Text"))? == error("UNSUPPORTED_HREF")
+        assert checked(OCF, OPF.replace("</p:spine>", "</p:wrong>"))? == error("INVALID_XML")
+        assert checked(OCF, OPF.replace("xmlns:p=", "x="))? == error("UNBOUND_PREFIX")
+        assert checked(OCF, OPF.replace("version=", "xml:base=\"x\" version="))? == error("UNSUPPORTED_BASE")
+        assert checked(OCF, "<!DOCTYPE package>$OPF")? == error("UNSUPPORTED_DECLARATION")
+        assert checked(OCF, OPF.replace("<p:manifest>", "<p:manifest/><p:manifest>"))? == error("DUPLICATE_MANIFEST")
+    }
+}
+
+test "dispatch preserves archives and checks unlisted payloads" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let bytes = sample(OCF, OPF)?
+        std.sys.Fs.write("/test.epub", bytes)?
+        assert dispatch(r#"{"operation":"book.inspect","source":"/test.epub"}"#).contains("OPS/book.opf")
+        assert std.sys.Fs.read("/test.epub")? == bytes
+        let a = zip.Archive.from_bytes(bytes.view_of())?
+        a.put("extras", "unchecked", .Stored)?
+        let damaged = a.to_bytes()
+        for i in 0..damaged.len() {
+            if std.bytes.starts_with(damaged.view_of()[i..], "unchecked") {
+                damaged[i] = 0
+                break
+            }
+        }
+        assert inspect_bytes(damaged.view_of()) == error("CORRUPT_ENTRY")
+    }
+}
+
+test "spine order is independent of manifest order" {
+    provide { std.sys.Random.Live } {
+        let second = r#"<p:item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>"#
+        let opf = OPF.replace("</p:manifest>", "$second</p:manifest>").replace("<p:spine>", r#"<p:spine><p:itemref idref="b"/>"#)
+        let bytes = sample(OCF, opf)?
+        let a = zip.Archive.from_bytes(bytes.view_of())?
+        a.put("OPS/b.xhtml", "second", .Deflated)?
+        let full = a.to_bytes()
+        assert inspect_bytes(full.view_of()).contains(r#""spine":[{"idref":"b","linear":true},{"idref":"a","linear":false}]"#)
+    }
+}

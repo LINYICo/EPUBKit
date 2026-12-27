@@ -1,0 +1,80 @@
+namespace epubkit
+
+priv const CONTAINER: str = "META-INF/container.xml"
+priv const FILE_LIMIT: u64 = 134217728
+priv const XML_LIMIT: u64 = 4194304
+
+@derive(std.Json)
+priv struct Item {
+    priv id: str
+    priv href: str
+    priv path: str
+    priv media_type: str
+    priv properties: str
+}
+
+@derive(std.Json)
+priv struct Reference {
+    priv idref: str
+    priv linear: bool
+}
+
+@derive(std.Json)
+priv struct Book {
+    priv ok: bool = true
+    priv opf: str = ""
+    priv version: str = ""
+    priv manifest: Vec<Item> = []
+    priv spine: Vec<Reference> = []
+}
+
+priv fn inspect(path: str) -> str needs { std.sys.Fs, std.sys.Random } {
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_LIMIT) ?? return error("READ_FAILED_OR_TOO_LARGE")
+    inspect_bytes(bytes.view_of())
+}
+
+priv fn inspect_bytes(data: [u8]) -> str needs { std.sys.Random } {
+    if header_error(data) is .Some(code) { return error(code) }
+    let limits = zip.Options {
+        max_archive_bytes: FILE_LIMIT
+        max_entries: 10000
+        max_entry_bytes: 67108864
+        max_inflated_bytes: 536870912
+        max_inflate_bytes: 67108864
+    }
+    let archive = zip.Archive.from_bytes_with(data, limits) ?? return error("ZIP_REJECTED")
+    let .Some(mime) = archive.find("mimetype") else { return error("MISSING_MIMETYPE") }
+    let entry = archive.entries()[mime]
+    if !(entry.method is .Stored) || entry.uncompressed_size != 20 { return error("MIMETYPE_MISMATCH") }
+    for item in archive.entries() {
+        let path = item.path.strip_suffix("/") ?? item.path.clone()
+        if !safe_name(path) || (item.external_attrs >> 16) & 0xf000 == 0xa000 { return error("UNSAFE_ENTRY") }
+    }
+    let .Some(container) = archive.find(CONTAINER) else { return error("MISSING_CONTAINER") }
+    let xml_limits = zip.Options { max_inflate_bytes: XML_LIMIT }
+    let book = Book {}
+    let descriptor = archive.bytes_at(container, xml_limits) ?? return error("CONTAINER_READ_FAILED")
+    if scan(descriptor.view_of(), true, mut book) is .Some(code) { return error(code) }
+    if !safe_name(book.opf) || book.opf == CONTAINER || book.opf == "mimetype" { return error("INVALID_ROOTFILE") }
+    let .Some(package_index) = archive.find(book.opf) else { return error("MISSING_PACKAGE") }
+    let package_bytes = archive.bytes_at(package_index, xml_limits) ?? return error("PACKAGE_READ_FAILED")
+    if scan(package_bytes.view_of(), false, mut book) is .Some(code) { return error(code) }
+    let ids = std.SecureMap.new<str, bool>() ?? return error("INDEX_FAILED")
+    let paths = std.SecureMap.new<str, bool>() ?? return error("INDEX_FAILED")
+    for item in book.manifest {
+        if ids.contains(item.id) { return error("DUPLICATE_ID") }
+        if paths.contains(item.path) { return error("DUPLICATE_RESOURCE") }
+        if archive.find(item.path).is_none() { return error("MISSING_RESOURCE") }
+        ids.insert(item.id.clone(), true)
+        paths.insert(item.path.clone(), true)
+    }
+    for ref in book.spine {
+        if !ids.contains(ref.idref) { return error("MISSING_IDREF") }
+    }
+    for index in 0..archive.entries().len() {
+        if index == container || index == package_index { continue }
+        let plain = archive.bytes_at(index, limits) ?? return error("CORRUPT_ENTRY")
+        if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { return error("MIMETYPE_MISMATCH") }
+    }
+    std.json.encode(book)
+}
