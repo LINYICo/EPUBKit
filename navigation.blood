@@ -9,7 +9,7 @@ priv struct NavigationTrial {
     priv xhtml_sha256: str = ""
 }
 
-priv fn navigation_trial(book: Book, mut trial: NavigationTrial) -> Option<str> {
+priv fn navigation_trial(book: Book, mut trial: NavigationTrial, mut out: std.bytes.Bytes) -> Option<str> {
     for item in book.manifest {
         if item.id == book.ncx_id && item.media_type == "application/x-dtbncx+xml" {
             trial.source = item.path.clone()
@@ -22,7 +22,7 @@ priv fn navigation_trial(book: Book, mut trial: NavigationTrial) -> Option<str> 
         if !doc.issue.is_empty() { return .Some(doc.issue.clone()) }
         trial.entries = doc.links.len()
         if doc.links.is_empty() { return .Some("EMPTY_TOC") }
-        let out = std.bytes.Bytes.new()
+        out.clear()
         out.push_str(r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc">"#)
         let level: u64 = 0
         for link in doc.links {

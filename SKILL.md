@@ -38,3 +38,13 @@ Show the user the field, old value and proposed value. Report that nothing was w
 ## Round-trip evidence
 
 Read the [in-memory check limits](README.md#in-memory-checks). For EPUB 2 inspection, report `navigation_trial.entries`, `depth` and any `issue` when assessing an upgrade. For an EPUB 3 metadata preview, check `repack_trial.issue` before reporting the count of unchanged compressed entries. Treat a missing digest as an incomplete check. Never claim conversion, a saved file or publication readiness from these results.
+
+## EPUB 2 upgrade preview
+
+Inspect first. Check for version `2.0` and a successful navigation trial. Copy `opf_sha256` and `navigation_trial.xhtml_sha256` into the fields below. Choose a proposed UTC timestamp in whole seconds.
+
+```json
+{"operation":"upgrade.preview","source":"/absolute/path/book.epub","upgrade":{"opf_sha256":"<OPF digest>","navigation_sha256":"<navigation digest>","modified":"2026-12-28T00:00:00Z"}}
+```
+
+On stale input, inspect again. Report the [preview limits](README.md#upgrade-preview), cover status, count of preserved entries, legacy attributes and unresolved links. For tag mismatches use `documents[].mismatch.offset` in the uncompressed file. No output file or EPUBCheck result is produced.

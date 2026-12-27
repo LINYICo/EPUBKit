@@ -69,7 +69,7 @@ priv fn analyze(item: Item, number: u64, data: [u8], mut index: Index, mut book:
     let count = content.ids.len() + content.doc.links.len() + content.doc.headings.len()
     if count > index.records { issue = "CONTENT_LIMIT" }
     if !issue.is_empty() {
-        book.documents.push(Document { path: item.path.clone(), issue: move issue })
+        book.documents.push(Document { path: item.path.clone(), issue: move issue, mismatch: move content.doc.mismatch })
         return
     }
     index.records -= count

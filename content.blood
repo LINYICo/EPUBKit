@@ -20,6 +20,7 @@ priv struct Link {
 priv struct Document {
     priv path: str = ""
     priv issue: str = ""
+    priv mismatch: Option<Mismatch> = .None
     priv headings: Vec<str> = []
     priv links: Vec<Link> = []
     priv notes: u64 = 0
@@ -29,6 +30,7 @@ priv struct Content {
     priv doc: Document = Document {}
     priv ids: Vec<str> = []
     priv spans: Vec<Span> = []
+    priv layout: Layout = Layout {}
     priv nav: bool = false
 }
 
@@ -88,4 +90,11 @@ priv fn record_text(frame: Frame, text: str, mut book: Book, mut content: Conten
     if frame.field < book.metadata.len() { book.metadata[frame.field].value.push(text) }
     if frame.label < content.doc.links.len() { content.doc.links[frame.label].label.push(text) }
     if frame.heading < content.doc.headings.len() { content.doc.headings[frame.heading].push(text) }
+}
+
+@derive(std.Json)
+priv struct Mismatch {
+    priv offset: u64
+    priv expected: str
+    priv found: str
 }

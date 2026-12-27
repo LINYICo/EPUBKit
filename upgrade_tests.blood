@@ -1,0 +1,73 @@
+namespace epubkit
+
+priv fn plan_for(data: [u8]) -> Upgrade needs { std.sys.Random } fails { std.json.Bad } {
+    let b = std.json.decode<Book>(inspect_bytes(data))?
+    let trial = b.navigation_trial ?? NavigationTrial {}
+    Upgrade { opf_sha256: b.opf_sha256.clone(), navigation_sha256: trial.xhtml_sha256.clone(), modified: "2026-12-28T00:00:00Z" }
+}
+
+test "upgrade preserves existing cover markers or supplies exactly one" {
+    provide { std.sys.Random.Live } {
+        let marked = LEGACY.replace("id=\"art\"", "properties=\"cover-image\" id=\"art\"")
+        let digest = ""
+        for opf in [LEGACY, marked] {
+            let a = legacy(opf)?
+            let source = a.to_bytes()
+            let plan = plan_for(source.view_of())?
+            let response = inspect_bytes(source.view_of(), .None, .Some(plan))
+            let result = std.json.decode<UpgradePreview>(response)?
+            assert result.ok && !result.written && !result.validated && result.cover_marked
+            assert result.navigation == "OPS/epubkit-nav.xhtml" && result.entries == 2
+            assert result.repack_trial.unchanged_entries == 5 && result.repack_trial.archive_sha256.len() == 64
+            if !digest.is_empty() { assert digest == result.proposed_opf_sha256 }
+            digest = result.proposed_opf_sha256.clone()
+        }
+    }
+}
+
+test "stale upgrade inputs, malformed dates and conflicting covers stop the trial" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let source = a.to_bytes()
+        let plan = plan_for(source.view_of())?
+        let bad = plan.clone()
+        bad.modified = "2026-02-29T00:00:00Z"
+        assert inspect_bytes(source.view_of(), .None, .Some(bad.clone())) == error("INVALID_MODIFIED")
+        bad.navigation_sha256 = "stale"
+        assert inspect_bytes(source.view_of(), .None, .Some(bad.clone())) == error("STALE_NAVIGATION")
+        bad.opf_sha256 = "stale"
+        assert inspect_bytes(source.view_of(), .None, .Some(bad)) == error("STALE_PACKAGE")
+        let conflict = legacy(LEGACY.replace("id=\"p\"", "id=\"p\" properties=\"cover-image\""))?
+        let bytes = conflict.to_bytes()
+        assert inspect_bytes(bytes.view_of(), .None, .Some(plan_for(bytes.view_of())?)) == error("COVER_REVIEW")
+    }
+}
+
+test "upgrade never overwrites existing entries or writes files" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        a.put("OPS/epubkit-nav.xhtml", "keep", .Stored)?
+        let source = a.to_bytes()
+        std.sys.Fs.write("/source.epub", source)?
+        let plan = std.json.encode(plan_for(source.view_of())?)
+        let raw = "{\"operation\":\"upgrade.preview\",\"source\":\"/source.epub\",\"upgrade\":$plan}"
+        assert dispatch(raw) == error("NAV_PATH_CONFLICT")
+        assert dispatch(raw.replace("\"upgrade\":", "\"output\":\"/new.epub\",\"upgrade\":")) == error("INVALID_REQUEST")
+        assert dispatch(raw.replace("upgrade.preview", "book.inspect")) == error("INVALID_REQUEST")
+        assert !std.sys.Fs.exists("/new.epub")?
+        assert std.sys.Fs.read("/source.epub")? == source
+    }
+}
+
+test "Strict XHTML declaration is local and mismatched tags report byte offsets" {
+    let decl = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">"#
+    let book = Book {}
+    let content = Content {}
+    assert scan("$decl$NOTES", "html", mut book, mut content).is_none()
+    let wrong = decl.replace("www.w3.org", "example.org")
+    assert scan("$wrong$NOTES", "html", mut book, mut content) == .Some("UNSUPPORTED_DECLARATION")
+    let broken = "\u{feff}$decl$NOTES".replace("</aside>", "注</p>")
+    assert scan(broken, "html", mut book, mut content) == .Some("INVALID_XML")
+    let .Some(m) = content.doc.mismatch else { assert false; return }
+    assert m.offset == broken.find("</p>")? && m.expected == "aside" && m.found == "p"
+}

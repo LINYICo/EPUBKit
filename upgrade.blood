@@ -1,0 +1,117 @@
+namespace epubkit
+
+priv const NAV_ID: str = "epubkit-nav"
+priv const NAV_FILE: str = "epubkit-nav.xhtml"
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Upgrade {
+    priv opf_sha256: str
+    priv navigation_sha256: str
+    priv modified: str
+}
+
+@derive(Copy)
+priv struct Layout {
+    priv version: Span = Span { start: 0, end: 0 }
+    priv metadata_count: u64 = 0
+    priv metadata_end: u64 = 0
+    priv manifest_end: u64 = 0
+    priv legacy_attributes: u64 = 0
+    priv cover: u64 = 0
+    priv id_conflict: bool = false
+}
+
+@derive(std.Json)
+priv struct UpgradePreview {
+    priv ok: bool = true
+    priv written: bool = false
+    priv target: str = "3.3"
+    priv validated: bool = false
+    priv request: Upgrade
+    priv navigation: str
+    priv entries: u64
+    priv cover_marked: bool
+    priv legacy_attributes: u64
+    priv unresolved_links: u64
+    priv proposed_opf_sha256: str
+    priv repack_trial: RepackTrial
+}
+
+priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: NavigationTrial, nav: [u8], plan: Upgrade, mut archive: zip.Archive, limits: zip.Options) -> str {
+    if !trial.issue.is_empty() { return error(trial.issue) }
+    if trial.xhtml_sha256 != plan.navigation_sha256 { return error("STALE_NAVIGATION") }
+    if plan.modified.len() != 20 || !plan.modified.ends_with("Z") { return error("INVALID_MODIFIED") }
+    let stamp = std.time.parse_rfc3339(plan.modified) ?? return error("INVALID_MODIFIED")
+    if std.time.format_rfc3339(stamp) != plan.modified { return error("INVALID_MODIFIED") }
+    if layout.id_conflict { return error("NAV_ID_CONFLICT") }
+    let path = resolve(book.opf, NAV_FILE) ?? return error("NAV_PATH_CONFLICT")
+    if resolve(trial.source, NAV_FILE) != .Some(path.clone()) { return error("NAV_DIRECTORY_MISMATCH") }
+    let title = false
+    let language = false
+    let identifier = false
+    for field in book.metadata {
+        if field.name == "dcterms:modified" { return error("EXISTING_MODIFIED") }
+        if field.value.trim().is_empty() { continue }
+        if field.name == "title" { title = true }
+        if field.name == "language" { language = true }
+        if field.name == "identifier" && !field.id.is_empty() && field.id == book.unique_identifier { identifier = true }
+    }
+    if !title || !language || !identifier { return error("MISSING_CORE_METADATA") }
+    let cover_present = false
+    for item in book.manifest {
+        if has_token(item.properties, "nav") { return error("EXISTING_NAV") }
+        if has_token(item.properties, "cover-image") {
+            if cover_present || (!book.legacy_cover_id.is_empty() && item.id != book.legacy_cover_id) { return error("COVER_REVIEW") }
+            if !item.media_type.starts_with("image/") { return error("INVALID_COVER") }
+            cover_present = true
+        }
+        if item.id == book.legacy_cover_id && !item.media_type.starts_with("image/") { return error("INVALID_COVER") }
+    }
+    if !book.legacy_cover_id.is_empty() && !cover_present && layout.cover == 0 { return error("COVER_REVIEW") }
+    let unresolved: u64 = 0
+    for doc in book.documents {
+        if !doc.issue.is_empty() { return error("DOCUMENT_REVIEW") }
+        for link in doc.links {
+            if link.status != "resolved" && link.status != "external" { unresolved += 1 }
+        }
+    }
+    let v = layout.version
+    let m = layout.metadata_end
+    let end = layout.manifest_end
+    if layout.metadata_count != 1 || v.end <= v.start || v.end > m || m >= end || end >= data.len() { return error("PACKAGE_LAYOUT") }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(data[..v.start])
+    out.push_str("3.0")
+    out.push_bytes(data[v.end..m])
+    out.push_str("<meta xmlns=\"http://www.idpf.org/2007/opf\" property=\"dcterms:modified\">${plan.modified}</meta>")
+    if layout.cover > 0 {
+        if layout.cover <= m || layout.cover >= end { return error("PACKAGE_LAYOUT") }
+        out.push_bytes(data[m..layout.cover])
+        out.push_str(" properties=\"cover-image\"")
+        out.push_bytes(data[layout.cover..end])
+    } else {
+        out.push_bytes(data[m..end])
+    }
+    out.push_str("<item xmlns=\"http://www.idpf.org/2007/opf\" id=\"$NAV_ID\" href=\"$NAV_FILE\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>")
+    out.push_bytes(data[end..])
+    if out.len() > XML_LIMIT { return error("PACKAGE_LIMIT") }
+    let verified = Book { opf: book.opf.clone() }
+    let context = Content {}
+    if scan(out.view_of(), "package", mut verified, mut context).is_some() { return error("PREVIEW_INVALID") }
+    if verified.version != "3.0" || verified.manifest.len() != book.manifest.len() + 1 || verified.spine.len() != book.spine.len() || verified.metadata.len() != book.metadata.len() + 1 { return error("PREVIEW_INVALID") }
+    let added = verified.manifest[book.manifest.len()]
+    if added.path != path || added.properties != "nav" || verified.metadata[book.metadata.len()].value != plan.modified { return error("PREVIEW_INVALID") }
+    let repack = RepackTrial {}
+    if repack_trial(mut archive, book.opf, out.view_of(), limits, mut repack, path, nav) is .Some(code) { return error(code) }
+    std.json.encode(UpgradePreview {
+        request: plan.clone()
+        navigation: move path
+        entries: trial.entries
+        cover_marked: cover_present || layout.cover > 0
+        legacy_attributes: layout.legacy_attributes
+        unresolved_links: unresolved
+        proposed_opf_sha256: fingerprint(out.view_of())
+        repack_trial: move repack
+    })
+}

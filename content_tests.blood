@@ -60,18 +60,24 @@ test "CSS references skip comments, literals and embedded data" {
     assert doc.links[1].href == "x)y.otf"
 }
 
+priv const LEGACY: str = r#"<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">test</dc:identifier><dc:title>Test</dc:title><dc:language>en</dc:language><meta name="cover" content="art"/></metadata><manifest><item id="art" href="cover.jpg" media-type="image/jpeg"/><item id="index" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="p" href="p.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="index"><itemref idref="p"/></spine></package>"#
+
+priv fn legacy(opf: str) -> zip.Archive fails { zip.Error } {
+    let ncx = r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap><navPoint><navLabel><text>One</text></navLabel><content src="p.xhtml"/><navPoint><navLabel><text>Two</text></navLabel><content src="p.xhtml#n"/></navPoint></navPoint></navMap></ncx>"#
+    let a = zip.Archive.new()
+    a.put("mimetype", "application/epub+zip", .Stored)?
+    a.put(CONTAINER, OCF, .Stored)?
+    a.put("OPS/book.opf", opf, .Stored)?
+    a.put("OPS/toc.ncx", ncx, .Stored)?
+    a.put("OPS/p.xhtml", NOTES, .Stored)?
+    let jpeg: Vec<u8> = [255,216,255,224,0,2,255,194,0,11,8,2,0,1,0,1,1,17,0]
+    a.put("OPS/cover.jpg", jpeg.view_of(), .Stored)?
+    a
+}
+
 test "EPUB 2 cover id and nested NCX labels" {
     provide { std.sys.Random.Live } {
-        let opf = r#"<package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata><meta name="cover" content="art"/></metadata><manifest><item id="art" href="cover.jpg" media-type="image/jpeg"/><item id="index" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="p" href="p.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="index"><itemref idref="p"/></spine></package>"#
-        let ncx = r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap><navPoint><navLabel><text>One</text></navLabel><content src="p.xhtml"/><navPoint><navLabel><text>Two</text></navLabel><content src="p.xhtml#n"/></navPoint></navPoint></navMap></ncx>"#
-        let a = zip.Archive.new()
-        a.put("mimetype", "application/epub+zip", .Stored)?
-        a.put(CONTAINER, OCF, .Stored)?
-        a.put("OPS/book.opf", opf, .Stored)?
-        a.put("OPS/toc.ncx", ncx, .Stored)?
-        a.put("OPS/p.xhtml", NOTES, .Stored)?
-        let jpeg: Vec<u8> = [255,216,255,224,0,2,255,194,0,11,8,2,0,1,0,1,1,17,0]
-        a.put("OPS/cover.jpg", jpeg.view_of(), .Stored)?
+        let a = legacy(LEGACY)?
         let bytes = a.to_bytes()
         let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
         assert b.covers[0].height == 512 && b.covers[0].width == 256

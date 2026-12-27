@@ -105,7 +105,17 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
         let name = std.text.from_utf8_slice(token.qualified(buf)) ?? return .Some("INVALID_XML")
         if token.kind is .EndTag {
             let frame = stack.pop() ?? return .Some("INVALID_XML")
-            if frame.name != name { return .Some("INVALID_XML") }
+            if frame.name != name {
+                content.doc.mismatch = .Some(Mismatch { offset: start + token.start, expected: frame.name.clone(), found: name.clone() })
+                return .Some("INVALID_XML")
+            }
+            if package && stack.len() == 1 {
+                if frame.role == "metadata" {
+                    content.layout.metadata_count += 1
+                    content.layout.metadata_end = start + token.start
+                }
+                if frame.role == "manifest" { content.layout.manifest_end = start + token.start }
+            }
             if package && stack.len() == 2 && frame.field < content.spans.len() { content.spans[frame.field].end = start + token.start }
             while bindings.len() > frame.bindings { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
             continue
@@ -128,12 +138,16 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
         let .Some(ns) = namespace_kind(bindings, prefix) else { return .Some("UNBOUND_PREFIX") }
         let role = if ns == "main" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
         let depth = stack.len()
+        if package && attribute(token, buf, "id") == NAV_ID { content.layout.id_conflict = true }
         if depth == 0 {
             if seen || role != root { return .Some("INVALID_ROOT") }
             seen = true
             if package {
                 book.unique_identifier = attribute(token, buf, "unique-identifier")
                 book.version = attribute(token, buf, "version")
+                if token.attr_qualified(buf, "version") is .Some(attr) {
+                    content.layout.version = Span { start: start + attr.value_start, end: start + attr.value_end }
+                }
                 if book.version != "2.0" && book.version != "3.0" { return .Some("UNSUPPORTED_VERSION") }
             }
         }
@@ -162,7 +176,15 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
             if begin_content(token, buf, stack, bindings, mut frame, mut content) is .Some(code) { return .Some(move code) }
         } else if depth == 2 {
             let parent = stack[1].role
+            if package && parent == "manifest" && role == "item" && !book.legacy_cover_id.is_empty() && attribute(token, buf, "id") == book.legacy_cover_id && token.attr_qualified(buf, "properties").is_none() {
+                content.layout.cover = start + token.name_end
+            }
             if package && parent == "metadata" {
+                let attrs = token.attrs(buf)
+                while attrs.next(buf) is .Some(attr) {
+                    let prefix = std.text.from_utf8_lossy(attr.prefix(buf))
+                    if !prefix.is_empty() && namespace_kind(bindings, prefix) == .Some("main") { content.layout.legacy_attributes += 1 }
+                }
                 if ns == "dc" || (role == "meta" && attribute(token, buf, "property") == "dcterms:modified") {
                     if book.metadata.len() >= 4096 { return .Some("METADATA_LIMIT") }
                     frame.field = book.metadata.len()
@@ -199,5 +221,6 @@ priv fn known_declaration(root: str, raw: [u8]) -> bool {
     let value = std.text.join(words, " ")
     if root == "ncx" { return value == r#"DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd""# }
     if root != "html" { return false }
+    if value == r#"DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd""# { return true }
     value == "DOCTYPE html" || value == r#"DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd""#
 }

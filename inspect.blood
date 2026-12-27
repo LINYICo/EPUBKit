@@ -37,12 +37,12 @@ priv struct Book {
     priv navigation_trial: Option<NavigationTrial> = .None
 }
 
-priv fn inspect(path: str, change: Option<Change>) -> str needs { std.sys.Fs, std.sys.Random } {
+priv fn inspect(path: str, change: Option<Change>, upgrade: Option<Upgrade>) -> str needs { std.sys.Fs, std.sys.Random } {
     let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_LIMIT) ?? return error("READ_FAILED_OR_TOO_LARGE")
-    inspect_bytes(bytes.view_of(), change)
+    inspect_bytes(bytes.view_of(), change, upgrade)
 }
 
-priv fn inspect_bytes(data: [u8], change: Option<Change> = .None) -> str needs { std.sys.Random } {
+priv fn inspect_bytes(data: [u8], change: Option<Change> = .None, upgrade: Option<Upgrade> = .None) -> str needs { std.sys.Random } {
     if header_error(data) is .Some(code) { return error(code) }
     let limits = zip.Options {
         max_archive_bytes: FILE_LIMIT
@@ -70,6 +70,10 @@ priv fn inspect_bytes(data: [u8], change: Option<Change> = .None) -> str needs {
     let package_bytes = archive.bytes_at(package_index, xml_limits) ?? return error("PACKAGE_READ_FAILED")
     if scan(package_bytes.view_of(), "package", mut book, mut context) is .Some(code) { return error(code) }
     book.opf_sha256 = fingerprint(package_bytes.view_of())
+    if upgrade is .Some(plan) {
+        if book.version != "2.0" { return error("EPUB2_REQUIRED") }
+        if plan.opf_sha256 != book.opf_sha256 { return error("STALE_PACKAGE") }
+    }
     let ids = std.SecureMap.new<str, u64>() ?? return error("INDEX_FAILED")
     let paths = std.SecureMap.new<str, u64>() ?? return error("INDEX_FAILED")
     let total = book.manifest.len()
@@ -100,7 +104,11 @@ priv fn inspect_bytes(data: [u8], change: Option<Change> = .None) -> str needs {
     check_links(mut book, mut resources)
     if book.version == "2.0" {
         let trial = NavigationTrial {}
-        if navigation_trial(book, mut trial) is .Some(code) { trial.issue = move code }
+        let nav = std.bytes.Bytes.new()
+        if navigation_trial(book, mut trial, mut nav) is .Some(code) { trial.issue = move code }
+        if upgrade is .Some(plan) {
+            return upgrade_preview(book, context.layout, package_bytes.view_of(), trial, nav.view_of(), plan, mut archive, limits)
+        }
         book.navigation_trial = .Some(move trial)
     }
     std.json.encode(book)

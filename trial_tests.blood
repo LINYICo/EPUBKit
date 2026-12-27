@@ -78,11 +78,12 @@ test "navigation round trip checks escaping, levels, order and targets" {
     }
     book.documents.push(move doc)
     let trial = NavigationTrial {}
-    assert navigation_trial(book, mut trial).is_none()
+    let nav = std.bytes.Bytes.new()
+    assert navigation_trial(book, mut trial, mut nav).is_none()
     assert trial.entries == 5 && trial.depth == 3 && trial.xhtml_sha256.len() == 64
     book.documents[0].links[1].level = 3
     let bad = NavigationTrial {}
-    assert navigation_trial(book, mut bad) == .Some("TOC_DEPTH")
+    assert navigation_trial(book, mut bad, mut nav) == .Some("TOC_DEPTH")
     book.documents[0].links[0].status = "missing_anchor"
-    assert navigation_trial(book, mut bad) == .Some("UNRESOLVED_TOC_TARGET")
+    assert navigation_trial(book, mut bad, mut nav) == .Some("UNRESOLVED_TOC_TARGET")
 }
