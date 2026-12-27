@@ -1,0 +1,116 @@
+namespace epubkit
+
+@derive(std.Json)
+priv struct Cover {
+    priv path: str
+    priv format: str = "unknown"
+    priv width: u32 = 0
+    priv height: u32 = 0
+}
+
+priv fn cover_header(path: str, data: [u8]) -> Cover {
+    let c = Cover { path: path.clone() }
+    if data.len() >= 24 && std.bytes.load_u32_be(data, 0) == 0x89504e47 && std.bytes.load_u32_be(data, 4) == 0x0d0a1a0a && std.bytes.load_u32_be(data, 8) == 13 && std.bytes.starts_with(data[12..], "IHDR") {
+        c.format = "png"
+        c.width = std.bytes.load_u32_be(data, 16)
+        c.height = std.bytes.load_u32_be(data, 20)
+        return c
+    }
+    if data.len() < 4 || data[0] != 255 || data[1] != 216 { return c }
+    c.format = "jpeg"
+    let pos: u64 = 2
+    while pos < data.len() && data[pos] == 255 {
+        while pos < data.len() && data[pos] == 255 { pos += 1 }
+        if pos + 3 > data.len() { break }
+        let m = data[pos]
+        pos += 1
+        if m == 217 || m == 218 { break }
+        let size = std.bytes.load_u16_be(data, pos).to_u64()
+        if size < 2 || pos + size > data.len() { break }
+        if size >= 8 && m >= 192 && m <= 207 && m != 196 && m != 200 && m != 204 {
+            c.height = std.bytes.load_u16_be(data, pos + 3).to_u32()
+            c.width = std.bytes.load_u16_be(data, pos + 5).to_u32()
+            break
+        }
+        pos += size
+    }
+    c
+}
+
+priv struct Index {
+    priv paths: std.SecureMap<str, u64>
+    priv anchors: std.SecureMap<str, bool>
+    priv scanned: Vec<bool>
+    priv linked: Vec<bool>
+    priv records: u64 = 100000
+    priv remaining: u64 = 16777216
+}
+
+priv fn analyze(item: Item, number: u64, data: [u8], mut index: Index, mut book: Book) {
+    if has_token(item.properties, "cover-image") || item.id == book.legacy_cover_id {
+        book.covers.push(cover_header(item.path, data))
+    }
+    let ncx = item.media_type == "application/x-dtbncx+xml"
+    let css = item.media_type == "text/css"
+    if !css && !ncx && item.media_type != "application/xhtml+xml" { return }
+    let content = Content { nav: has_token(item.properties, "nav") }
+    let root = if ncx { "ncx" } else { "html" }
+    let issue = ""
+    if data.len() > XML_LIMIT || data.len() > index.remaining {
+        issue = "CONTENT_LIMIT"
+    } else {
+        index.remaining -= data.len()
+        if css {
+            if css_links(data, mut content.doc) is .Some(code) { issue = move code }
+        } else {
+            if scan(data, root, mut book, mut content) is .Some(code) { issue = move code }
+        }
+    }
+    let count = content.ids.len() + content.doc.links.len() + content.doc.headings.len()
+    if count > index.records { issue = "CONTENT_LIMIT" }
+    if !issue.is_empty() {
+        book.documents.push(Document { path: item.path.clone(), issue: move issue })
+        return
+    }
+    index.records -= count
+    for id in content.ids {
+        let key = "$number#$id"
+        let unique = !index.anchors.contains(key)
+        if !unique { content.doc.issue = "DUPLICATE_ANCHOR" }
+        index.anchors.insert(move key, unique)
+    }
+    index.scanned[number] = !css
+    content.doc.path = item.path.clone()
+    book.documents.push(move content.doc)
+}
+
+priv fn link_status(source: str, href: str, mut index: Index) -> str {
+    if href.is_empty() || href.len() > 4096 { return "unsupported" }
+    if href.starts_with("//") || href.starts_with("https:") || href.starts_with("http:") || href.starts_with("mailto:") { return "external" }
+    let hash = href.find("#") ?? href.len()
+    let path = if hash == 0 { source.clone() } else { resolve(source, href[..hash]) ?? return "unsupported" }
+    let target = index.paths.get(path) ?? return "not_in_manifest"
+    index.linked[target] = true
+    if hash == href.len() || hash + 1 == href.len() { return "resolved" }
+    if !index.scanned[target] { return "unchecked" }
+    let id = ""
+    std.url.decode_segment(href[hash+1..], mut id) ?? return "unsupported"
+    let unique = index.anchors.get("$target#$id") ?? return "missing_anchor"
+    if unique { "resolved" } else { "ambiguous_anchor" }
+}
+
+priv fn check_links(mut book: Book, mut index: Index) {
+    for d in 0..book.documents.len() {
+        let source = book.documents[d].path
+        for i in 0..book.documents[d].links.len() {
+            let status = link_status(source, book.documents[d].links[i].href, mut index)
+            book.documents[d].links[i].status = move status
+        }
+    }
+    for i in 0..book.manifest.len() {
+        let item = book.manifest[i]
+        if !index.linked[i] && item.id != book.legacy_cover_id && item.id != book.ncx_id && !has_token(item.properties, "nav") && !has_token(item.properties, "cover-image") {
+            book.no_direct_reference.push(item.path.clone())
+        }
+    }
+}

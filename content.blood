@@ -1,0 +1,89 @@
+namespace epubkit
+
+@derive(std.Json)
+priv struct Field {
+    priv name: str
+    priv id: str
+    priv value: str = ""
+}
+
+@derive(std.Json)
+priv struct Link {
+    priv kind: str
+    priv href: str
+    priv label: str = ""
+    priv level: u64 = 0
+    priv status: str = "unchecked"
+}
+
+@derive(std.Json)
+priv struct Document {
+    priv path: str = ""
+    priv issue: str = ""
+    priv headings: Vec<str> = []
+    priv links: Vec<Link> = []
+    priv notes: u64 = 0
+}
+
+priv struct Content {
+    priv doc: Document = Document {}
+    priv ids: Vec<str> = []
+    priv nav: bool = false
+}
+
+priv fn has_token(value: str, word: str) -> bool {
+    value.replace("\t", " ").replace("\r", " ").replace("\n", " ").split(" ").contains(word)
+}
+
+priv fn semantics(token: xml.Token, buf: [u8], bindings: Vec<Binding>) -> str {
+    let attrs = token.attrs(buf)
+    while attrs.next(buf) is .Some(attr) {
+        if !attr.named(buf, "type") { continue }
+        let prefix = std.text.from_utf8_lossy(attr.prefix(buf))
+        if !prefix.is_empty() && namespace_kind(bindings, prefix) == .Some("ops") { return attr.value(buf) }
+    }
+    ""
+}
+
+priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: Vec<Binding>, mut frame: Frame, mut content: Content) -> Option<str> {
+    let role = frame.role
+    let id = attribute(token, buf, "id")
+    if !id.is_empty() { content.ids.push(move id) }
+    let types = semantics(token, buf, bindings)
+    if has_token(types, "footnote") || has_token(types, "endnote") { content.doc.notes += 1 }
+    if role == "base" { return .Some("UNSUPPORTED_BASE") }
+    if role == "nav" { frame.toc = content.nav && has_token(types, "toc") }
+    if role == "ol" && frame.toc { frame.level += 1 }
+    if role == "navMap" && stack.len() == 1 && stack[0].role == "ncx" { frame.toc = true }
+    if role == "navPoint" && frame.toc && stack[0].role == "ncx" {
+        frame.level += 1
+        frame.point = content.doc.links.len()
+        content.doc.links.push(Link { kind: "toc", href: "", level: frame.level })
+    }
+    if role == "content" && frame.point < content.doc.links.len() {
+        content.doc.links[frame.point].href = attribute(token, buf, "src")
+    }
+    if role == "text" && frame.point < content.doc.links.len() && stack.len() > 0 && stack[stack.len()-1].role == "navLabel" {
+        frame.label = frame.point
+    }
+    if role == "h1" || role == "h2" || role == "h3" || role == "h4" || role == "h5" || role == "h6" {
+        frame.heading = content.doc.headings.len()
+        content.doc.headings.push("")
+    }
+    if role == "a" || role == "link" || role == "img" || role == "audio" || role == "video" || role == "source" || role == "script" {
+        let attr = if role == "a" || role == "link" { "href" } else { "src" }
+        if token.attr_qualified(buf, attr).is_some() {
+            let kind = if role == "a" && frame.toc { "toc" } else if role == "a" && has_token(types, "noteref") { "noteref" } else { role.clone() }
+            if role == "a" { frame.label = content.doc.links.len() }
+            content.doc.links.push(Link { kind: move kind, href: attribute(token, buf, attr), level: frame.level })
+        }
+    }
+    if content.ids.len() + content.doc.links.len() + content.doc.headings.len() > 30000 { return .Some("CONTENT_LIMIT") }
+    .None
+}
+
+priv fn record_text(frame: Frame, text: str, mut book: Book, mut content: Content) {
+    if frame.field < book.metadata.len() { book.metadata[frame.field].value.push(text) }
+    if frame.label < content.doc.links.len() { content.doc.links[frame.label].label.push(text) }
+    if frame.heading < content.doc.headings.len() { content.doc.headings[frame.heading].push(text) }
+}

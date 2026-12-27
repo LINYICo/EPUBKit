@@ -1,0 +1,58 @@
+namespace epubkit
+
+priv fn css_quote_end(data: [u8], start: u64) -> u64 {
+    let i = start + 1
+    while i < data.len() {
+        if data[i] == data[start] { return i }
+        if data[i] == 92 { i += 1 }
+        i += 1
+    }
+    data.len()
+}
+
+priv fn css_name(c: u8) -> bool {
+    c >= 128 || c == 95 || c == 45 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+priv fn css_links(data: [u8], mut doc: Document) -> Option<str> {
+    std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
+    let n = data.len()
+    let i: u64 = 0
+    while i < n {
+        if data[i] == 34 || data[i] == 39 {
+            i = css_quote_end(data, i) + 1
+            continue
+        }
+        if data[i] == 47 && i + 1 < n && data[i+1] == 42 {
+            i += 2
+            while i + 1 < n && !(data[i] == 42 && data[i+1] == 47) { i += 1 }
+            i += 2
+            continue
+        }
+        if i + 4 > n || (i > 0 && css_name(data[i-1])) || std.text.ascii_lower(data[i]) != 117 || std.text.ascii_lower(data[i+1]) != 114 || std.text.ascii_lower(data[i+2]) != 108 || data[i+3] != 40 {
+            i += 1
+            continue
+        }
+        i += 4
+        while i < n && data[i] <= 32 { i += 1 }
+        if i >= n { return .Some("UNSUPPORTED_CSS_URL") }
+        let quoted = data[i] == 34 || data[i] == 39
+        let start = i
+        if quoted {
+            i = css_quote_end(data, start)
+        } else {
+            while i < n && data[i] != 41 { i += 1 }
+        }
+        if i >= n { return .Some("UNSUPPORTED_CSS_URL") }
+        let href = if quoted { std.text.from_utf8_lossy(data[start+1..i]) } else { std.text.from_utf8_lossy(data[start..i]).trim() }
+        if quoted {
+            i += 1
+            while i < n && data[i] <= 32 { i += 1 }
+        }
+        if i >= n || data[i] != 41 || href.contains("\\") { return .Some("UNSUPPORTED_CSS_URL") }
+        i += 1
+        if doc.links.len() >= 30000 { return .Some("CONTENT_LIMIT") }
+        if !href.starts_with("data:") { doc.links.push(Link { kind: "url", href: move href }) }
+    }
+    .None
+}

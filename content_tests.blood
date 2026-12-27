@@ -1,0 +1,111 @@
+namespace epubkit
+
+priv const RICH: str = r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:d="http://purl.org/dc/elements/1.1/"><d:title>海 &amp; <![CDATA[风]]></d:title><d:creator>甲</d:creator><d:creator>乙</d:creator><d:identifier id="uid">urn:isbn:123</d:identifier><title>ignored</title></metadata><manifest><item id="a" href="toc.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="b" href="notes.xhtml" media-type="application/xhtml+xml"/><item id="c" href="pic.png" media-type="image/png" properties="other cover-image"/><item id="d" href="style.css" media-type="text/css"/><item id="f" href="font.otf" media-type="font/otf"/></manifest><spine><itemref idref="a"/></spine></package>"#
+priv const NAV: str = r##"<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:e="http://www.idpf.org/2007/ops"><head><link href="style.css"/></head><body><h1>第<b>一</b>章</h1><nav e:type="toc"><ol><li><a href="notes.xhtml#n">注<b>释</b></a><ol><li><a href="#missing">下</a></li></ol></li></ol></nav><a e:type="noteref" href="notes.xhtml#%6E">1</a><a href="bad.xhtml">bad</a><img src="pic.png"/><a href="https://example.org">web</a></body></html>"##
+priv const NOTES: str = r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><aside epub:type="footnote" id="n">注</aside></body></html>"#
+
+priv fn rich_sample(notes: str, css: str) -> str needs { std.sys.Random } fails { zip.Error } {
+    let a = zip.Archive.new()
+    a.put("mimetype", "application/epub+zip", .Stored)?
+    a.put(CONTAINER, OCF, .Deflated)?
+    a.put("OPS/book.opf", RICH, .Deflated)?
+    a.put("OPS/toc.xhtml", NAV, .Deflated)?
+    a.put("OPS/notes.xhtml", notes, .Deflated)?
+    a.put("OPS/style.css", css, .Stored)?
+    a.put("OPS/font.otf", "font", .Stored)?
+    let png = std.bytes.Bytes.new()
+    for x in [0x89504e47u32, 0x0d0a1a0au32, 13u32, 0x49484452u32, 1200u32, 1600u32] { png.push_u32_be(x) }
+    a.put("OPS/pic.png", png.view_of(), .Stored)?
+    let bytes = a.to_bytes()
+    inspect_bytes(bytes.view_of())
+}
+
+test "metadata, cover and cross-document navigation" {
+    provide { std.sys.Random.Live } {
+        let raw = rich_sample(NOTES, "@font-face {src:url('font.otf')}")?
+        let b = std.json.decode<Book>(raw)?
+        assert b.metadata.len() == 4
+        assert b.metadata[0].value == "海 & 风"
+        assert b.metadata[2].value == "乙"
+        assert b.unique_identifier == b.metadata[3].id
+        assert b.covers[0].width == 1200 && b.covers[0].height == 1600
+        let d = b.documents[0]
+        assert d.issue == ""
+        assert d.headings[0] == "第一章"
+        assert d.links[1].label == "注释" && d.links[1].status == "resolved"
+        assert d.links[2].level == 2 && d.links[2].status == "missing_anchor"
+        assert d.links[3].kind == "noteref" && d.links[3].status == "resolved"
+        assert d.links[4].status == "not_in_manifest"
+        assert d.links[6].status == "external"
+        assert b.documents[1].notes == 1
+        assert b.documents[2].links[0].status == "resolved"
+        assert b.no_direct_reference.is_empty()
+    }
+}
+
+test "invalid chapters keep package evidence and leave anchors unchecked" {
+    provide { std.sys.Random.Live } {
+        let raw = rich_sample(NOTES.replace("</body>", "</oops>"), "")?
+        let b = std.json.decode<Book>(raw)?
+        assert b.documents[1].issue == "INVALID_XML"
+        assert b.documents[0].links[1].status == "unchecked"
+    }
+}
+
+test "CSS references skip comments, literals and embedded data" {
+    let doc = Document {}
+    assert css_links(r#"/*url(x)*/ a {content:"url(a)"; background:URL( 图.png ); src:url('x)y.otf'); mask:url(data:image/png,abc)}"#, mut doc).is_none()
+    assert doc.links.len() == 2
+    assert doc.links[0].href == "图.png"
+    assert doc.links[1].href == "x)y.otf"
+}
+
+test "EPUB 2 cover id and nested NCX labels" {
+    provide { std.sys.Random.Live } {
+        let opf = r#"<package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata><meta name="cover" content="art"/></metadata><manifest><item id="art" href="cover.jpg" media-type="image/jpeg"/><item id="index" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="p" href="p.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="index"><itemref idref="p"/></spine></package>"#
+        let ncx = r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap><navPoint><navLabel><text>One</text></navLabel><content src="p.xhtml"/><navPoint><navLabel><text>Two</text></navLabel><content src="p.xhtml#n"/></navPoint></navPoint></navMap></ncx>"#
+        let a = zip.Archive.new()
+        a.put("mimetype", "application/epub+zip", .Stored)?
+        a.put(CONTAINER, OCF, .Stored)?
+        a.put("OPS/book.opf", opf, .Stored)?
+        a.put("OPS/toc.ncx", ncx, .Stored)?
+        a.put("OPS/p.xhtml", NOTES, .Stored)?
+        let jpeg: Vec<u8> = [255,216,255,224,0,2,255,194,0,11,8,2,0,1,0,1,1,17,0]
+        a.put("OPS/cover.jpg", jpeg.view_of(), .Stored)?
+        let bytes = a.to_bytes()
+        let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        assert b.covers[0].height == 512 && b.covers[0].width == 256
+        assert b.ncx_id == "index" && b.legacy_cover_id == "art"
+        let links = b.documents[0].links
+        assert links[0].label == "One" && links[1].label == "Two"
+        assert links[1].level == 2 && links[1].status == "resolved"
+    }
+}
+
+test "duplicate anchors are ambiguous and foreign attributes do not mark notes" {
+    provide { std.sys.Random.Live } {
+        let notes = NOTES.replace("</body>", "<p id=\"n\"/></body>").replace("http://www.idpf.org/2007/ops", "urn:other")
+        let b = std.json.decode<Book>(rich_sample(notes, "")?)?
+        assert b.documents[1].issue == "DUPLICATE_ANCHOR"
+        assert b.documents[1].notes == 0
+        assert b.documents[0].links[1].status == "ambiguous_anchor"
+    }
+}
+
+test "truncated cover headers and CSS remain bounded" {
+    let bad: Vec<u8> = [255,216,255,255,192,0,9,8,2,0]
+    for i in 0..=bad.len() {
+        assert cover_header("bad.jpg", bad.view_of()[..i]).width == 0
+    }
+    let doc = Document {}
+    assert css_links("url('unfinished", mut doc) == .Some("UNSUPPORTED_CSS_URL")
+}
+
+test "resources without a detected incoming reference remain in the manifest" {
+    provide { std.sys.Random.Live } {
+        let b = std.json.decode<Book>(rich_sample(NOTES, "")?)?
+        assert b.no_direct_reference.len() == 1
+        assert b.no_direct_reference[0] == "OPS/font.otf"
+        assert b.manifest.len() == 5
+    }
+}

@@ -26,6 +26,13 @@ priv struct Book {
     priv version: str = ""
     priv manifest: Vec<Item> = []
     priv spine: Vec<Reference> = []
+    priv metadata: Vec<Field> = []
+    priv unique_identifier: str = ""
+    priv legacy_cover_id: str = ""
+    priv ncx_id: str = ""
+    priv documents: Vec<Document> = []
+    priv covers: Vec<Cover> = []
+    priv no_direct_reference: Vec<str> = []
 }
 
 priv fn inspect(path: str) -> str needs { std.sys.Fs, std.sys.Random } {
@@ -53,28 +60,38 @@ priv fn inspect_bytes(data: [u8]) -> str needs { std.sys.Random } {
     let .Some(container) = archive.find(CONTAINER) else { return error("MISSING_CONTAINER") }
     let xml_limits = zip.Options { max_inflate_bytes: XML_LIMIT }
     let book = Book {}
+    let context = Content {}
     let descriptor = archive.bytes_at(container, xml_limits) ?? return error("CONTAINER_READ_FAILED")
-    if scan(descriptor.view_of(), true, mut book) is .Some(code) { return error(code) }
+    if scan(descriptor.view_of(), "container", mut book, mut context) is .Some(code) { return error(code) }
     if !safe_name(book.opf) || book.opf == CONTAINER || book.opf == "mimetype" { return error("INVALID_ROOTFILE") }
     let .Some(package_index) = archive.find(book.opf) else { return error("MISSING_PACKAGE") }
     let package_bytes = archive.bytes_at(package_index, xml_limits) ?? return error("PACKAGE_READ_FAILED")
-    if scan(package_bytes.view_of(), false, mut book) is .Some(code) { return error(code) }
-    let ids = std.SecureMap.new<str, bool>() ?? return error("INDEX_FAILED")
-    let paths = std.SecureMap.new<str, bool>() ?? return error("INDEX_FAILED")
-    for item in book.manifest {
+    if scan(package_bytes.view_of(), "package", mut book, mut context) is .Some(code) { return error(code) }
+    let ids = std.SecureMap.new<str, u64>() ?? return error("INDEX_FAILED")
+    let paths = std.SecureMap.new<str, u64>() ?? return error("INDEX_FAILED")
+    let total = book.manifest.len()
+    for i in 0..total {
+        let item = book.manifest[i]
         if ids.contains(item.id) { return error("DUPLICATE_ID") }
         if paths.contains(item.path) { return error("DUPLICATE_RESOURCE") }
         if archive.find(item.path).is_none() { return error("MISSING_RESOURCE") }
-        ids.insert(item.id.clone(), true)
-        paths.insert(item.path.clone(), true)
+        ids.insert(item.id.clone(), i)
+        paths.insert(item.path.clone(), i)
     }
+    let anchors = std.SecureMap.new<str, bool>() ?? return error("INDEX_FAILED")
+    let resources = Index { paths: move paths, anchors: move anchors, linked: Vec.filled<bool>(total, false), scanned: Vec.filled<bool>(total, false) }
     for ref in book.spine {
-        if !ids.contains(ref.idref) { return error("MISSING_IDREF") }
+        let number = ids.get(ref.idref) ?? return error("MISSING_IDREF")
+        resources.linked[number] = true
     }
     for index in 0..archive.entries().len() {
         if index == container || index == package_index { continue }
         let plain = archive.bytes_at(index, limits) ?? return error("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { return error("MIMETYPE_MISMATCH") }
+        let number = resources.paths.get(archive.entries()[index].path) ?? continue
+        let item = book.manifest[number].clone()
+        analyze(item, number, plain.view_of(), mut resources, mut book)
     }
+    check_links(mut book, mut resources)
     std.json.encode(book)
 }
