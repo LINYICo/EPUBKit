@@ -40,6 +40,7 @@ priv fn collect(token: xml.Token, buf: [u8], parent: str, role: str, mut book: B
 }
 
 priv fn end_package(frame: Frame, depth: u64, at: u64, mut content: Content) {
+    if depth == 1 && frame.role == "manifest" && content.asset_layout { content.layout.manifest_end = at }
     if depth == 1 && content.package_mode is .Migrate {
         if frame.role == "metadata" {
             content.layout.metadata_count += 1
@@ -54,6 +55,10 @@ priv fn end_package(frame: Frame, depth: u64, at: u64, mut content: Content) {
 priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>, bindings: Vec<Binding>, ns: str, mut frame: Frame, mut sections: Sections, mut book: Book, mut content: Content) -> Option<str> {
     let depth = stack.len()
     let role = frame.role
+    if content.asset_layout {
+        if token.attr_qualified(buf, "id") is .Some(attr) { content.ids.push(attr.value(buf)) }
+        if token.attr_qualified(buf, "xml:id") is .Some(attr) { content.ids.push(attr.value(buf)) }
+    }
     if content.package_mode is .Migrate {
         let id = attribute(token, buf, "id")
         let refines = attribute(token, buf, "refines")
@@ -84,6 +89,10 @@ priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
         let parent = stack[1].role
         if parent == "manifest" || parent == "spine" {
             if collect(token, buf, parent, role, mut book) is .Some(code) { return .Some(move code) }
+        }
+        if content.asset_layout && parent == "manifest" && role == "item" {
+            let end = if token.kind is .EmptyTag && (token.attr_count == 3 || (token.attr_count == 4 && attribute(token, buf, "xmlns") == "http://www.idpf.org/2007/opf")) { start + token.end } else { 0 }
+            content.manifest_spans.push(Span { start: start + token.start, end })
         }
         if content.package_mode is .Migrate && parent == "manifest" && role == "item" {
             let item = book.manifest[book.manifest.len()-1]

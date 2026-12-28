@@ -6,6 +6,8 @@ priv struct Index {
     priv paths: std.SecureMap<str, u64>
     priv anchors: std.SecureMap<str, bool>
     priv scanned: Vec<bool>
+    priv retiring: Vec<str> = []
+    priv check_removal: bool = false
     priv linked: Vec<bool>
     priv records: u64 = 100000
     priv remaining: u64 = CONTENT_BUDGET

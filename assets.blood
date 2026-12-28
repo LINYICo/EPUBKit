@@ -1,0 +1,157 @@
+namespace epubkit
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Asset {
+    priv action: str
+    priv id: str
+    priv href: str
+    priv media_type: str
+    @std.Json(omit_empty)
+    priv file: Option<str> = .None
+    @std.Json(omit_empty)
+    priv sha256: Option<str> = .None
+}
+
+priv struct AssetPlan {
+    priv removals: Vec<Span> = []
+    priv retired: Vec<Item> = []
+    priv additions: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+priv fn font_header(mime: str, data: [u8]) -> bool {
+    if data.len() < 12 { return false }
+    if mime == "font/woff" || mime == "font/woff2" {
+        if std.bytes.load_u32_be(data, 8).to_u64() != data.len() { return false }
+        if mime == "font/woff" { return data.len() >= 44 && std.bytes.starts_with(data, "wOFF") }
+        return data.len() >= 48 && std.bytes.starts_with(data, "wOF2")
+    }
+    if mime == "font/ttf" && std.bytes.load_u32_be(data, 0) != 65536 { return false }
+    if mime == "font/otf" && !std.bytes.starts_with(data, "OTTO") { return false }
+    let count = std.bytes.load_u16_be(data, 4).to_u64()
+    let end = 12 + count * 16
+    if count == 0 || end > data.len() { return false }
+    for i in 0..count {
+        let start = std.bytes.load_u32_be(data, 20 + i * 16).to_u64()
+        let size = std.bytes.load_u32_be(data, 24 + i * 16).to_u64()
+        if start < end || start + size > data.len() { return false }
+    }
+    true
+}
+
+priv fn asset_format(mime: str, data: [u8]) -> bool {
+    if mime == "text/css" {
+        if data.is_empty() || data.len() > XML_LIMIT { return false }
+        for i in 0..data.len() {
+            if data[i] == 0 { return false }
+        }
+        return true
+    }
+    if data.len() < 4 { return false }
+    match mime {
+        "image/jpeg" | "image/png" => {
+            let header = cover_header("", data)
+            let kind = if mime == "image/jpeg" { "jpeg" } else { "png" }
+            header.width > 0 && header.height > 0 && header.format == kind
+        }
+        "font/ttf" | "font/otf" | "font/woff" | "font/woff2" => font_header(mime, data)
+        _ => false
+    }
+}
+
+priv fn asset_inputs(op: Operation) -> Vec<Replacement> needs { std.sys.Fs } fails { Fault } {
+    let inputs: Vec<Replacement> = []
+    let .Changes(plan) = op else { return inputs }
+    let remaining = CONTENT_BUDGET
+    for asset in plan.assets {
+        if asset.action == "remove" {
+            if asset.file.is_some() || asset.sha256.is_some() { fail fault("INVALID_REQUEST") }
+            inputs.push(Replacement { path: "", remove: true, data: std.bytes.Bytes.new() })
+            continue
+        }
+        if asset.action != "add" && asset.action != "replace" { fail fault("INVALID_REQUEST") }
+        let file = asset.file ?? fail fault("INVALID_REQUEST")
+        let digest = asset.sha256 ?? fail fault("INVALID_REQUEST")
+        if !file.starts_with("/") || !valid_digest(digest) { fail fault("INVALID_REQUEST") }
+        let data = std.sys.Fs.read_regular_bounded_nofollow(file, remaining) ?? fail fault("ASSET_READ_FAILED")
+        if fingerprint(data.view_of()) != digest { fail fault("STALE_ASSET") }
+        let mime = if asset.action == "replace" && asset.media_type == "application/x-font-ttf" { "font/ttf" } else { asset.media_type.clone() }
+        if !asset_format(mime, data.view_of()) { fail fault("ASSET_FORMAT") }
+        remaining -= data.len()
+        inputs.push(Replacement { path: "", append: asset.action == "add", stylesheet: asset.media_type == "text/css", data: move data })
+    }
+    inputs
+}
+
+priv fn asset_reference(opf: str, key: str, value: str, retired: Vec<Item>) -> bool {
+    let path: Option<str> = .None
+    if key == "href" || key == "src" || key == "xlink:href" {
+        let end = value.find("#") ?? value.len()
+        path = resolve(opf, value[..end])
+    }
+    for item in retired {
+        if value == item.id || value == "#${item.id}" { return true }
+        if path is .Some(target) && target == item.path { return true }
+    }
+    false
+}
+
+priv fn simple_asset_name(value: str, path: bool) -> bool {
+    if value.is_empty() || value.len() > 1024 { return false }
+    for i in 0..value.len() {
+        let c = value.byte(i)
+        if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 { continue }
+        if !path && i == 0 { return false }
+        if c != 45 && c != 46 && (c < 48 || c > 57) && !(path && c == 47) { return false }
+    }
+    true
+}
+
+priv fn plan_assets(archive: zip.Archive, layout: Content, mut index: Index, mut book: Book, repairs: Vec<Repair>, assets: Vec<Asset>, move inputs: Vec<Replacement>, mut work: EntryWork) -> AssetPlan fails { Fault } {
+    let plan = AssetPlan {}
+    if assets.is_empty() { return plan }
+    if book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
+    if inputs.len() != assets.len() || layout.manifest_spans.len() != book.manifest.len() { fail fault("INVALID_REQUEST") }
+    let total = book.manifest.len()
+    let paths: Vec<str> = []
+    let ids: Vec<str> = []
+    for i in 0..assets.len() {
+        let asset = assets[i]
+        let path = resolve(book.opf, asset.href) ?? fail fault("UNSUPPORTED_HREF")
+        if path == book.opf || path == "mimetype" || path.starts_with("META-INF/") { fail fault("UNSUPPORTED_RESOURCE") }
+        if paths.contains(path) || ids.contains(asset.id) { fail fault("DUPLICATE_RESOURCE") }
+        for edit in repairs {
+            if edit.path == path { fail fault("DUPLICATE_RESOURCE") }
+        }
+        if asset.action == "add" {
+            if !simple_asset_name(asset.id, false) || !simple_asset_name(asset.href, true) || !safe_name(asset.href) { fail fault("INVALID_REQUEST") }
+            if archive.find(path).is_some() || layout.ids.contains(asset.id) { fail fault("DUPLICATE_RESOURCE") }
+            if book.manifest.len() >= ENTRY_LIMIT { fail fault("MANIFEST_LIMIT") }
+            plan.additions.push_str("<item xmlns=\"http://www.idpf.org/2007/opf\" id=\"${asset.id}\" href=\"${asset.href}\" media-type=\"${asset.media_type}\"/>")
+            index.paths.insert(path.clone(), book.manifest.len())
+            book.manifest.push(Item { id: asset.id.clone(), href: asset.href.clone(), path: path.clone(), media_type: asset.media_type.clone(), properties: "" })
+        } else {
+            let number = index.paths.get(path) ?? fail fault("RESOURCE_NOT_FOUND")
+            let item = book.manifest[number]
+            if item.id != asset.id || item.href != asset.href || item.media_type != asset.media_type { fail fault("RESOURCE_MISMATCH") }
+            if asset.action == "remove" {
+                let mime = item.media_type
+                if mime != "image/jpeg" && mime != "image/png" && mime != "text/css" && mime != "font/ttf" && mime != "font/otf" && mime != "font/woff" && mime != "font/woff2" && mime != "application/x-font-ttf" { fail fault("UNSUPPORTED_RESOURCE") }
+                if index.linked[number] || item.id == book.legacy_cover_id || !item.properties.is_empty() { fail fault("ASSET_REFERENCED") }
+                index.retiring.push(path.clone())
+                plan.retired.push(item.clone())
+            }
+        }
+        ids.push(asset.id.clone())
+        paths.push(path.clone())
+        inputs[i].path = move path
+        work.remaining -= inputs[i].data.len()
+    }
+    for i in 0..total {
+        for item in plan.retired {
+            if item.id == book.manifest[i].id { plan.removals.push(layout.manifest_spans[i]) }
+        }
+    }
+    work.changes = move inputs
+    plan
+}

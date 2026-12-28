@@ -18,7 +18,7 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | `book.inspect` | Package, metadata, manifest, spine, covers, navigation and reference checks |
 | `resource.read` | UTF-8 source page, resource fingerprint and next byte offset |
 | `content.search` | Literal source matches with paths, byte offsets and surrounding text |
-| `changes.preview` | Ordered metadata edits and resource repairs checked together |
+| `changes.preview` | Metadata, resource edits and manifest changes checked together |
 | `metadata.preview` | One proposed text replacement, old and new OPF fingerprints, and write status |
 | `upgrade.preview` | Guarded EPUB 2 package and navigation migration trial targeting EPUB 3.3 |
 | `repair.preview` | Guarded XHTML, NCX and CSS replacements with a final digest per resource |
@@ -49,7 +49,7 @@ On any `book.inspect` view, set `fingerprint_source` to `true` to receive `sourc
 
 Pass the digest as a top-level `source_sha256` on subsequent inspections, reads, searches or previews. Use 64 lowercase hexadecimal characters. `tools` and `container.probe` do not accept this field. A malformed digest returns `INVALID_SOURCE_DIGEST`. A changed file returns `STALE_SOURCE` before ZIP parsing, even if the OPF and selected chapter are unchanged. Reinspect and review the plan before proceeding.
 
-Both fields are optional. A request using either guard or fingerprinting hashes the same bytes used for parsing once. OPF, navigation, field and resource checks still apply. The guard covers the bytes read by this request. It cannot prevent later filesystem changes or authorize a write.
+Inspection can omit both fields. Asset operations, typed edits, cover merges and candidate replay require `source_sha256`. A request using either guard or fingerprinting hashes the same bytes used for parsing once. OPF, navigation, field and resource checks still apply. The guard covers the bytes read by this request. It cannot prevent later filesystem changes or authorize a write.
 
 ### Reading the report
 
@@ -190,9 +190,25 @@ Use `repair` for one edit or `repairs` for up to 32 edits within the request siz
 
 ### Combined preview
 
-`changes.preview` accepts 1–32 edits total across `changes.metadata` and `changes.repairs`. Both arrays are optional. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest.
+`changes.preview` accepts 1–32 edits total across `changes.metadata`, `changes.repairs` and `changes.assets`. Omit unused arrays. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest.
 
 For EPUB 3, the [archive trial](#in-memory-checks) includes each repaired resource once, even when several edits target it. The limit for retained resource replacements is 16 MiB total, plus up to 4 MiB for the OPF. A trial issue leaves the archive digest empty. A passing trial only verifies the proposed ZIP and selected changes. Unrelated documents may still have errors. EPUB 2 returns no combined archive trial. Run `upgrade.preview` separately.
+
+### Asset management
+
+Use `changes.preview` with an EPUB 3 source and its `source_sha256`. Each entry in `changes.assets` identifies one manifest item by `id`, OPF-relative `href` and `media_type`.
+
+| Action | Required input | Candidate effect |
+|---|---|---|
+| `add` | Fresh ID and path, absolute local `file` and its `sha256` | Appends a manifest item and a deflated ZIP entry |
+| `replace` | Exact manifest identity, absolute local `file` and its `sha256` | Replaces bytes in place, keeping the manifest and compression method |
+| `remove` | Exact manifest identity only | Removes a simple self-closing manifest item and its ZIP entry after reference checks |
+
+New IDs start with an ASCII letter or underscore. Use ASCII letters, digits, underscores, dots and hyphens, with slash-separated directories for new paths. Supported types are `image/jpeg`, `image/png`, `text/css`, `font/ttf`, `font/otf`, `font/woff` and `font/woff2`. Existing `application/x-font-ttf` entries also support replacement and removal. Header checks do not certify decoding or font validity. Changed CSS must parse within the scanner limits and its detected links must resolve locally.
+
+Asset files share the 16 MiB edit budget. The tool reads bounded regular files without following a final symlink. Each replay checks the file digests again. Use each asset path once. Redirect references from other files in the same batch. Asset changes always return a reopened candidate summary on success.
+
+Removal rejects protected entries, detected dependencies, incomplete document scans and unresolved links. Unrelated `possible_web_url` findings remain visible. A web-looking target that resolves to the removed path blocks removal. Static checks cannot establish the absence of all dynamic or unsupported references. Review the book before authorizing any deletion.
 
 ### Limits
 

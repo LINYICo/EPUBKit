@@ -49,7 +49,7 @@ priv fn simple_declaration(value: str) -> bool {
     true
 }
 
-priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: Vec<ValueSite> = []) -> Option<str> {
+priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: Vec<ValueSite> = [], check_removal: bool = false) -> Option<str> {
     std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
     let n = data.len()
     let i: u64 = 0
@@ -63,6 +63,7 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
             i += 1
             continue
         }
+        if check_removal && (data[i] == 92 || (std.text.ascii_lower(data[i]) == 105 && ascii_prefix(data[i..], "image-set("))) { return .Some("ASSET_REVIEW") }
         if !sites.is_empty() {
             let c = data[i]
             if c == 92 { return .Some("CSS_REVIEW") }

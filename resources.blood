@@ -45,7 +45,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
     let ncx = item.media_type == "application/x-dtbncx+xml"
     let css = item.media_type == "text/css"
     if !text_resource(item, book.opf) { return }
-    let content = Content { compact: compact, nav: has_token(item.properties, "nav") }
+    let content = Content { check_removal: index.check_removal, compact: compact, nav: has_token(item.properties, "nav") }
     content.doc.path = item.path.clone()
     let primary_ncx = ncx && item.id == book.ncx_id
     let root: XmlKind = if ncx { .Ncx } else if item.media_type == "image/svg+xml" { .Svg } else { .Html }
@@ -55,7 +55,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
     } else {
         index.remaining -= data.len()
         if css {
-            if css_links(data, mut content.doc) is .Some(code) { issue = move code }
+            if css_links(data, mut content.doc, false, [], index.check_removal) is .Some(code) { issue = move code }
         } else {
             if scan(data, root, mut book, mut content) is .Some(code) { issue = move code }
         }
@@ -91,6 +91,7 @@ priv fn link_status(source: str, href: str, mut index: Index, archive: zip.Archi
     let hash = href.find("#") ?? href.len()
     let path = if hash == 0 { source.clone() } else { resolve(source, href[..hash]) ?? return "unsupported" }
     let target = index.paths.get(path) ?? {
+        if index.retiring.contains(path) { review(mut reviews, "ASSET_REFERENCED", "RSC-007", source) }
         if archive.find(path).is_none() { review(mut reviews, "MISSING_ARCHIVE_TARGET", "RSC-007", source) }
         if ascii_prefix(href, "www.") { return "possible_web_url" }
         return "not_in_manifest"

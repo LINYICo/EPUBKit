@@ -151,7 +151,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 content.doc.paragraph_pairs.push(ParagraphPair { opening: frame.offset + 1, closing: start + token.start + 2 })
             }
             if frame.style {
-                if css_links(content.style_text, mut content.doc, true) is .Some(code) { return .Some(move code) }
+                if css_links(content.style_text, mut content.doc, true, [], content.check_removal) is .Some(code) { return .Some(move code) }
                 if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
                 content.style_text = ""
             }
@@ -171,6 +171,8 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         let attrs = token.attrs(buf)
         while attrs.next(buf) is .Some(attr) {
             let key = std.text.from_utf8_slice(attr.qualified(buf)) ?? return .Some("INVALID_XML")
+            if content.check_removal && (key == "srcset" || key == "poster" || key == "data" || key == "imagesrcset" || key.starts_with("on")) { return .Some("ASSET_REVIEW") }
+            if !content.retired.is_empty() && asset_reference(book.opf, key, attr.value(buf), content.retired) { return .Some("ASSET_REFERENCED") }
             if !content.watch_id.is_empty() && key != "properties" && attr.value(buf).contains(content.watch_id) { return .Some("COVER_REFERENCE") }
             if key == "xml:base" { return .Some("UNSUPPORTED_BASE") }
             if key == "xmlns" || key.starts_with("xmlns:") {
@@ -192,6 +194,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         let prefix = std.text.from_utf8_slice(token.prefix(buf)) ?? return .Some("INVALID_XML")
         let .Some(ns) = namespace_kind(bindings, prefix) else { return .Some("UNBOUND_PREFIX") }
         let role = if ns == "main" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
+        if content.check_removal && (role == "script" || role == "object" || role == "iframe" || role == "embed") { return .Some("ASSET_REVIEW") }
         let depth = stack.len()
         if depth == 0 {
             if seen || role != root { return .Some("INVALID_ROOT") }
@@ -216,6 +219,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 while attrs.next(buf) is .Some(attr) {
                     if !attr.prefix(buf).is_empty() { continue }
                     if attr.named(buf, "title") { match_site(mut content, "title", start + attr.value_start, start + attr.value_end) }
+                    if role == "link" && attr.named(buf, "href") && has_token(attribute(token, buf, "rel"), "stylesheet") { match_site(mut content, "stylesheet", start + attr.value_start, start + attr.value_end) }
                     if role == "img" && attr.named(buf, "src") { match_site(mut content, "image", start + attr.value_start, start + attr.value_end) }
                     if role == "img" && attr.named(buf, "alt") { match_site(mut content, "alt", start + attr.value_start, start + attr.value_end) }
                 }

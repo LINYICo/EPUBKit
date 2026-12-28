@@ -37,12 +37,12 @@ priv fn css_target(doc: Document, offset: u64, href: str) -> bool {
 priv fn validate_css_edit(edit: Repair, doc: Document, index: Index) -> Option<str> {
     if edit.before.is_empty() || !css_target(doc, edit.offset, edit.before) { return .Some("RESOURCE_MISMATCH") }
     let old = resolve(edit.path, edit.before) ?? return .Some("UNSUPPORTED_HREF")
-    if index.paths.contains(old) { return .Some("EXISTING_TARGET") }
+    if index.paths.contains(old) && !index.retiring.contains(old) { return .Some("EXISTING_TARGET") }
     for c in edit.after.chars() {
         if c <= 32 || c == 34 || c == 39 || c == 40 || c == 41 || c == 92 { return .Some("UNSUPPORTED_HREF") }
     }
     let target = resolve(edit.path, edit.after) ?? return .Some("UNSUPPORTED_HREF")
-    if !index.paths.contains(target) || target == edit.path { return .Some("MISSING_RESOURCE") }
+    if !index.paths.contains(target) || index.retiring.contains(target) || target == edit.path { return .Some("MISSING_RESOURCE") }
     .None
 }
 

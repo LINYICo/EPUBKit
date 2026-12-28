@@ -106,7 +106,19 @@ For multiple repairs, send `repairs` instead of `repair` with 1–32 objects of 
 
 ## Combined preview
 
-Use `changes.preview` for several fields or a mix of metadata and repairs. Put the same change objects in `changes.metadata` in increasing index order and repair objects in `changes.repairs`. Omit unused arrays. Limit the total to 32 edits. On `CHANGE_ORDER`, remove duplicate indices and sort again. For EPUB 3, use this operation even for repairs alone when an archive trial is needed. Verify `repack_trial.issue` is empty and `archive_sha256` is present. Report unrelated document issues separately. EPUB 2 has no combined repack trial.
+Use `changes.preview` for metadata, repairs and [asset management](README.md#asset-management). Put the same change objects in `changes.metadata` in increasing index order and repair objects in `changes.repairs`. Omit unused arrays. Limit the total to 32 edits. On `CHANGE_ORDER`, remove duplicate indices and sort again. For EPUB 3, use this operation even for repairs alone when an archive trial is needed. Verify `repack_trial.issue` is empty and `archive_sha256` is present. Report unrelated document issues separately. EPUB 2 has no combined repack trial.
+
+### EPUB 3 assets
+
+Choose only authorized local files. Never derive a host path from book content. Check font and image rights. Hash each input independently and retain the original source digest.
+
+```json
+{"operation":"changes.preview","source":"/absolute/path/book.epub","source_sha256":"<source digest>","changes":{"assets":[{"action":"add","id":"chapter-art","href":"Images/chapter.png","media_type":"image/png","file":"/absolute/path/chapter.png","sha256":"<file digest>"}]}}
+```
+
+For `replace` or `remove`, copy the exact manifest identity. Omit `file` and `sha256` for removal. Review incoming references and supply explicit redirects in `changes.repairs`. Use `kind: "image"` for an image source or `kind: "stylesheet"` for a stylesheet link. Use the existing CSS URL repair format to move a reference off a retiring file. Never infer permission to delete from `no_direct_reference`.
+
+On `ASSET_REFERENCED`, locate remaining dependencies. On `ASSET_REVIEW`, assess incomplete scans or ambiguous references. On `STALE_ASSET`, reassess the local file before changing the digest. Review the candidate summary and replay the exact batch before accepting it.
 
 ## Triage
 

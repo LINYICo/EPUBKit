@@ -21,11 +21,14 @@ priv fn validate_value(edit: Repair, item: Item, source: Book, index: Index) -> 
         if !plain_block(edit.before) || !plain_block(edit.after) || !valid_xml_value(edit.after, false) { return .Some("XHTML_REVIEW") }
         return .None
     }
-    if edit.kind == "image" {
+    if edit.kind == "image" || edit.kind == "stylesheet" {
         let path = resolve(edit.path, edit.after) ?? return .Some("UNSUPPORTED_HREF")
+        if index.retiring.contains(path) { return .Some("MISSING_RESOURCE") }
         let number = index.paths.get(path) ?? return .Some("MISSING_RESOURCE")
         let mime = source.manifest[number].media_type
-        if mime != "image/jpeg" && mime != "image/png" && mime != "image/gif" && mime != "image/webp" { return .Some("UNSUPPORTED_RESOURCE") }
+        if edit.kind == "stylesheet" {
+            if mime != "text/css" { return .Some("UNSUPPORTED_RESOURCE") }
+        } else if mime != "image/jpeg" && mime != "image/png" && mime != "image/gif" && mime != "image/webp" { return .Some("UNSUPPORTED_RESOURCE") }
     } else if edit.kind != "text" && edit.kind != "title" && edit.kind != "alt" { return .Some("INVALID_REQUEST") }
     if !valid_xml_value(edit.after, edit.kind != "text") { return .Some("INVALID_VALUE") }
     if edit.kind == "text" && edit.after.trim().is_empty() { return .Some("EMPTY_VALUE") }
