@@ -2,6 +2,13 @@ namespace epubkit
 
 priv const ENTRY_LIMIT: u64 = 10000
 
+priv fn fingerprint(data: [u8]) -> str {
+    let digest = std.crypto.sha256(data)
+    let hex = ""
+    std.enc.push_hex(mut hex, digest, 32)
+    hex
+}
+
 priv fn normalize_0816(mut data: std.bytes.Bytes) -> bool {
     if data.len() < 80 || data.len() > FILE_LIMIT { return false }
     let end = data.len() - 22
@@ -53,7 +60,12 @@ priv fn open_archive(move data: std.bytes.Bytes, limits: zip.Options, mut book: 
     archive
 }
 
-priv fn read_archive(path: str, mut book: Book) -> zip.Archive needs { std.sys.Fs } fails { Fault } {
+priv fn read_archive(path: str, include_digest: bool, expected: Option<str>, mut book: Book) -> zip.Archive needs { std.sys.Fs } fails { Fault } {
     let data = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_LIMIT) ?? fail fault("READ_FAILED_OR_TOO_LARGE")
+    if include_digest || expected.is_some() {
+        let digest = fingerprint(data.view_of())
+        if expected is .Some(previous) && previous != digest { fail fault("STALE_SOURCE") }
+        if include_digest { book.source_sha256 = .Some(move digest) }
+    }
     open_archive(move data, archive_limits(), mut book)?
 }

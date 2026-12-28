@@ -1,0 +1,56 @@
+namespace epubkit
+
+test "source guards bind reads and previews to original bytes beyond the OPF" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(LEGACY)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/a", bytes)?
+        let hash = fingerprint(bytes.view_of())
+        let raw = r#"{"operation":"book.inspect","source":"/a","fingerprint_source":true}"#
+        let full = std.json.decode<Book>(dispatch(raw))?
+        assert full.source_sha256 == .Some(hash.clone())
+        let summary = std.json.decode<Summary>(dispatch(r#"{"operation":"book.inspect","source":"/a","view":"summary","fingerprint_source":true}"#))?
+        let package = std.json.decode<PackageReport>(dispatch(r#"{"operation":"book.inspect","source":"/a","view":"package","fingerprint_source":true}"#))?
+        assert package.source_sha256 == full.source_sha256 && summary.source_sha256 == full.source_sha256
+        assert !package.all_entries_verified && summary.all_entries_verified
+        assert !dispatch(r#"{"operation":"book.inspect","source":"/a"}"#).contains("source_sha256")
+        let title = Change { opf_sha256: full.opf_sha256.clone(), index: 1, name: "title", before: .Some("Test"), after: "Edited" }
+        let plan = std.json.encode(ChangeSet { metadata: [title] })
+        let preview = "{\"operation\":\"changes.preview\",\"source\":\"/a\",\"source_sha256\":\"$hash\",\"changes\":$plan}"
+        let page = "{\"operation\":\"resource.read\",\"source\":\"/a\",\"source_sha256\":\"$hash\",\"read\":{\"path\":\"OPS/p.xhtml\"}}"
+        assert std.json.decode<ChangeReport>(dispatch(preview))?.ok
+        assert std.json.decode<TextPage>(dispatch(page))?.ok
+        a.put("OPS/cover.jpg", "different cover", .Stored)?
+        let changed = a.to_bytes()
+        std.sys.Fs.write("/a", changed)?
+        let next = std.json.decode<Book>(dispatch(raw))?
+        assert next.opf_sha256 == full.opf_sha256 && next.source_sha256 != full.source_sha256
+        assert dispatch(preview) == error("STALE_SOURCE") && dispatch(page) == error("STALE_SOURCE")
+        assert std.sys.Fs.read("/a")? == changed
+    }
+}
+
+test "source guards reject malformed requests before filesystem access" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        assert dispatch(r#"{"operation":"book.inspect","source":"/absent","source_sha256":"old"}"#) == error("INVALID_SOURCE_DIGEST")
+        assert dispatch(r#"{"operation":"container.probe","source":"/absent","source_sha256":"old"}"#) == error("INVALID_REQUEST")
+        assert dispatch(r#"{"operation":"tools","fingerprint_source":true}"#) == error("INVALID_REQUEST")
+        assert dispatch(r#"{"operation":"content.search","source":"/absent","fingerprint_source":true,"search":{"query":"a"}}"#) == error("INVALID_REQUEST")
+        let digest = fingerprint("previous")
+        std.sys.Fs.write("/a", std.bytes.of_str("changed"))?
+        assert dispatch("{\"operation\":\"book.inspect\",\"source\":\"/a\",\"source_sha256\":\"$digest\"}") == error("STALE_SOURCE")
+    }
+}
+
+test "OPF parsing records spans and migration patches only in their requested modes" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        for op in [Operation.Inspect, Operation.Metadata(title_change(LEGACY))] {
+            let b = Book {}
+            let publication = read_package(a, mut b, op)?
+            assert publication.context.layout.patches.is_empty()
+            if op is .Inspect { assert publication.context.spans.is_empty() }
+            else { assert publication.context.spans.len() == b.metadata.len() }
+        }
+    }
+}

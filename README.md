@@ -42,6 +42,14 @@ Select a `view` on `book.inspect`. The selection affects the work performed and 
 
 In a summary, `all_entries_verified` covers ZIP sizes and CRCs. Check `document_issues`, `unresolved_links` and the navigation trial separately. A skipped or unsupported document still counts as a document issue. When nonempty, `document_issue_counts` and `link_issue_counts` group these totals by code in first-seen order. Each group has a `code` and a `count`. Resolved and external links are excluded. The summary skips cover dimensions, heading text and ordinary link labels while keeping the NCX labels needed for the navigation trial.
 
+### Source identity
+
+On any `book.inspect` view, set `fingerprint_source` to `true` to receive `source_sha256`. This is the SHA-256 of the entire input file, calculated before ZIP flag normalization. The package view still skips unrelated entry checks.
+
+Pass the digest as a top-level `source_sha256` on subsequent inspections, reads, searches or previews. Use 64 lowercase hexadecimal characters. `tools` and `container.probe` do not accept this field. A malformed digest returns `INVALID_SOURCE_DIGEST`. A changed file returns `STALE_SOURCE` before ZIP parsing, even if the OPF and selected chapter are unchanged. Reinspect and review the plan before proceeding.
+
+Both fields are optional. A request using either guard or fingerprinting hashes the same bytes used for parsing once. OPF, navigation, field and resource checks still apply. The guard covers the bytes read by this request. It cannot prevent later filesystem changes or authorize a write.
+
 ### Reading the report
 
 - `metadata` preserves repeated Dublin Core fields and the modification timestamp in source order. Match `unique_identifier` against the identifier field's `id`. Identifier strings are reported as supplied.
@@ -135,9 +143,13 @@ The XML reader checks selected structure and references. It does not validate al
 ## Internal boundaries
 
 - `main.blood` handles standard streams. `protocol.blood` validates requests, selects a typed operation and encodes results.
-- `archive.blood`, `publication.blood` and `index.blood` load the ZIP, read the package and build lookup tables.
+- `archive.blood`, `publication.blood` and `index.blood` load the ZIP, read the package and map ZIP entries to manifest items in both directions. The OPF reader records field spans for metadata previews and migration patches for upgrades.
 - `xml_reader.blood` handles tokens, namespaces and tag matching. Package and content handlers interpret the elements.
 - `inspect.blood` coordinates inspection and previews. `query.blood` builds compact reports and counts findings. `text_query.blood` reads and searches indexed text resources.
+
+## Write boundary
+
+All previews end in memory. A successful ZIP round trip can still contain unresolved links or legacy metadata. A future writer needs to bind the reviewed source and candidate digests to the exact output, recheck the destination and require explicit overwrite approval, preserve the original on failure, and validate the final EPUB 3.3 candidate with the latest stable official EPUBCheck before publication.
 
 ## Verification
 

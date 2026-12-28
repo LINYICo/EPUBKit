@@ -78,11 +78,12 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
         let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
         if work.mode is .Analyze || work.mode is .Compact {
-            let number = resources.paths.get(archive.entries()[index].path) ?? continue
+            let number = resources.item_by_entry[index]
+            if number == book.manifest.len() { continue }
             analyze(number, plain.view_of(), mut resources, mut book, work.mode is .Compact)
         } else if !slots.is_empty() && slots[index] < groups.len() {
             let edits = groups[slots[index]]
-            let number = resources.paths.get(edits[0].path) ?? fail fault("RESOURCE_NOT_FOUND")
+            let number = resources.item_by_entry[index]
             if repair_group(edits, book.manifest[number], plain.view_of(), resources, mut work) is .Some(code) { fail fault(code) }
         }
     }

@@ -44,7 +44,7 @@ priv struct Content {
     priv doc: Document = Document {}
     priv ids: Vec<str> = []
     priv spans: Vec<Span> = []
-    priv prepare_upgrade: bool = true
+    priv package_mode: PackageMode = .Read
     priv layout: Layout = Layout {}
     priv watch_id: str = ""
     priv style_text: str = ""

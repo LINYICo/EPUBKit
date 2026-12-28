@@ -24,6 +24,8 @@ priv struct Reference {
 priv struct Book {
     priv ok: bool = true
     priv opf: str = ""
+    @std.Json(omit_empty)
+    priv source_sha256: Option<str> = .None
     priv opf_sha256: str = ""
     priv normalized_zip_flags: bool = false
     priv version: str = ""
@@ -51,7 +53,13 @@ priv struct Publication {
 priv fn read_package(archive: zip.Archive, mut book: Book, op: Operation) -> Publication fails { Fault } {
     let .Some(container) = archive.find(CONTAINER) else { fail fault("MISSING_CONTAINER") }
     let xml_limits = zip.Options { max_inflate_bytes: XML_LIMIT }
-    let context = Content { prepare_upgrade: op is .Upgrade(_) }
+    let mode: PackageMode = match op {
+        .Upgrade(_) => .Migrate
+        .Metadata(_) => .Edit
+        .Changes(plan) if !plan.metadata.is_empty() => .Edit
+        _ => .Read
+    }
+    let context = Content { package_mode: mode }
     let descriptor = archive.bytes_at(container, xml_limits) ?? fail fault("CONTAINER_READ_FAILED")
     if scan(descriptor.view_of(), .Container, mut book, mut context) is .Some(code) { fail fault(code) }
     if !safe_name(book.opf) || book.opf == CONTAINER || book.opf == "mimetype" { fail fault("INVALID_ROOTFILE") }

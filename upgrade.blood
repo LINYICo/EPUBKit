@@ -85,7 +85,7 @@ priv fn upgrade_preview(book: Book, counts: Findings, layout: Layout, data: [u8]
     if migrate_package(data, layout, merge, plan.modified, mut out) is .Some(code) { fail fault(code) }
     if out.len() > XML_LIMIT { fail fault("PACKAGE_LIMIT") }
     let verified = Book { opf: book.opf.clone() }
-    let context = Content { watch_id: book.duplicate_cover_id.clone() }
+    let context = Content { package_mode: .Migrate, watch_id: book.duplicate_cover_id.clone() }
     if scan(out.view_of(), .Package, mut verified, mut context) is .Some(code) { fail fault(code) }
     let expected = book.manifest.len() + (if merge { 0u64 } else { 1u64 })
     if context.layout.legacy_attributes + layout.migrated != layout.legacy_attributes { fail fault("PREVIEW_INVALID") }

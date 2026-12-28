@@ -5,6 +5,8 @@ priv struct Summary {
     priv ok: bool = true
     priv view: str
     priv opf: str
+    @std.Json(omit_empty)
+    priv source_sha256: Option<str> = .None
     priv opf_sha256: str
     priv version: str
     priv normalized_zip_flags: bool
@@ -52,6 +54,7 @@ priv fn summary_report(book: Book, move counts: Findings) -> Summary {
         unresolved_links: counts.unresolved
         view: "summary"
         opf: book.opf.clone()
+        source_sha256: book.source_sha256.clone()
         opf_sha256: book.opf_sha256.clone()
         version: book.version.clone()
         normalized_zip_flags: book.normalized_zip_flags
@@ -69,6 +72,8 @@ priv struct PackageReport {
     priv view: str = "package"
     priv all_entries_verified: bool = false
     priv opf: str
+    @std.Json(omit_empty)
+    priv source_sha256: Option<str> = .None
     priv opf_sha256: str
     priv version: str
     priv normalized_zip_flags: bool
@@ -84,6 +89,7 @@ priv fn package_report(move book: Book) -> PackageReport {
     for field in book.metadata { hashes.push(fingerprint(field.value)) }
     PackageReport {
         opf: book.opf.clone()
+        source_sha256: book.source_sha256.clone()
         opf_sha256: book.opf_sha256.clone()
         version: book.version.clone()
         normalized_zip_flags: book.normalized_zip_flags

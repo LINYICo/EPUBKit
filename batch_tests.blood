@@ -36,7 +36,7 @@ test "metadata migrations preserve identifier spelling and distinguish publicati
     let extra = r#"<dc:identifier x:scheme="ISBN">978-1</dc:identifier><dc:publisher x:file-as="A &amp; B">P</dc:publisher><dc:date x:event="publication">2000</dc:date><dc:date x:event="modification">2002</dc:date>"#
     let opf = LEGACY.replace("<metadata ", "<metadata xmlns:x=\"http://www.idpf.org/2007/opf\" ").replace("id=\"uid\"", "id=\"uid\" x:scheme=\"UUID\"").replace("</metadata>", "$extra</metadata>")
     let book = Book { opf: "OPS/book.opf" }
-    let ctx = Content {}
+    let ctx = Content { package_mode: .Migrate }
     assert scan(opf, .Package, mut book, mut ctx).is_none()
     let out = std.bytes.Bytes.new()
     assert migrate_package(opf, ctx.layout, false, "2026-12-28T00:00:00Z", mut out).is_none()
@@ -49,7 +49,7 @@ test "metadata migrations preserve identifier spelling and distinguish publicati
 }
 
 test "compatibility flags require matching headers and intact payloads" {
-    provide { std.sys.Random.Live } {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
         let a = zip.Archive.new()
         a.put("mimetype", "application/epub+zip", .Stored)?
         a.put(CONTAINER, OCF, .Deflated)?
@@ -66,6 +66,10 @@ test "compatibility flags require matching headers and intact payloads" {
             if sig == 0x02014b50 { b.put_u16_le(i + 8, 0x0816) }
         }
         let before = fingerprint(b.view_of())
+        std.sys.Fs.write("/legacy", std.bytes.Bytes.into_vec(b.clone()))?
+        let report = std.json.decode<PackageReport>(dispatch(r#"{"operation":"book.inspect","source":"/legacy","view":"package","fingerprint_source":true}"#))?
+        assert report.normalized_zip_flags && report.source_sha256 == .Some(before.clone())
+        assert fingerprint(std.sys.Fs.read("/legacy")?.view_of()) == before
         let result = std.json.decode<Book>(inspect_bytes(b.view_of()))?
         assert result.normalized_zip_flags && fingerprint(b.view_of()) == before
         assert header_error(b.view_of()) == .Some("UNSUPPORTED_FLAGS")

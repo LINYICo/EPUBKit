@@ -1,6 +1,13 @@
 namespace epubkit
 
 @derive(Copy)
+priv enum PackageMode {
+    Read
+    Edit
+    Migrate
+}
+
+@derive(Copy)
 priv struct Sections {
     priv manifest: bool = false
     priv spine: bool = false
@@ -33,7 +40,7 @@ priv fn collect(token: xml.Token, buf: [u8], parent: str, role: str, mut book: B
 }
 
 priv fn end_package(frame: Frame, depth: u64, at: u64, mut content: Content) {
-    if depth == 1 {
+    if depth == 1 && content.package_mode is .Migrate {
         if frame.role == "metadata" {
             content.layout.metadata_count += 1
             content.layout.metadata_end = at
@@ -47,7 +54,7 @@ priv fn end_package(frame: Frame, depth: u64, at: u64, mut content: Content) {
 priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>, bindings: Vec<Binding>, ns: str, mut frame: Frame, mut sections: Sections, mut book: Book, mut content: Content) -> Option<str> {
     let depth = stack.len()
     let role = frame.role
-    if content.prepare_upgrade {
+    if content.package_mode is .Migrate {
         let id = attribute(token, buf, "id")
         let refines = attribute(token, buf, "refines")
         if id == NAV_ID { content.layout.id_conflict = true }
@@ -56,9 +63,9 @@ priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
     }
     if depth == 0 {
         book.unique_identifier = attribute(token, buf, "unique-identifier")
-        book.version = attribute(token, buf, "version")
         if token.attr_qualified(buf, "version") is .Some(attr) {
-            content.layout.version = Span { start: start + attr.value_start, end: start + attr.value_end }
+            book.version = attr.value(buf)
+            if content.package_mode is .Migrate { content.layout.version = Span { start: start + attr.value_start, end: start + attr.value_end } }
         }
         if book.version != "2.0" && book.version != "3.0" { return .Some("UNSUPPORTED_VERSION") }
     }
@@ -75,36 +82,41 @@ priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
     }
     if depth == 2 {
         let parent = stack[1].role
-        if parent == "manifest" && role == "item" && !book.legacy_cover_id.is_empty() && attribute(token, buf, "id") == book.legacy_cover_id && token.attr_qualified(buf, "properties").is_none() {
-            content.layout.cover = start + token.name_end
-            content.layout.patches.push(Patch { start: start + token.name_end, end: start + token.name_end, replacement: " properties=\"cover-image\"" })
+        if parent == "manifest" || parent == "spine" {
+            if collect(token, buf, parent, role, mut book) is .Some(code) { return .Some(move code) }
         }
-        if parent == "manifest" && role == "item" && book.cover_declarations.len() == 2 && attribute(token, buf, "id") == book.cover_declarations[0] && token.kind is .EmptyTag && token.attr_count == 3 {
-            content.layout.patches.push(Patch { start: start + token.start, end: start + token.end, duplicate: true })
+        if content.package_mode is .Migrate && parent == "manifest" && role == "item" {
+            let item = book.manifest[book.manifest.len()-1]
+            if item.id == book.legacy_cover_id && token.attr_qualified(buf, "properties").is_none() {
+                content.layout.cover = start + token.name_end
+                content.layout.patches.push(Patch { start: start + token.name_end, end: start + token.name_end, replacement: " properties=\"cover-image\"" })
+            }
+            if book.cover_declarations.len() == 2 && item.id == book.cover_declarations[0] && token.kind is .EmptyTag && token.attr_count == 3 {
+                content.layout.patches.push(Patch { start: start + token.start, end: start + token.end, duplicate: true })
+            }
         }
         if parent == "metadata" {
-            let dc = if ns == "dc" && book.version == "2.0" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
-            if role == "meta" && attribute(token, buf, "property") == "identifier-type" { content.layout.has_identifier_type = true }
-            if content.prepare_upgrade { migration_fields(token, buf, bindings, start, dc, book, mut content.layout) }
-            if ns == "dc" || (role == "meta" && attribute(token, buf, "property") == "dcterms:modified") {
+            let property = if role == "meta" { attribute(token, buf, "property") } else { "" }
+            if content.package_mode is .Migrate {
+                let dc = if ns == "dc" && book.version == "2.0" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
+                if property == "identifier-type" { content.layout.has_identifier_type = true }
+                migration_fields(token, buf, bindings, start, dc, book, mut content.layout)
+            }
+            if ns == "dc" || property == "dcterms:modified" {
                 if book.metadata.len() >= 4096 { return .Some("METADATA_LIMIT") }
                 frame.field = book.metadata.len()
-                content.spans.push(Span { start: start + token.end, end: 0 })
+                if content.package_mode is .Edit { content.spans.push(Span { start: start + token.end, end: 0 }) }
                 let field = if ns == "dc" { std.text.from_utf8_lossy(token.local(buf)) } else { "dcterms:modified" }
                 book.metadata.push(Field { name: move field, id: attribute(token, buf, "id") })
             }
             if role == "meta" && attribute(token, buf, "name") == "cover" {
-                if book.cover_declarations.is_empty() && token.kind is .EmptyTag && token.attr_count == 2 {
+                if content.package_mode is .Migrate && book.cover_declarations.is_empty() && token.kind is .EmptyTag && token.attr_count == 2 {
                     content.layout.patches.push(Patch { start: start + token.start, end: start + token.end, duplicate: true })
                 }
                 if book.cover_declarations.len() >= 2 { return .Some("COVER_REVIEW") }
                 book.legacy_cover_id = attribute(token, buf, "content")
                 book.cover_declarations.push(book.legacy_cover_id.clone())
             }
-        }
-        let relevant = parent == "manifest" || parent == "spine"
-        if relevant {
-            if collect(token, buf, parent, role, mut book) is .Some(code) { return .Some(move code) }
         }
     }
     .None

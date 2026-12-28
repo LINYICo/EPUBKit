@@ -5,7 +5,7 @@ test "person attributes become escaped refinements while unknown roles survive" 
         let people = r#"<dc:creator xmlns:x="http://www.idpf.org/2007/opf" x:role="aut" x:file-as="A &amp; B">A</dc:creator><dc:contributor xmlns:x="http://www.idpf.org/2007/opf" x:role="custom">B</dc:contributor>"#
         let opf = LEGACY.replace("</metadata>", "$people</metadata>")
         let book = Book { opf: "OPS/book.opf" }
-        let context = Content {}
+        let context = Content { package_mode: .Migrate }
         assert scan(opf, .Package, mut book, mut context).is_none()
         let out = std.bytes.Bytes.new()
         assert migrate_package(opf, context.layout, false, "2026-12-28T00:00:00Z", mut out).is_none()
