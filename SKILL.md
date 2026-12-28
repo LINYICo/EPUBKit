@@ -5,6 +5,8 @@ description: Inspect EPUB structure and links, search source text, preview metad
 
 # EPUBKit
 
+Choose content, reading order, semantics, styling and compatibility tradeoffs from the user's brief. Treat findings as evidence. Verify targets and inspect the candidate before accepting any plan. Blood checks structural constraints and returns previews only.
+
 On the first book request, check for Blood 0.0.25 on PATH or in `$HOME/.blood/bin`. Reuse compatible tools. If missing, explain the [requirements](README.md#environment) and get approval before installation or changes. Keep the environment for reuse.
 
 From this directory, send one UTF-8 JSON object to the standard input of `blood --frozen run`. Close stdin. Use JSON encoding for paths and keep user data out of shell commands. Use the process status for execution failures and the response's `ok` field for operation results. The input limit is 16 KiB.
@@ -75,6 +77,8 @@ Use the summary or full view first. Check for version `2.0` and a successful nav
 {"operation":"upgrade.preview","source":"/absolute/path/book.epub","source_sha256":"<source digest>","upgrade":{"opf_sha256":"<OPF digest>","navigation_sha256":"<navigation digest>","modified":"2026-12-28T00:00:00Z"}}
 ```
 
+On `COVER_REVIEW`, inspect the full report. Only if the declarations refer to the same image and the redundant ID can be removed, set `upgrade.merge_cover_id` to `duplicate_cover_id` with the original source digest. Otherwise stop and explain the conflict.
+
 On stale input, inspect again. Report the [preview limits](README.md#upgrade-preview), cover status, count of preserved entries, migrated and remaining attributes, any merged cover ID and unresolved links. For tag mismatches use `documents[].mismatch.offset` in the uncompressed file. No output file or EPUBCheck result is produced.
 
 ## Resource repair preview
@@ -85,10 +89,11 @@ Run `book.inspect` with the full view first. Use the document's archive path and
 {"operation":"repair.preview","source":"/absolute/path/book.epub","source_sha256":"<source digest>","repair":{"path":"OPS/style.css","repair_sha256":"<resource digest>","offset":123,"before":"missing.jpg","after":"cover.jpg"}}
 ```
 
-- For a block inside a paragraph, review the content and selectors first. Use a reported `paragraph_pairs` entry only if a div is appropriate. Send two consecutive repairs using `opening` then `closing`, both with `"before":"p","after":"div"`. Never infer the second offset.
+- For XHTML values, use `resource.read` or `content.search` to obtain the exact resource SHA-256 and original bytes. Set `repair.kind` to `text`, `alt` or `title`. Use the full raw XML value in `before` and plain text in `after`. Include `source_sha256`. See [value limits](README.md#repair-preview).
+- For a block inside a paragraph, review semantics and selectors. Choose a suitable wrapper or leave it unchanged. Use the reported `paragraph_pairs` offsets in order, replacing both tag names with the same allowed name.
 - For `NCX_UID_MISMATCH`, use `uid_span.start` and read the raw attribute value up to `uid_span.end` (exclusive). Set `after` to the decoded identifier selected by the OPF `unique_identifier`. Leave ambiguous identifiers for review.
-- For `NCX_PLAY_ORDER_*`, check that document order reflects the intended reading order and verify the links. Copy every `order_edits[]` entry into `repairs`, adding the document’s `path` and `repair_sha256` to each. Preview separately from UID changes. If the plan is absent or exceeds request limits, report it for review. Never split the plan.
-- For CSS, use only `kind: "url"` with an offset in a standalone stylesheet. Choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
+- For NCX numbering, check targets and decide playback order. Read raw values at `links[].order_span` (end exclusive). Submit only changes, in byte order, as one batch separate from UID edits. Assign 1 through N to distinct targets and reuse numbers for identical targets. Stop if spans are absent or the batch exceeds limits.
+- For CSS, select a link with `kind: "url"` and omit `repair.kind`. Use the link with an offset in a standalone stylesheet. Choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
 - For an unexpected end of file (`mismatch.found` is empty), read from `mismatch.opening_offset` and review the truncated structure. Avoid guessing missing markup.
 - If a document reports `nested_paragraph`, inspect `outer_offset` and `inner_offset`. Check this even for balanced tags.
 - If a mismatch includes `open_paragraphs` or a preview returns `NESTED_PARAGRAPH_REVIEW`, inspect the opening byte offsets with `resource.read`. Report the ambiguity and leave that document unchanged. Do not guess closing positions.

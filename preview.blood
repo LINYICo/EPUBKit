@@ -48,6 +48,13 @@ priv struct ChangeReport {
     priv repairs: Vec<RepairPreview>
 }
 
+priv fn valid_xml_value(value: str, attribute_value: bool) -> bool {
+    for c in value.chars() {
+        if (c < 32 && (attribute_value || (c != 9 && c != 10))) || c == 65534 || c == 65535 { return false }
+    }
+    true
+}
+
 priv fn checked_span(book: Book, spans: Vec<Span>, data: [u8], change: Change) -> Span fails { Fault } {
     if change.opf_sha256 != book.opf_sha256 { fail fault("STALE_PACKAGE") }
     if change.index >= book.metadata.len() || change.index >= spans.len() { fail fault("FIELD_NOT_FOUND") }
@@ -62,9 +69,7 @@ priv fn checked_span(book: Book, spans: Vec<Span>, data: [u8], change: Change) -
     if !editable.contains(field.name) { fail fault("PROTECTED_FIELD") }
     if field.value == change.after { fail fault("NO_CHANGE") }
     if change.after.trim().is_empty() { fail fault("EMPTY_VALUE") }
-    for c in change.after.chars() {
-        if (c < 32 && c != 9 && c != 10) || c == 65534 || c == 65535 { fail fault("INVALID_VALUE") }
-    }
+    if !valid_xml_value(change.after, false) { fail fault("INVALID_VALUE") }
     let span = spans[change.index]
     if span.end < span.start || span.end > data.len() { fail fault("COMPLEX_FIELD") }
     let original = std.text.from_utf8_lossy(data[span.start..span.end])

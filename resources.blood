@@ -81,7 +81,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
         index.anchors.insert(move key, unique)
     }
     index.scanned[number] = !css
-    if !compact && (css || !content.doc.order_edits.is_empty() || content.doc.uid_span.is_some() || !content.doc.paragraph_pairs.is_empty()) { content.doc.repair_sha256 = fingerprint(data) }
+    if !compact && content.doc.repair_sha256.is_empty() && (css || content.doc.uid_span.is_some() || !content.doc.paragraph_pairs.is_empty()) { content.doc.repair_sha256 = fingerprint(data) }
     book.documents.push(move content.doc)
 }
 

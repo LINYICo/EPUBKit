@@ -15,6 +15,8 @@ priv struct Link {
     priv level: u64 = 0
     priv status: str = "unchecked"
     @std.Json(omit_empty)
+    priv order_span: Option<Span> = .None
+    @std.Json(omit_empty)
     priv offset: Option<u64> = .None
 }
 
@@ -44,8 +46,6 @@ priv struct Document {
     @std.Json(omit_empty)
     priv paragraph_pairs: Vec<ParagraphPair> = []
     @std.Json(omit_empty)
-    priv order_edits: Vec<OrderEdit> = []
-    @std.Json(omit_empty)
     priv uid_span: Option<Span> = .None
     priv headings: Vec<str> = []
     priv links: Vec<Link> = []
@@ -53,6 +53,8 @@ priv struct Document {
 }
 
 priv struct Content {
+    priv sites: Vec<ValueSite> = []
+    priv matched: u64 = 0
     priv doc: Document = Document {}
     priv ids: Vec<str> = []
     priv uid_count: u64 = 0

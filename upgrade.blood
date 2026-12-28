@@ -9,6 +9,8 @@ priv struct Upgrade {
     priv opf_sha256: str
     priv navigation_sha256: str
     priv modified: str
+    @std.Json(omit_empty)
+    priv merge_cover_id: Option<str> = .None
 }
 
 priv struct Layout {
@@ -80,6 +82,9 @@ priv fn upgrade_preview(book: Book, counts: Findings, layout: Layout, data: [u8]
     if !book.legacy_cover_id.is_empty() && !cover_present && layout.cover == 0 { fail fault("COVER_REVIEW") }
     if counts.issues > 0 { fail fault("DOCUMENT_REVIEW") }
     let merge = !book.duplicate_cover_id.is_empty()
+    if merge {
+        if plan.merge_cover_id != .Some(book.duplicate_cover_id.clone()) { fail fault("COVER_REVIEW") }
+    } else if plan.merge_cover_id.is_some() { fail fault("COVER_REVIEW") }
     if book.cover_declarations.len() > 1 && !merge { fail fault("COVER_REVIEW") }
     let out = std.bytes.Bytes.new()
     if migrate_package(data, layout, book.manifest, merge, plan.modified, mut out) is .Some(code) { fail fault(code) }

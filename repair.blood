@@ -3,6 +3,8 @@ namespace epubkit
 @derive(std.Json)
 @std.Json(deny_unknown_fields: true)
 priv struct Repair {
+    @std.Json(omit_empty)
+    priv kind: str = ""
     priv path: str
     priv repair_sha256: str
     priv offset: u64
@@ -47,8 +49,10 @@ priv fn validate_css_edit(edit: Repair, doc: Document, index: Index) -> Option<s
 priv fn validate_pairs(edits: Vec<Repair>, pairs: Vec<ParagraphPair>) -> Option<str> {
     if edits.is_empty() || edits.len() % 2 != 0 { return .Some("PARAGRAPH_PAIR_REQUIRED") }
     for i in 0..edits.len() {
-        if edits[i].before != "p" || edits[i].after != "div" { return .Some("XHTML_REVIEW") }
+        let tag = edits[i].after
+        if edits[i].before != "p" || (tag != "div" && tag != "section" && tag != "aside" && tag != "blockquote") { return .Some("XHTML_REVIEW") }
         if i % 2 == 0 { continue }
+        if tag != edits[i-1].after { return .Some("XHTML_REVIEW") }
         let pair = ParagraphPair { opening: edits[i-1].offset, closing: edits[i].offset }
         let matched = false
         for site in pairs {
@@ -57,6 +61,20 @@ priv fn validate_pairs(edits: Vec<Repair>, pairs: Vec<ParagraphPair>) -> Option<
         if !matched { return .Some("RESOURCE_MISMATCH") }
     }
     .None
+}
+
+priv fn validate_order_sites(edits: Vec<Repair>, original: Content, data: [u8]) -> bool {
+    if !order_sites_known(original, data) { return false }
+    let i: u64 = 0
+    for record in original.orders {
+        if i == edits.len() { break }
+        let edit = edits[i]
+        if record.start < edit.offset { continue }
+        if record.start != edit.offset || record.end - record.start != edit.before.len() { return false }
+        if !decimal_order(edit.after) || edit.after.starts_with("0") || edit.before == edit.after { return false }
+        i += 1
+    }
+    i == edits.len()
 }
 
 priv fn validate_uid(edits: Vec<Repair>, source: Book, original: Content) -> Option<str> {
@@ -91,21 +109,37 @@ priv fn validate_paragraphs(edits: Vec<Repair>, doc: Document, issue: Option<str
     .None
 }
 
-priv fn repair_group(edits: Vec<Repair>, source: Book, item: Item, data: [u8], index: Index, mut work: EntryWork) -> Option<str> needs { std.sys.Random } {
-    if item.path == "mimetype" || item.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
-    if data.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
+priv fn prepare_repairs(edits: Vec<Repair>, item: Item, data: [u8], mut original: Content) -> Option<str> {
+    if edits.is_empty() { return .Some("REPAIR_COUNT") }
+    let values = !edits[0].kind.is_empty()
     let hash = fingerprint(data)
     for i in 0..edits.len() {
         if edits[i].repair_sha256 != hash { return .Some("STALE_RESOURCE") }
+        let edit = edits[i]
+        if values == edit.kind.is_empty() { return .Some("INVALID_REQUEST") }
+        if values {
+            if item.media_type != "application/xhtml+xml" || (edit.kind != "text" && edit.kind != "title" && edit.kind != "alt") { return .Some("INVALID_REQUEST") }
+            if !valid_xml_value(edit.after, edit.kind != "text") { return .Some("INVALID_VALUE") }
+            if edit.kind == "text" && edit.after.trim().is_empty() { return .Some("EMPTY_VALUE") }
+            original.sites.push(ValueSite { kind: edit.kind.clone(), start: edit.offset, length: edit.before.len() })
+        }
         if i > 0 {
             let previous = edits[i-1]
             if edits[i].offset <= previous.offset || edits[i].offset - previous.offset < previous.before.len() { return .Some("REPAIR_ORDER") }
         }
     }
+    .None
+}
+
+priv fn repair_group(edits: Vec<Repair>, source: Book, item: Item, data: [u8], index: Index, mut work: EntryWork) -> Option<str> needs { std.sys.Random } {
+    if item.path == "mimetype" || item.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
+    if data.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
+    let original = Content {}
+    if prepare_repairs(edits, item, data, mut original) is .Some(code) { return .Some(move code) }
+    let values = !original.sites.is_empty()
     let css = item.media_type == "text/css"
     let ncx = item.media_type == "application/x-dtbncx+xml"
     let book = Book {}
-    let original = Content {}
     let ordering = false
     if css {
         if css_links(data, mut original.doc).is_some() { return .Some("CSS_REVIEW") }
@@ -115,17 +149,16 @@ priv fn repair_group(edits: Vec<Repair>, source: Book, item: Item, data: [u8], i
         if original.doc.uid_span is .Some(span) { ordering = edits[0].offset != span.start }
         if ordering {
             original.doc.path = item.path.clone()
-            review_orders(mut original, data, mut book.reviews) ?? return .Some("INDEX_FAILED")
-            if edits.len() != original.doc.order_edits.len() { return .Some("NCX_REVIEW") }
-            for i in 0..edits.len() {
-                let expected = original.doc.order_edits[i]
-                if edits[i].offset != expected.offset || edits[i].before != expected.before || edits[i].after != expected.after { return .Some("NCX_REVIEW") }
-            }
+            if !validate_order_sites(edits, original, data) { return .Some("NCX_REVIEW") }
         } else if validate_uid(edits, source, original) is .Some(code) { return .Some(move code) }
     } else if item.media_type == "application/xhtml+xml" {
         let issue = scan(data, .Html, mut book, mut original)
-        if validate_paragraphs(edits, original.doc, issue) is .Some(code) { return .Some(move code) }
+        if values {
+            if issue.is_some() || original.doc.nested_paragraph.is_some() { return .Some("XHTML_REVIEW") }
+            if original.matched != edits.len() { return .Some("RESOURCE_MISMATCH") }
+        } else if validate_paragraphs(edits, original.doc, issue) is .Some(code) { return .Some(move code) }
     } else { return .Some("UNSUPPORTED_RESOURCE") }
+    let check = Content {}
     let out = std.bytes.Bytes.new()
     let offsets: Vec<u64> = []
     let at: u64 = 0
@@ -137,12 +170,18 @@ priv fn repair_group(edits: Vec<Repair>, source: Book, item: Item, data: [u8], i
         }
         out.push_bytes(data[at..edit.offset])
         if css { offsets.push(out.len()) }
-        if ncx { xml.escape_attr(mut out, edit.after) } else { out.push_str(edit.after) }
+        let start = out.len()
+        if edit.kind == "text" { xml.escape_text(mut out, edit.after) }
+        else if ncx || values { xml.escape_attr(mut out, edit.after) }
+        else { out.push_str(edit.after) }
+        if values {
+            if edit.before.len() == out.len() - start && std.bytes.starts_with(out.view_of()[start..], edit.before) { return .Some("NO_CHANGE") }
+            check.sites.push(ValueSite { kind: edit.kind.clone(), start, length: out.len() - start })
+        }
         at = edit.offset + edit.before.len()
     }
     out.push_bytes(data[at..])
     if out.len() > XML_LIMIT || (work.mode is .Stage && out.len() > work.remaining) { return .Some("CONTENT_LIMIT") }
-    let check = Content {}
     if css {
         if css_links(out.view_of(), mut check.doc).is_some() { return .Some("PREVIEW_INVALID") }
         for i in 0..edits.len() {
@@ -152,12 +191,15 @@ priv fn repair_group(edits: Vec<Repair>, source: Book, item: Item, data: [u8], i
         if scan(out.view_of(), .Ncx, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
         if ordering {
             let findings: Vec<Review> = []
-            check.compact = true
-            review_orders(mut check, out.view_of(), mut findings) ?? return .Some("INDEX_FAILED")
-            if !findings.is_empty() || check.orders.len() != original.orders.len() { return .Some("PREVIEW_INVALID") }
+            for record in check.orders {
+                if record.order == 0 { return .Some("NCX_REVIEW") }
+            }
+            review_orders(check, mut findings) ?? return .Some("INDEX_FAILED")
+            if !findings.is_empty() || check.orders.len() != original.orders.len() { return .Some("NCX_REVIEW") }
         } else if check.uid_count != 1 || check.ncx_uid != edits[0].after { return .Some("PREVIEW_INVALID") }
     } else {
         if scan(out.view_of(), .Html, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
+        if values && check.matched != edits.len() { return .Some("PREVIEW_INVALID") }
         if check.doc.nested_paragraph.is_some() { return .Some("NESTED_PARAGRAPH_REVIEW") }
     }
     let digest = fingerprint(out.view_of())

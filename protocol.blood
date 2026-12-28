@@ -37,7 +37,7 @@ priv fn recovery(code: str) -> str {
         "STALE_SOURCE" | "STALE_CANDIDATE" => "review_source"
         "STALE_PACKAGE" | "FIELD_MISMATCH" | "FIELD_NOT_FOUND" => "inspect_package"
         "STALE_RESOURCE" | "RESOURCE_MISMATCH" | "RESOURCE_NOT_FOUND" | "STALE_NAVIGATION" | "DOCUMENT_REVIEW" => "inspect_full"
-        "NCX_REVIEW" | "PARAGRAPH_PAIR_REQUIRED" | "NESTED_PARAGRAPH_REVIEW" | "XHTML_REVIEW" | "CSS_REVIEW" | "PREVIEW_INVALID" | "COMPLEX_FIELD" => "review_source"
+        "COVER_REVIEW" | "NCX_REVIEW" | "PARAGRAPH_PAIR_REQUIRED" | "NESTED_PARAGRAPH_REVIEW" | "XHTML_REVIEW" | "CSS_REVIEW" | "PREVIEW_INVALID" | "COMPLEX_FIELD" => "review_source"
         "READ_FAILED" | "READ_FAILED_OR_TOO_LARGE" | "NOT_REGULAR" | "INVALID_PATH" | "SOURCE_REQUIRED" => "check_source"
         "CONTENT_LIMIT" | "INPUT_LIMIT_OR_IO" | "CHANGE_COUNT" | "REPAIR_COUNT" => "reduce_scope"
         "INVALID_SOURCE_DIGEST" | "INVALID_CANDIDATE_DIGEST" | "CANDIDATE_DIGEST_REQUIRED" | "SOURCE_DIGEST_REQUIRED" | "INVALID_REQUEST" | "UNKNOWN_OPERATION" | "INVALID_QUERY" | "INVALID_LIMIT" | "INVALID_OFFSET" | "CHANGE_ORDER" | "REPAIR_ORDER" | "INVALID_MODIFIED" | "INVALID_VALUE" | "EMPTY_VALUE" | "NO_CHANGE" => "correct_request"
@@ -97,6 +97,13 @@ priv fn operation_name(request: Request) -> str fails { Fault } {
     fail fault("INVALID_REQUEST")
 }
 
+priv fn require_value_guard(edits: Vec<Repair>, request: Request) fails { Fault } {
+    if request.source_sha256.is_some() { return }
+    for edit in edits {
+        if !edit.kind.is_empty() { fail fault("SOURCE_DIGEST_REQUIRED") }
+    }
+}
+
 priv fn route(request: Request) -> Route fails { Fault } {
     let name = operation_name(request)?
     if (request.view.is_some() || request.fingerprint_source.is_some()) && name != "book.inspect" { fail fault("INVALID_REQUEST") }
@@ -122,6 +129,7 @@ priv fn route(request: Request) -> Route fails { Fault } {
         for edit in plan.metadata {
             if edit.before.is_some() == edit.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
         }
+        require_value_guard(plan.repairs, request)?
         return .Process(.Changes(plan.clone()))
     }
     if request.read is .Some(page) {
@@ -137,10 +145,18 @@ priv fn route(request: Request) -> Route fails { Fault } {
         if change.before.is_some() == change.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
         return .Process(.Metadata(change.clone()))
     }
-    if request.upgrade is .Some(plan) { return .Process(.Upgrade(plan.clone())) }
-    if request.repair is .Some(edit) { return .Process(.Repairs([edit.clone()])) }
+    if request.upgrade is .Some(plan) {
+        if plan.merge_cover_id.is_some() && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+        return .Process(.Upgrade(plan.clone()))
+    }
+    if request.repair is .Some(edit) {
+        let edits: Vec<Repair> = [edit.clone()]
+        require_value_guard(edits, request)?
+        return .Process(.Repairs(move edits))
+    }
     if request.repairs is .Some(edits) {
         if edits.is_empty() || edits.len() > 32 { fail fault("REPAIR_COUNT") }
+        require_value_guard(edits, request)?
         return .Process(.Repairs(edits.clone()))
     }
     if name == "tools" { return .Tools }

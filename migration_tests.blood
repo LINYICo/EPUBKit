@@ -29,15 +29,24 @@ test "cover aliases are merged only when equivalent and unreferenced" {
         let bytes = legacy(aliased())?.to_bytes()
         let report = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
         assert report.covers.len() == 1 && report.duplicate_cover_id == "old-art"
-        let result = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan_for(bytes.view_of())?)))?
+        let plan = plan_for(bytes.view_of())?
+        assert inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())) == error("COVER_REVIEW")
+        plan.merge_cover_id = .Some("art")
+        assert inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())) == error("COVER_REVIEW")
+        plan.merge_cover_id = .Some("old-art")
+        let result = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan)))?
         assert result.merged_cover_id == "old-art" && result.cover_marked
         let single = legacy(LEGACY)?.to_bytes()
         let baseline = std.json.decode<UpgradePreview>(inspect_bytes(single.view_of(), .Upgrade(plan_for(single.view_of())?)))?
         assert baseline.proposed_opf_sha256 == result.proposed_opf_sha256
         let used = legacy(aliased().replace("</spine>", "<itemref idref=\"old-art\"/></spine>"))?.to_bytes()
-        assert inspect_bytes(used.view_of(), .Upgrade(plan_for(used.view_of())?)) == error("COVER_REFERENCE")
+        let used_plan = plan_for(used.view_of())?
+        used_plan.merge_cover_id = .Some("old-art")
+        assert inspect_bytes(used.view_of(), .Upgrade(used_plan)) == error("COVER_REFERENCE")
         let rich = legacy(aliased().replace("id=\"old-art\"", "id=\"old-art\" fallback=\"p\""))?.to_bytes()
-        assert inspect_bytes(rich.view_of(), .Upgrade(plan_for(rich.view_of())?)) == error("COVER_REVIEW")
+        let rich_plan = plan_for(rich.view_of())?
+        rich_plan.merge_cover_id = .Some("old-art")
+        assert inspect_bytes(rich.view_of(), .Upgrade(rich_plan)) == error("COVER_REVIEW")
     }
 }
 
