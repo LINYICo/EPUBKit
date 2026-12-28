@@ -35,10 +35,10 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, candid
     }
 }
 
-priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, compact: bool) -> Findings fails { Fault } {
+priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, compact: bool) -> Findings needs { std.sys.Random } fails { Fault } {
     let work = EntryWork { mode: if compact { .Compact } else { .Analyze } }
     process_entries(archive, publication, mut resources, mut book, [], mut work)?
-    check_links(mut book, move resources, compact)
+    check_links(archive, mut book, move resources, compact)
 }
 
 @derive(Copy)
@@ -56,7 +56,7 @@ priv struct EntryWork {
     priv remaining: u64 = CONTENT_BUDGET
 }
 
-priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork) fails { Fault } {
+priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork) needs { std.sys.Random } fails { Fault } {
     let limits = archive_limits()
     let mime = archive.find("mimetype") ?? fail fault("MISSING_MIMETYPE")
     let scratch = zip.DecodeScratch.new()
@@ -83,7 +83,7 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
         if work.mode is .Analyze || work.mode is .Compact {
             let number = resources.item_by_entry[index]
             if number == book.manifest.len() { continue }
-            analyze(number, plain.view_of(), mut resources, mut book, work.mode is .Compact)
+            analyze(number, plain.view_of(), mut resources, mut book, work.mode is .Compact)?
         } else if !slots.is_empty() && slots[index] < groups.len() {
             let edits = groups[slots[index]]
             let number = resources.item_by_entry[index]

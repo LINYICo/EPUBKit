@@ -1,0 +1,54 @@
+namespace epubkit
+
+test "XHTML reviews group byte locations without discarding valid anchors" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = NOTES.replace("</body>", "<p>汉<div/>字<table/></p><div><li/></div><ul><li/></ul><p><div xmlns=\"urn:foreign\"/></p></body>")
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        let full = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        assert full.reviews.len() == 2 && full.documents[1].issue.is_empty()
+        assert full.reviews[0].code == "BLOCK_IN_PARAGRAPH" && full.reviews[0].count == 2
+        assert full.reviews[0].first_offset == .Some(html.find("<div/>")?)
+        assert full.reviews[1].code == "LIST_ITEM_PARENT" && full.reviews[1].count == 1
+        assert full.reviews[1].first_path == "OPS/p.xhtml"
+        let summary = std.json.decode<Summary>(inspect_bytes(bytes.view_of(), .Summary))?
+        assert summary.document_issues == 0 && summary.unresolved_links == 0
+        assert std.json.encode(summary.reviews) == std.json.encode(full.reviews)
+        let package = std.json.decode<PackageReport>(inspect_bytes(bytes.view_of(), .Package))?
+        assert package.reviews.is_empty()
+    }
+}
+
+test "NCX compares the referenced OPF identifier and positive play orders for identical targets" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("<dc:identifier id=", "<dc:identifier>other</dc:identifier><dc:identifier id=")
+        let a = legacy(opf)?
+        let ncx = r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><head><meta name="dtb:uid" content="other"/></head><navMap><navPoint playOrder="1"><navLabel><text>A</text></navLabel><content src="p.xhtml"/></navPoint><navPoint playOrder="02"><navLabel><text>B</text></navLabel><content src="p.xhtml"/></navPoint></navMap></ncx>"#
+        a.put("OPS/toc.ncx", ncx, .Stored)?
+        let book = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+        assert book.reviews.len() == 2 && book.documents[0].issue.is_empty()
+        assert book.reviews[0].code == "NCX_UID_MISMATCH" && book.reviews[0].related_check == "NCX-001"
+        assert book.reviews[0].first_offset == .Some(ncx.find("<meta")?)
+        assert book.reviews[1].code == "NCX_PLAY_ORDER_CONFLICT"
+        assert book.reviews[1].first_offset == .Some(ncx.find("<navPoint playOrder=\"02\"")?)
+        let fixed = ncx.replace("content=\"other\"", "content=\"test\"").replace("\"02\"", "\"01\"")
+        a.put("OPS/toc.ncx", fixed, .Stored)?
+        let summary = std.json.decode<Summary>(inspect_bytes(a.to_bytes().view_of(), .Summary))?
+        assert summary.reviews.is_empty() && summary.unresolved_links == 0
+    }
+}
+
+test "EPUB 2 property and cover alias reviews are scoped to the source package" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("</metadata>", "<meta property=\"custom\">value</meta><meta name=\"cover\" content=\"second\"/></metadata>").replace("</manifest>", "<item id=\"second\" href=\"cover.jpg\" media-type=\"image/jpeg\"/></manifest>")
+        let a = legacy(opf)?
+        let bytes = a.to_bytes()
+        let package = std.json.decode<PackageReport>(inspect_bytes(bytes.view_of(), .Package))?
+        assert package.reviews.len() == 2 && package.reviews[0].code == "EPUB2_META_PROPERTY"
+        assert package.reviews[0].first_offset == .Some(opf.find("<meta property")?)
+        assert package.reviews[1].related_check == "OPF-074" && package.reviews[1].first_path == package.opf
+        let modern = legacy(LEGACY.replace("2.0", "3.0").replace("</metadata>", "<meta property=\"custom\">value</meta></metadata>"))?
+        assert std.json.decode<PackageReport>(inspect_bytes(modern.to_bytes().view_of(), .Package))?.reviews.is_empty()
+    }
+}

@@ -162,6 +162,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             frame.label = outer.label
             frame.field = outer.field
         }
+        if kind is .Html { review_html(stack, frame, content.doc.path, mut book.reviews) }
         let issue: Option<str> = match kind {
             .Html | .Svg | .Ncx => begin_content(token, buf, stack, bindings, kind, ns, mut frame, mut content)
             .Package => begin_package(token, buf, start, stack, bindings, ns, mut frame, mut sections, mut book, mut content)

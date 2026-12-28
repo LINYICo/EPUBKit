@@ -9,6 +9,8 @@ priv struct Summary {
     priv source_sha256: Option<str> = .None
     priv opf_sha256: str
     priv version: str
+    @std.Json(omit_empty)
+    priv reviews: Vec<Review> = []
     priv normalized_zip_flags: bool
     priv resources: u64
     priv spine_items: u64
@@ -57,6 +59,7 @@ priv fn summary_report(book: Book, move counts: Findings) -> Summary {
         source_sha256: book.source_sha256.clone()
         opf_sha256: book.opf_sha256.clone()
         version: book.version.clone()
+        reviews: book.reviews.clone()
         normalized_zip_flags: book.normalized_zip_flags
         resources: book.manifest.len()
         spine_items: book.spine.len()
@@ -76,6 +79,8 @@ priv struct PackageReport {
     priv source_sha256: Option<str> = .None
     priv opf_sha256: str
     priv version: str
+    @std.Json(omit_empty)
+    priv reviews: Vec<Review> = []
     priv normalized_zip_flags: bool
     priv resources: u64
     priv spine_items: u64
@@ -92,6 +97,7 @@ priv fn package_report(move book: Book) -> PackageReport {
         source_sha256: book.source_sha256.clone()
         opf_sha256: book.opf_sha256.clone()
         version: book.version.clone()
+        reviews: book.reviews.clone()
         normalized_zip_flags: book.normalized_zip_flags
         resources: book.manifest.len()
         spine_items: book.spine.len()

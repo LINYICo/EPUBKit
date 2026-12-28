@@ -24,6 +24,7 @@ priv fn build_index(archive: zip.Archive, mut book: Book) -> Index needs { std.s
         let previous = item_by_entry[entry]
         if previous < total {
             if !cover_alias(book, book.manifest[previous], item) { fail fault("DUPLICATE_RESOURCE") }
+            review(mut book.reviews, "DUPLICATE_COVER_RESOURCE", "OPF-074", book.opf)
             book.duplicate_cover_id = book.cover_declarations[0].clone()
         }
         entries.push(entry)

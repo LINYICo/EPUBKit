@@ -97,6 +97,9 @@ priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
         }
         if parent == "metadata" {
             let property = if role == "meta" { attribute(token, buf, "property") } else { "" }
+            if book.version == "2.0" && !property.is_empty() {
+                review(mut book.reviews, "EPUB2_META_PROPERTY", "RSC-005", book.opf, .Some(start + token.start))
+            }
             if content.package_mode is .Migrate {
                 let dc = if ns == "dc" && book.version == "2.0" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
                 if property == "identifier-type" { content.layout.has_identifier_type = true }

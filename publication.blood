@@ -27,6 +27,8 @@ priv struct Book {
     @std.Json(omit_empty)
     priv source_sha256: Option<str> = .None
     priv opf_sha256: str = ""
+    @std.Json(omit_empty)
+    priv reviews: Vec<Review> = []
     priv normalized_zip_flags: bool = false
     priv version: str = ""
     priv manifest: Vec<Item> = []

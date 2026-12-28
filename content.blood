@@ -43,6 +43,9 @@ priv struct Document {
 priv struct Content {
     priv doc: Document = Document {}
     priv ids: Vec<str> = []
+    priv uid_offset: Option<u64> = .None
+    priv ncx_uid: str = ""
+    priv orders: Vec<NcxOrder> = []
     priv spans: Vec<Span> = []
     priv package_mode: PackageMode = .Read
     priv layout: Layout = Layout {}
@@ -124,10 +127,18 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     if role == "base" { return .Some("UNSUPPORTED_BASE") }
     if role == "nav" { frame.toc = content.nav && has_token(types, "toc") }
     if role == "ol" && frame.toc { frame.level += 1 }
+    if kind is .Ncx && role == "meta" && stack.len() == 2 && stack[1].role == "head" && content.uid_offset.is_none() && attribute(token, buf, "name") == "dtb:uid" {
+        content.uid_offset = .Some(frame.offset)
+        content.ncx_uid = attribute(token, buf, "content")
+    }
     if role == "navMap" && stack.len() == 1 && stack[0].role == "ncx" { frame.toc = true }
     if role == "navPoint" && frame.toc && stack[0].role == "ncx" {
         frame.level += 1
         frame.point = content.doc.links.len()
+        if token.attr_qualified(buf, "playOrder") is .Some(attr) {
+            let order = std.text.parse_u64(attr.value(buf).trim()) ?? 0
+            if order > 0 { content.orders.push(NcxOrder { point: frame.point, order, offset: frame.offset }) }
+        }
         content.doc.links.push(Link { kind: "toc", href: "", level: frame.level })
     }
     if role == "content" && frame.point < content.doc.links.len() {

@@ -25,6 +25,8 @@ For content requests, read [the report fields and limits](README.md#reading-the-
 
 For style and SVG audits, check [reference kinds](README.md#style-and-svg-references) in the full report. Treat `style`, `import` and `svg-*` links as inspection evidence. Never fetch external targets.
 
+Check [review findings](README.md#review-findings) in both the source and candidate. For each `reviews[]` entry, use `first_path` and optional `first_offset` to locate the first occurrence. Read XHTML and NCX with `resource.read`. Use the package view for metadata. Compare `related_check` with actual EPUBCheck output separately. Never add review counts to link or validator totals.
+
 Check `documents[].issue` even when `ok` is true. Distinguish `missing_anchor`, `ambiguous_anchor` and `not_in_manifest` from `unchecked`, `unsupported` and `external`. A resolved link only confirms its target. Never recommend deletion based solely on `no_direct_reference`.
 
 On failure, report `error.code` and use the [recovery hint](README.md#error-recovery) in `error.recovery`. Never retry unchanged input or bypass a guard. Check source access and [limits](README.md#limits) for read or ZIP errors. Unsupported features can occur in legal books. Preserve the source and avoid inferring validity from a probe after inspection fails.

@@ -37,7 +37,7 @@ priv fn cover_header(path: str, data: [u8]) -> Cover {
     c
 }
 
-priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compact: bool) {
+priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compact: bool) needs { std.sys.Random } fails { Fault } {
     let item = book.manifest[number]
     if !compact && (has_token(item.properties, "cover-image") || item.id == book.legacy_cover_id) {
         book.covers.push(cover_header(item.path, data))
@@ -46,6 +46,8 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
     let css = item.media_type == "text/css"
     if !text_resource(item, book.opf) { return }
     let content = Content { compact: compact, nav: has_token(item.properties, "nav") }
+    content.doc.path = item.path.clone()
+    let primary_ncx = ncx && item.id == book.ncx_id
     let root: XmlKind = if ncx { .Ncx } else if item.media_type == "image/svg+xml" { .Svg } else { .Html }
     let issue = ""
     if data.len() > XML_LIMIT || data.len() > index.remaining {
@@ -62,9 +64,10 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
     if count > index.records { issue = "CONTENT_LIMIT" }
     if !issue.is_empty() {
         let hash = if !compact && content.doc.mismatch.is_some() { fingerprint(data) } else { "" }
-        book.documents.push(Document { path: book.manifest[number].path.clone(), issue: move issue, nested_paragraph: move content.doc.nested_paragraph, repair_sha256: move hash, mismatch: move content.doc.mismatch, additional_mismatches: move content.doc.additional_mismatches })
+        book.documents.push(Document { path: move content.doc.path, issue: move issue, nested_paragraph: move content.doc.nested_paragraph, repair_sha256: move hash, mismatch: move content.doc.mismatch, additional_mismatches: move content.doc.additional_mismatches })
         return
     }
+    if primary_ncx { review_ncx(content, mut book)? }
     if content.doc.nested_paragraph.is_some() { content.doc.issue = "NESTED_PARAGRAPH_REVIEW" }
     index.records -= count
     for id in content.ids {
@@ -74,17 +77,17 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
         index.anchors.insert(move key, unique)
     }
     index.scanned[number] = !css
-    content.doc.path = book.manifest[number].path.clone()
     if css && !compact { content.doc.repair_sha256 = fingerprint(data) }
     book.documents.push(move content.doc)
 }
 
-priv fn link_status(source: str, href: str, mut index: Index) -> str {
+priv fn link_status(source: str, href: str, mut index: Index, archive: zip.Archive, mut reviews: Vec<Review>) -> str {
     if href.is_empty() || href.len() > 4096 { return "unsupported" }
     if href.starts_with("//") || href.starts_with("https:") || href.starts_with("http:") || href.starts_with("mailto:") { return "external" }
     let hash = href.find("#") ?? href.len()
     let path = if hash == 0 { source.clone() } else { resolve(source, href[..hash]) ?? return "unsupported" }
     let target = index.paths.get(path) ?? {
+        if archive.find(path).is_none() { review(mut reviews, "MISSING_ARCHIVE_TARGET", "RSC-007", source) }
         if href.starts_with("www.") { return "possible_web_url" }
         return "not_in_manifest"
     }
@@ -97,7 +100,7 @@ priv fn link_status(source: str, href: str, mut index: Index) -> str {
     if unique { "resolved" } else { "ambiguous_anchor" }
 }
 
-priv fn check_links(mut book: Book, move index: Index, compact: bool) -> Findings {
+priv fn check_links(archive: zip.Archive, mut book: Book, move index: Index, compact: bool) -> Findings {
     let counts = Findings {}
     for d in 0..book.documents.len() {
         let source = book.documents[d].path
@@ -106,7 +109,7 @@ priv fn check_links(mut book: Book, move index: Index, compact: bool) -> Finding
             count_issue(mut counts.documents, book.documents[d].issue)
         }
         for i in 0..book.documents[d].links.len() {
-            let status = link_status(source, book.documents[d].links[i].href, mut index)
+            let status = link_status(source, book.documents[d].links[i].href, mut index, archive, mut book.reviews)
             if compact && status != "resolved" && status != "external" {
                 counts.unresolved += 1
                 count_issue(mut counts.links, status)

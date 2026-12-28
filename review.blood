@@ -1,0 +1,67 @@
+namespace epubkit
+
+@derive(std.Json)
+priv struct Review {
+    priv code: str
+    priv related_check: str
+    priv count: u64 = 1
+    priv first_path: str
+    @std.Json(omit_empty)
+    priv first_offset: Option<u64> = .None
+}
+
+priv fn review(mut findings: Vec<Review>, code: str, check: str, path: str, offset: Option<u64> = .None) {
+    for i in 0..findings.len() {
+        if findings[i].code == code {
+            findings[i].count += 1
+            return
+        }
+    }
+    findings.push(Review { code: code.clone(), related_check: check.clone(), first_path: path.clone(), first_offset: offset })
+}
+
+priv fn review_html(stack: Vec<Frame>, frame: Frame, path: str, mut findings: Vec<Review>) {
+    if stack.is_empty() { return }
+    let parent = stack[stack.len()-1].role
+    if parent == "p" && (frame.role == "div" || frame.role == "ol" || frame.role == "ul" || frame.role == "table") {
+        review(mut findings, "BLOCK_IN_PARAGRAPH", "RSC-005", path, .Some(frame.offset))
+    }
+    if frame.role == "li" && (parent == "body" || parent == "div" || parent == "p" || parent == "li") {
+        review(mut findings, "LIST_ITEM_PARENT", "RSC-005", path, .Some(frame.offset))
+    }
+}
+
+@derive(Copy)
+priv struct NcxOrder {
+    priv point: u64
+    priv order: u64
+    priv offset: u64
+}
+
+priv fn review_ncx(content: Content, mut book: Book) needs { std.sys.Random } fails { Fault } {
+    let path = content.doc.path
+    if content.uid_offset is .Some(at) && !book.unique_identifier.is_empty() {
+        for field in book.metadata {
+            if field.name == "identifier" && field.id == book.unique_identifier {
+                if field.value.trim() != content.ncx_uid.trim() {
+                    review(mut book.reviews, "NCX_UID_MISMATCH", "NCX-001", path, .Some(at))
+                }
+                break
+            }
+        }
+    }
+    if content.orders.is_empty() { return }
+    let targets = std.SecureMap.new<str, u64>() ?? fail fault("INDEX_FAILED")
+    for record in content.orders {
+        let href = content.doc.links[record.point].href
+        if href.is_empty() { continue }
+        let previous = targets.get(href) ?? 0
+        if previous != 0 {
+            if previous != record.order {
+                review(mut book.reviews, "NCX_PLAY_ORDER_CONFLICT", "RSC-005", path, .Some(record.offset))
+            }
+        } else {
+            targets.insert(href.clone(), record.order)
+        }
+    }
+}

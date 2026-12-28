@@ -62,6 +62,22 @@ An archive can pass inspection with document issues. Check each `issue` before u
 
 The first XHTML paragraph directly nested inside another is reported in `nested_paragraph` with `outer_offset` and `inner_offset`. Well-formed XML can still trigger `NESTED_PARAGRAPH_REVIEW`. Links and anchors remain available when parsing completes. External links are never fetched.
 
+### Review findings
+
+Inspection returns `reviews` when it detects a pattern worth checking. Each code has a count, the first affected archive path and, when available, the zero-based opening tag byte offset. The package view covers OPF findings only. Full and summary views include document and link findings. Candidate summaries reflect the rebuilt archive.
+
+| Code | Evidence | Related EPUBCheck ID |
+| --- | --- | --- |
+| `EPUB2_META_PROPERTY` | EPUB 2 metadata uses a nonempty `property` on an OPF `meta` element | RSC-005 |
+| `DUPLICATE_COVER_RESOURCE` | Two recognized legacy cover declarations reference the same image | OPF-074 |
+| `MISSING_ARCHIVE_TARGET` | A resolved local path is absent from both the manifest and the ZIP | RSC-007 |
+| `NCX_UID_MISMATCH` | The first `dtb:uid` in the spine NCX differs from the OPF identifier selected by `unique-identifier` | NCX-001 |
+| `NCX_PLAY_ORDER_CONFLICT` | Positive numeric `playOrder` values differ from the first value for the same XML-decoded navPoint target | RSC-005 |
+| `BLOCK_IN_PARAGRAPH` | A paragraph directly contains a div, list or table | RSC-005 |
+| `LIST_ITEM_PARENT` | A list item is directly under body, div, p or another li | RSC-005 |
+
+`related_check` helps correlate independent EPUBCheck output. One element can trigger several validator messages. A missing target also contributes to unresolved links. Do not sum these counts or infer conformance from an empty list. Reviews alone preserve parsed anchors and navigation evidence. The NCX comparison excludes page lists and does not normalize different spellings of a target.
+
 ### Style and SVG references
 
 | Link kind | Source |
@@ -172,7 +188,7 @@ The XML reader checks selected structure and references. It does not validate al
 
 - `main.blood` handles standard streams. `protocol.blood` validates requests, selects a typed operation and encodes results.
 - `archive.blood`, `publication.blood` and `index.blood` load the ZIP, read the package and map ZIP entries to manifest items in both directions. The OPF reader records field spans for metadata previews and migration patches for upgrades.
-- `xml_reader.blood` handles tokens, namespaces and tag matching. Package and content handlers interpret the elements.
+- `xml_reader.blood` handles tokens, namespaces and tag matching. Package and content handlers interpret the elements. `review.blood` groups structural findings during inspection.
 - `inspect.blood` coordinates inspection and previews. `query.blood` builds compact reports and counts findings. `text_query.blood` reads and searches indexed text resources.
 
 ## Write boundary
