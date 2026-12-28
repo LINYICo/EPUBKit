@@ -6,6 +6,8 @@ priv struct RepackTrial {
     priv unchanged_entries: u64 = 0
     priv archive_bytes: u64 = 0
     priv archive_sha256: str = ""
+    @std.Json(omit_empty)
+    priv candidate_summary: Option<Summary> = .None
 }
 
 priv struct Replacement {
@@ -14,7 +16,17 @@ priv struct Replacement {
     priv append_nav: bool = false
 }
 
-priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, limits: zip.Options, mut trial: RepackTrial) -> Option<str> {
+priv fn candidate_summary(archive: zip.Archive) -> Summary needs { std.sys.Random } fails { Fault } {
+    let book = Book {}
+    let publication = read_package(archive, mut book, .Summary)?
+    if book.version != "3.0" { fail fault("CANDIDATE_VERSION") }
+    let resources = build_index(archive, mut book)?
+    let counts = analyze_entries(archive, publication, move resources, mut book, true)?
+    summary_report(book, move counts)
+}
+
+priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut trial: RepackTrial, candidate: Option<str>) -> Option<str> needs { std.sys.Random } {
+    let limits = archive_limits()
     if archive.find("META-INF/signatures.xml").is_some() { return .Some("SIGNED_PACKAGE") }
     if archive.find("META-INF/encryption.xml").is_some() { return .Some("ENCRYPTION_REVIEW") }
     let slots = Vec.filled<u64>(archive.entries().len(), changes.len())
@@ -36,6 +48,8 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, limits
     if slots.len() != archive.entries().len() { return .Some("REPACK_COUNT") }
     let bytes = archive.to_bytes()
     if header_error(bytes.view_of()).is_some() { return .Some("REPACK_HEADER") }
+    let digest = fingerprint(bytes.view_of())
+    if candidate is .Some(expected) && digest != expected { return .Some("STALE_CANDIDATE") }
     let reopened = zip.Archive.from_bytes_with(bytes.view_of(), limits) ?? return .Some("REPACK_REJECTED")
     if reopened.entries().len() != archive.entries().len() { return .Some("REPACK_COUNT") }
     let unchanged: u64 = 0
@@ -58,8 +72,12 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, limits
             unchanged += 1
         }
     }
+    if candidate.is_some() {
+        let summary = candidate_summary(reopened) catch { Fault { code } => return .Some(move code) }
+        trial.candidate_summary = .Some(move summary)
+    }
     trial.unchanged_entries = unchanged
     trial.archive_bytes = bytes.len()
-    trial.archive_sha256 = fingerprint(bytes.view_of())
+    trial.archive_sha256 = move digest
     .None
 }

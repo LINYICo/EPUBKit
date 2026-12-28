@@ -1,0 +1,74 @@
+namespace epubkit
+
+test "upgrade replay verifies the generated package and navigation with both guards" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(LEGACY)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/book", bytes)?
+        let source = fingerprint(bytes.view_of())
+        let plan = std.json.encode(plan_for(bytes.view_of())?)
+        let raw = "{\"operation\":\"upgrade.preview\",\"source\":\"/book\",\"source_sha256\":\"$source\",\"upgrade\":$plan}"
+        let initial = std.json.decode<UpgradePreview>(dispatch(raw))?
+        assert initial.repack_trial.candidate_summary.is_none()
+        let digest = initial.repack_trial.archive_sha256
+        let replay = raw.replace("\"upgrade\":", "\"candidate_sha256\":\"$digest\",\"upgrade\":")
+        let checked = std.json.decode<UpgradePreview>(dispatch(replay))?
+        let .Some(summary) = checked.repack_trial.candidate_summary else { assert false; return }
+        assert !checked.written && !checked.validated && checked.repack_trial.archive_sha256 == digest
+        assert summary.version == "3.0" && summary.opf_sha256 == initial.proposed_opf_sha256
+        assert summary.all_entries_verified && summary.resources == 4 && summary.documents == 3
+        assert summary.unresolved_links == 0 && summary.document_issues == 0
+        assert dispatch(replay.replace("00:00:00Z", "00:00:01Z")) == error("STALE_CANDIDATE")
+        assert dispatch(replay.replace(source, fingerprint("different"))) == error("STALE_SOURCE")
+        assert dispatch(replay.replace(digest, "bad")) == error("INVALID_CANDIDATE_DIGEST")
+        assert std.sys.Fs.read("/book")? == bytes
+    }
+}
+
+test "metadata replay reports unrelated issues and refuses unavailable trials" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        for version in ["2.0", "3.0"] {
+            let opf = LEGACY.replace("2.0", version)
+            let a = legacy(opf)?
+            a.put("OPS/p.xhtml", "<broken>", .Deflated)?
+            let bytes = a.to_bytes()
+            std.sys.Fs.write("/book", bytes)?
+            let source = fingerprint(bytes.view_of())
+            let title = Change { opf_sha256: fingerprint(opf), index: 1, name: "title", before: .Some("Test"), after: "Edited" }
+            let change = std.json.encode(title)
+            let raw = "{\"operation\":\"metadata.preview\",\"source\":\"/book\",\"source_sha256\":\"$source\",\"change\":$change}"
+            let preview = std.json.decode<Preview>(dispatch(raw))?
+            let trial = preview.repack_trial ?? RepackTrial { archive_sha256: fingerprint("none") }
+            let digest = trial.archive_sha256
+            let replay = raw.replace("\"change\":", "\"candidate_sha256\":\"$digest\",\"change\":")
+            if version == "2.0" {
+                assert dispatch(replay) == error("NO_REPACK_TRIAL")
+                continue
+            }
+            let result = std.json.decode<Preview>(dispatch(replay))?
+            let .Some(verified) = result.repack_trial else { assert false; return }
+            let .Some(summary) = verified.candidate_summary else { assert false; return }
+            assert summary.document_issues == 1 && summary.all_entries_verified && !result.written
+            assert dispatch(replay.replace("Edited", "Changed")) == error("STALE_CANDIDATE")
+            for name in ["signatures", "encryption"] {
+                let protected = zip.Archive.from_bytes(bytes.view_of())?
+                protected.put("META-INF/$name.xml", "<data/>", .Stored)?
+                let modified = protected.to_bytes()
+                std.sys.Fs.write("/book", modified)?
+                let code = if name == "signatures" { "SIGNED_PACKAGE" } else { "ENCRYPTION_REVIEW" }
+                assert dispatch(replay.replace(source, fingerprint(modified.view_of()))) == error(code)
+                assert std.sys.Fs.read("/book")? == modified
+            }
+        }
+    }
+}
+
+test "candidate checks reject ambiguous or unguarded requests before reading the book" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let hash = fingerprint("candidate")
+        assert dispatch("{\"operation\":\"changes.preview\",\"candidate_sha256\":\"$hash\"}") == error("SOURCE_DIGEST_REQUIRED")
+        for operation in ["tools", "container.probe", "book.inspect", "repair.preview", "content.search", "resource.read"] {
+            assert dispatch("{\"operation\":\"$operation\",\"candidate_sha256\":\"$hash\"}") == error("INVALID_REQUEST")
+        }
+    }
+}

@@ -8,6 +8,7 @@ priv struct Request {
     priv source: Option<str>
     priv fingerprint_source: Option<bool>
     priv source_sha256: Option<str>
+    priv candidate_sha256: Option<str>
     priv changes: Option<ChangeSet>
     priv change: Option<Change>
     priv upgrade: Option<Upgrade>
@@ -31,13 +32,13 @@ priv struct Failure {
 
 priv fn recovery(code: str) -> str {
     match code {
-        "STALE_SOURCE" => "review_source"
+        "STALE_SOURCE" | "STALE_CANDIDATE" => "review_source"
         "STALE_PACKAGE" | "FIELD_MISMATCH" | "FIELD_NOT_FOUND" => "inspect_package"
         "STALE_RESOURCE" | "RESOURCE_MISMATCH" | "RESOURCE_NOT_FOUND" | "STALE_NAVIGATION" | "DOCUMENT_REVIEW" => "inspect_full"
         "NESTED_PARAGRAPH_REVIEW" | "XHTML_REVIEW" | "CSS_REVIEW" | "PREVIEW_INVALID" | "COMPLEX_FIELD" => "review_source"
         "READ_FAILED" | "READ_FAILED_OR_TOO_LARGE" | "NOT_REGULAR" | "INVALID_PATH" | "SOURCE_REQUIRED" => "check_source"
         "CONTENT_LIMIT" | "INPUT_LIMIT_OR_IO" | "CHANGE_COUNT" | "REPAIR_COUNT" => "reduce_scope"
-        "INVALID_SOURCE_DIGEST" | "INVALID_REQUEST" | "UNKNOWN_OPERATION" | "INVALID_QUERY" | "INVALID_LIMIT" | "INVALID_OFFSET" | "CHANGE_ORDER" | "REPAIR_ORDER" | "INVALID_MODIFIED" | "INVALID_VALUE" | "EMPTY_VALUE" | "NO_CHANGE" => "correct_request"
+        "INVALID_SOURCE_DIGEST" | "INVALID_CANDIDATE_DIGEST" | "SOURCE_DIGEST_REQUIRED" | "INVALID_REQUEST" | "UNKNOWN_OPERATION" | "INVALID_QUERY" | "INVALID_LIMIT" | "INVALID_OFFSET" | "CHANGE_ORDER" | "REPAIR_ORDER" | "INVALID_MODIFIED" | "INVALID_VALUE" | "EMPTY_VALUE" | "NO_CHANGE" => "correct_request"
         _ => "stop"
     }
 }
@@ -72,15 +73,25 @@ priv enum Route {
     Process(Operation)
 }
 
+priv fn valid_digest(value: str) -> bool {
+    if value.len() != 64 { return false }
+    for c in value.chars() {
+        if !(c >= 48 && c <= 57) && !(c >= 97 && c <= 102) { return false }
+    }
+    true
+}
+
 priv fn route(request: Request) -> Route fails { Fault } {
     let name = request.operation
     if (request.view.is_some() || request.fingerprint_source.is_some()) && name != "book.inspect" { fail fault("INVALID_REQUEST") }
     if request.source_sha256 is .Some(expected) {
         if name == "tools" || name == "container.probe" { fail fault("INVALID_REQUEST") }
-        if expected.len() != 64 { fail fault("INVALID_SOURCE_DIGEST") }
-        for c in expected.chars() {
-            if !(c >= 48 && c <= 57) && !(c >= 97 && c <= 102) { fail fault("INVALID_SOURCE_DIGEST") }
-        }
+        if !valid_digest(expected) { fail fault("INVALID_SOURCE_DIGEST") }
+    }
+    if request.candidate_sha256 is .Some(expected) {
+        if name != "metadata.preview" && name != "changes.preview" && name != "upgrade.preview" { fail fault("INVALID_REQUEST") }
+        if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+        if !valid_digest(expected) { fail fault("INVALID_CANDIDATE_DIGEST") }
     }
     if request.repair.is_some() && request.repairs.is_some() { fail fault("INVALID_REQUEST") }
     if (name == "repair.preview") != (request.repair.is_some() || request.repairs.is_some()) { fail fault("INVALID_REQUEST") }
@@ -142,7 +153,7 @@ priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random } fai
         .Process(op) => {
             let book = Book {}
             let archive = read_archive(source_path(request)?, request.fingerprint_source ?? false, request.source_sha256, mut book)?
-            encode_outcome(execute(mut archive, move book, op)?)
+            encode_outcome(execute(mut archive, move book, op, request.candidate_sha256)?)
         }
     }
 }

@@ -108,6 +108,24 @@ The tool escapes the replacement, splices it into the original OPF bytes in memo
 - For EPUB 3, `metadata.preview` and `changes.preview` run a `repack_trial`. Each trial builds one ZIP in memory and reopens it. It checks the mimetype header, entry order, compression methods, sizes and checksums. Every changed entry must decompress to the proposed bytes. All other entries must retain their compressed payloads. ZIP headers, timestamps, extra fields and comments can change. Signature or encryption declarations block this step.
 - Check the applicable trial's `issue` even when `ok` is true. An empty issue and a populated digest indicate a successful round trip. No file is saved. Neither trial upgrades a book, updates modification timestamps or certifies EPUB 3.3 conformance.
 
+### Candidate verification
+
+After reviewing a successful archive trial, repeat the preview with the original `source_sha256` and a top-level `candidate_sha256` copied from `repack_trial.archive_sha256`. Keep all other inputs fixed, including the upgrade timestamp. Both digests must have 64 lowercase hexadecimal characters.
+
+| Operation | Candidate verification |
+| --- | --- |
+| `upgrade.preview` | EPUB 2 upgrade with generated navigation |
+| `metadata.preview`, `changes.preview` | EPUB 3 archive trials only |
+| `repair.preview` | No archive trial. Use `changes.preview` for EPUB 3 repairs. |
+
+EPUBKit checks the source, rebuilds the ZIP in memory and compares the candidate bytes by SHA-256. A match triggers a summary inspection of the reopened ZIP. This checks package and spine references, payload integrity and bounded document links. The result appears under `repack_trial.candidate_summary`. Ordinary previews omit it. The extra inspection costs another pass over candidate entries.
+
+- `STALE_SOURCE` or `STALE_CANDIDATE` stops verification. Review the current source and proposed changes again.
+- `SOURCE_DIGEST_REQUIRED` or `INVALID_CANDIDATE_DIGEST` indicates an incomplete or malformed guard. `NO_REPACK_TRIAL` means the selected preview cannot produce a ZIP for this book.
+- Signed or encrypted packages fail verification. A plain metadata or combined preview can still report a blocked trial in `repack_trial.issue`.
+
+A match confirms the resulting bytes. It does not record approval, lock the source or certify conformance. Check the candidate's `document_issues` and `unresolved_links` even on success. Counts at the top level of an upgrade preview describe the original book.
+
 ### Upgrade preview
 
 `upgrade.preview` joins the navigation and archive checks for EPUB 2. Supply the inspected OPF and generated navigation digests plus a proposed UTC modification time. The tool builds an in-memory candidate with package version `3.0`, a modification timestamp, a navigation manifest item and a cover marker where applicable. It keeps the NCX and original spine. It reopens the ZIP and compares the new navigation and package bytes.
@@ -149,7 +167,7 @@ The XML reader checks selected structure and references. It does not validate al
 
 ## Write boundary
 
-All previews end in memory. A successful ZIP round trip can still contain unresolved links or legacy metadata. A future writer needs to bind the reviewed source and candidate digests to the exact output, recheck the destination and require explicit overwrite approval, preserve the original on failure, and validate the final EPUB 3.3 candidate with the latest stable official EPUBCheck before publication.
+All previews end in memory. A successful ZIP round trip can still contain unresolved links or legacy metadata. A future writer must keep the verified candidate bytes private until validation succeeds. It must recheck source and destination identity, require explicit approval for overwrite and validate the exact EPUB 3.3 output with the latest stable official EPUBCheck before publication. A failed validation, changed destination or interrupted write must preserve the original. A retry must start from the reviewed inputs and discard any unverified temporary output.
 
 ## Verification
 

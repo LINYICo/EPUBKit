@@ -10,7 +10,9 @@ test "repack reopens the edited package and preserves unrelated compressed data"
     let trial = RepackTrial {}
     let data = std.bytes.Bytes.new()
     data.push_str(proposed)
-    assert repack_trial(mut a, [Replacement { path: "OPS/book.opf", data: move data }], zip.Options {}, mut trial).is_none()
+    provide { std.sys.Random.Live } {
+        assert repack_trial(mut a, [Replacement { path: "OPS/book.opf", data: move data }], mut trial, .None).is_none()
+    }
     assert trial.unchanged_entries == 4
     let bytes = a.to_bytes()
     assert trial.archive_bytes == bytes.len() && trial.archive_sha256 == fingerprint(bytes.view_of())
@@ -91,7 +93,7 @@ test "navigation round trip checks escaping, levels, order and targets" {
 }
 
 test "EPUB 3 combined preview reopens one candidate with all resources and preserves extras" {
-    provide { std.sys.Random.Live } {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
         let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/></manifest>")
         let a = legacy(opf)?
         let html = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>字</body></html>"
@@ -116,6 +118,17 @@ test "EPUB 3 combined preview reopens one candidate with all resources and prese
         a.put("OPS/book.opf", opf.replace("Test", "Edited"), .Stored)?
         assert !combined.written && trial.unchanged_entries == 5 && trial.issue.is_empty()
         assert trial.archive_sha256 == fingerprint(a.to_bytes().view_of())
+        std.sys.Fs.write("/source", source)?
+        let changes = std.json.encode(plan)
+        let hash = fingerprint(source.view_of())
+        let replay = "{\"operation\":\"changes.preview\",\"source\":\"/source\",\"source_sha256\":\"$hash\",\"candidate_sha256\":\"${trial.archive_sha256}\",\"changes\":$changes}"
+        let verified = std.json.decode<ChangeReport>(dispatch(replay))?
+        let .Some(repacked) = verified.repack_trial else { assert false; return }
+        let .Some(summary) = repacked.candidate_summary else { assert false; return }
+        assert summary.document_issues == 0 && summary.unresolved_links == 1
+        assert summary.link_issue_counts[0].code == "missing_anchor"
+        assert summary.opf_sha256 == combined.proposed_opf_sha256 && !verified.written
+        assert std.sys.Fs.read("/source")? == source
         let signed = zip.Archive.from_bytes(source.view_of())?
         signed.put("META-INF/signatures.xml", "<data/>", .Stored)?
         let blocked = std.json.decode<ChangeReport>(inspect_bytes(signed.to_bytes().view_of(), .Changes(plan)))?

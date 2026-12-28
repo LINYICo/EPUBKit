@@ -97,8 +97,8 @@ priv fn propose_metadata(book: Book, spans: Vec<Span>, data: [u8], edits: Vec<Ch
     proposed
 }
 
-priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, edits: Vec<Change>, repairs: Vec<Repair>) -> ChangeReport fails { Fault } {
-    let limits = archive_limits()
+priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, edits: Vec<Change>, repairs: Vec<Repair>, candidate: Option<str>) -> ChangeReport needs { std.sys.Random } fails { Fault } {
+    if candidate.is_some() && book.version != "3.0" { fail fault("NO_REPACK_TRIAL") }
     let digest = book.opf_sha256.clone()
     let work = EntryWork { mode: if book.version == "3.0" { .Stage } else { .Verify } }
     if !edits.is_empty() {
@@ -110,7 +110,10 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
     let result = ChangeReport { opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: edits.clone(), repairs: move work.batch.results }
     if work.mode is .Stage {
         let trial = RepackTrial {}
-        if repack_trial(mut archive, work.changes, limits, mut trial) is .Some(code) { trial.issue = move code }
+        if repack_trial(mut archive, work.changes, mut trial, candidate) is .Some(code) {
+            if candidate.is_some() { fail fault(code) }
+            trial.issue = move code
+        }
         result.repack_trial = .Some(move trial)
     }
     result

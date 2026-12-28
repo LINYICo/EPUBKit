@@ -59,6 +59,8 @@ Show the user the field, old value and proposed value. Report that nothing was w
 
 Read the [in-memory check limits](README.md#in-memory-checks). For EPUB 2 inspection, report `navigation_trial.entries`, `depth` and any `issue` when assessing an upgrade. For EPUB 3 metadata or combined previews, check `repack_trial.issue` before reporting the count of unchanged compressed entries. Treat a missing digest as an incomplete check. Never claim conversion, a saved file or publication readiness from these results.
 
+For [candidate verification](README.md#candidate-verification), repeat the reviewed preview with the same `source_sha256` and add `candidate_sha256` from its `repack_trial.archive_sha256`. Keep the timestamp and edits unchanged. Require `repack_trial.candidate_summary` and report its document and link issues separately. On `STALE_CANDIDATE`, stop and review the plan again. Never substitute a new digest automatically. A matching ZIP grants no write permission.
+
 ## EPUB 2 upgrade preview
 
 Use the summary or full view first. Check for version `2.0` and a successful navigation trial. Copy `opf_sha256` and `navigation_trial.xhtml_sha256` into the fields below. Choose a proposed UTC timestamp in whole seconds.

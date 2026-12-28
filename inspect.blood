@@ -1,14 +1,13 @@
 namespace epubkit
 
-priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation) -> Outcome needs { std.sys.Random } fails { Fault } {
-    let limits = archive_limits()
+priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, candidate: Option<str> = .None) -> Outcome needs { std.sys.Random } fails { Fault } {
     let publication = read_package(archive, mut book, op)?
     let resources = build_index(archive, mut book)?
     match op {
         .Read(request) => .Read(read_page(archive, book, resources, request)?)
         .Search(request) => .Search(search_text(archive, book, resources, request)?)
         .Metadata(edit) => {
-            let result = preview_changes(mut archive, publication, mut resources, mut book, [edit.clone()], [])?
+            let result = preview_changes(mut archive, publication, mut resources, mut book, [edit.clone()], [], candidate)?
             .Metadata(Preview { opf: book.opf.clone(), version: book.version.clone(), change: edit.clone(), proposed_opf_sha256: move result.proposed_opf_sha256, repack_trial: move result.repack_trial })
         }
         .Repairs(edits) => {
@@ -16,19 +15,17 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation) -> Out
             process_entries(archive, publication, mut resources, mut book, edits, mut work)?
             .Repairs(move work.batch)
         }
-        .Changes(plan) => .Changes(preview_changes(mut archive, publication, mut resources, mut book, plan.metadata, plan.repairs)?)
+        .Changes(plan) => .Changes(preview_changes(mut archive, publication, mut resources, mut book, plan.metadata, plan.repairs, candidate)?)
         .Inspect | .Upgrade(_) | .Summary => {
             let compact = !(op is .Inspect)
-            let work = EntryWork { mode: if compact { .Compact } else { .Analyze } }
-            process_entries(archive, publication, mut resources, mut book, [], mut work)?
-            let counts = check_links(mut book, move resources, compact)
+            let counts = analyze_entries(archive, publication, move resources, mut book, compact)?
             if book.version == "2.0" {
                 let trial = NavigationTrial {}
                 let nav = std.bytes.Bytes.new()
                 if navigation_trial(book, mut trial, mut nav) is .Some(code) { trial.issue = move code }
                 if op is .Upgrade(plan) {
                     book.documents = []
-                    return .Upgrade(upgrade_preview(book, counts, publication.context.layout, publication.package_bytes.view_of(), trial, move nav, plan, mut archive, limits)?)
+                    return .Upgrade(upgrade_preview(book, counts, publication.context.layout, publication.package_bytes.view_of(), trial, move nav, plan, mut archive, candidate)?)
                 }
                 book.navigation_trial = .Some(move trial)
             }
@@ -36,6 +33,12 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation) -> Out
         }
         .Package => .Package(package_report(move book))
     }
+}
+
+priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, compact: bool) -> Findings fails { Fault } {
+    let work = EntryWork { mode: if compact { .Compact } else { .Analyze } }
+    process_entries(archive, publication, mut resources, mut book, [], mut work)?
+    check_links(mut book, move resources, compact)
 }
 
 @derive(Copy)
