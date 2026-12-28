@@ -39,7 +39,7 @@ test "metadata migrations preserve identifier spelling and distinguish publicati
     let ctx = Content { package_mode: .Migrate }
     assert scan(opf, .Package, mut book, mut ctx).is_none()
     let out = std.bytes.Bytes.new()
-    assert migrate_package(opf, ctx.layout, false, "2026-12-28T00:00:00Z", mut out).is_none()
+    assert migrate_package(opf, ctx.layout, book.manifest, false, "2026-12-28T00:00:00Z", mut out).is_none()
     let xml = out.to_str()?
     assert xml.contains("refines=\"#uid\" property=\"identifier-type\">UUID</meta>")
     assert xml.contains("property=\"identifier-type\">ISBN</meta>") && xml.contains(">978-1</dc:identifier>")

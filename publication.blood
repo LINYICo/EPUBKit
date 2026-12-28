@@ -12,6 +12,7 @@ priv struct Item {
     priv path: str
     priv media_type: str
     priv properties: str
+    priv inline_svg: bool = false
 }
 
 @derive(std.Json)

@@ -82,7 +82,7 @@ priv fn upgrade_preview(book: Book, counts: Findings, layout: Layout, data: [u8]
     let merge = !book.duplicate_cover_id.is_empty()
     if book.cover_declarations.len() > 1 && !merge { fail fault("COVER_REVIEW") }
     let out = std.bytes.Bytes.new()
-    if migrate_package(data, layout, merge, plan.modified, mut out) is .Some(code) { fail fault(code) }
+    if migrate_package(data, layout, book.manifest, merge, plan.modified, mut out) is .Some(code) { fail fault(code) }
     if out.len() > XML_LIMIT { fail fault("PACKAGE_LIMIT") }
     let verified = Book { opf: book.opf.clone() }
     let context = Content { package_mode: .Migrate, watch_id: book.duplicate_cover_id.clone() }

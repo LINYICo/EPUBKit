@@ -86,7 +86,8 @@ Run `book.inspect` with the full view first. Use the document's archive path and
 ```
 
 - For a block inside a paragraph, review the content and selectors first. Use a reported `paragraph_pairs` entry only if a div is appropriate. Send two consecutive repairs using `opening` then `closing`, both with `"before":"p","after":"div"`. Never infer the second offset.
-- For `NCX_UID_MISMATCH`, use `uid_span.start` and read the raw attribute value up to `uid_span.end` (exclusive). Set `after` to the decoded identifier selected by the OPF `unique_identifier`. Leave ambiguous identifiers and play order issues for review.
+- For `NCX_UID_MISMATCH`, use `uid_span.start` and read the raw attribute value up to `uid_span.end` (exclusive). Set `after` to the decoded identifier selected by the OPF `unique_identifier`. Leave ambiguous identifiers for review.
+- For `NCX_PLAY_ORDER_*`, check that document order reflects the intended reading order and verify the links. Copy every `order_edits[]` entry into `repairs`, adding the document’s `path` and `repair_sha256` to each. Preview separately from UID changes. If the plan is absent or exceeds request limits, report it for review. Never split the plan.
 - For CSS, use only `kind: "url"` with an offset in a standalone stylesheet. Choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
 - For an unexpected end of file (`mismatch.found` is empty), read from `mismatch.opening_offset` and review the truncated structure. Avoid guessing missing markup.
 - If a document reports `nested_paragraph`, inspect `outer_offset` and `inner_offset`. Check this even for balanced tags.

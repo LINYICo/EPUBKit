@@ -87,6 +87,15 @@ priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
         }
         if content.package_mode is .Migrate && parent == "manifest" && role == "item" {
             let item = book.manifest[book.manifest.len()-1]
+            if item.media_type == "application/xhtml+xml" && !has_token(item.properties, "svg") {
+                let at = start + token.name_end
+                let value = " properties=\"svg\""
+                if token.attr_qualified(buf, "properties") is .Some(attr) {
+                    at = start + attr.value_end
+                    value = " svg"
+                }
+                content.layout.patches.push(Patch { start: at, end: at, svg_item: .Some(book.manifest.len()-1), replacement: move value })
+            }
             if item.id == book.legacy_cover_id && token.attr_qualified(buf, "properties").is_none() {
                 content.layout.cover = start + token.name_end
                 content.layout.patches.push(Patch { start: start + token.name_end, end: start + token.name_end, replacement: " properties=\"cover-image\"" })

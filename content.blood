@@ -44,6 +44,8 @@ priv struct Document {
     @std.Json(omit_empty)
     priv paragraph_pairs: Vec<ParagraphPair> = []
     @std.Json(omit_empty)
+    priv order_edits: Vec<OrderEdit> = []
+    @std.Json(omit_empty)
     priv uid_span: Option<Span> = .None
     priv headings: Vec<str> = []
     priv links: Vec<Link> = []
@@ -57,6 +59,7 @@ priv struct Content {
     priv uid_offset: Option<u64> = .None
     priv ncx_uid: str = ""
     priv other_ncx_targets: bool = false
+    priv inline_svg: bool = false
     priv orders: Vec<NcxOrder> = []
     priv spans: Vec<Span> = []
     priv package_mode: PackageMode = .Read
@@ -130,6 +133,7 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
         }
     }
     if svg {
+        if kind is .Html && token.named(buf, "svg") { content.inline_svg = true }
         if svg_links(token, buf, bindings, mut content.doc) is .Some(code) { return .Some(move code) }
         if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
         return .None
@@ -157,12 +161,17 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
         frame.point = content.doc.links.len()
         if token.attr_qualified(buf, "playOrder") is .Some(attr) {
             let order = std.text.parse_u64(attr.value(buf).trim()) ?? std.u64.MAX
-            if order != std.u64.MAX { content.orders.push(NcxOrder { point: frame.point, order, offset: frame.offset }) }
+            if order != std.u64.MAX {
+                let base = frame.offset - token.start
+                content.orders.push(NcxOrder { point: frame.point, order, offset: frame.offset, start: base + attr.value_start, end: base + attr.value_end })
+            }
         }
         content.doc.links.push(Link { kind: "toc", href: "", level: frame.level })
     }
     if role == "content" && frame.point < content.doc.links.len() {
+        if !content.doc.links[frame.point].href.is_empty() || stack.is_empty() || stack[stack.len()-1].role != "navPoint" { content.other_ncx_targets = true }
         content.doc.links[frame.point].href = attribute(token, buf, "src")
+        if content.doc.links[frame.point].href.is_empty() { content.other_ncx_targets = true }
     }
     if role == "text" && frame.point < content.doc.links.len() && stack.len() > 0 && stack[stack.len()-1].role == "navLabel" {
         frame.label = frame.point

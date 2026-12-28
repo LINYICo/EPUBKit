@@ -40,6 +40,21 @@ priv struct NcxOrder {
     priv point: u64
     priv order: u64
     priv offset: u64
+    priv start: u64
+    priv end: u64
+}
+
+@derive(std.Json)
+priv struct OrderEdit {
+    priv offset: u64
+    priv before: str
+    priv after: str
+}
+
+@derive(Copy)
+priv struct TargetOrder {
+    priv original: u64
+    priv proposed: u64
 }
 
 priv fn primary_identifier(book: Book) -> Option<str> {
@@ -53,7 +68,7 @@ priv fn primary_identifier(book: Book) -> Option<str> {
     value
 }
 
-priv fn review_ncx(mut content: Content, mut book: Book) needs { std.sys.Random } fails { Fault } {
+priv fn review_ncx(mut content: Content, mut book: Book, data: [u8]) needs { std.sys.Random } fails { Fault } {
     let path = content.doc.path
     let identifier = primary_identifier(book)
     if content.uid_count == 1 && content.uid_offset is .Some(at) && identifier is .Some(id) && id != content.ncx_uid.trim() {
@@ -61,8 +76,17 @@ priv fn review_ncx(mut content: Content, mut book: Book) needs { std.sys.Random 
     } else {
         content.doc.uid_span = .None
     }
+    review_orders(mut content, data, mut book.reviews)?
+}
+
+priv fn review_orders(mut content: Content, data: [u8], mut findings: Vec<Review>) needs { std.sys.Random } fails { Fault } {
+    let path = content.doc.path
     if content.orders.is_empty() { return }
-    let targets = std.SecureMap.new<str, u64>() ?? fail fault("INDEX_FAILED")
+    let complete = !content.other_ncx_targets && content.orders.len() == content.doc.links.len()
+    let eligible = complete && !content.compact
+    let invalid = false
+    let next: u64 = 1
+    let targets = std.SecureMap.new<str, TargetOrder>() ?? fail fault("INDEX_FAILED")
     let by_order = std.SecureMap.new<u64, u64>() ?? fail fault("INDEX_FAILED")
     let highest: u64 = 0
     let distinct: u64 = 0
@@ -74,21 +98,39 @@ priv fn review_ncx(mut content: Content, mut book: Book) needs { std.sys.Random 
             distinct += 1
         }
         let href = content.doc.links[record.point].href
-        if href.is_empty() { continue }
+        if href.is_empty() { eligible = false; continue }
         if first != std.u64.MAX && !content.doc.links[first].href.is_empty() && content.doc.links[first].href != href {
-            review(mut book.reviews, "NCX_PLAY_ORDER_REUSED", "RSC-005", path, .Some(record.offset))
+            invalid = true
+            review(mut findings, "NCX_PLAY_ORDER_REUSED", "RSC-005", path, .Some(record.offset))
         }
-        let previous = targets.get(href) ?? std.u64.MAX
-        if previous != std.u64.MAX {
-            if previous != record.order {
-                review(mut book.reviews, "NCX_PLAY_ORDER_CONFLICT", "RSC-005", path, .Some(record.offset))
+        let proposed = next
+        let previous = targets.get(href) ?? TargetOrder { original: 0, proposed: 0 }
+        if previous.proposed != 0 {
+            proposed = previous.proposed
+            if previous.original != record.order {
+                invalid = true
+                review(mut findings, "NCX_PLAY_ORDER_CONFLICT", "RSC-005", path, .Some(record.offset))
             }
         } else {
-            targets.insert(href.clone(), record.order)
+            targets.insert(href.clone(), TargetOrder { original: record.order, proposed })
+            next += 1
+        }
+        if !eligible { continue }
+        let hash = href.find("#") ?? href.len()
+        let raw = data[record.start..record.end]
+        if raw.len() > 20 || href.len() > 4096 || resolve(path, href[..hash]).is_none() { eligible = false; continue }
+        for i in 0..raw.len() {
+            if raw[i] < 48 || raw[i] > 57 { eligible = false }
+        }
+        if eligible && proposed != record.order {
+            if content.doc.order_edits.len() >= 32 { eligible = false; continue }
+            content.doc.order_edits.push(OrderEdit { offset: record.start, before: std.text.from_utf8_lossy(raw), after: "$proposed" })
         }
     }
     let gap = if by_order.contains(0) { highest >= distinct } else { highest > distinct }
-    if !content.other_ncx_targets && content.orders.len() == content.doc.links.len() && gap {
-        review(mut book.reviews, "NCX_PLAY_ORDER_GAP", "RSC-005", path)
+    if complete && gap {
+        invalid = true
+        review(mut findings, "NCX_PLAY_ORDER_GAP", "RSC-005", path)
     }
+    if !eligible || !invalid { content.doc.order_edits.clear() }
 }

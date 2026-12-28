@@ -10,6 +10,7 @@ priv struct Patch {
     priv start: u64
     priv end: u64
     priv replacement: str = ""
+    priv svg_item: Option<u64> = .None
     priv duplicate: bool = false
 }
 
@@ -19,7 +20,7 @@ priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, st
     let id = attribute(token, buf, "id")
     let person = (field == "creator" || field == "contributor") && id.is_empty()
     let identifier = field == "identifier" && (id.is_empty() || id == book.unique_identifier)
-    let target = if !id.is_empty() { id.clone() } else if identifier { "epubkit-identifier-$number" } else if field == "publisher" { "epubkit-publisher-$number" } else { "epubkit-person-$number" }
+    let target = if !id.is_empty() { id.clone() } else if identifier { "epubkit-identifier-$number" } else if field == "title" { "epubkit-title-$number" } else if field == "publisher" { "epubkit-publisher-$number" } else { "epubkit-person-$number" }
     let generated = false
     while attrs.next(buf) is .Some(attr) {
         let prefix = std.text.from_utf8_lossy(attr.prefix(buf))
@@ -29,7 +30,7 @@ priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, st
         let role = attr.named(buf, "role")
         let scheme = identifier && attr.named(buf, "scheme")
         let publication = field == "date" && attr.named(buf, "event") && attr.value(buf) == "publication"
-        let sort_name = (person || (field == "publisher" && id.is_empty())) && attr.named(buf, "file-as")
+        let sort_name = (person || ((field == "publisher" || field == "title") && id.is_empty())) && attr.named(buf, "file-as")
         if !scheme && !publication && !sort_name && !(person && role) { continue }
         let value = attr.value(buf)
         if value.trim().is_empty() { continue }
@@ -54,7 +55,7 @@ priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, st
     }
 }
 
-priv fn migrate_package(data: [u8], layout: Layout, merge: bool, modified: str, mut out: std.bytes.Bytes) -> Option<str> {
+priv fn migrate_package(data: [u8], layout: Layout, manifest: Vec<Item>, merge: bool, modified: str, mut out: std.bytes.Bytes) -> Option<str> {
     let v = layout.version
     let m = layout.metadata_end
     let end = layout.manifest_end
@@ -66,6 +67,7 @@ priv fn migrate_package(data: [u8], layout: Layout, merge: bool, modified: str, 
     let at = v.end
     let removed: u64 = 0
     for patch in layout.patches {
+        if patch.svg_item is .Some(i) && !manifest[i].inline_svg { continue }
         if patch.duplicate {
             if !merge { continue }
             removed += 1
@@ -87,5 +89,5 @@ priv fn migrate_package(data: [u8], layout: Layout, merge: bool, modified: str, 
 }
 
 priv fn reserved_id(id: str) -> bool {
-    id.starts_with("epubkit-person-") || id.starts_with("epubkit-identifier-") || id.starts_with("epubkit-publisher-")
+    id.starts_with("epubkit-title-") || id.starts_with("epubkit-person-") || id.starts_with("epubkit-identifier-") || id.starts_with("epubkit-publisher-")
 }

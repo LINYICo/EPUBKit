@@ -8,7 +8,7 @@ test "person attributes become escaped refinements while unknown roles survive" 
         let context = Content { package_mode: .Migrate }
         assert scan(opf, .Package, mut book, mut context).is_none()
         let out = std.bytes.Bytes.new()
-        assert migrate_package(opf, context.layout, false, "2026-12-28T00:00:00Z", mut out).is_none()
+        assert migrate_package(opf, context.layout, book.manifest, false, "2026-12-28T00:00:00Z", mut out).is_none()
         let xml = out.to_str()?
         assert xml.contains("id=\"epubkit-person-3\"")
         assert xml.contains("refines=\"#epubkit-person-3\" property=\"role\" scheme=\"marc:relators\">aut</meta>")
@@ -119,5 +119,33 @@ test "manifest membership wins over a web-like relative name" {
         assert link_status("p.xhtml", "WWW.example.org", mut index, archive, mut reviews) == "possible_web_url"
         index.paths.insert("www.example.org", 0)
         assert link_status("p.xhtml", "www.example.org", mut index, archive, mut reviews) == "resolved"
+    }
+}
+
+test "upgrade preserves title sort keys and declares only embedded SVG on XHTML items" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("<dc:title>", "<dc:title xmlns:x='http://www.idpf.org/2007/opf' x:file-as='A &amp; B'>")
+        let html = "<html xmlns='http://www.w3.org/1999/xhtml'><body id='n'><svg xmlns='http://www.w3.org/2000/svg'/></body></html>"
+        for attrs in ["", " properties='scripted'", " properties='scripted svg'"] {
+            let input = opf.replace("id=\"p\"", "id=\"p\"$attrs")
+            let a = legacy(input)?
+            a.put("OPS/p.xhtml", html, .Deflated)?
+            let source = a.to_bytes()
+            let plan = plan_for(source.view_of())?
+            let report = std.json.decode<UpgradePreview>(inspect_bytes(source.view_of(), .Upgrade(plan.clone())))?
+            assert report.remaining_attributes == 0 && report.migrated_attributes == 1
+            let book = std.json.decode<Book>(inspect_bytes(source.view_of()))?
+            let ctx = Content { package_mode: .Migrate }
+            let parsed = Book { opf: "OPS/book.opf" }
+            assert scan(input, .Package, mut parsed, mut ctx).is_none()
+            let out = std.bytes.Bytes.new()
+            assert migrate_package(input, ctx.layout, book.manifest, false, plan.modified, mut out).is_none()
+            let xml = out.to_str()?
+            assert xml.contains("refines=\"#epubkit-title-1\" property=\"file-as\">A &amp; B</meta>")
+            assert xml.contains("properties=\"svg\"") || xml.contains("properties='scripted svg'")
+            assert fingerprint(xml) == report.proposed_opf_sha256
+            a.put("OPS/p.xhtml", html.replace("http://www.w3.org/2000/svg", "urn:other"), .Deflated)?
+            assert !std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?.manifest[2].inline_svg
+        }
     }
 }

@@ -103,3 +103,34 @@ test "replaying a combined NCX and XHTML preview removes only the reviewed findi
         assert std.sys.Fs.read("/book")? == bytes
     }
 }
+
+test "NCX order repair requires every proposed byte edit and preserves labels and repeated targets" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let ncx = "\u{feff}<ncx xmlns='http://www.daisy.org/z3986/2005/ncx/'><navMap><navPoint playOrder='0'><navLabel><text>节</text></navLabel><content src='p.xhtml'/><navPoint playOrder='0'><content src='p.xhtml#n'/></navPoint></navPoint><navPoint playOrder='09'><content src='p.xhtml'/></navPoint></navMap></ncx>"
+        a.put("OPS/toc.ncx", ncx, .Deflated)?
+        let bytes = a.to_bytes()
+        let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        let d = b.documents[0]
+        assert d.order_edits.len() == 3 && d.repair_sha256 == fingerprint(ncx)
+        let edits: Vec<Repair> = []
+        for e in d.order_edits {
+            edits.push(Repair { path: d.path.clone(), offset: e.offset, before: e.before.clone(), after: e.after.clone(), repair_sha256: d.repair_sha256.clone() })
+        }
+        let fixed = ncx.replace("'0'><navLabel", "'1'><navLabel").replace("'0'>", "'2'>").replace("'09'>", "'1'>")
+        let report = std.json.decode<RepairBatch>(inspect_bytes(bytes.view_of(), .Repairs(edits.clone())))?
+        assert report.results.len() == 3 && report.results[0].proposed_sha256 == fingerprint(fixed)
+        edits[1].after = "4"
+        assert inspect_bytes(bytes.view_of(), .Repairs(edits.clone())) == error("NCX_REVIEW")
+        edits[1].after = "2"
+        let _ = edits.pop()?
+        assert inspect_bytes(bytes.view_of(), .Repairs(edits)) == error("NCX_REVIEW")
+        let many = ""
+        for i in 0..33 { many = "$many<navPoint playOrder='0'><content src='p.xhtml#$i'/></navPoint>" }
+        let oversized = ncx.replace("</navMap>", "$many</navMap>")
+        for blocked in [fixed, oversized, ncx.replace("'09'", "'&#57;'"), ncx.replace("</ncx>", "<pageList><pageTarget/></pageList></ncx>"), ncx.replace("playOrder='09'", ""), ncx.replace("p.xhtml#n", "https://example.org"), ncx.replace("p.xhtml#n", "")] {
+            a.put("OPS/toc.ncx", blocked, .Stored)?
+            assert std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?.documents[0].order_edits.is_empty()
+        }
+    }
+}
