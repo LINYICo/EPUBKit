@@ -91,7 +91,7 @@ Inspection returns `reviews` when it detects a pattern worth checking. Each code
 
 The XML scan handles inline SVG and manifest resources declared as `image/svg+xml`. An unprefixed `href` takes precedence over an XLink attribute bound to the XLink namespace. Fragment checks use IDs from the target document. Presentation attributes include `fill`, `stroke`, `filter`, `mask` and `clip-path`. CSS and SVG data URLs are skipped. The tool never loads imports or external URLs from the network.
 
-Only standalone stylesheet `url` records carry offsets for CSS repair previews. XML decoding can change byte positions in embedded styles. Unsupported CSS URL syntax can leave the containing document unchecked. Inspect its issue before interpreting missing references.
+Standalone stylesheet `url` records carry offsets for URL repair previews. Locate declaration offsets with `content.search` or `resource.read`. XML decoding can change byte positions in embedded styles. Unsupported CSS URL syntax can leave the containing document unchecked. Inspect its issue before interpreting missing references.
 
 ### Error recovery
 
@@ -168,7 +168,17 @@ For two EPUB 2 cover IDs naming the same image with identical href and media typ
 
 The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, zero-based byte offset and exact original text. The trial accepts stray paragraph end tags under the body and a missing paragraph end tag immediately before the body closes. When several paragraphs remain open at `</body>`, the mismatch includes `open_paragraphs` with their opening byte offsets. These locations require review. The entire result must parse. CSS previews can retarget one missing local URL to another manifest resource. They check the URL token before and after the edit. The agent determines whether the replacement is appropriate.
 
-**XHTML values**. Supply `source_sha256`, the resource digest from `resource.read` as `repair_sha256`, and the original byte offset. Set `kind` to `text` for one complete XML text node, `alt` for an existing image alt attribute or `title` for an existing title attribute. An empty paired XHTML title accepts text at the closing tag. Use the exact source spelling for `before`, excluding attribute quotes. Blood escapes plain `after` text and checks the resulting spans after parsing. Text must be nonblank. Scripts, styles, comments, CDATA and foreign namespaces are excluded. Group value edits separately from structural edits on the same document. Omit `kind` for structural, NCX and CSS repairs.
+**Typed edits**. Use `repair.kind` or the same field on each entry in `changes.repairs`. Supply `source_sha256` and the original resource digest and byte offset. Values, blocks and image references can share one XHTML group. Keep untyped repairs separate on the same path.
+
+| Kind | Exact original range | Replacement |
+|---|---|---|
+| `block` | One unprefixed, attribute-free `p` or `h1`–`h6` containing only text | One block of the same supported form. XML-escape its text. Empty `after` removes it. |
+| `image` | Entire raw `img src` value, excluding quotes | A relative path to a manifest JPEG, PNG, GIF or WebP. The image bytes and manifest stay intact. |
+| `declaration` | One complete declaration in a standalone stylesheet, excluding the final semicolon | A simple ASCII property and value such as `margin: 1em 0`. Functions, quotes, comments, custom properties and nested rules are outside this edit. |
+
+For a block insertion, use an empty `before` at a child start tag or at the parent closing tag. Supported parents are XHTML `body`, `div`, `section`, `article`, `aside` and `blockquote` with XHTML as the default namespace. The agent reviews heading hierarchy, accessibility, selectors and CSS semantics.
+
+**XHTML values**. Supply `source_sha256`, the resource digest from `resource.read` as `repair_sha256`, and the original byte offset. Set `kind` to `text` for one complete XML text node, `alt` for an existing image alt attribute or `title` for an existing title attribute. An empty paired XHTML title accepts text at the closing tag. Use the exact source spelling for `before`, excluding attribute quotes. Blood escapes plain `after` text and checks the resulting spans after parsing. Text must be nonblank. Scripts, styles, comments, CDATA and foreign namespaces are excluded. Omit `kind` for paragraph wrapper, tag mismatch, NCX and CSS URL repairs.
 
 **Paragraph wrappers**. A full report can include up to 16 `paragraph_pairs` per document. Each identifies an unprefixed paragraph directly under a body or div that contains a recognized block element. The two offsets point to the tag names. Submit adjacent edits at `opening` and `closing`, each replacing `p` with the same agent-selected `div`, `section`, `aside` or `blockquote`. The trial preserves attributes and children. Review paragraph semantics and CSS selectors before choosing this change. Nested or malformed paragraphs require separate review.
 

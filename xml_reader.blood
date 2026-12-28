@@ -12,6 +12,14 @@ priv fn match_site(mut content: Content, kind: str, start: u64, end: u64) {
     if site.kind == kind && site.start == start && site.length == end - start { content.matched += 1 }
 }
 
+priv fn block_parent(role: str) -> bool {
+    role == "body" || role == "div" || role == "section" || role == "article" || role == "aside" || role == "blockquote"
+}
+
+priv fn block_name(role: str) -> bool {
+    role == "p" || role == "h1" || role == "h2" || role == "h3" || role == "h4" || role == "h5" || role == "h6"
+}
+
 priv struct Frame {
     priv name: str
     priv role: str
@@ -24,6 +32,7 @@ priv struct Frame {
     priv level: u64 = 0
     priv value_start: u64 = 0
     priv protected_value: bool = false
+    priv block: bool = false
     priv wraps_block: bool = false
     priv style: bool = false
     priv toc: bool = false
@@ -129,6 +138,12 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 stack.push(move frame)
                 continue
             }
+            if content.matched < content.sites.len() && !frame.protected_value {
+                if frame.block { match_site(mut content, "block", frame.offset, start + token.end) }
+                if block_parent(frame.role) && namespace_kind(bindings, "") == .Some("main") {
+                    match_site(mut content, "block", start + token.start, start + token.start)
+                }
+            }
             if frame.role == "title" && !frame.protected_value && frame.value_start == start + token.start {
                 match_site(mut content, "text", frame.value_start, frame.value_start)
             }
@@ -146,6 +161,12 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         }
         if !stack.is_empty() && stack[stack.len()-1].style { return .Some("UNSUPPORTED_STYLE") }
         if stack.len() >= 64 { return .Some("XML_DEPTH") }
+        if kind is .Html && content.matched < content.sites.len() && !stack.is_empty() {
+            let parent = stack[stack.len()-1]
+            if !parent.protected_value && block_parent(parent.role) && namespace_kind(bindings, "") == .Some("main") {
+                match_site(mut content, "block", start + token.start, start + token.start)
+            }
+        }
         let base = bindings.len()
         let attrs = token.attrs(buf)
         while attrs.next(buf) is .Some(attr) {
@@ -187,6 +208,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             frame.field = outer.field
         }
         if kind is .Html && content.matched < content.sites.len() {
+            frame.block = depth > 0 && block_parent(stack[depth-1].role) && block_name(role) && token.attr_count == 0 && frame.name == role
             frame.value_start = start + token.end
             frame.protected_value = role.is_empty() || role == "script" || role == "style" || (depth > 0 && stack[depth-1].protected_value)
             if !frame.protected_value {
@@ -194,6 +216,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 while attrs.next(buf) is .Some(attr) {
                     if !attr.prefix(buf).is_empty() { continue }
                     if attr.named(buf, "title") { match_site(mut content, "title", start + attr.value_start, start + attr.value_end) }
+                    if role == "img" && attr.named(buf, "src") { match_site(mut content, "image", start + attr.value_start, start + attr.value_end) }
                     if role == "img" && attr.named(buf, "alt") { match_site(mut content, "alt", start + attr.value_start, start + attr.value_end) }
                 }
             }

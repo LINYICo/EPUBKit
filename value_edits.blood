@@ -1,0 +1,62 @@
+namespace epubkit
+
+priv fn plain_block(value: str) -> bool {
+    if value.is_empty() { return true }
+    let end = value.find(">") ?? return false
+    if end < 2 || end > 3 || !value.starts_with("<") { return false }
+    let tag = value[1..end]
+    let close = "</$tag>"
+    if !block_name(tag) || !value.ends_with(close) || value.len() < end + 1 + close.len() { return false }
+    !value[end+1..value.len()-close.len()].contains("<")
+}
+
+priv fn validate_value(edit: Repair, item: Item, source: Book, index: Index) -> Option<str> {
+    if edit.kind == "declaration" {
+        if item.media_type != "text/css" { return .Some("INVALID_REQUEST") }
+        if !simple_declaration(edit.before) || !simple_declaration(edit.after) { return .Some("CSS_REVIEW") }
+        return .None
+    }
+    if item.media_type != "application/xhtml+xml" { return .Some("INVALID_REQUEST") }
+    if edit.kind == "block" {
+        if !plain_block(edit.before) || !plain_block(edit.after) || !valid_xml_value(edit.after, false) { return .Some("XHTML_REVIEW") }
+        return .None
+    }
+    if edit.kind == "image" {
+        let path = resolve(edit.path, edit.after) ?? return .Some("UNSUPPORTED_HREF")
+        let number = index.paths.get(path) ?? return .Some("MISSING_RESOURCE")
+        let mime = source.manifest[number].media_type
+        if mime != "image/jpeg" && mime != "image/png" && mime != "image/gif" && mime != "image/webp" { return .Some("UNSUPPORTED_RESOURCE") }
+    } else if edit.kind != "text" && edit.kind != "title" && edit.kind != "alt" { return .Some("INVALID_REQUEST") }
+    if !valid_xml_value(edit.after, edit.kind != "text") { return .Some("INVALID_VALUE") }
+    if edit.kind == "text" && edit.after.trim().is_empty() { return .Some("EMPTY_VALUE") }
+    .None
+}
+
+priv fn prepare_repairs(edits: Vec<Repair>, item: Item, data: [u8], source: Book, index: Index, mut original: Content) -> Option<str> {
+    if edits.is_empty() { return .Some("REPAIR_COUNT") }
+    let values = !edits[0].kind.is_empty()
+    let hash = fingerprint(data)
+    for i in 0..edits.len() {
+        if edits[i].repair_sha256 != hash { return .Some("STALE_RESOURCE") }
+        let edit = edits[i]
+        if values == edit.kind.is_empty() { return .Some("INVALID_REQUEST") }
+        if values {
+            if validate_value(edit, item, source, index) is .Some(code) { return .Some(move code) }
+            original.sites.push(ValueSite { kind: edit.kind.clone(), start: edit.offset, length: edit.before.len() })
+        }
+        if i > 0 {
+            let previous = edits[i-1]
+            if edits[i].offset <= previous.offset || edits[i].offset - previous.offset < previous.before.len() { return .Some("REPAIR_ORDER") }
+        }
+    }
+    .None
+}
+
+priv fn append_edit(mut out: std.bytes.Bytes, edit: Repair, ncx: bool) {
+    match edit.kind {
+        "block" | "declaration" => out.push_str(edit.after)
+        "text" => xml.escape_text(mut out, edit.after)
+        "" if !ncx => out.push_str(edit.after)
+        _ => xml.escape_attr(mut out, edit.after)
+    }
+}

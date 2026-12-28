@@ -1,0 +1,91 @@
+namespace epubkit
+
+test "one candidate binds block insertion replacement deletion image references CSS and OPF" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id='css' href='style.css' media-type='text/css'/></manifest>")
+        let html = "\u{feff}<html xmlns='http://www.w3.org/1999/xhtml'><body><p>旧</p><p>删</p><img src='lost.png'/><div id='n'></div></body></html>"
+        let css = "p { color: red; background: url(cover.jpg); margin: 0 }"
+        let a = legacy(opf)?
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        a.put("OPS/style.css", css, .Stored)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/source", bytes)?
+        let title = Change { opf_sha256: fingerprint(opf), index: 1, name: "title", before: .Some("Test"), after: "Edited" }
+        let block = Repair { kind: "block", path: "OPS/p.xhtml", offset: html.find("<p>旧")?, before: "<p>旧</p>", after: "<h2>新&amp;章</h2>", repair_sha256: fingerprint(html) }
+        let remove = block.clone()
+        remove.offset = html.find("<p>删")?
+        remove.before = "<p>删</p>"
+        remove.after = ""
+        let image = block.clone()
+        image.kind = "image"
+        image.offset = html.find("lost.png")?
+        image.before = "lost.png"
+        image.after = "cover.jpg"
+        let insert = block.clone()
+        insert.offset = html.find("</div>")?
+        insert.before = ""
+        insert.after = "<p>附</p>"
+        let color = Repair { kind: "declaration", path: "OPS/style.css", repair_sha256: fingerprint(css), offset: css.find("color")?, before: "color: red", after: "color: #123456" }
+        let margin = color.clone()
+        margin.offset = css.find("margin")?
+        margin.before = "margin: 0"
+        margin.after = "margin: 1em 2em"
+        let plan = ChangeSet { metadata: [title], repairs: [block, remove, image, insert, color, margin] }
+        let json = std.json.encode(plan)
+        let hash = fingerprint(bytes.view_of())
+        let raw = "{\"operation\":\"changes.preview\",\"source\":\"/source\",\"source_sha256\":\"$hash\",\"changes\":$json}"
+        let report = std.json.decode<ChangeReport>(dispatch(raw))?
+        let .Some(trial) = report.repack_trial else { assert false; return }
+        let expected = html.replace("<p>旧</p><p>删</p>", "<h2>新&amp;章</h2>").replace("lost.png", "cover.jpg").replace("</div>", "<p>附</p></div>")
+        a.put("OPS/p.xhtml", expected, .Deflated)?
+        a.put("OPS/style.css", css.replace("red", "#123456").replace("margin: 0", "margin: 1em 2em"), .Stored)?
+        a.put("OPS/book.opf", opf.replace("Test", "Edited"), .Stored)?
+        assert trial.archive_sha256 == fingerprint(a.to_bytes().view_of()) && !report.written
+        let replay = "{\"operation\":\"changes.preview\",\"source\":\"/source\",\"source_sha256\":\"$hash\",\"candidate_sha256\":\"${trial.archive_sha256}\",\"changes\":$json}"
+        let verified = std.json.decode<ChangeReport>(dispatch(replay))?
+        let .Some(result) = verified.repack_trial else { assert false; return }
+        let .Some(summary) = result.candidate_summary else { assert false; return }
+        assert summary.unresolved_links == 0
+        assert dispatch(raw.replace("margin: 1em 2em", "margin: 0; color:red")) == error("CSS_REVIEW")
+        assert dispatch(raw.replace("cover.jpg", "style.css")) == error("UNSUPPORTED_RESOURCE")
+        assert dispatch(raw.replace("cover.jpg", "absent.jpg")) == error("MISSING_RESOURCE")
+        assert std.sys.Fs.read("/source")? == bytes
+    }
+}
+
+test "block sites protect anchors children namespaces and active content" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p id='n'>A</p><p><a>B</a></p><div xmlns='urn:other'><p>C</p></div><p>D</p></body></html>"
+        a.put("OPS/p.xhtml", html, .Stored)?
+        let bytes = a.to_bytes()
+        let edit = Repair { kind: "block", path: "OPS/p.xhtml", repair_sha256: fingerprint(html), offset: html.find("<p>D")?, before: "", after: "<h1>A</h1>" }
+        let result = std.json.decode<RepairPreview>(inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])))?
+        assert result.proposed_sha256 == fingerprint(html.replace("<p>D", "<h1>A</h1><p>D"))
+        for bad in ["<script>A</script>", "<p onclick='x'>D</p>", "<p>D</p><p>E</p>", "<p><img/></p>"] {
+            edit.after = bad.clone()
+            assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])) == error("XHTML_REVIEW")
+        }
+        edit.after = ""
+        for bad in ["<p id='n'>A</p>", "<p><a>B</a></p>"] {
+            edit.before = bad.clone()
+            edit.offset = html.find(bad)?
+            assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])) == error("XHTML_REVIEW")
+        }
+        edit.before = "<p>C</p>"
+        edit.offset = html.find(edit.before)?
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit])) == error("RESOURCE_MISMATCH")
+    }
+}
+
+test "declaration matches cannot select strings comments URLs or partial values" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("</manifest>", "<item id='css' href='style.css' media-type='text/css'/></manifest>")
+        let a = legacy(opf)?
+        for css in ["p{content:';color:red;'}", "p{/*;color:red;*/}", "p{background:url(;color:red;)}", "p{color:reddish}", "p{a:func(;color:red;)}"] {
+            a.put("OPS/style.css", css, .Stored)?
+            let edit = Repair { kind: "declaration", path: "OPS/style.css", repair_sha256: fingerprint(css), offset: css.find("color")?, before: "color:red", after: "color:black" }
+            assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit])) == error("RESOURCE_MISMATCH")
+        }
+    }
+}

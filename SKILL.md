@@ -83,17 +83,19 @@ On stale input, inspect again. Report the [preview limits](README.md#upgrade-pre
 
 ## Resource repair preview
 
-Run `book.inspect` with the full view first. Use the document's archive path and `repair_sha256`. Copy the zero-based byte offset from the reported repair location. Never use a character index. The example uses a placeholder offset.
+Use the full view for diagnostics or `resource.read` for a known resource. Use its archive path and copy `repair_sha256` from the document or `sha256` from the read result. Use the original zero-based byte offset. Never use a character index. The example uses a placeholder offset.
 
 ```json
 {"operation":"repair.preview","source":"/absolute/path/book.epub","source_sha256":"<source digest>","repair":{"path":"OPS/style.css","repair_sha256":"<resource digest>","offset":123,"before":"missing.jpg","after":"cover.jpg"}}
 ```
 
 - For XHTML values, use `resource.read` or `content.search` to obtain the exact resource SHA-256 and original bytes. Set `repair.kind` to `text`, `alt` or `title`. Use the full raw XML value in `before` and plain text in `after`. Include `source_sha256`. See [value limits](README.md#repair-preview).
+- For [typed edits](README.md#repair-preview), supply `source_sha256`. Choose `block` for a plain paragraph or heading. Use an empty `before` to insert or an empty `after` to delete. Preserve IDs, links and nested content by leaving unsupported blocks intact.
+- Use `image` to redirect an existing `img src` to a verified local raster image. Review alt text separately. Use `declaration` for a whole simple CSS declaration without its semicolon. Check selector scope before changing shared styles.
 - For a block inside a paragraph, review semantics and selectors. Choose a suitable wrapper or leave it unchanged. Use the reported `paragraph_pairs` offsets in order, replacing both tag names with the same allowed name.
 - For `NCX_UID_MISMATCH`, use `uid_span.start` and read the raw attribute value up to `uid_span.end` (exclusive). Set `after` to the decoded identifier selected by the OPF `unique_identifier`. Leave ambiguous identifiers for review.
 - For NCX numbering, check targets and decide playback order. Read raw values at `links[].order_span` (end exclusive). Submit only changes, in byte order, as one batch separate from UID edits. Assign 1 through N to distinct targets and reuse numbers for identical targets. Stop if spans are absent or the batch exceeds limits.
-- For CSS, select a link with `kind: "url"` and omit `repair.kind`. Use the link with an offset in a standalone stylesheet. Choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
+- For a CSS URL, select a link with `kind: "url"` and omit `repair.kind`. Use the link with an offset in a standalone stylesheet. Choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
 - For an unexpected end of file (`mismatch.found` is empty), read from `mismatch.opening_offset` and review the truncated structure. Avoid guessing missing markup.
 - If a document reports `nested_paragraph`, inspect `outer_offset` and `inner_offset`. Check this even for balanced tags.
 - If a mismatch includes `open_paragraphs` or a preview returns `NESTED_PARAGRAPH_REVIEW`, inspect the opening byte offsets with `resource.read`. Report the ambiguity and leave that document unchanged. Do not guess closing positions.
