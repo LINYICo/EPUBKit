@@ -69,7 +69,7 @@ priv fn read_package(archive: zip.Archive, mut book: Book, op: Operation) -> Pub
     let mode: PackageMode = match op {
         .Upgrade(_) => .Migrate
         .Metadata(_) => .Edit
-        .Changes(plan) if !plan.metadata.is_empty() || !plan.assets.is_empty() => .Edit
+        .Changes(plan) if !plan.metadata.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty() => .Edit
         _ => .Read
     }
     let context = Content { package_mode: mode }
@@ -79,6 +79,11 @@ priv fn read_package(archive: zip.Archive, mut book: Book, op: Operation) -> Pub
     if !safe_name(book.opf) || book.opf == CONTAINER || book.opf == "mimetype" { fail fault("INVALID_ROOTFILE") }
     let .Some(package_index) = archive.find(book.opf) else { fail fault("MISSING_PACKAGE") }
     let package_bytes = archive.bytes_at(package_index, xml_limits) ?? fail fault("PACKAGE_READ_FAILED")
+    if op is .Changes(plan) {
+        for edit in plan.package_edits {
+            context.sites.push(ValueSite { kind: edit.kind.clone(), start: edit.offset, length: edit.before.len() })
+        }
+    }
     if scan(package_bytes.view_of(), .Package, mut book, mut context) is .Some(code) { fail fault(code) }
     book.opf_sha256 = fingerprint(package_bytes.view_of())
     if op is .Upgrade(plan) {

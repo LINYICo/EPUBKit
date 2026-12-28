@@ -33,6 +33,8 @@ priv struct Frame {
     priv value_start: u64 = 0
     priv protected_value: bool = false
     priv block: bool = false
+    priv rename: bool = false
+    priv empty_tours: bool = false
     priv wraps_block: bool = false
     priv style: bool = false
     priv toc: bool = false
@@ -96,6 +98,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         let buf = reader.buffer()
         if token.kind is .Declaration {
             if !seen && !declared && known_declaration(root, token.content(buf)) {
+                if kind is .Html { match_site(mut content, "doctype", start + token.start, start + token.end) }
                 declared = true
                 continue
             }
@@ -108,6 +111,11 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 let top = stack[stack.len()-1]
                 if token.kind is .Text && !top.protected_value && content.matched < content.sites.len() {
                     match_site(mut content, "text", start + token.start, start + token.end)
+                    while content.matched < content.sites.len() {
+                        let site = content.sites[content.matched]
+                        if site.kind != "entity" || site.start < start + token.start || site.start >= start + token.end || site.length > start + token.end - site.start { break }
+                        content.matched += 1
+                    }
                 }
                 if top.style || top.field != std.u64.MAX || top.heading != std.u64.MAX || top.label != std.u64.MAX {
                     let text = if token.kind is .Cdata { std.text.from_utf8_lossy(token.content(buf)) } else { xml.decode(token.content(buf)) }
@@ -137,6 +145,15 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 if root != "html" || frame.role != "body" || frame.name != "body" || name != "p" { return .Some("INVALID_XML") }
                 stack.push(move frame)
                 continue
+            }
+            if frame.empty_tours && std.text.from_utf8_lossy(data[frame.value_start..start+token.start]).trim().is_empty() {
+                match_site(mut content, "empty-tours", frame.offset, start + token.end)
+            }
+            if frame.rename {
+                let previous = content.matched
+                let end = start + token.start + 2 + frame.name.len()
+                match_site(mut content, "container", end - frame.role.len(), end)
+                if previous == content.matched { return .Some("XHTML_REVIEW") }
             }
             if content.matched < content.sites.len() && !frame.protected_value {
                 if frame.block { match_site(mut content, "block", frame.offset, start + token.end) }
@@ -210,20 +227,9 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             frame.label = outer.label
             frame.field = outer.field
         }
-        if kind is .Html && content.matched < content.sites.len() {
-            frame.block = depth > 0 && block_parent(stack[depth-1].role) && block_name(role) && token.attr_count == 0 && frame.name == role
-            frame.value_start = start + token.end
-            frame.protected_value = role.is_empty() || role == "script" || role == "style" || (depth > 0 && stack[depth-1].protected_value)
-            if !frame.protected_value {
-                let attrs = token.attrs(buf)
-                while attrs.next(buf) is .Some(attr) {
-                    if !attr.prefix(buf).is_empty() { continue }
-                    if attr.named(buf, "title") { match_site(mut content, "title", start + attr.value_start, start + attr.value_end) }
-                    if role == "link" && attr.named(buf, "href") && has_token(attribute(token, buf, "rel"), "stylesheet") { match_site(mut content, "stylesheet", start + attr.value_start, start + attr.value_end) }
-                    if role == "img" && attr.named(buf, "src") { match_site(mut content, "image", start + attr.value_start, start + attr.value_end) }
-                    if role == "img" && attr.named(buf, "alt") { match_site(mut content, "alt", start + attr.value_start, start + attr.value_end) }
-                }
-            }
+        if content.matched < content.sites.len() {
+            if kind is .Package { package_sites(token, buf, start, stack, mut frame, mut content) }
+            if kind is .Html { html_sites(token, buf, start, stack, mut frame, mut content) }
         }
         if kind is .Html { review_html(mut stack, frame, content.doc.path, mut book.reviews) }
         let issue: Option<str> = match kind {

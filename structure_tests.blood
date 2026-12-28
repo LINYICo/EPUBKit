@@ -1,0 +1,76 @@
+namespace epubkit
+
+priv fn html_edit(html: str, kind: str, offset: u64, before: str, after: str) -> Repair {
+    Repair { path: "OPS/p.xhtml", repair_sha256: fingerprint(html), kind: kind.clone(), offset, before: before.clone(), after: after.clone() }
+}
+
+test "paired namespaced containers preserve children while attributes are escaped or removed" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = "\u{feff}<x:html xmlns:x='http://www.w3.org/1999/xhtml'><x:body><x:div id='n' class='old' title='drop'><x:p>字</x:p><x:img src='cover.jpg'/></x:div></x:body></x:html>"
+        a.put("OPS/p.xhtml", html, .Stored)?
+        let bytes = a.to_bytes()
+        let opening = html_edit(html, "container", html.find("div id")?, "div", "section")
+        let class_edit = html_edit(html, "attr-class", html.find("class=")?, "class='old'", "A & B")
+        let remove = html_edit(html, "attr-title", html.find("title=")?, "title='drop'", "")
+        let add = html_edit(html, "attr-alt", html.find(" src=")?, "", "A\"B")
+        let close = html_edit(html, "container", html.find("div>")?, "div", "section")
+        let expected = html.replace("x:div", "x:section").replace("class='old' title='drop'", "class=\"A &amp; B\" ").replace("x:img ", "x:img alt=\"A&quot;B\" ")
+        let batch = std.json.decode<RepairBatch>(inspect_bytes(bytes.view_of(), .Repairs([opening.clone(), class_edit, remove, add, close.clone()])))?
+        assert batch.results[0].proposed_sha256 == fingerprint(expected)
+        assert inspect_bytes(bytes.view_of(), .Repairs([opening.clone()])) == error("XHTML_REVIEW")
+        close.after = "script"
+        assert inspect_bytes(bytes.view_of(), .Repairs([opening, close])) == error("XHTML_REVIEW")
+        let unsafe = html_edit(html, "attr-class", html.find("id=")?, "id='n'", "")
+        assert inspect_bytes(bytes.view_of(), .Repairs([unsafe])) == error("RESOURCE_MISMATCH")
+    }
+}
+
+test "DOCTYPE normalization and entity conversion bind to the declaration and XML text" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let dtd = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">"#
+        let link = "<link href='lost.css' rel='stylesheet'/>"
+        let html = "$dtd<html xmlns='http://www.w3.org/1999/xhtml'><head>$link</head><body><p>字&nbsp;词</p><!--&nbsp;--></body></html>"
+        a.put("OPS/p.xhtml", html, .Stored)?
+        let bytes = a.to_bytes()
+        let decl = html_edit(html, "doctype", 0, dtd, "<!DOCTYPE html>")
+        let drop = html_edit(html, "drop-stylesheet", html.find(link)?, link, "")
+        let entity = html_edit(html, "entity", html.find("&nbsp;")?, "&nbsp;", "&#160;")
+        let expected = html.replace(dtd, "<!DOCTYPE html>").replace(link, "").replace("字&nbsp;", "字&#160;")
+        let result = std.json.decode<RepairBatch>(inspect_bytes(bytes.view_of(), .Repairs([decl.clone(), drop, entity.clone()])))?
+        assert result.results[0].proposed_sha256 == fingerprint(expected)
+        entity.offset = html.find("<!--")? + 4
+        assert inspect_bytes(bytes.view_of(), .Repairs([entity])) == error("RESOURCE_MISMATCH")
+        decl.after = "<!DOCTYPE html SYSTEM 'file:///other'>"
+        assert inspect_bytes(bytes.view_of(), .Repairs([decl])) == error("UNSUPPORTED_DECLARATION")
+    }
+}
+
+test "guarded OPF edits target spine attributes and empty tours only" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let opf = LEGACY.replace("2.0", "3.0").replace("idref=\"p\"", "idref=\"p\" linear='no' properties='vendor'").replace("</package>", "<tours>\n</tours></package>")
+        let bytes = legacy(opf)?.to_bytes()
+        std.sys.Fs.write("/book", bytes)?
+        let hash = fingerprint(bytes.view_of())
+        let raw = "{\"source\":\"/book\",\"operation\":\"resource.read\",\"read\":{\"path\":\"OPS/book.opf\",\"offset\":3,\"limit\":20}}"
+        let page = std.json.decode<TextPage>(dispatch(raw))?
+        assert page.sha256 == fingerprint(opf) && page.text == opf[3..23]
+        let linear = Repair { path: page.path.clone(), repair_sha256: page.sha256.clone(), offset: opf.find("'no'")?+1, kind: "linear", before: "no", after: "yes" }
+        let prop = Repair { path: page.path.clone(), repair_sha256: page.sha256.clone(), offset: opf.find("properties=")?, kind: "drop-properties", before: "properties='vendor'", after: "" }
+        let tours = Repair { path: page.path.clone(), repair_sha256: page.sha256.clone(), offset: opf.find("<tours>")?, kind: "empty-tours", before: "<tours>\n</tours>", after: "" }
+        let plan = ChangeSet { package_edits: [linear, prop, tours] }
+        let result = std.json.decode<ChangeReport>(dispatch(asset_request(hash, plan)))?
+        let expected = opf.replace("'no'", "'yes'").replace("properties='vendor'", "").replace("<tours>\n</tours>", "")
+        assert result.proposed_opf_sha256 == fingerprint(expected) && !result.written
+        let payload = std.json.encode(plan)
+        assert dispatch("{\"operation\":\"changes.preview\",\"source\":\"/book\",\"changes\":$payload}") == error("SOURCE_DIGEST_REQUIRED")
+        plan.package_edits[1].offset = opf.find("idref=")?
+        assert dispatch(asset_request(hash, plan)) == error("PACKAGE_REVIEW")
+        let other = opf.replace("<tours>\n", "<tours><tour/>")
+        let original = legacy(other)?.to_bytes()
+        std.sys.Fs.write("/book", original)?
+        let edit = Repair { path: page.path.clone(), repair_sha256: fingerprint(other), offset: other.find("<tours>")?, kind: "empty-tours", before: "<tours><tour/></tours>", after: "" }
+        assert dispatch(asset_request(fingerprint(original.view_of()), ChangeSet { package_edits: [edit] })) == error("PACKAGE_REVIEW")
+    }
+}

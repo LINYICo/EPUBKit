@@ -37,6 +37,8 @@ priv struct ChangeSet {
     priv repairs: Vec<Repair> = []
     @std.Json(omit_empty)
     priv assets: Vec<Asset> = []
+    @std.Json(omit_empty)
+    priv package_edits: Vec<Repair> = []
 }
 
 @derive(std.Json)
@@ -49,6 +51,8 @@ priv struct ChangeReport {
     priv repack_trial: Option<RepackTrial> = .None
     @std.Json(omit_empty)
     priv assets: Vec<Asset> = []
+    @std.Json(omit_empty)
+    priv package_edits: Vec<Repair> = []
     priv repairs: Vec<RepairPreview>
 }
 
@@ -81,7 +85,7 @@ priv fn checked_span(book: Book, spans: Vec<Span>, data: [u8], change: Change) -
     span
 }
 
-priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Change>, assets: AssetPlan) -> std.bytes.Bytes fails { Fault } {
+priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Change>, assets: AssetPlan, package_edits: Vec<Repair>) -> std.bytes.Bytes fails { Fault } {
     if !book.duplicate_cover_id.is_empty() { fail fault("DUPLICATE_RESOURCE") }
     let proposed = std.bytes.Bytes.new()
     let cursor: u64 = 0
@@ -106,6 +110,21 @@ priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Chan
         proposed.push_bytes(assets.additions.view_of())
         cursor = at
     }
+    if !package_edits.is_empty() {
+        if book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
+        if layout.matched != package_edits.len() { fail fault("PACKAGE_REVIEW") }
+        for edit in package_edits {
+            if edit.path != book.opf || edit.repair_sha256 != book.opf_sha256 { fail fault("STALE_PACKAGE") }
+            if edit.offset < cursor || edit.offset > data.len() || !std.bytes.starts_with(data[edit.offset..], edit.before) { fail fault("RESOURCE_MISMATCH") }
+            if edit.before.is_empty() || edit.before == edit.after { fail fault("NO_CHANGE") }
+            if edit.kind == "linear" {
+                if edit.after != "yes" && edit.after != "no" { fail fault("INVALID_VALUE") }
+            } else if (edit.kind != "drop-properties" && edit.kind != "empty-tours") || !edit.after.is_empty() { fail fault("PACKAGE_REVIEW") }
+            proposed.push_bytes(data[cursor..edit.offset])
+            proposed.push_str(edit.after)
+            cursor = edit.offset + edit.before.len()
+        }
+    }
     proposed.push_bytes(data[cursor..])
     if proposed.len() > XML_LIMIT { fail fault("PACKAGE_LIMIT") }
     let verified = Book { opf: book.opf.clone() }
@@ -129,17 +148,17 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
     let digest = book.opf_sha256.clone()
     let work = EntryWork { mode: if book.version == "3.0" { .Stage } else { .Verify } }
     let plan = plan_assets(archive, publication.context, mut resources, mut book, repairs, assets, move inputs, mut work)?
-    if !edits.is_empty() || !plan.removals.is_empty() || !plan.additions.is_empty() {
-        let proposed = propose_package(book, publication.context, publication.package_bytes.view_of(), edits, plan)?
+    if !edits.is_empty() || !changes.package_edits.is_empty() || !plan.removals.is_empty() || !plan.additions.is_empty() {
+        let proposed = propose_package(book, publication.context, publication.package_bytes.view_of(), edits, plan, changes.package_edits)?
         digest = fingerprint(proposed.view_of())
         if work.mode is .Stage { work.changes.push(Replacement { path: book.opf.clone(), data: move proposed }) }
     }
     process_entries(archive, publication, mut resources, mut book, repairs, mut work)?
-    let result = ChangeReport { assets: assets.clone(), opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: edits.clone(), repairs: move work.batch.results }
+    let result = ChangeReport { package_edits: changes.package_edits.clone(), assets: assets.clone(), opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: edits.clone(), repairs: move work.batch.results }
     if work.mode is .Stage {
         let trial = RepackTrial {}
         if repack_trial(mut archive, work.changes, mut trial, candidate, !assets.is_empty()) is .Some(code) {
-            if candidate.is_some() || !assets.is_empty() { fail fault(code) }
+            if candidate.is_some() || !changes.package_edits.is_empty() || !assets.is_empty() { fail fault(code) }
             trial.issue = move code
         }
         result.repack_trial = .Some(move trial)

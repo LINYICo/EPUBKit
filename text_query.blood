@@ -59,19 +59,26 @@ priv fn read_text_entry(archive: zip.Archive, entry: u64, remaining: u64, mut sc
     std.text.from_utf8_slice(bytes.view_of()) ?? fail fault("INVALID_UTF8")
 }
 
-priv fn read_page(archive: zip.Archive, book: Book, index: Index, request: ReadRequest) -> TextPage fails { Fault } {
+priv fn read_page(archive: zip.Archive, publication: Publication, book: Book, index: Index, request: ReadRequest) -> TextPage fails { Fault } {
+    if request.path == book.opf {
+        let text = std.text.from_utf8_slice(publication.package_bytes.view_of()) ?? fail fault("INVALID_UTF8")
+        return text_page(request, text, book.opf_sha256)?
+    }
     let number = index.paths.get(request.path) ?? fail fault("RESOURCE_NOT_FOUND")
     let item = book.manifest[number]
     if !text_resource(item, book.opf) { fail fault("UNSUPPORTED_RESOURCE") }
     let scratch = zip.DecodeScratch.new()
     let bytes: Vec<u8> = []
     let text = read_text_entry(archive, index.entries[number], XML_LIMIT, mut scratch, mut bytes)?
-    let hash = fingerprint(text)
+    text_page(request, text, fingerprint(text))?
+}
+
+priv fn text_page(request: ReadRequest, text: str, hash: str) -> TextPage fails { Fault } {
     if request.sha256 is .Some(expected) && expected != hash { fail fault("STALE_RESOURCE") }
     let start = request.offset
     if start > text.len() || !text.is_char_boundary(start) { fail fault("INVALID_OFFSET") }
     let end = text.floor_char_boundary(start + request.limit)
-    let page = TextPage { path: item.path.clone(), sha256: move hash, size: text.len(), offset: start, text: text[start..end].clone() }
+    let page = TextPage { path: request.path.clone(), sha256: hash.clone(), size: text.len(), offset: start, text: text[start..end].clone() }
     if end < text.len() { page.next_offset = .Some(end) }
     page
 }

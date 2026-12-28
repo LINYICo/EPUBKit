@@ -112,7 +112,7 @@ A failed request returns `ok: false`, a stable `error.code` and an `error.recove
 
 ### Text queries
 
-Use an exact manifest path for `resource.read`. The offset defaults to zero and must fall on a UTF-8 boundary. Pages contain up to 4,096 bytes by default. Choose a limit from 4 to 16,384 bytes. Reuse the returned SHA-256 for subsequent reads. At EOF there is no further offset.
+Use an exact manifest path or the inspected `opf` path for `resource.read`. OPF reads reuse the parsed package buffer and return `opf_sha256` as the page digest. The offset defaults to zero and must fall on a UTF-8 boundary. Pages contain up to 4,096 bytes by default. Choose a limit from 4 to 16,384 bytes. Reuse the returned SHA-256 for subsequent reads. At EOF there is no further offset.
 
 `content.search` matches 1–256 UTF-8 bytes literally in source order within each resource. Matches are case-sensitive and non-overlapping. Markup, entities and CSS remain intact. Supply a path to search one resource or omit it for manifest order. The default limit is 10 hits, adjustable from 1 to 32. An extra match sets `truncated`. Each hit includes a short context and a byte offset from the beginning of the resource.
 
@@ -174,6 +174,12 @@ The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, z
 
 | Kind | Exact original range | Replacement |
 |---|---|---|
+| `attr-class`, `attr-title`, `attr-alt` | Whole unprefixed attribute including quotes, excluding leading whitespace. For insertion use empty `before` just after the opening tag name. | Plain value, escaped on output. Empty `after` removes the attribute. Only images accept `attr-alt`. Use `alt` to set an existing alt value to an empty string. |
+| `container` | Local tag name in both opening and closing tags, excluding the namespace prefix | Choose `div`, `section`, `article`, `aside` or `blockquote` for both. Attributes, namespace and descendants remain intact. |
+| `doctype` | Entire recognized XHTML declaration | `<!DOCTYPE html>` |
+| `entity` | Literal `&nbsp;` in an XHTML text node | `&#160;` |
+| `drop-stylesheet` | Self-closing XHTML head link with only `rel="stylesheet"`, `href` and optional `type` | Empty string. Removes this link only. |
+| `stylesheet` | Raw `href` value of an XHTML stylesheet link | Relative path to a manifest CSS resource |
 | `block` | One unprefixed, attribute-free `p` or `h1`–`h6` containing only text | One block of the same supported form. XML-escape its text. Empty `after` removes it. |
 | `image` | Entire raw `img src` value, excluding quotes | A relative path to a manifest JPEG, PNG, GIF or WebP. The image bytes and manifest stay intact. |
 | `declaration` | One complete declaration in a standalone stylesheet, excluding the final semicolon | A simple ASCII property and value such as `margin: 1em 0`. Functions, quotes, comments, custom properties and nested rules are outside this edit. |
@@ -192,9 +198,19 @@ Use `repair` for one edit or `repairs` for up to 32 edits within the request siz
 
 ### Combined preview
 
-`changes.preview` accepts 1–32 edits total across `changes.metadata`, `changes.repairs` and `changes.assets`. Omit unused arrays. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest.
+`changes.preview` accepts 1–32 edits total across `changes.metadata`, `changes.repairs`, `changes.package_edits` and `changes.assets`. Omit unused arrays. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest.
 
 For EPUB 3, the [archive trial](#in-memory-checks) includes each repaired resource once, even when several edits target it. The limit for retained resource replacements is 16 MiB total, plus up to 4 MiB for the OPF. A trial issue leaves the archive digest empty. A passing trial only verifies the proposed ZIP and selected changes. Unrelated documents may still have errors. EPUB 2 returns no combined archive trial. Run `upgrade.preview` separately.
+
+### Package structure
+
+Use `changes.package_edits` on EPUB 3 with `source_sha256`. Each object uses the repair fields. Set `path` to the inspected `opf` and `repair_sha256` to `opf_sha256`. Supply exact original bytes and ascending offsets. The package is rebuilt once with any metadata and manifest edits, then parsed again.
+
+| Kind | Original range | Replacement |
+|---|---|---|
+| `linear` | Existing spine itemref linear value without quotes | `yes` or `no` |
+| `drop-properties` | Whole spine itemref properties attribute including quotes | Empty string. Check every token before removing the attribute. |
+| `empty-tours` | Entire attribute-free OPF tours element with no children and only whitespace | Empty string |
 
 ### Asset management
 

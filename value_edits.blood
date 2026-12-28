@@ -1,5 +1,18 @@
 namespace epubkit
 
+priv fn editable_attribute(kind: str) -> str {
+    match kind {
+        "attr-class" => "class"
+        "attr-title" => "title"
+        "attr-alt" => "alt"
+        _ => ""
+    }
+}
+
+priv fn container_name(name: str) -> bool {
+    name == "div" || name == "aside" || name == "section" || name == "article" || name == "blockquote"
+}
+
 priv fn plain_block(value: str) -> bool {
     if value.is_empty() { return true }
     let end = value.find(">") ?? return false
@@ -17,6 +30,26 @@ priv fn validate_value(edit: Repair, item: Item, source: Book, index: Index) -> 
         return .None
     }
     if item.media_type != "application/xhtml+xml" { return .Some("INVALID_REQUEST") }
+    if edit.kind == "container" {
+        if !container_name(edit.before) || !container_name(edit.after) { return .Some("XHTML_REVIEW") }
+        return .None
+    }
+    if edit.kind == "doctype" {
+        if edit.after != "<!DOCTYPE html>" { return .Some("UNSUPPORTED_DECLARATION") }
+        return .None
+    }
+    if edit.kind == "entity" {
+        if edit.before != "&nbsp;" || edit.after != "&#160;" { return .Some("INVALID_VALUE") }
+        return .None
+    }
+    if edit.kind == "drop-stylesheet" {
+        if !edit.after.is_empty() || edit.before.is_empty() { return .Some("XHTML_REVIEW") }
+        return .None
+    }
+    if !editable_attribute(edit.kind).is_empty() {
+        if !valid_xml_value(edit.after, true) { return .Some("INVALID_VALUE") }
+        return .None
+    }
     if edit.kind == "block" {
         if !plain_block(edit.before) || !plain_block(edit.after) || !valid_xml_value(edit.after, false) { return .Some("XHTML_REVIEW") }
         return .None
@@ -57,7 +90,16 @@ priv fn prepare_repairs(edits: Vec<Repair>, item: Item, data: [u8], source: Book
 
 priv fn append_edit(mut out: std.bytes.Bytes, edit: Repair, ncx: bool) {
     match edit.kind {
-        "block" | "declaration" => out.push_str(edit.after)
+        "block" | "declaration" | "entity" | "doctype" | "container" => out.push_str(edit.after)
+        "attr-class" | "attr-title" | "attr-alt" => {
+            if !edit.after.is_empty() {
+                if edit.before.is_empty() { out.push_str(" ") }
+                let name = editable_attribute(edit.kind)
+                out.push_str("$name=\"")
+                xml.escape_attr(mut out, edit.after)
+                out.push_str("\"")
+            }
+        }
         "text" => xml.escape_text(mut out, edit.after)
         "" if !ncx => out.push_str(edit.after)
         _ => xml.escape_attr(mut out, edit.after)

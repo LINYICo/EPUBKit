@@ -155,7 +155,12 @@ priv fn repair_group(edits: Vec<Repair>, source: Book, item: Item, data: [u8], i
         append_edit(mut out, edit, ncx)
         if values {
             if edit.before.len() == out.len() - start && std.bytes.starts_with(out.view_of()[start..], edit.before) { return .Some("NO_CHANGE") }
-            if edit.kind != "block" || !edit.after.is_empty() { check.sites.push(ValueSite { kind: edit.kind.clone(), start, length: out.len() - start }) }
+            let attribute_edit = !editable_attribute(edit.kind).is_empty()
+            let removal = edit.after.is_empty() && (edit.kind == "block" || edit.kind == "drop-stylesheet" || attribute_edit)
+            if !removal {
+                let site = if attribute_edit && edit.before.is_empty() { start + 1 } else { start }
+                check.sites.push(ValueSite { kind: edit.kind.clone(), start: site, length: out.len() - site })
+            }
         }
         at = edit.offset + edit.before.len()
     }
