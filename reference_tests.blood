@@ -10,6 +10,9 @@ test "embedded styles and namespaced SVG resolve against the containing document
         for i in 1..3 {
             assert doc.links[i].kind == "style" && doc.links[i].status == "resolved" && doc.links[i].offset.is_none()
         }
+        let .Some(image_span) = doc.links[3].value_span else { assert false; return }
+        assert html[image_span.start..image_span.end] == "pic.png"
+        assert doc.links[0].value_span.is_none() && doc.links[1].value_span.is_none()
         assert doc.links[3].kind == "svg-image" && doc.links[3].status == "resolved"
         assert doc.links[4].kind == "svg-use" && doc.links[4].status == "resolved"
         assert doc.links[5].kind == "svg-a" && doc.links[5].status == "external"

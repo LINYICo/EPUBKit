@@ -15,6 +15,8 @@ priv struct Link {
     priv level: u64 = 0
     priv status: str = "unchecked"
     @std.Json(omit_empty)
+    priv value_span: Option<Span> = .None
+    @std.Json(omit_empty)
     priv order_span: Option<Span> = .None
     @std.Json(omit_empty)
     priv offset: Option<u64> = .None
@@ -92,26 +94,25 @@ priv fn semantics(token: xml.Token, buf: [u8], bindings: Vec<Binding>) -> str {
     ""
 }
 
-priv fn svg_links(token: xml.Token, buf: [u8], bindings: Vec<Binding>, mut doc: Document, check_removal: bool) -> Option<str> {
+priv fn svg_links(token: xml.Token, buf: [u8], bindings: Vec<Binding>, mut doc: Document, check_removal: bool, base: u64) -> Option<str> {
     let linked = token.named(buf, "image") || token.named(buf, "use") || token.named(buf, "a")
-    let direct: Option<str> = .None
-    let xlink: Option<str> = .None
+    let direct: Option<Link> = .None
+    let xlink: Option<Link> = .None
     let attrs = token.attrs(buf)
     while attrs.next(buf) is .Some(attr) {
         if check_removal && !linked && attr.named(buf, "href") { return .Some("ASSET_REVIEW") }
         if linked && attr.named(buf, "href") {
             let prefix = std.text.from_utf8_lossy(attr.prefix(buf))
-            if prefix.is_empty() { direct = .Some(attr.value(buf)) }
-            else if namespace_kind(bindings, prefix) == .Some("xlink") { xlink = .Some(attr.value(buf)) }
+            let local = std.text.from_utf8_lossy(token.local(buf))
+            let link = Link { kind: "svg-$local", href: attr.value(buf), value_span: .Some(Span { start: base + attr.value_start, end: base + attr.value_end }) }
+            if prefix.is_empty() { direct = .Some(move link) }
+            else if namespace_kind(bindings, prefix) == .Some("xlink") { xlink = .Some(move link) }
         } else if attr.prefix(buf).len() == 0 && (attr.named(buf, "fill") || attr.named(buf, "stroke") || attr.named(buf, "filter") || attr.named(buf, "mask") || attr.named(buf, "clip-path")) {
             if css_links(attr.value(buf), mut doc, true, [], check_removal) is .Some(code) { return .Some(move code) }
         }
     }
     let target = if direct.is_some() { move direct } else { move xlink }
-    if target is .Some(href) && !ascii_prefix(href, "data:") {
-        let local = std.text.from_utf8_lossy(token.local(buf))
-        doc.links.push(Link { kind: "svg-$local", href: move href })
-    }
+    if target is .Some(link) && !ascii_prefix(link.href, "data:") { doc.links.push(move link) }
     .None
 }
 
@@ -141,7 +142,7 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     }
     if svg {
         if kind is .Html && token.named(buf, "svg") { content.inline_svg = true }
-        if svg_links(token, buf, bindings, mut content.doc, content.check_removal) is .Some(code) { return .Some(move code) }
+        if svg_links(token, buf, bindings, mut content.doc, content.check_removal, frame.offset - token.start) is .Some(code) { return .Some(move code) }
         if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
         return .None
     }
@@ -177,7 +178,14 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     }
     if role == "content" && frame.point < content.doc.links.len() {
         if !content.doc.links[frame.point].href.is_empty() || stack.is_empty() || stack[stack.len()-1].role != "navPoint" { content.other_ncx_targets = true }
-        content.doc.links[frame.point].href = attribute(token, buf, "src")
+        if token.attr_qualified(buf, "src") is .Some(value) {
+            let base = frame.offset - token.start
+            content.doc.links[frame.point].href = value.value(buf)
+            content.doc.links[frame.point].value_span = .Some(Span { start: base + value.value_start, end: base + value.value_end })
+        } else {
+            content.doc.links[frame.point].href = ""
+            content.doc.links[frame.point].value_span = .None
+        }
         if content.doc.links[frame.point].href.is_empty() { content.other_ncx_targets = true }
     }
     if role == "text" && frame.point < content.doc.links.len() && stack.len() > 0 && stack[stack.len()-1].role == "navLabel" {
@@ -192,10 +200,11 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     }
     if role == "a" || role == "link" || role == "img" || role == "audio" || role == "video" || role == "source" || role == "script" {
         let attr = if role == "a" || role == "link" { "href" } else { "src" }
-        if token.attr_qualified(buf, attr).is_some() {
+        if token.attr_qualified(buf, attr) is .Some(value) {
+            let base = frame.offset - token.start
             let link_kind = if role == "a" && frame.toc { "toc" } else if role == "a" && has_token(types, "noteref") { "noteref" } else { role.clone() }
             if role == "a" && !content.compact { frame.label = content.doc.links.len() }
-            content.doc.links.push(Link { kind: move link_kind, href: attribute(token, buf, attr), level: frame.level })
+            content.doc.links.push(Link { kind: move link_kind, href: value.value(buf), level: frame.level, value_span: .Some(Span { start: base + value.value_start, end: base + value.value_end }) })
         }
     }
     if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }

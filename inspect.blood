@@ -35,8 +35,8 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, candid
     }
 }
 
-priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, compact: bool) -> Findings needs { std.sys.Random } fails { Fault } {
-    let work = EntryWork { mode: if compact { .Compact } else { .Analyze } }
+priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, compact: bool, reopened: bool = false) -> Findings needs { std.sys.Random } fails { Fault } {
+    let work = EntryWork { reopened, mode: if compact { .Compact } else { .Analyze } }
     process_entries(archive, publication, mut resources, mut book, [], mut work)?
     check_links(archive, mut book, move resources, compact)
 }
@@ -51,6 +51,7 @@ priv enum EntryMode {
 
 priv struct EntryWork {
     priv mode: EntryMode
+    priv reopened: bool = false
     priv changes: Vec<Replacement> = []
     priv batch: RepairBatch = RepairBatch {}
     priv remaining: u64 = CONTENT_BUDGET
@@ -77,6 +78,10 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
     }
     for index in 0..archive.entries().len() {
         if index == publication.container || index == publication.package_index { continue }
+        if work.reopened {
+            let number = resources.item_by_entry[index]
+            if number == book.manifest.len() || !text_resource(book.manifest[number], book.opf) { continue }
+        }
         plain.clear()
         let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }

@@ -19,26 +19,6 @@ priv struct AssetPlan {
     priv additions: std.bytes.Bytes = std.bytes.Bytes.new()
 }
 
-priv fn font_header(mime: str, data: [u8]) -> bool {
-    if data.len() < 12 { return false }
-    if mime == "font/woff" || mime == "font/woff2" {
-        if std.bytes.load_u32_be(data, 8).to_u64() != data.len() { return false }
-        if mime == "font/woff" { return data.len() >= 44 && std.bytes.starts_with(data, "wOFF") }
-        return data.len() >= 48 && std.bytes.starts_with(data, "wOF2")
-    }
-    if mime == "font/ttf" && std.bytes.load_u32_be(data, 0) != 65536 { return false }
-    if mime == "font/otf" && !std.bytes.starts_with(data, "OTTO") { return false }
-    let count = std.bytes.load_u16_be(data, 4).to_u64()
-    let end = 12 + count * 16
-    if count == 0 || end > data.len() { return false }
-    for i in 0..count {
-        let start = std.bytes.load_u32_be(data, 20 + i * 16).to_u64()
-        let size = std.bytes.load_u32_be(data, 24 + i * 16).to_u64()
-        if start < end || start + size > data.len() { return false }
-    }
-    true
-}
-
 priv fn asset_format(mime: str, data: [u8]) -> bool {
     if mime == "text/css" {
         if data.is_empty() || data.len() > XML_LIMIT { return false }
@@ -47,16 +27,9 @@ priv fn asset_format(mime: str, data: [u8]) -> bool {
         }
         return true
     }
-    if data.len() < 4 { return false }
-    match mime {
-        "image/jpeg" | "image/png" => {
-            let header = cover_header("", data)
-            let kind = if mime == "image/jpeg" { "jpeg" } else { "png" }
-            header.width > 0 && header.height > 0 && header.format == kind
-        }
-        "font/ttf" | "font/otf" | "font/woff" | "font/woff2" => font_header(mime, data)
-        _ => false
-    }
+    let expected = binary_kind(mime)
+    if expected.is_empty() || mime == "application/x-font-ttf" || mime == "image/gif" || mime == "image/webp" { return false }
+    inspect_binary(expected, data).issue.is_empty()
 }
 
 priv fn asset_inputs(op: Operation) -> Vec<Replacement> needs { std.sys.Fs } fails { Fault } {

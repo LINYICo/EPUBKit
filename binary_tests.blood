@@ -1,0 +1,62 @@
+namespace epubkit
+
+test "full inspection distinguishes header evidence from declared types" {
+    provide { std.sys.Random.Live } {
+        let book = std.json.decode<Book>(rich_sample(NOTES, "p{background:url(pic.png)}"))?
+        let .Some(image) = book.manifest[2].binary else { assert false; return }
+        assert image.bytes == 24 && image.width == .Some(1200) && image.height == .Some(1600) && image.issue.is_empty()
+        let .Some(font) = book.manifest[4].binary else { assert false; return }
+        assert font.issue == "INVALID_HEADER" && font.format == "unknown"
+        assert book.manifest[0].binary.is_none()
+        let gif: Vec<u8> = [71,73,70,56,57,97,32,0,2,1,0,0,0]
+        let mismatch = inspect_binary("jpeg", gif.view_of())
+        assert mismatch.issue == "MEDIA_TYPE_MISMATCH" && mismatch.format == "gif"
+        assert mismatch.width == .Some(32) && mismatch.height == .Some(258)
+        let webp: Vec<u8> = [82,73,70,70,22,0,0,0,87,69,66,80,86,80,56,88,10,0,0,0,0,0,0,0,255,1,0,1,2,0]
+        let header = inspect_binary("webp", webp.view_of())
+        assert header.width == .Some(512) && header.height == .Some(514) && header.issue.is_empty()
+        for i in 0..webp.len() {
+            assert inspect_binary("webp", webp.view_of()[..i]).issue == "INVALID_HEADER"
+        }
+    }
+}
+
+test "font table ranges and glyph counts are bounded before exposure" {
+    let font = std.bytes.Bytes.new()
+    for x in [65536u32, 65536u32, 0u32, 0x6d617870u32, 0u32, 28u32, 6u32, 0x5000u32] { font.push_u32_be(x) }
+    font.push_u16_be(513)
+    let info = inspect_binary("ttf", font.view_of())
+    assert info.tables == .Some(1) && info.glyphs == .Some(513) && info.issue.is_empty()
+    assert inspect_binary("otf", font.view_of()).issue == "MEDIA_TYPE_MISMATCH"
+    for i in 0..font.len() {
+        let bad = inspect_binary("ttf", font.view_of()[..i])
+        assert bad.issue == "INVALID_HEADER" && bad.glyphs.is_none()
+    }
+    font.put_u32_be(20, 4294967295)
+    assert !asset_format("font/ttf", font.view_of())
+    for bad in ["wOFF", "wOF2", "OTTO", "wOFF12345678", "wOF2123456789"] {
+        assert inspect_binary("woff", bad).issue == "INVALID_HEADER"
+    }
+}
+
+test "incoming indices preserve repeated targets fragments and exact XML and CSS byte spans" {
+    provide { std.sys.Random.Live } {
+        let html = "\u{feff}<html xmlns='http://www.w3.org/1999/xhtml'><body><p id='n'>字</p><img src='pic&#46;png'/><a href='notes.xhtml#absent'>X</a><a href='https://example.org'>外</a></body></html>"
+        let css = "@import 'style.css';p{background:url(  pic.png  )}"
+        let b = std.json.decode<Book>(rich_sample(html, css))?
+        let refs = b.manifest[2].incoming
+        assert refs.len() == 3 && refs[1].document == 1 && refs[1].link == 0
+        let image = b.documents[refs[1].document].links[refs[1].link]
+        let .Some(span) = image.value_span else { assert false; return }
+        assert html[span.start..span.end] == "pic&#46;png" && image.href == "pic.png"
+        let .Some(url) = b.documents[refs[2].document].links[refs[2].link].value_span else { assert false; return }
+        assert css[url.start..url.end] == "pic.png"
+        let .Some(imported) = b.documents[2].links[0].value_span else { assert false; return }
+        assert css[imported.start..imported.end] == "style.css"
+        assert b.manifest[1].incoming.len() == 3
+        assert b.documents[1].links[1].status == "missing_anchor"
+        let a = legacy(LEGACY)?
+        let ncx = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+        assert ncx.documents[0].links[0].value_span.is_some() && ncx.manifest[2].incoming.len() == 2
+    }
+}

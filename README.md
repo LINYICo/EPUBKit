@@ -54,8 +54,10 @@ Inspection can omit both fields. Asset operations, typed edits, cover merges and
 ### Reading the report
 
 - `metadata` preserves repeated Dublin Core fields and the modification timestamp in source order. Match `unique_identifier` against the identifier field's `id`. Identifier strings are reported as supplied.
-- `covers` lists resources declared by the manifest's `cover-image` property or the legacy cover ID. PNG and JPEG dimensions come from headers. Zero means unavailable. Image pixels are never decoded.
+- `covers` lists resources declared by the manifest's `cover-image` property or the legacy cover ID. Dimensions come from supported image headers. Zero means unavailable. Image pixels are never decoded.
 - `documents` follows archive order. Join by path to recover spine order. XHTML headings, note counts, links and nested table of contents entries share one scan. NCX entries retain their label, target and level. Stylesheets, inline styles and SVG references share the same target checks.
+- In full reports, `manifest[].binary` records uncompressed bytes and the detected header format for JPEG, PNG, GIF, WebP, TTF, OTF, WOFF and WOFF2. Images include pixel dimensions when available. Fonts include the declared table count and, for readable TTF or OTF `maxp` tables, the glyph count. Check `issue` for `INVALID_HEADER` or `MEDIA_TYPE_MISMATCH`. These checks cannot verify rendering, character coverage, licensing or complete file integrity.
+- Each `manifest[].incoming[]` points to `documents[document].links[link]` in the same full report. Both indices start at zero. Repeated links and broken fragments retain their own sites when the resource path resolves. The list excludes external URLs and package roles such as spine and cover declarations.
 - `no_direct_reference` lists manifest paths without a detected incoming link or recognized package role. Scripted references, escaped CSS, unsupported SVG attributes and indirect relationships can be missed. This list cannot establish that a resource is unused.
 
 An archive can pass inspection with document issues. Check each `issue` before using the results. Unreadable documents keep their paths and issue codes. Incoming fragments for these documents stay unchecked. For mismatched tags, `mismatch.opening_offset` locates the opening tag and `mismatch.offset` locates the unexpected closing tag. Offsets count bytes from the start of the uncompressed document, including any UTF-8 BOM. When the XML scanner reaches EOF with an open XHTML element, `found` is empty and `offset` equals the resource size. Use `opening_offset` to read the surrounding source.
@@ -91,7 +93,7 @@ Inspection returns `reviews` when it detects a pattern worth checking. Each code
 
 The XML scan handles inline SVG and manifest resources declared as `image/svg+xml`. An unprefixed `href` takes precedence over an XLink attribute bound to the XLink namespace. Fragment checks use IDs from the target document. Presentation attributes include `fill`, `stroke`, `filter`, `mask` and `clip-path`. CSS and SVG data URLs are skipped. The tool never loads imports or external URLs from the network.
 
-Standalone stylesheet `url` records carry offsets for URL repair previews. Locate declaration offsets with `content.search` or `resource.read`. XML decoding can change byte positions in embedded styles. Unsupported CSS URL syntax can leave the containing document unchecked. Inspect its issue before interpreting missing references.
+When present, `value_span` covers the raw UTF-8 bytes from `start` through `end` exclusive, excluding quotes. XML attribute values may contain entities that differ from the decoded `href`. XHTML, SVG, NCX and standalone CSS can expose spans. Embedded CSS does not. Standalone stylesheet `url` records carry offsets for URL repair previews. Locate declaration offsets with `content.search` or `resource.read`. XML decoding can change byte positions in embedded styles. Unsupported CSS URL syntax can leave the containing document unchecked. Inspect its issue before interpreting missing references.
 
 ### Error recovery
 
@@ -138,7 +140,7 @@ After reviewing a successful archive trial, repeat the preview with the original
 | `metadata.preview`, `changes.preview` | EPUB 3 archive trials only |
 | `repair.preview` | No archive trial. Use `changes.preview` for EPUB 3 repairs. |
 
-EPUBKit checks the source, rebuilds the ZIP in memory and compares the candidate bytes by SHA-256. A match triggers a summary inspection of the reopened ZIP. This checks package and spine references, payload integrity and bounded document links. The result appears under `repack_trial.candidate_summary`. Ordinary previews omit it. The extra inspection costs another pass over candidate entries.
+EPUBKit checks the source, rebuilds the ZIP in memory and compares the candidate bytes by SHA-256. A match triggers a summary inspection of the reopened ZIP. This checks package and spine references, payload integrity and bounded document links. The result appears under `repack_trial.candidate_summary`. Asset batches also include this summary on the initial preview. Candidate inspection reuses payload checks from the archive trial. It parses the reopened package and text resources without inflating verified binary entries again.
 
 - `STALE_SOURCE` or `STALE_CANDIDATE` stops verification. Review the current source and proposed changes again.
 - `SOURCE_DIGEST_REQUIRED` or `INVALID_CANDIDATE_DIGEST` indicates an incomplete or malformed guard. `NO_REPACK_TRIAL` means the selected preview cannot produce a ZIP for this book.

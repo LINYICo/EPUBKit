@@ -30,7 +30,7 @@ priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec
             if has_token(item.properties, "scripted") || item.media_type == "application/javascript" || item.media_type == "text/javascript" || item.media_type == "application/smil+xml" { fail fault("ASSET_REVIEW") }
         }
     }
-    let counts = analyze_entries(archive, publication, move resources, mut book, true)?
+    let counts = analyze_entries(archive, publication, move resources, mut book, true, true)?
     if !retiring.is_empty() {
         for finding in book.reviews {
             if finding.code == "ASSET_REFERENCED" { fail fault("ASSET_REFERENCED") }

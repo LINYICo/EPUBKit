@@ -82,11 +82,11 @@ test "asset guards protect identity media type and package references" {
     }
 }
 
-test "raster and font additions can be linked before the candidate is reopened" {
+test "cover replacement and linked image stylesheet and font additions share one candidate" {
     provide { std.sys.Random.Live, std.sys.MemFs } {
         let opf = LEGACY.replace("2.0", "3.0")
         let a = legacy(opf)?
-        let html = NOTES.replace("<body>", "<body><img src='lost.png'/>")
+        let html = NOTES.replace("<body>", "<head><link rel='stylesheet' href='lost.css'/></head><body><img src='lost.png'/>")
         a.put("OPS/p.xhtml", html, .Stored)?
         let source = a.to_bytes()
         std.sys.Fs.write("/book", source)?
@@ -103,7 +103,11 @@ test "raster and font additions can be linked before the candidate is reopened" 
         let face = Asset { action: "add", id: "face", href: "book.ttf", media_type: "font/ttf", file: .Some("/font"), sha256: .Some(fingerprint(font.view_of())) }
         let style = Asset { action: "add", id: "style", href: "s.css", media_type: "text/css", file: .Some("/style"), sha256: .Some(fingerprint(css)) }
         let link = Repair { path: "OPS/p.xhtml", kind: "image", offset: html.find("lost.png")?, before: "lost.png", after: "art.png", repair_sha256: fingerprint(html) }
-        let plan = ChangeSet { assets: [image, style], repairs: [link] }
+        let sheet = Repair { path: "OPS/p.xhtml", kind: "stylesheet", offset: html.find("lost.css")?, before: "lost.css", after: "s.css", repair_sha256: fingerprint(html) }
+        let jpeg: Vec<u8> = [255,216,255,192,0,11,8,4,0,3,0,1,1,17,0]
+        std.sys.Fs.write("/front", jpeg)?
+        let cover = Asset { action: "replace", id: "art", href: "cover.jpg", media_type: "image/jpeg", file: .Some("/front"), sha256: .Some(fingerprint(jpeg.view_of())) }
+        let plan = ChangeSet { assets: [image, style, cover], repairs: [sheet, link] }
         assert dispatch(asset_request(hash, plan)) == error("CSS_REVIEW")
         plan.assets.push(face)
         let raw = asset_request(hash, plan)
@@ -111,6 +115,17 @@ test "raster and font additions can be linked before the candidate is reopened" 
         let .Some(trial) = report.repack_trial else { assert false; return }
         let .Some(summary) = trial.candidate_summary else { assert false; return }
         assert summary.resources == 6 && summary.unresolved_links == 0
+        a.put("OPS/book.opf", opf.replace("</manifest>", "<item xmlns='http://www.idpf.org/2007/opf' id='art2' href='art.png' media-type='image/png'/><item xmlns='http://www.idpf.org/2007/opf' id='style' href='s.css' media-type='text/css'/><item xmlns='http://www.idpf.org/2007/opf' id='face' href='book.ttf' media-type='font/ttf'/></manifest>".replace("'", "\"")), .Stored)?
+        a.put("OPS/p.xhtml", html.replace("lost.css", "s.css").replace("lost.png", "art.png"), .Stored)?
+        a.put("OPS/art.png", png.view_of(), .Deflated)?
+        a.put("OPS/s.css", css, .Deflated)?
+        a.put("OPS/cover.jpg", jpeg.view_of(), .Stored)?
+        a.put("OPS/book.ttf", font.view_of(), .Deflated)?
+        let expected = a.to_bytes()
+        assert trial.archive_sha256 == fingerprint(expected.view_of())
+        let checked = std.json.decode<Book>(inspect_bytes(expected.view_of()))?
+        assert checked.covers[0].width == 768 && checked.covers[0].height == 1024
+        for i in 3..6 { assert checked.manifest[i].incoming.len() == 1 }
         assert dispatch(raw.replace("font/ttf", "font/woff")) == error("ASSET_FORMAT")
         assert dispatch(raw.replace("image/png", "image/jpeg")) == error("ASSET_FORMAT")
         assert dispatch(raw.replace("/font\"", "/missing\"")) == error("ASSET_READ_FAILED")

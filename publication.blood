@@ -5,6 +5,12 @@ priv const FILE_LIMIT: u64 = 134217728
 priv const CONTENT_BUDGET: u64 = 16777216
 priv const XML_LIMIT: u64 = 4194304
 
+@derive(Copy, std.Json)
+priv struct Incoming {
+    priv document: u64
+    priv link: u64
+}
+
 @derive(std.Json)
 priv struct Item {
     priv id: str
@@ -13,6 +19,10 @@ priv struct Item {
     priv media_type: str
     priv properties: str
     priv inline_svg: bool = false
+    @std.Json(omit_empty)
+    priv incoming: Vec<Incoming> = []
+    @std.Json(omit_empty)
+    priv binary: Option<BinaryInfo> = .None
 }
 
 @derive(std.Json)
