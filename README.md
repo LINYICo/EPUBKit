@@ -17,13 +17,15 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | `book.inspect` | Package, metadata, manifest, spine, covers, navigation and reference checks |
 | `metadata.preview` | One proposed text replacement, old and new OPF fingerprints, and write status |
 | `upgrade.preview` | Guarded EPUB 2 package and navigation migration trial targeting EPUB 3.3 |
-| `repair.preview` | One guarded XHTML or CSS replacement and the proposed resource digest |
+| `repair.preview` | Guarded XHTML and CSS replacements with a final digest per resource |
 
 All file operations require an absolute regular file path. They refuse final-component symlinks. Parent directories may contain symlinks.
 
 The probe reads up to 58 bytes. It checks the [OCF mimetype](https://www.w3.org/TR/epub-33/#sec-zip-container-mime) entry's signature, flags, compression, sizes, name, extra field length, value and CRC-32. A truncated archive can pass this check.
 
-Inspection includes the probe, checks the ZIP directory and entry integrity, then reports the [package document](https://www.w3.org/TR/epub-33/#sec-package-doc) selected by `META-INF/container.xml`. It checks local resource paths, duplicate manifest IDs and resolved paths, missing resources and unresolved spine references. It never extracts files to disk.
+Inspection checks the header, ZIP directory and entry integrity, then reports the [package document](https://www.w3.org/TR/epub-33/#sec-package-doc) selected by `META-INF/container.xml`. It checks local resource paths, duplicate manifest IDs and resolved paths, missing resources and unresolved spine references. It never extracts files to disk.
+
+The strict probe rejects unsupported flags. Full inspection also recognizes a narrow legacy ZIP layout with flags `0x0816` throughout, sequential matching headers, a stored mimetype and deflated resources. It normalizes the flags in a temporary memory copy before applying the same ZIP, size and CRC checks. Report `normalized_zip_flags: true` as a compatibility warning. The source remains unchanged.
 
 ### Reading the report
 
@@ -52,15 +54,15 @@ The tool escapes the replacement, splices it into the original OPF bytes in memo
 
 The NCX and OPF must share a directory. The reserved path `epubkit-nav.xhtml` and ID `epubkit-nav` must be free. Conflicting cover declarations, unreadable documents, missing core metadata, signature or encryption declarations and stale inputs stop the trial.
 
-For creators and contributors without IDs, the trial converts supported OPF roles (`aut`, `trl`, `own`, `bkp`) and sort names to [EPUB metadata refinements](https://www.w3.org/TR/epub-33/#sec-pkg-metadata). It preserves other attributes for review. Compare `legacy_attributes`, `migrated_attributes` and `remaining_attributes`. Review `unresolved_links` even on success. A zero count cannot establish conformance. The candidate stays in memory with `written: false` and `validated: false`.
+For creators and contributors without IDs, the trial converts supported OPF roles (`aut`, `trl`, `own`, `bkp`) and sort names to [EPUB metadata refinements](https://www.w3.org/TR/epub-33/#sec-pkg-metadata). The same sort-name mapping applies to publishers without IDs. The trial maps declared identifier schemes to [identifier-type](https://www.w3.org/TR/epub-33/#sec-identifier-type) on the primary identifier or identifiers without IDs. It retains the scheme label and original value, without inferring or validating the identifier type. It removes the redundant publication event marker from `dc:date` and preserves other events for review. Compare `legacy_attributes`, `migrated_attributes` and `remaining_attributes`. Review `unresolved_links` even on success. A zero count cannot establish conformance. The candidate stays in memory with `written: false` and `validated: false`.
 
 For two EPUB 2 cover IDs naming the same image with identical href and media type, inspection reports both declarations and analyzes the image once. The upgrade trial can omit the first redundant declaration and manifest entry when both are simple empty elements with no extra attributes and no detected OPF dependency on the removed ID. The image stays in the archive. Other duplicate paths remain errors.
 
 ### Repair preview
 
-The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, zero-based byte offset and exact original text. A single misplaced paragraph end tag at a body boundary can be inserted or removed if the resulting document parses. CSS previews can retarget one missing local URL to another manifest resource. They check the URL token before and after the edit. The agent determines whether the replacement is appropriate.
+The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, zero-based byte offset and exact original text. The trial accepts stray paragraph end tags under the body and a missing paragraph end tag immediately before the body closes. The entire result must parse. CSS previews can retarget one missing local URL to another manifest resource. They check the URL token before and after the edit. The agent determines whether the replacement is appropriate.
 
-A preview returns the proposed resource digest without writing or repacking. It cannot certify rendering, CSS grammar or EPUB conformance. A relative path beginning with `www.` that is absent from the manifest gets `possible_web_url`. It stays unresolved until reviewed.
+Use `repair` for one edit or `repairs` for up to 32 edits within the request size limit. Offsets refer to the original bytes. Edits must be ordered within each resource and cannot overlap. Each affected document is checked once before and once after all its edits. Any failure rejects the whole plan. One edit returns a single preview. Larger plans return `results` grouped by archive order with the same final digest on each edit to a given resource. No file is written or repacked. It cannot certify rendering, CSS grammar or EPUB conformance. A relative path beginning with `www.` that is absent from the manifest gets `possible_web_url`. It stays unresolved until reviewed.
 
 ### Limits
 

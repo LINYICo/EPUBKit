@@ -18,49 +18,86 @@ priv struct RepairPreview {
     priv proposed_sha256: str
 }
 
-priv fn css_target(data: [u8], offset: u64, href: str) -> bool {
-    let doc = Document {}
-    if css_links(data, mut doc).is_some() { return false }
+@derive(std.Json)
+priv struct RepairBatch {
+    priv ok: bool = true
+    priv written: bool = false
+    priv results: Vec<RepairPreview> = []
+}
+
+priv fn css_target(doc: Document, offset: u64, href: str) -> bool {
     for link in doc.links {
         if link.offset == .Some(offset) && link.href == href { return true }
     }
     false
 }
 
-priv fn repair_preview(edit: Repair, item: Item, data: [u8], index: Index) -> str {
-    if data.len() > XML_LIMIT { return error("CONTENT_LIMIT") }
-    if edit.repair_sha256 != fingerprint(data) { return error("STALE_RESOURCE") }
-    if edit.offset > data.len() || !std.bytes.starts_with(data[edit.offset..], edit.before) { return error("RESOURCE_MISMATCH") }
+priv fn validate_css_edit(edit: Repair, doc: Document, index: Index) -> Option<str> {
+    if edit.before.is_empty() || !css_target(doc, edit.offset, edit.before) { return .Some("RESOURCE_MISMATCH") }
+    let old = resolve(edit.path, edit.before) ?? return .Some("UNSUPPORTED_HREF")
+    if index.paths.contains(old) { return .Some("EXISTING_TARGET") }
+    for c in edit.after.chars() {
+        if c <= 32 || c == 34 || c == 39 || c == 40 || c == 41 || c == 92 { return .Some("UNSUPPORTED_HREF") }
+    }
+    let target = resolve(edit.path, edit.after) ?? return .Some("UNSUPPORTED_HREF")
+    if !index.paths.contains(target) || target == edit.path { return .Some("MISSING_RESOURCE") }
+    .None
+}
+
+priv fn repair_group(edits: Vec<Repair>, item: Item, data: [u8], index: Index, mut batch: RepairBatch) -> Option<str> {
+    if data.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
+    let hash = fingerprint(data)
+    for edit in edits {
+        if edit.repair_sha256 != hash { return .Some("STALE_RESOURCE") }
+    }
     let css = item.media_type == "text/css"
     let book = Book {}
+    let original = Content {}
+    let mismatches: Vec<Mismatch> = []
     if css {
-        if edit.before.is_empty() || !css_target(data, edit.offset, edit.before) { return error("RESOURCE_MISMATCH") }
-        let old = resolve(item.path, edit.before) ?? return error("UNSUPPORTED_HREF")
-        if index.paths.contains(old) { return error("EXISTING_TARGET") }
-        for c in edit.after.chars() {
-            if c <= 32 || c == 34 || c == 39 || c == 40 || c == 41 || c == 92 { return error("UNSUPPORTED_HREF") }
-        }
-        let target = resolve(item.path, edit.after) ?? return error("UNSUPPORTED_HREF")
-        if !index.paths.contains(target) || target == item.path { return error("MISSING_RESOURCE") }
+        if css_links(data, mut original.doc).is_some() { return .Some("CSS_REVIEW") }
     } else if item.media_type == "application/xhtml+xml" {
-        let original = Content {}
-        if scan(data, "html", mut book, mut original) != .Some("INVALID_XML") { return error("XHTML_REVIEW") }
-        let .Some(m) = original.doc.mismatch else { return error("XHTML_REVIEW") }
-        if m.offset != edit.offset { return error("RESOURCE_MISMATCH") }
-        let insert = m.expected == "p" && m.found == "body" && edit.before == "" && edit.after == "</p>"
-        let remove = m.expected == "body" && m.found == "p" && edit.before == "</p>" && edit.after == ""
-        if !insert && !remove { return error("XHTML_REVIEW") }
-    } else { return error("UNSUPPORTED_RESOURCE") }
+        if scan(data, "html", mut book, mut original) != .Some("INVALID_XML") { return .Some("XHTML_REVIEW") }
+        let .Some(first) = original.doc.mismatch else { return .Some("XHTML_REVIEW") }
+        mismatches.push(first.clone())
+        for m in original.doc.additional_mismatches { mismatches.push(m.clone()) }
+        if mismatches.len() != edits.len() { return .Some("PREVIEW_INVALID") }
+    } else { return .Some("UNSUPPORTED_RESOURCE") }
     let out = std.bytes.Bytes.new()
-    out.push_bytes(data[..edit.offset])
-    out.push_str(edit.after)
-    out.push_bytes(data[edit.offset + edit.before.len()..])
-    if out.len() > XML_LIMIT { return error("CONTENT_LIMIT") }
+    let offsets: Vec<u64> = []
+    let at: u64 = 0
+    for i in 0..edits.len() {
+        let edit = edits[i]
+        if edit.offset < at || (i > 0 && edit.offset <= edits[i-1].offset) { return .Some("REPAIR_ORDER") }
+        if edit.offset > data.len() || !std.bytes.starts_with(data[edit.offset..], edit.before) { return .Some("RESOURCE_MISMATCH") }
+        if css {
+            if validate_css_edit(edit, original.doc, index) is .Some(code) { return .Some(move code) }
+        } else {
+            let m = mismatches[i]
+            if m.offset != edit.offset { return .Some("RESOURCE_MISMATCH") }
+            let insert = m.expected == "p" && m.found == "body" && edit.before == "" && edit.after == "</p>"
+            let remove = m.expected == "body" && m.found == "p" && edit.before == "</p>" && edit.after == ""
+            if !insert && !remove { return .Some("XHTML_REVIEW") }
+        }
+        out.push_bytes(data[at..edit.offset])
+        offsets.push(out.len())
+        out.push_str(edit.after)
+        at = edit.offset + edit.before.len()
+    }
+    out.push_bytes(data[at..])
+    if out.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
     let check = Content {}
     if css {
-        if !css_target(out.view_of(), edit.offset, edit.after) { return error("PREVIEW_INVALID") }
+        if css_links(out.view_of(), mut check.doc).is_some() { return .Some("PREVIEW_INVALID") }
+        for i in 0..edits.len() {
+            if !css_target(check.doc, offsets[i], edits[i].after) { return .Some("PREVIEW_INVALID") }
+        }
     } else {
-        if scan(out.view_of(), "html", mut book, mut check).is_some() { return error("PREVIEW_INVALID") }
+        if scan(out.view_of(), "html", mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
     }
-    std.json.encode(RepairPreview { repair: edit.clone(), proposed_sha256: fingerprint(out.view_of()) })
+    let digest = fingerprint(out.view_of())
+    for edit in edits {
+        batch.results.push(RepairPreview { repair: edit.clone(), proposed_sha256: digest.clone() })
+    }
+    .None
 }

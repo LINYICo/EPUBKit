@@ -70,7 +70,7 @@ priv fn analyze(item: Item, number: u64, data: [u8], mut index: Index, mut book:
     if count > index.records { issue = "CONTENT_LIMIT" }
     if !issue.is_empty() {
         let hash = if content.doc.mismatch.is_some() { fingerprint(data) } else { "" }
-        book.documents.push(Document { path: item.path.clone(), issue: move issue, repair_sha256: move hash, mismatch: move content.doc.mismatch })
+        book.documents.push(Document { path: item.path.clone(), issue: move issue, repair_sha256: move hash, mismatch: move content.doc.mismatch, additional_mismatches: move content.doc.additional_mismatches })
         return
     }
     index.records -= count

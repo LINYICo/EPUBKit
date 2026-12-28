@@ -1,0 +1,28 @@
+namespace epubkit
+
+priv const ENTRY_LIMIT: u64 = 10000
+
+priv fn normalize_0816(data: [u8], mut copy: std.bytes.Bytes) -> bool {
+    if data.len() < 80 || data.len() > FILE_LIMIT { return false }
+    let end = data.len() - 22
+    if std.bytes.load_u32_le(data, end) != 0x06054b50 || std.bytes.load_u16_le(data, end + 20) != 0 { return false }
+    let count = std.bytes.load_u16_le(data, end + 10).to_u64()
+    let directory = std.bytes.load_u32_le(data, end + 16).to_u64()
+    if count == 0 || count > ENTRY_LIMIT || directory + std.bytes.load_u32_le(data, end + 12).to_u64() != end { return false }
+    let central = directory
+    let local: u64 = 0
+    copy.push_bytes(data)
+    for i in 0..count {
+        if central + 46 > end || local + 30 > directory { return false }
+        if std.bytes.load_u32_le(data, central) != 0x02014b50 || std.bytes.load_u32_le(data, local) != 0x04034b50 { return false }
+        if std.bytes.load_u32_le(data, central + 42).to_u64() != local { return false }
+        if std.bytes.load_u16_le(data, central + 8) != 0x0816 || std.bytes.load_u16_le(data, local + 6) != 0x0816 { return false }
+        let method: u16 = if i == 0 { 0 } else { 8 }
+        if std.bytes.load_u16_le(data, central + 10) != method || std.bytes.load_u16_le(data, local + 8) != method { return false }
+        copy.put_u16_le(local + 6, 0x0800)
+        copy.put_u16_le(central + 8, 0x0800)
+        local += 30 + std.bytes.load_u16_le(data, local + 26).to_u64() + std.bytes.load_u16_le(data, local + 28).to_u64() + std.bytes.load_u32_le(data, local + 18).to_u64()
+        central += 46 + std.bytes.load_u16_le(data, central + 28).to_u64() + std.bytes.load_u16_le(data, central + 30).to_u64() + std.bytes.load_u16_le(data, central + 32).to_u64()
+    }
+    local == directory && central == end
+}

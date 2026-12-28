@@ -20,7 +20,10 @@ priv struct Layout {
     priv patches: Vec<Patch> = []
     priv refinements: std.bytes.Bytes = std.bytes.Bytes.new()
     priv migrated: u64 = 0
-    priv person_conflict: bool = false
+    priv generated_conflict: bool = false
+    priv identifier_types: u64 = 0
+    priv has_identifier_type: bool = false
+    priv primary_ids: u64 = 0
     priv cover: u64 = 0
     priv id_conflict: bool = false
 }

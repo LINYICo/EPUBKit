@@ -53,7 +53,7 @@ test "paragraph repairs require an exact mismatch and a clean second parse" {
             let .Some(m) = doc.mismatch else { assert false; return }
             let insert = m.expected == "p"
             let edit = Repair { path: doc.path.clone(), repair_sha256: doc.repair_sha256.clone(), offset: m.offset, before: if insert { "" } else { "</p>" }, after: if insert { "</p>" } else { "" } }
-            let result = inspect_bytes(bytes.view_of(), .None, .None, .Some(edit))
+            let result = inspect_bytes(bytes.view_of(), .None, .None, [edit])
             if body == "<p><p>字" { assert result == error("PREVIEW_INVALID") } else { assert result.contains("proposed_sha256") }
         }
     }
@@ -75,9 +75,9 @@ test "CSS repair binds the chosen URL to its digest and byte offset" {
         assert !result.written && result.proposed_sha256 == fingerprint(raw.replace("h1{background:url('bad.jpg')", "h1{background:url('cover.jpg')"))
         assert std.sys.Fs.read("/book.epub")? == bytes
         edit.after = "missing.jpg"
-        assert inspect_bytes(bytes.view_of(), .None, .None, .Some(edit.clone())) == error("MISSING_RESOURCE")
+        assert inspect_bytes(bytes.view_of(), .None, .None, [edit.clone()]) == error("MISSING_RESOURCE")
         edit.repair_sha256 = "stale"
-        assert inspect_bytes(bytes.view_of(), .None, .None, .Some(edit)) == error("STALE_RESOURCE")
+        assert inspect_bytes(bytes.view_of(), .None, .None, [edit]) == error("STALE_RESOURCE")
     }
 }
 

@@ -59,4 +59,12 @@ Run `book.inspect` first. Use the document's archive path and `repair_sha256`. C
 
 - For CSS, choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
 - For XHTML, insert `</p>` before `</body>` when the expected tag is `p`. Remove a stray `</p>` when the expected tag is `body`. Use an empty string on the missing side.
-- On `STALE_RESOURCE` or `RESOURCE_MISMATCH`, inspect again. On `PREVIEW_INVALID`, report that the single edit failed verification. Show the proposed change and state that no file was written.
+- On `STALE_RESOURCE` or `RESOURCE_MISMATCH`, inspect again. On `PREVIEW_INVALID`, report that the proposed edits failed verification. Show the proposed change and state that no file was written.
+
+For multiple repairs, send `repairs` instead of `repair` with 1–32 objects of the same shape. Use original byte offsets in ascending order per resource. Include `additional_mismatches` only when each correction fits the supported paragraph cases. Keep metadata and upgrade requests separate.
+
+## Triage
+
+- **Stop** on `ok: false`. On `REPAIR_ORDER`, check offsets and overlaps. On `IDENTIFIER_REVIEW`, inspect existing refinements and the unique identifier. Never report partial success for a failed batch.
+- **Review** document issues, unresolved links, remaining legacy attributes or a failed trial before proposing an edit. A strict probe can reject a book that full inspection reads with `normalized_zip_flags: true`. Disclose that compatibility step.
+- **Inform** the user which checks ran in memory. Treat external links and resources without detected references as evidence for review only.

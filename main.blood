@@ -8,6 +8,7 @@ priv struct Request {
     priv change: Option<Change>
     priv upgrade: Option<Upgrade>
     priv repair: Option<Repair>
+    priv repairs: Option<Vec<Repair>>
 }
 
 priv fn error(code: str) -> str {
@@ -19,7 +20,11 @@ priv fn dispatch(raw: str) -> str needs { std.sys.Fs, std.sys.Random } {
     let editing = request.operation == "metadata.preview"
     let upgrading = request.operation == "upgrade.preview"
     let repairing = request.operation == "repair.preview"
-    if repairing != request.repair.is_some() { return error("INVALID_REQUEST") }
+    if request.repair.is_some() && request.repairs.is_some() { return error("INVALID_REQUEST") }
+    if repairing != (request.repair.is_some() || request.repairs.is_some()) { return error("INVALID_REQUEST") }
+    let repairs: Vec<Repair> = request.repairs ?? []
+    if request.repair is .Some(edit) { repairs.push(move edit) }
+    if repairing && (repairs.is_empty() || repairs.len() > 32) { return error("REPAIR_COUNT") }
     if upgrading != request.upgrade.is_some() { return error("INVALID_REQUEST") }
     if editing != request.change.is_some() { return error("INVALID_REQUEST") }
     if request.operation == "tools" {
@@ -29,7 +34,7 @@ priv fn dispatch(raw: str) -> str needs { std.sys.Fs, std.sys.Random } {
     if !repairing && !editing && !upgrading && request.operation != "container.probe" && request.operation != "book.inspect" { return error("UNKNOWN_OPERATION") }
     let .Some(path) = request.source else { return error("SOURCE_REQUIRED") }
     if !path.starts_with("/") || path.contains("\0") { return error("INVALID_PATH") }
-    if repairing || editing || upgrading || request.operation == "book.inspect" { return inspect(path, request.change, request.upgrade, request.repair) }
+    if repairing || editing || upgrading || request.operation == "book.inspect" { return inspect(path, request.change, request.upgrade, repairs) }
     probe(path) ?? error("READ_FAILED")
 }
 

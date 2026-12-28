@@ -24,6 +24,7 @@ priv struct Book {
     priv ok: bool = true
     priv opf: str = ""
     priv opf_sha256: str = ""
+    priv normalized_zip_flags: bool = false
     priv version: str = ""
     priv manifest: Vec<Item> = []
     priv spine: Vec<Reference> = []
@@ -39,21 +40,29 @@ priv struct Book {
     priv navigation_trial: Option<NavigationTrial> = .None
 }
 
-priv fn inspect(path: str, change: Option<Change>, upgrade: Option<Upgrade>, repair: Option<Repair>) -> str needs { std.sys.Fs, std.sys.Random } {
+priv fn inspect(path: str, change: Option<Change>, upgrade: Option<Upgrade>, repairs: Vec<Repair>) -> str needs { std.sys.Fs, std.sys.Random } {
     let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_LIMIT) ?? return error("READ_FAILED_OR_TOO_LARGE")
-    inspect_bytes(bytes.view_of(), change, upgrade, repair)
+    inspect_bytes(bytes.view_of(), change, upgrade, repairs)
 }
 
-priv fn inspect_bytes(data: [u8], change: Option<Change> = .None, upgrade: Option<Upgrade> = .None, repair: Option<Repair> = .None) -> str needs { std.sys.Random } {
-    if header_error(data) is .Some(code) { return error(code) }
+priv fn inspect_bytes(data: [u8], change: Option<Change> = .None, upgrade: Option<Upgrade> = .None, repairs: Vec<Repair> = []) -> str needs { std.sys.Random } {
     let limits = zip.Options {
         max_archive_bytes: FILE_LIMIT
-        max_entries: 10000
+        max_entries: ENTRY_LIMIT
         max_entry_bytes: 67108864
         max_inflated_bytes: 536870912
         max_inflate_bytes: 67108864
     }
-    let archive = zip.Archive.from_bytes_with(data, limits) ?? return error("ZIP_REJECTED")
+    let book = Book {}
+    let archive = if header_error(data) is .Some(code) {
+        let copy = std.bytes.Bytes.new()
+        if code != "UNSUPPORTED_FLAGS" || std.bytes.load_u16_le(data, 6) != 0x0816 || !normalize_0816(data, mut copy) { return error(code) }
+        if header_error(copy.view_of()) is .Some(reason) { return error(reason) }
+        book.normalized_zip_flags = true
+        zip.Archive.from_bytes_with(copy.view_of(), limits) ?? return error("ZIP_REJECTED")
+    } else {
+        zip.Archive.from_bytes_with(data, limits) ?? return error("ZIP_REJECTED")
+    }
     let .Some(mime) = archive.find("mimetype") else { return error("MISSING_MIMETYPE") }
     let entry = archive.entries()[mime]
     if !(entry.method is .Stored) || entry.uncompressed_size != 20 { return error("MIMETYPE_MISMATCH") }
@@ -63,8 +72,7 @@ priv fn inspect_bytes(data: [u8], change: Option<Change> = .None, upgrade: Optio
     }
     let .Some(container) = archive.find(CONTAINER) else { return error("MISSING_CONTAINER") }
     let xml_limits = zip.Options { max_inflate_bytes: XML_LIMIT }
-    let book = Book {}
-    let context = Content {}
+    let context = Content { prepare_upgrade: upgrade.is_some() }
     let descriptor = archive.bytes_at(container, xml_limits) ?? return error("CONTAINER_READ_FAILED")
     if scan(descriptor.view_of(), "container", mut book, mut context) is .Some(code) { return error(code) }
     if !safe_name(book.opf) || book.opf == CONTAINER || book.opf == "mimetype" { return error("INVALID_ROOTFILE") }
@@ -98,23 +106,34 @@ priv fn inspect_bytes(data: [u8], change: Option<Change> = .None, upgrade: Optio
         let number = ids.get(ref.idref) ?? return error("MISSING_IDREF")
         resources.linked[number] = true
     }
-    let repair_result = ""
+    let batch = RepairBatch {}
+    let groups: Vec<Vec<Repair>> = []
+    if !repairs.is_empty() {
+        groups = Vec.filled<Vec<Repair>>(total, [])
+        for edit in repairs {
+            let number = resources.paths.get(edit.path) ?? return error("RESOURCE_NOT_FOUND")
+            groups[number].push(edit.clone())
+        }
+    }
     for index in 0..archive.entries().len() {
         if index == container || index == package_index { continue }
         let plain = archive.bytes_at(index, limits) ?? return error("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { return error("MIMETYPE_MISMATCH") }
         if change.is_some() { continue }
         let number = resources.paths.get(archive.entries()[index].path) ?? continue
-        let item = book.manifest[number].clone()
-        if repair is .Some(edit) {
-            if edit.path == item.path { repair_result = repair_preview(edit, item, plain.view_of(), resources) }
+        if !repairs.is_empty() {
+            if !groups[number].is_empty() {
+                if repair_group(groups[number], book.manifest[number], plain.view_of(), resources, mut batch) is .Some(code) { return error(code) }
+            }
             continue
         }
+        let item = book.manifest[number].clone()
         analyze(item, number, plain.view_of(), mut resources, mut book)
     }
-    if repair.is_some() {
-        if repair_result.is_empty() { return error("RESOURCE_NOT_FOUND") }
-        return repair_result
+    if !repairs.is_empty() {
+        if batch.results.len() != repairs.len() { return error("RESOURCE_NOT_FOUND") }
+        if repairs.len() == 1 { return std.json.encode(batch.results[0]) }
+        return std.json.encode(batch)
     }
     if change is .Some(edit) { return preview(book, context.spans, package_bytes.view_of(), edit, mut archive, limits) }
     check_links(mut book, mut resources)

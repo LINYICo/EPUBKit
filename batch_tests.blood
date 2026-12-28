@@ -1,0 +1,80 @@
+namespace epubkit
+
+test "multiple paragraph corrections and CSS edits use original offsets and fail together" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let opf = LEGACY.replace("</manifest>", "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/></manifest>")
+        let a = legacy(opf)?
+        let html = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>词</p><p>文</body></html>"
+        let css = "p{background:url(x)}a{background:url(y)}"
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        a.put("OPS/style.css", css, .Stored)?
+        let source = a.to_bytes()
+        std.sys.Fs.write("/a.epub", source)?
+        let b = std.json.decode<Book>(inspect_bytes(source.view_of()))?
+        let d = b.documents[1]
+        assert d.issue == "INVALID_XML" && d.additional_mismatches.len() == 1
+        let remove = Repair { path: d.path.clone(), repair_sha256: d.repair_sha256.clone(), offset: html.find("</p>")?, before: "</p>", after: "" }
+        let add = Repair { path: d.path.clone(), repair_sha256: d.repair_sha256.clone(), offset: d.additional_mismatches[0].offset, before: "", after: "</p>" }
+        let first = Repair { path: "OPS/style.css", repair_sha256: fingerprint(css), offset: css.find("x)")?, before: "x", after: "cover.jpg" }
+        let last = Repair { path: "OPS/style.css", repair_sha256: fingerprint(css), offset: css.find("y)")?, before: "y", after: "cover.jpg" }
+        let list: Vec<Repair> = [remove.clone(), add, first.clone(), last.clone()]
+        let json = std.json.encode(list)
+        let raw = "{\"operation\":\"repair.preview\",\"source\":\"/a.epub\",\"repairs\":$json}"
+        let result = std.json.decode<RepairBatch>(dispatch(raw))?
+        assert result.results.len() == 4 && !result.written
+        assert result.results[0].proposed_sha256 == fingerprint(html.replace("词</p>", "词").replace("文</body>", "文</p></body>"))
+        assert result.results[3].proposed_sha256 == fingerprint(css.replace("url(x)", "url(cover.jpg)").replace("url(y)", "url(cover.jpg)"))
+        assert dispatch(raw.replace("cover.jpg", "absent.jpg")) == error("MISSING_RESOURCE")
+        assert inspect_bytes(source.view_of(), .None, .None, [last, first]) == error("REPAIR_ORDER")
+        assert inspect_bytes(source.view_of(), .None, .None, [remove.clone(), remove]) == error("REPAIR_ORDER")
+        assert dispatch(r#"{"operation":"repair.preview","source":"/a.epub","repairs":[]}"#) == error("REPAIR_COUNT")
+        assert std.sys.Fs.read("/a.epub")? == source
+    }
+}
+
+test "metadata migrations preserve identifier spelling and distinguish publication dates" {
+    let extra = r#"<dc:identifier x:scheme="ISBN">978-1</dc:identifier><dc:publisher x:file-as="A &amp; B">P</dc:publisher><dc:date x:event="publication">2000</dc:date><dc:date x:event="modification">2002</dc:date>"#
+    let opf = LEGACY.replace("<metadata ", "<metadata xmlns:x=\"http://www.idpf.org/2007/opf\" ").replace("id=\"uid\"", "id=\"uid\" x:scheme=\"UUID\"").replace("</metadata>", "$extra</metadata>")
+    let book = Book { opf: "OPS/book.opf" }
+    let ctx = Content {}
+    assert scan(opf, "package", mut book, mut ctx).is_none()
+    let out = std.bytes.Bytes.new()
+    assert migrate_package(opf, ctx.layout, false, "2026-12-28T00:00:00Z", mut out).is_none()
+    let xml = out.to_str()?
+    assert xml.contains("refines=\"#uid\" property=\"identifier-type\">UUID</meta>")
+    assert xml.contains("property=\"identifier-type\">ISBN</meta>") && xml.contains(">978-1</dc:identifier>")
+    assert xml.contains("property=\"file-as\">A &amp; B</meta>")
+    assert !xml.contains("x:event=\"publication\"") && xml.contains("x:event=\"modification\"")
+    assert ctx.layout.migrated == 4
+}
+
+test "compatibility flags require matching headers and intact payloads" {
+    provide { std.sys.Random.Live } {
+        let a = zip.Archive.new()
+        a.put("mimetype", "application/epub+zip", .Stored)?
+        a.put(CONTAINER, OCF, .Deflated)?
+        a.put("OPS/book.opf", LEGACY, .Deflated)?
+        a.put("OPS/toc.ncx", "<ncx/>", .Deflated)?
+        a.put("OPS/p.xhtml", NOTES, .Deflated)?
+        a.put("OPS/cover.jpg", "image", .Deflated)?
+        let plain = a.to_bytes()
+        let b = std.bytes.Bytes.new()
+        b.push_bytes(plain.view_of())
+        for i in 0..plain.len() - 10 {
+            let sig = std.bytes.load_u32_le(plain.view_of(), i)
+            if sig == 0x04034b50 { b.put_u16_le(i + 6, 0x0816) }
+            if sig == 0x02014b50 { b.put_u16_le(i + 8, 0x0816) }
+        }
+        let before = fingerprint(b.view_of())
+        let result = std.json.decode<Book>(inspect_bytes(b.view_of()))?
+        assert result.normalized_zip_flags && fingerprint(b.view_of()) == before
+        assert header_error(b.view_of()) == .Some("UNSUPPORTED_FLAGS")
+        b.put_u16_le(64, 0x0817)
+        assert inspect_bytes(b.view_of()) == error("UNSUPPORTED_FLAGS")
+        b.put_u16_le(64, 0x0816)
+        b.put_u16_le(38, 0)
+        assert inspect_bytes(b.view_of()) == error("MIMETYPE_VALUE")
+        b.put_u16_le(6, 0x0817)
+        assert inspect_bytes(b.view_of()) == error("ENCRYPTED_MIMETYPE")
+    }
+}

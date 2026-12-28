@@ -106,8 +106,16 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
         if token.kind is .EndTag {
             let frame = stack.pop() ?? return .Some("INVALID_XML")
             if frame.name != name {
-                content.doc.mismatch = .Some(Mismatch { offset: start + token.start, expected: frame.name.clone(), found: name.clone() })
-                return .Some("INVALID_XML")
+                let mismatch = Mismatch { offset: start + token.start, expected: frame.name.clone(), found: name.clone() }
+                if content.doc.mismatch.is_none() {
+                    content.doc.mismatch = .Some(move mismatch)
+                } else {
+                    if content.doc.additional_mismatches.len() >= 31 { return .Some("INVALID_XML") }
+                    content.doc.additional_mismatches.push(move mismatch)
+                }
+                if root != "html" || frame.role != "body" || frame.name != "body" || name != "p" { return .Some("INVALID_XML") }
+                stack.push(move frame)
+                continue
             }
             if package && stack.len() == 1 {
                 if frame.role == "metadata" {
@@ -140,8 +148,13 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
         let .Some(ns) = namespace_kind(bindings, prefix) else { return .Some("UNBOUND_PREFIX") }
         let role = if ns == "main" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
         let depth = stack.len()
-        if package && attribute(token, buf, "id") == NAV_ID { content.layout.id_conflict = true }
-        if package && (attribute(token, buf, "id").starts_with("epubkit-person-") || attribute(token, buf, "refines").starts_with("#epubkit-person-")) { content.layout.person_conflict = true }
+        if package && content.prepare_upgrade {
+            let id = attribute(token, buf, "id")
+            let refines = attribute(token, buf, "refines")
+            if id == NAV_ID { content.layout.id_conflict = true }
+            if !id.is_empty() && id == book.unique_identifier { content.layout.primary_ids += 1 }
+            if reserved_id(id) || (refines.starts_with("#") && reserved_id(refines[1..])) { content.layout.generated_conflict = true }
+        }
         if depth == 0 {
             if seen || role != root { return .Some("INVALID_ROOT") }
             seen = true
@@ -187,8 +200,9 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
                 content.layout.patches.push(Patch { start: start + token.start, end: start + token.end, duplicate: true })
             }
             if package && parent == "metadata" {
-                let person = book.version == "2.0" && ns == "dc" && (std.bytes.eq(token.local(buf), "creator") || std.bytes.eq(token.local(buf), "contributor")) && token.attr_qualified(buf, "id").is_none()
-                migration_fields(token, buf, bindings, start, person, book.metadata.len(), mut content.layout)
+                let dc = if ns == "dc" && book.version == "2.0" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
+                if role == "meta" && attribute(token, buf, "property") == "identifier-type" { content.layout.has_identifier_type = true }
+                if content.prepare_upgrade { migration_fields(token, buf, bindings, start, dc, book, mut content.layout) }
                 if ns == "dc" || (role == "meta" && attribute(token, buf, "property") == "dcterms:modified") {
                     if book.metadata.len() >= 4096 { return .Some("METADATA_LIMIT") }
                     frame.field = book.metadata.len()
@@ -216,7 +230,7 @@ priv fn scan(data: [u8], root: str, mut book: Book, mut content: Content) -> Opt
             stack.push(move frame)
         }
     }
-    if !seen || !stack.is_empty() { return .Some("INVALID_XML") }
+    if content.doc.mismatch.is_some() || !seen || !stack.is_empty() { return .Some("INVALID_XML") }
     if package && book.manifest.is_empty() { return .Some("EMPTY_MANIFEST") }
     if package && book.spine.is_empty() { return .Some("EMPTY_SPINE") }
     .None

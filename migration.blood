@@ -13,33 +13,44 @@ priv struct Patch {
     priv duplicate: bool = false
 }
 
-priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, start: u64, person: bool, number: u64, mut layout: Layout) {
+priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, start: u64, field: str, book: Book, mut layout: Layout) {
     let attrs = token.attrs(buf)
-    let target = "epubkit-person-$number"
+    let number = book.metadata.len()
+    let id = attribute(token, buf, "id")
+    let person = (field == "creator" || field == "contributor") && id.is_empty()
+    let identifier = field == "identifier" && (id.is_empty() || id == book.unique_identifier)
+    let target = if !id.is_empty() { id.clone() } else if identifier { "epubkit-identifier-$number" } else if field == "publisher" { "epubkit-publisher-$number" } else { "epubkit-person-$number" }
     let generated = false
     while attrs.next(buf) is .Some(attr) {
         let prefix = std.text.from_utf8_lossy(attr.prefix(buf))
         if prefix.is_empty() || namespace_kind(bindings, prefix) != .Some("main") { continue }
         layout.legacy_attributes += 1
-        if !person || layout.refinements.len() > XML_LIMIT { continue }
+        if field.is_empty() || layout.refinements.len() > XML_LIMIT { continue }
         let role = attr.named(buf, "role")
-        if !role && !attr.named(buf, "file-as") { continue }
+        let scheme = identifier && attr.named(buf, "scheme")
+        let publication = field == "date" && attr.named(buf, "event") && attr.value(buf) == "publication"
+        let sort_name = (person || (field == "publisher" && id.is_empty())) && attr.named(buf, "file-as")
+        if !scheme && !publication && !sort_name && !(person && role) { continue }
         let value = attr.value(buf)
         if value.trim().is_empty() { continue }
         if role && value != "aut" && value != "trl" && value != "own" && value != "bkp" { continue }
-        if !generated {
+        if !publication && id.is_empty() && !generated {
             let at = start + token.name_end
             layout.patches.push(Patch { start: at, end: at, replacement: " id=\"$target\"" })
             generated = true
         }
         layout.patches.push(Patch { start: start + attr.name_start, end: start + attr.value_end + 1 })
-        let property = if role { "role" } else { "file-as" }
-        layout.refinements.push_str("<meta xmlns=\"http://www.idpf.org/2007/opf\" refines=\"#$target\" property=\"$property\"")
+        layout.migrated += 1
+        if publication { continue }
+        if scheme { layout.identifier_types += 1 }
+        let property = if scheme { "identifier-type" } else if role { "role" } else { "file-as" }
+        layout.refinements.push_str("<meta xmlns=\"http://www.idpf.org/2007/opf\" refines=\"#")
+        xml.escape_attr(mut layout.refinements, target)
+        layout.refinements.push_str("\" property=\"$property\"")
         if role { layout.refinements.push_str(" scheme=\"marc:relators\"") }
         layout.refinements.push_str(">")
         xml.escape_text(mut layout.refinements, value)
         layout.refinements.push_str("</meta>")
-        layout.migrated += 1
     }
 }
 
@@ -48,7 +59,8 @@ priv fn migrate_package(data: [u8], layout: Layout, merge: bool, modified: str, 
     let m = layout.metadata_end
     let end = layout.manifest_end
     if layout.metadata_count != 1 || v.end <= v.start || v.end > m || m >= end || end >= data.len() { return .Some("PACKAGE_LAYOUT") }
-    if layout.migrated > 0 && layout.person_conflict { return .Some("METADATA_ID_CONFLICT") }
+    if layout.identifier_types > 0 && (layout.has_identifier_type || layout.primary_ids != 1) { return .Some("IDENTIFIER_REVIEW") }
+    if layout.migrated > 0 && layout.generated_conflict { return .Some("METADATA_ID_CONFLICT") }
     out.push_bytes(data[..v.start])
     out.push_str("3.0")
     let at = v.end
@@ -72,4 +84,8 @@ priv fn migrate_package(data: [u8], layout: Layout, merge: bool, modified: str, 
     out.push_str("<item xmlns=\"http://www.idpf.org/2007/opf\" id=\"$NAV_ID\" href=\"$NAV_FILE\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>")
     out.push_bytes(data[end..])
     .None
+}
+
+priv fn reserved_id(id: str) -> bool {
+    id.starts_with("epubkit-person-") || id.starts_with("epubkit-identifier-") || id.starts_with("epubkit-publisher-")
 }

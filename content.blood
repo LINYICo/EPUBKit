@@ -24,6 +24,8 @@ priv struct Document {
     priv issue: str = ""
     priv mismatch: Option<Mismatch> = .None
     @std.Json(omit_empty)
+    priv additional_mismatches: Vec<Mismatch> = []
+    @std.Json(omit_empty)
     priv repair_sha256: str = ""
     priv headings: Vec<str> = []
     priv links: Vec<Link> = []
@@ -34,6 +36,7 @@ priv struct Content {
     priv doc: Document = Document {}
     priv ids: Vec<str> = []
     priv spans: Vec<Span> = []
+    priv prepare_upgrade: bool = true
     priv layout: Layout = Layout {}
     priv watch_id: str = ""
     priv nav: bool = false
