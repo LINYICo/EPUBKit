@@ -14,13 +14,42 @@ priv fn css_name(c: u8) -> bool {
     c >= 128 || c == 95 || c == 45 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
 }
 
-priv fn css_links(data: [u8], mut doc: Document) -> Option<str> {
+priv fn ascii_prefix(data: [u8], word: str) -> bool {
+    if data.len() < word.len() { return false }
+    for i in 0..word.len() {
+        if std.text.ascii_lower(data[i]) != word.byte(i) { return false }
+    }
+    true
+}
+
+priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false) -> Option<str> {
     std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
     let n = data.len()
     let i: u64 = 0
+    let importing = false
     while i < n {
+        if data[i] <= 32 {
+            i += 1
+            continue
+        }
+        if data[i] == 64 && i + 7 < n && ascii_prefix(data[i..], "@import") && !css_name(data[i+7]) {
+            importing = true
+            i += 7
+            continue
+        }
         if data[i] == 34 || data[i] == 39 {
-            i = css_quote_end(data, i) + 1
+            let end = css_quote_end(data, i)
+            if importing {
+                if end >= n { return .Some("UNSUPPORTED_CSS_URL") }
+                let href = std.text.from_utf8_lossy(data[i+1..end])
+                if href.contains("\\") { return .Some("UNSUPPORTED_CSS_URL") }
+                if !ascii_prefix(href, "data:") {
+                    if doc.links.len() >= 30000 { return .Some("CONTENT_LIMIT") }
+                    doc.links.push(Link { kind: "import", href: move href })
+                }
+                importing = false
+            }
+            i = end + 1
             continue
         }
         if data[i] == 47 && i + 1 < n && data[i+1] == 42 {
@@ -29,7 +58,8 @@ priv fn css_links(data: [u8], mut doc: Document) -> Option<str> {
             i += 2
             continue
         }
-        if i + 4 > n || (i > 0 && css_name(data[i-1])) || std.text.ascii_lower(data[i]) != 117 || std.text.ascii_lower(data[i+1]) != 114 || std.text.ascii_lower(data[i+2]) != 108 || data[i+3] != 40 {
+        importing = false
+        if i + 4 > n || (i > 0 && css_name(data[i-1])) || !ascii_prefix(data[i..], "url(") {
             i += 1
             continue
         }
@@ -52,9 +82,13 @@ priv fn css_links(data: [u8], mut doc: Document) -> Option<str> {
         if i >= n || data[i] != 41 || href.contains("\\") { return .Some("UNSUPPORTED_CSS_URL") }
         i += 1
         if doc.links.len() >= 30000 { return .Some("CONTENT_LIMIT") }
-        if !href.starts_with("data:") {
+        if !ascii_prefix(href, "data:") {
             let offset = if quoted { start + 1 } else { start }
-            doc.links.push(Link { kind: "url", href: move href, offset: .Some(offset) })
+            if embedded {
+                doc.links.push(Link { kind: "style", href: move href })
+            } else {
+                doc.links.push(Link { kind: "url", href: move href, offset: .Some(offset) })
+            }
         }
     }
     .None

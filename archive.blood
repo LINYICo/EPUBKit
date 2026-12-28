@@ -2,27 +2,26 @@ namespace epubkit
 
 priv const ENTRY_LIMIT: u64 = 10000
 
-priv fn normalize_0816(data: [u8], mut copy: std.bytes.Bytes) -> bool {
+priv fn normalize_0816(mut data: std.bytes.Bytes) -> bool {
     if data.len() < 80 || data.len() > FILE_LIMIT { return false }
     let end = data.len() - 22
-    if std.bytes.load_u32_le(data, end) != 0x06054b50 || std.bytes.load_u16_le(data, end + 20) != 0 { return false }
-    let count = std.bytes.load_u16_le(data, end + 10).to_u64()
-    let directory = std.bytes.load_u32_le(data, end + 16).to_u64()
-    if count == 0 || count > ENTRY_LIMIT || directory + std.bytes.load_u32_le(data, end + 12).to_u64() != end { return false }
+    if std.bytes.load_u32_le(data.view_of(), end) != 0x06054b50 || std.bytes.load_u16_le(data.view_of(), end + 20) != 0 { return false }
+    let count = std.bytes.load_u16_le(data.view_of(), end + 10).to_u64()
+    let directory = std.bytes.load_u32_le(data.view_of(), end + 16).to_u64()
+    if count == 0 || count > ENTRY_LIMIT || directory + std.bytes.load_u32_le(data.view_of(), end + 12).to_u64() != end { return false }
     let central = directory
     let local: u64 = 0
-    copy.push_bytes(data)
     for i in 0..count {
         if central + 46 > end || local + 30 > directory { return false }
-        if std.bytes.load_u32_le(data, central) != 0x02014b50 || std.bytes.load_u32_le(data, local) != 0x04034b50 { return false }
-        if std.bytes.load_u32_le(data, central + 42).to_u64() != local { return false }
-        if std.bytes.load_u16_le(data, central + 8) != 0x0816 || std.bytes.load_u16_le(data, local + 6) != 0x0816 { return false }
+        if std.bytes.load_u32_le(data.view_of(), central) != 0x02014b50 || std.bytes.load_u32_le(data.view_of(), local) != 0x04034b50 { return false }
+        if std.bytes.load_u32_le(data.view_of(), central + 42).to_u64() != local { return false }
+        if std.bytes.load_u16_le(data.view_of(), central + 8) != 0x0816 || std.bytes.load_u16_le(data.view_of(), local + 6) != 0x0816 { return false }
         let method: u16 = if i == 0 { 0 } else { 8 }
-        if std.bytes.load_u16_le(data, central + 10) != method || std.bytes.load_u16_le(data, local + 8) != method { return false }
-        copy.put_u16_le(local + 6, 0x0800)
-        copy.put_u16_le(central + 8, 0x0800)
-        local += 30 + std.bytes.load_u16_le(data, local + 26).to_u64() + std.bytes.load_u16_le(data, local + 28).to_u64() + std.bytes.load_u32_le(data, local + 18).to_u64()
-        central += 46 + std.bytes.load_u16_le(data, central + 28).to_u64() + std.bytes.load_u16_le(data, central + 30).to_u64() + std.bytes.load_u16_le(data, central + 32).to_u64()
+        if std.bytes.load_u16_le(data.view_of(), central + 10) != method || std.bytes.load_u16_le(data.view_of(), local + 8) != method { return false }
+        data.put_u16_le(local + 6, 0x0800)
+        data.put_u16_le(central + 8, 0x0800)
+        local += 30 + std.bytes.load_u16_le(data.view_of(), local + 26).to_u64() + std.bytes.load_u16_le(data.view_of(), local + 28).to_u64() + std.bytes.load_u32_le(data.view_of(), local + 18).to_u64()
+        central += 46 + std.bytes.load_u16_le(data.view_of(), central + 28).to_u64() + std.bytes.load_u16_le(data.view_of(), central + 30).to_u64() + std.bytes.load_u16_le(data.view_of(), central + 32).to_u64()
     }
     local == directory && central == end
 }
@@ -37,16 +36,13 @@ priv fn archive_limits() -> zip.Options {
     }
 }
 
-priv fn open_archive(data: [u8], limits: zip.Options, mut book: Book) -> zip.Archive fails { Fault } {
-    let archive = if header_error(data) is .Some(code) {
-        let copy = std.bytes.Bytes.new()
-        if code != "UNSUPPORTED_FLAGS" || std.bytes.load_u16_le(data, 6) != 0x0816 || !normalize_0816(data, mut copy) { fail fault(code) }
-        if header_error(copy.view_of()) is .Some(reason) { fail fault(reason) }
+priv fn open_archive(move data: std.bytes.Bytes, limits: zip.Options, mut book: Book) -> zip.Archive fails { Fault } {
+    if header_error(data.view_of()) is .Some(code) {
+        if code != "UNSUPPORTED_FLAGS" || std.bytes.load_u16_le(data.view_of(), 6) != 0x0816 || !normalize_0816(mut data) { fail fault(code) }
+        if header_error(data.view_of()) is .Some(reason) { fail fault(reason) }
         book.normalized_zip_flags = true
-        zip.Archive.from_bytes_with(copy.view_of(), limits) ?? fail fault("ZIP_REJECTED")
-    } else {
-        zip.Archive.from_bytes_with(data, limits) ?? fail fault("ZIP_REJECTED")
     }
+    let archive = zip.Archive.from_bytes_with(data.view_of(), limits) ?? fail fault("ZIP_REJECTED")
     let .Some(mime) = archive.find("mimetype") else { fail fault("MISSING_MIMETYPE") }
     let entry = archive.entries()[mime]
     if !(entry.method is .Stored) || entry.uncompressed_size != 20 { fail fault("MIMETYPE_MISMATCH") }
@@ -59,5 +55,5 @@ priv fn open_archive(data: [u8], limits: zip.Options, mut book: Book) -> zip.Arc
 
 priv fn read_archive(path: str, mut book: Book) -> zip.Archive needs { std.sys.Fs } fails { Fault } {
     let data = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_LIMIT) ?? fail fault("READ_FAILED_OR_TOO_LARGE")
-    open_archive(data.view_of(), archive_limits(), mut book)?
+    open_archive(move data, archive_limits(), mut book)?
 }

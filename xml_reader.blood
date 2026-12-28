@@ -10,6 +10,7 @@ priv struct Frame {
     priv heading: u64 = std.u64.MAX
     priv point: u64 = std.u64.MAX
     priv level: u64 = 0
+    priv style: bool = false
     priv toc: bool = false
 }
 
@@ -42,6 +43,7 @@ priv enum XmlKind {
     Container
     Package
     Html
+    Svg
     Ncx
 }
 
@@ -57,6 +59,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         .Container => ("container", "urn:oasis:names:tc:opendocument:xmlns:container")
         .Package => ("package", "http://www.idpf.org/2007/opf")
         .Html => ("html", "http://www.w3.org/1999/xhtml")
+        .Svg => ("svg", "http://www.w3.org/2000/svg")
         .Ncx => ("ncx", "http://www.daisy.org/z3986/2005/ncx/")
     }
     let seen = false
@@ -79,9 +82,9 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 if token.kind is .Cdata || !xml.decode(token.content(buf)).trim().is_empty() { return .Some("INVALID_XML") }
             } else {
                 let top = stack[stack.len()-1]
-                if top.field != std.u64.MAX || top.heading != std.u64.MAX || top.label != std.u64.MAX {
+                if top.style || top.field != std.u64.MAX || top.heading != std.u64.MAX || top.label != std.u64.MAX {
                     let text = if token.kind is .Cdata { std.text.from_utf8_lossy(token.content(buf)) } else { xml.decode(token.content(buf)) }
-                    record_text(top, text, mut book, mut content)
+                    if top.style { content.style_text.push(text) } else { record_text(top, text, mut book, mut content) }
                 }
             }
             continue
@@ -108,10 +111,16 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 stack.push(move frame)
                 continue
             }
+            if frame.style {
+                if css_links(content.style_text, mut content.doc, true) is .Some(code) { return .Some(move code) }
+                if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
+                content.style_text = ""
+            }
             if kind is .Package { end_package(frame, stack.len(), start + token.start, mut content) }
             while bindings.len() > frame.bindings { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
             continue
         }
+        if !stack.is_empty() && stack[stack.len()-1].style { return .Some("UNSUPPORTED_STYLE") }
         if stack.len() >= 64 { return .Some("XML_DEPTH") }
         let base = bindings.len()
         let attrs = token.attrs(buf)
@@ -123,7 +132,15 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 if bindings.len() >= 128 { return .Some("NAMESPACE_LIMIT") }
                 let prefix = if key == "xmlns" { "" } else { key[6..].clone() }
                 let uri = attr.value(buf)
-                let binding_kind = if uri == expected { "main" } else if uri == "http://purl.org/dc/elements/1.1/" { "dc" } else if uri == "http://www.idpf.org/2007/ops" { "ops" } else { "" }
+                let binding_kind = if uri == expected { "main" } else {
+                    match uri {
+                        "http://www.w3.org/2000/svg" => "svg"
+                        "http://www.w3.org/1999/xlink" => "xlink"
+                        "http://purl.org/dc/elements/1.1/" => "dc"
+                        "http://www.idpf.org/2007/ops" => "ops"
+                        _ => ""
+                    }
+                }
                 bindings.push(Binding { prefix: move prefix, kind: move binding_kind, bound: !uri.is_empty() })
             }
         }
@@ -146,7 +163,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             frame.field = outer.field
         }
         let issue: Option<str> = match kind {
-            .Html | .Ncx => begin_content(token, buf, stack, bindings, mut frame, mut content)
+            .Html | .Svg | .Ncx => begin_content(token, buf, stack, bindings, kind, ns, mut frame, mut content)
             .Package => begin_package(token, buf, start, stack, bindings, ns, mut frame, mut sections, mut book, mut content)
             .Container => if depth == 2 && stack[1].role == "rootfiles" { collect(token, buf, "rootfiles", role, mut book) } else { .None }
         }

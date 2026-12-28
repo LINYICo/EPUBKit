@@ -44,9 +44,9 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
     }
     let ncx = item.media_type == "application/x-dtbncx+xml"
     let css = item.media_type == "text/css"
-    if !css && !ncx && item.media_type != "application/xhtml+xml" { return }
+    if !text_resource(item, book.opf) { return }
     let content = Content { compact: compact, nav: has_token(item.properties, "nav") }
-    let root: XmlKind = if ncx { .Ncx } else { .Html }
+    let root: XmlKind = if ncx { .Ncx } else if item.media_type == "image/svg+xml" { .Svg } else { .Html }
     let issue = ""
     if data.len() > XML_LIMIT || data.len() > index.remaining {
         issue = "CONTENT_LIMIT"
@@ -58,7 +58,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
             if scan(data, root, mut book, mut content) is .Some(code) { issue = move code }
         }
     }
-    let count = content.ids.len() + content.doc.links.len() + content.heading_count
+    let count = record_count(content)
     if count > index.records { issue = "CONTENT_LIMIT" }
     if !issue.is_empty() {
         let hash = if !compact && content.doc.mismatch.is_some() { fingerprint(data) } else { "" }

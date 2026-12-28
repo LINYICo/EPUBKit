@@ -47,6 +47,7 @@ priv struct Content {
     priv prepare_upgrade: bool = true
     priv layout: Layout = Layout {}
     priv watch_id: str = ""
+    priv style_text: str = ""
     priv compact: bool = false
     priv heading_count: u64 = 0
     priv nav: bool = false
@@ -67,7 +68,33 @@ priv fn semantics(token: xml.Token, buf: [u8], bindings: Vec<Binding>) -> str {
     ""
 }
 
-priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: Vec<Binding>, mut frame: Frame, mut content: Content) -> Option<str> {
+priv fn svg_links(token: xml.Token, buf: [u8], bindings: Vec<Binding>, mut doc: Document) -> Option<str> {
+    let linked = token.named(buf, "image") || token.named(buf, "use") || token.named(buf, "a")
+    let direct: Option<str> = .None
+    let xlink: Option<str> = .None
+    let attrs = token.attrs(buf)
+    while attrs.next(buf) is .Some(attr) {
+        if linked && attr.named(buf, "href") {
+            let prefix = std.text.from_utf8_lossy(attr.prefix(buf))
+            if prefix.is_empty() { direct = .Some(attr.value(buf)) }
+            else if namespace_kind(bindings, prefix) == .Some("xlink") { xlink = .Some(attr.value(buf)) }
+        } else if attr.prefix(buf).len() == 0 && (attr.named(buf, "fill") || attr.named(buf, "stroke") || attr.named(buf, "filter") || attr.named(buf, "mask") || attr.named(buf, "clip-path")) {
+            if css_links(attr.value(buf), mut doc, true) is .Some(code) { return .Some(move code) }
+        }
+    }
+    let target = if direct.is_some() { move direct } else { move xlink }
+    if target is .Some(href) && !ascii_prefix(href, "data:") {
+        let local = std.text.from_utf8_lossy(token.local(buf))
+        doc.links.push(Link { kind: "svg-$local", href: move href })
+    }
+    .None
+}
+
+priv fn record_count(content: Content) -> u64 {
+    content.ids.len() + content.doc.links.len() + content.heading_count
+}
+
+priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: Vec<Binding>, kind: XmlKind, ns: str, mut frame: Frame, mut content: Content) -> Option<str> {
     let role = frame.role
     if role == "p" && !stack.is_empty() && stack[0].role == "html" && content.doc.nested_paragraph.is_none() {
         let parent = stack[stack.len()-1]
@@ -77,6 +104,21 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     }
     let id = attribute(token, buf, "id")
     if !id.is_empty() { content.ids.push(move id) }
+    let svg = (kind is .Svg && ns == "main") || (kind is .Html && ns == "svg")
+    if svg || (kind is .Html && ns == "main") {
+        if token.attr_qualified(buf, "style") is .Some(attr) {
+            if css_links(attr.value(buf), mut content.doc, true) is .Some(code) { return .Some(move code) }
+        }
+        if token.named(buf, "style") {
+            let mime = attribute(token, buf, "type").trim()
+            frame.style = mime.is_empty() || (mime.len() == 8 && ascii_prefix(mime, "text/css"))
+        }
+    }
+    if svg {
+        if svg_links(token, buf, bindings, mut content.doc) is .Some(code) { return .Some(move code) }
+        if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
+        return .None
+    }
     let types = semantics(token, buf, bindings)
     if has_token(types, "footnote") || has_token(types, "endnote") { content.doc.notes += 1 }
     if role == "base" { return .Some("UNSUPPORTED_BASE") }
@@ -104,12 +146,12 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     if role == "a" || role == "link" || role == "img" || role == "audio" || role == "video" || role == "source" || role == "script" {
         let attr = if role == "a" || role == "link" { "href" } else { "src" }
         if token.attr_qualified(buf, attr).is_some() {
-            let kind = if role == "a" && frame.toc { "toc" } else if role == "a" && has_token(types, "noteref") { "noteref" } else { role.clone() }
+            let link_kind = if role == "a" && frame.toc { "toc" } else if role == "a" && has_token(types, "noteref") { "noteref" } else { role.clone() }
             if role == "a" && !content.compact { frame.label = content.doc.links.len() }
-            content.doc.links.push(Link { kind: move kind, href: attribute(token, buf, attr), level: frame.level })
+            content.doc.links.push(Link { kind: move link_kind, href: attribute(token, buf, attr), level: frame.level })
         }
     }
-    if content.ids.len() + content.doc.links.len() + content.heading_count > 30000 { return .Some("CONTENT_LIMIT") }
+    if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
     .None
 }
 

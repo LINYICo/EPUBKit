@@ -28,7 +28,7 @@ The probe reads up to 58 bytes. It checks the [OCF mimetype](https://www.w3.org/
 
 Inspection checks the header, ZIP directory and entry integrity, then reports the [package document](https://www.w3.org/TR/epub-33/#sec-package-doc) selected by `META-INF/container.xml`. It checks local resource paths, duplicate manifest IDs and resolved paths, missing resources and unresolved spine references. It never extracts files to disk.
 
-The strict probe rejects unsupported flags. Full inspection also recognizes a narrow legacy ZIP layout with flags `0x0816` throughout, sequential matching headers, a stored mimetype and deflated resources. It normalizes the flags in a temporary memory copy before applying the same ZIP, size and CRC checks. Report `normalized_zip_flags: true` as a compatibility warning. The source remains unchanged.
+The strict probe rejects unsupported flags. Full inspection also recognizes a narrow legacy ZIP layout with flags `0x0816` throughout, sequential matching headers, a stored mimetype and deflated resources. It normalizes the flags in the process-owned input buffer before applying the same ZIP, size and CRC checks. Report `normalized_zip_flags: true` as a compatibility warning. The source remains unchanged.
 
 ### Inspection views
 
@@ -46,12 +46,25 @@ In a summary, `all_entries_verified` covers ZIP sizes and CRCs. Check `document_
 
 - `metadata` preserves repeated Dublin Core fields and the modification timestamp in source order. Match `unique_identifier` against the identifier field's `id`. Identifier strings are reported as supplied.
 - `covers` lists resources declared by the manifest's `cover-image` property or the legacy cover ID. PNG and JPEG dimensions come from headers. Zero means unavailable. Image pixels are never decoded.
-- `documents` follows archive order. Join by path to recover spine order. XHTML headings, note counts, links and nested table of contents entries share one scan. NCX entries retain their label, target and level. External stylesheets contribute simple `url(...)` references.
-- `no_direct_reference` lists manifest paths without a detected incoming link or recognized package role. Inline CSS, scripted references, SVG, escaped CSS and indirect relationships can be missed. This list cannot establish that a resource is unused.
+- `documents` follows archive order. Join by path to recover spine order. XHTML headings, note counts, links and nested table of contents entries share one scan. NCX entries retain their label, target and level. Stylesheets, inline styles and SVG references share the same target checks.
+- `no_direct_reference` lists manifest paths without a detected incoming link or recognized package role. Scripted references, escaped CSS, unsupported SVG attributes and indirect relationships can be missed. This list cannot establish that a resource is unused.
 
 An archive can pass inspection with document issues. Check each `issue` before using the results. Unreadable documents keep their paths and issue codes. Incoming fragments for these documents stay unchecked. For mismatched tags, `mismatch.opening_offset` locates the opening tag and `mismatch.offset` locates the unexpected closing tag. Offsets count bytes from the start of the uncompressed document, including any UTF-8 BOM. When the XML scanner reaches EOF with an open XHTML element, `found` is empty and `offset` equals the resource size. Use `opening_offset` to read the surrounding source.
 
 The first XHTML paragraph directly nested inside another is reported in `nested_paragraph` with `outer_offset` and `inner_offset`. Well-formed XML can still trigger `NESTED_PARAGRAPH_REVIEW`. Links and anchors remain available when parsing completes. External links are never fetched.
+
+### Style and SVG references
+
+| Link kind | Source |
+| --- | --- |
+| `url` | A simple `url(...)` in a standalone stylesheet, with a byte offset |
+| `import` | A quoted CSS `@import` target |
+| `style` | A URL in a style attribute, CSS style block or supported SVG presentation attribute |
+| `svg-image`, `svg-use`, `svg-a` | SVG image, reuse and hyperlink targets |
+
+The XML scan handles inline SVG and manifest resources declared as `image/svg+xml`. An unprefixed `href` takes precedence over an XLink attribute bound to the XLink namespace. Fragment checks use IDs from the target document. Presentation attributes include `fill`, `stroke`, `filter`, `mask` and `clip-path`. CSS and SVG data URLs are skipped. The tool never loads imports or external URLs from the network.
+
+Only standalone stylesheet `url` records carry offsets for CSS repair previews. XML decoding can change byte positions in embedded styles. Unsupported CSS URL syntax can leave the containing document unchecked. Inspect its issue before interpreting missing references.
 
 ### Error recovery
 
@@ -73,7 +86,7 @@ Use an exact manifest path for `resource.read`. The offset defaults to zero and 
 
 `content.search` matches 1–256 UTF-8 bytes literally in source order within each resource. Matches are case-sensitive and non-overlapping. Markup, entities and CSS remain intact. Supply a path to search one resource or omit it for manifest order. The default limit is 10 hits, adjustable from 1 to 32. An extra match sets `truncated`. Each hit includes a short context and a byte offset from the beginning of the resource.
 
-Both operations read the ZIP into memory and decode selected manifest XHTML, NCX and CSS entries only, in addition to the container and package. UTF-8 is required. The limits are 4 MiB per text entry and 16 MiB per search. A successful query leaves `all_entries_verified` false.
+Both operations read the ZIP into memory and decode selected manifest XHTML, NCX, SVG and CSS entries only, in addition to the container and package. UTF-8 is required. The limits are 4 MiB per text entry and 16 MiB per search. A successful query leaves `all_entries_verified` false.
 
 ### Metadata preview
 
@@ -114,7 +127,7 @@ For EPUB 3, the [archive trial](#in-memory-checks) includes each repaired resour
 - ZIP input up to 128 MiB, 10,000 entries, 64 MiB per expanded entry and 512 MiB expanded in total.
 - One rendition with a UTF-8 container and OPF, each up to 4 MiB. Up to 64 nested elements, 128 attributes per tag, 128 active namespace bindings and 256 KiB per XML token.
 - OPF versions `2.0` and `3.0`, up to 10,000 manifest items and 10,000 spine references. Paths and hrefs up to 4,096 bytes.
-- Up to 4,096 metadata fields. XHTML, NCX and CSS analysis uses up to 4 MiB per file and 16 MiB total in archive order. IDs, links and headings share a budget of 30,000 records per file and 100,000 per book. Exceeding a content budget reports `CONTENT_LIMIT` for the affected file.
+- Up to 4,096 metadata fields. XHTML, NCX, SVG and CSS analysis uses up to 4 MiB per file and 16 MiB total in archive order. IDs, links and headings share a budget of 30,000 records per file and 100,000 per book. Exceeding a content budget reports `CONTENT_LIMIT` for the affected file.
 - Unsupported cases include mimetype data descriptors, DTDs other than a simple HTML doctype or the recognized XHTML 1.0 Strict, XHTML 1.1 and NCX 2005-1 public declarations, `xml:base`, remote resources and manifest URLs with queries or fragments.
 
 The XML reader checks selected structure and references. It does not validate all XML rules, verify note semantics, assess rendering or establish EPUB conformance. Use official [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) separately for conformance checks.

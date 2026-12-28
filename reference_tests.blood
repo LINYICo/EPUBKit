@@ -1,0 +1,66 @@
+namespace epubkit
+
+test "embedded styles and namespaced SVG resolve against the containing document" {
+    provide { std.sys.Random.Live } {
+        let html = r##"<html xmlns="http://www.w3.org/1999/xhtml"><head><style>@import /* gap */ "style.css"; p{background:ur<![CDATA[l(pic.png)]]>}</style></head><body style="mask:url(&quot;pic.png&quot;)"><svg xmlns="http://www.w3.org/2000/svg" xmlns:r="http://www.w3.org/1999/xlink"><defs><path id="shape"/></defs><image r:href="pic.png"/><use href="#shape" r:href="#ignored"/><g xmlns:r="urn:other"><image r:href="ignored"/></g><a href="https://example.org"/><image href="DATA:image/png,abc"/><path fill="url(#missing)"/></svg><style type="text/plain">url(ignored)</style><style xmlns="urn:other">url(ignored)</style></body></html>"##
+        let book = std.json.decode<Book>(rich_sample(html, ""))?
+        let doc = book.documents[1]
+        assert doc.issue.is_empty() && doc.links.len() == 7
+        assert doc.links[0].kind == "import" && doc.links[0].status == "resolved"
+        for i in 1..3 {
+            assert doc.links[i].kind == "style" && doc.links[i].status == "resolved" && doc.links[i].offset.is_none()
+        }
+        assert doc.links[3].kind == "svg-image" && doc.links[3].status == "resolved"
+        assert doc.links[4].kind == "svg-use" && doc.links[4].status == "resolved"
+        assert doc.links[5].kind == "svg-a" && doc.links[5].status == "external"
+        assert doc.links[6].status == "missing_anchor"
+        assert doc.repair_sha256.is_empty()
+    }
+}
+
+test "standalone SVG supports fragment checks and read-only source queries" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let opf = LEGACY.replace("</manifest>", "<item id=\"artwork\" href=\"img/map.svg\" media-type=\"image/svg+xml\"/></manifest>")
+        let a = legacy(opf)?
+        let svg = r##"<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:style><![CDATA[path{fill:url(#icon)}]]></s:style><s:path id="icon"/><s:image href="../cover.jpg"/><s:use href="../p.xhtml#n"/></s:svg>"##
+        a.put("OPS/img/map.svg", svg, .Deflated)?
+        a.put("OPS/p.xhtml", NOTES.replace("</body>", r##"<a href="img/map.svg#icon"/><a href="img/map.svg#missing"/></body>"##), .Stored)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/a", bytes)?
+        let book = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        assert book.documents.len() == 3 && book.documents[2].issue.is_empty()
+        assert book.documents[1].links[0].status == "resolved" && book.documents[1].links[1].status == "missing_anchor"
+        assert book.documents[2].links.len() == 3
+        for link in book.documents[2].links { assert link.status == "resolved" }
+        let query = r#"{"operation":"content.search","source":"/a","search":{"path":"OPS/img/map.svg","query":"cover.jpg"}}"#
+        let report = std.json.decode<SearchReport>(dispatch(query))?
+        assert report.hits.len() == 1 && report.hits[0].offset == svg.find("cover.jpg")?
+        let edit = Repair { path: "OPS/img/map.svg", repair_sha256: fingerprint(svg), offset: 0, before: "", after: "</p>" }
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit])) == error("UNSUPPORTED_RESOURCE")
+        assert std.sys.Fs.read("/a")? == bytes
+    }
+}
+
+test "quoted imports remain distinct from editable standalone URL tokens" {
+    let doc = Document {}
+    let css = r#"/* @import 'hidden' */ @ImPoRt "theme.css" print; @imported "ignore"; p{content:"url(hidden)";mask:url(icon.svg)}"#
+    assert css_links(css, mut doc).is_none() && doc.links.len() == 2
+    assert doc.links[0].kind == "import" && doc.links[0].href == "theme.css" && doc.links[0].offset.is_none()
+    assert !css_target(doc, css.find("theme.css")?, "theme.css")
+    assert css_target(doc, css.find("icon.svg")?, "icon.svg")
+    assert css_links("@import 'broken", mut doc) == .Some("UNSUPPORTED_CSS_URL")
+}
+
+test "invalid SVG and unsupported style syntax cannot confirm fragment targets" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("</manifest>", "<item id=\"artwork\" href=\"map.svg\" media-type=\"image/svg+xml\"/></manifest>")
+        let a = legacy(opf)?
+        a.put("OPS/p.xhtml", NOTES.replace("</body>", r##"<a href="map.svg#shape"/></body>"##), .Stored)?
+        a.put("OPS/map.svg", r#"<svg xmlns="urn:other" id="shape"/>"#, .Stored)?
+        let wrong = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+        assert wrong.documents[2].issue == "INVALID_ROOT" && wrong.documents[1].links[0].status == "unchecked"
+        a.put("OPS/map.svg", r#"<svg xmlns="http://www.w3.org/2000/svg" id="shape"><style>path{fill:url(</style></svg>"#, .Stored)?
+        let broken = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+        assert broken.documents[2].issue == "UNSUPPORTED_CSS_URL" && broken.documents[1].links[0].status == "unchecked"
+    }
+}
