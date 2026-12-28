@@ -1,6 +1,7 @@
 namespace epubkit
 
 priv struct Index {
+    priv entries: Vec<u64> = []
     priv paths: std.SecureMap<str, u64>
     priv anchors: std.SecureMap<str, bool>
     priv scanned: Vec<bool>
@@ -13,6 +14,7 @@ priv fn build_index(archive: zip.Archive, mut book: Book) -> Index needs { std.s
     let ids = std.SecureMap.new<str, u64>() ?? fail fault("INDEX_FAILED")
     let paths = std.SecureMap.new<str, u64>() ?? fail fault("INDEX_FAILED")
     let total = book.manifest.len()
+    let entries: Vec<u64> = []
     for i in 0..total {
         let item = book.manifest[i]
         if ids.contains(item.id) { fail fault("DUPLICATE_ID") }
@@ -21,12 +23,12 @@ priv fn build_index(archive: zip.Archive, mut book: Book) -> Index needs { std.s
             if !cover_alias(book, book.manifest[previous], item) { fail fault("DUPLICATE_RESOURCE") }
             book.duplicate_cover_id = book.cover_declarations[0].clone()
         }
-        if archive.find(item.path).is_none() { fail fault("MISSING_RESOURCE") }
+        entries.push(archive.find(item.path) ?? fail fault("MISSING_RESOURCE"))
         ids.insert(item.id.clone(), i)
         if !paths.contains(item.path) || item.id == book.legacy_cover_id { paths.insert(item.path.clone(), i) }
     }
     let anchors = std.SecureMap.new<str, bool>() ?? fail fault("INDEX_FAILED")
-    let resources = Index { paths: move paths, anchors: move anchors, linked: Vec.filled<bool>(total, false), scanned: Vec.filled<bool>(total, false) }
+    let resources = Index { entries: move entries, paths: move paths, anchors: move anchors, linked: Vec.filled<bool>(total, false), scanned: Vec.filled<bool>(total, false) }
     for ref in book.spine {
         let number = ids.get(ref.idref) ?? fail fault("MISSING_IDREF")
         resources.linked[number] = true

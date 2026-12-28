@@ -37,7 +37,24 @@ priv fn fingerprint(data: [u8]) -> str {
     hex
 }
 
-priv fn preview(book: Book, spans: Vec<Span>, data: [u8], change: Change, mut archive: zip.Archive, limits: zip.Options) -> Preview fails { Fault } {
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct ChangeSet {
+    priv metadata: Vec<Change> = []
+    priv repairs: Vec<Repair> = []
+}
+
+@derive(std.Json)
+priv struct ChangeReport {
+    priv ok: bool = true
+    priv written: bool = false
+    priv opf_sha256: str
+    priv proposed_opf_sha256: str
+    priv metadata: Vec<Change>
+    priv repairs: Vec<RepairPreview>
+}
+
+priv fn checked_span(book: Book, spans: Vec<Span>, data: [u8], change: Change) -> Span fails { Fault } {
     if change.opf_sha256 != book.opf_sha256 { fail fault("STALE_PACKAGE") }
     if change.index >= book.metadata.len() || change.index >= spans.len() { fail fault("FIELD_NOT_FOUND") }
     let field = book.metadata[change.index]
@@ -58,19 +75,39 @@ priv fn preview(book: Book, spans: Vec<Span>, data: [u8], change: Change, mut ar
     if span.end < span.start || span.end > data.len() { fail fault("COMPLEX_FIELD") }
     let original = std.text.from_utf8_lossy(data[span.start..span.end])
     if original.contains("<") { fail fault("COMPLEX_FIELD") }
+    span
+}
+
+priv fn propose_metadata(book: Book, spans: Vec<Span>, data: [u8], edits: Vec<Change>) -> std.bytes.Bytes fails { Fault } {
+    if !book.duplicate_cover_id.is_empty() { fail fault("DUPLICATE_RESOURCE") }
     let proposed = std.bytes.Bytes.new()
-    proposed.push_bytes(data[..span.start])
-    xml.escape_text(mut proposed, change.after)
-    proposed.push_bytes(data[span.end..])
+    let cursor: u64 = 0
+    let next_index: u64 = 0
+    for change in edits {
+        let span = checked_span(book, spans, data, change)?
+        if change.index < next_index || span.start < cursor { fail fault("CHANGE_ORDER") }
+        proposed.push_bytes(data[cursor..span.start])
+        xml.escape_text(mut proposed, change.after)
+        cursor = span.end
+        next_index = change.index + 1
+    }
+    proposed.push_bytes(data[cursor..])
     if proposed.len() > XML_LIMIT { fail fault("PACKAGE_LIMIT") }
     let verified = Book { opf: book.opf.clone() }
     let context = Content {}
     if scan(proposed.view_of(), .Package, mut verified, mut context).is_some() { fail fault("PREVIEW_INVALID") }
-    if verified.metadata.len() != book.metadata.len() || verified.metadata[change.index].value != change.after { fail fault("PREVIEW_INVALID") }
-    let result = Preview { opf: book.opf.clone(), version: book.version.clone(), change: change.clone(), proposed_opf_sha256: fingerprint(proposed.view_of()) }
+    if verified.metadata.len() != book.metadata.len() { fail fault("PREVIEW_INVALID") }
+    for change in edits {
+        if verified.metadata[change.index].value != change.after { fail fault("PREVIEW_INVALID") }
+    }
+    proposed
+}
+
+priv fn preview(book: Book, proposed: [u8], change: Change, mut archive: zip.Archive, limits: zip.Options) -> Preview {
+    let result = Preview { opf: book.opf.clone(), version: book.version.clone(), change: change.clone(), proposed_opf_sha256: fingerprint(proposed) }
     if book.version == "3.0" {
         let trial = RepackTrial {}
-        if repack_trial(mut archive, book.opf, proposed.view_of(), limits, mut trial) is .Some(code) { trial.issue = move code }
+        if repack_trial(mut archive, book.opf, proposed, limits, mut trial) is .Some(code) { trial.issue = move code }
         result.repack_trial = .Some(move trial)
     }
     result

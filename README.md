@@ -15,6 +15,9 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | `tools` | Available operation names |
 | `container.probe` | Matching first ZIP header and file size |
 | `book.inspect` | Package, metadata, manifest, spine, covers, navigation and reference checks |
+| `resource.read` | UTF-8 source page, resource fingerprint and next byte offset |
+| `content.search` | Literal source matches with paths, byte offsets and surrounding text |
+| `changes.preview` | Ordered metadata edits and resource repairs checked together |
 | `metadata.preview` | One proposed text replacement, old and new OPF fingerprints, and write status |
 | `upgrade.preview` | Guarded EPUB 2 package and navigation migration trial targeting EPUB 3.3 |
 | `repair.preview` | Guarded XHTML and CSS replacements with a final digest per resource |
@@ -48,6 +51,14 @@ In a summary, `all_entries_verified` covers ZIP sizes and CRCs. Check `document_
 
 An archive can pass inspection with document issues. Check each `issue` before using the results. Unreadable documents keep their paths and issue codes. Incoming fragments for these documents stay unchecked. For mismatched closing tags, `mismatch` reports the expected and actual names and the zero-based byte offset in the uncompressed document. External links are never fetched.
 
+### Text queries
+
+Use an exact manifest path for `resource.read`. The offset defaults to zero and must fall on a UTF-8 boundary. Pages contain up to 4,096 bytes by default. Choose a limit from 4 to 16,384 bytes. Reuse the returned SHA-256 for subsequent reads. At EOF there is no further offset.
+
+`content.search` matches 1–256 UTF-8 bytes literally in source order within each resource. Matches are case-sensitive and non-overlapping. Markup, entities and CSS remain intact. Supply a path to search one resource or omit it for manifest order. The default limit is 10 hits, adjustable from 1 to 32. An extra match sets `truncated`. Each hit includes a short context and a byte offset from the beginning of the resource.
+
+Both operations read the ZIP into memory and decode selected manifest XHTML, NCX and CSS entries only, in addition to the container and package. UTF-8 is required. The limits are 4 MiB per text entry and 16 MiB per search. A successful query leaves `all_entries_verified` false.
+
 ### Metadata preview
 
 The [skill](SKILL.md#metadata-preview) can preview a replacement for one plain-text title, creator, publisher, description, subject or rights field. The request must match the inspected OPF SHA-256, metadata index, field name and original value. Supply the original text as `before` or its UTF-8 SHA-256 as `before_sha256`. The package view returns these digests in metadata order as `field_sha256`. Fields containing markup or CDATA are excluded.
@@ -76,6 +87,12 @@ The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, z
 
 Use `repair` for one edit or `repairs` for up to 32 edits within the request size limit. Offsets refer to the original bytes. Edits must be ordered within each resource and cannot overlap. Each affected document is checked once before and once after all its edits. Any failure rejects the whole plan. One edit returns a single preview. Larger plans return `results` grouped by archive order with the same final digest on each edit to a given resource. No file is written or repacked. It cannot certify rendering, CSS grammar or EPUB conformance. A relative path beginning with `www.` that is absent from the manifest gets `possible_web_url`. It stays unresolved until reviewed.
 
+### Combined preview
+
+`changes.preview` accepts 1–32 edits total across `changes.metadata` and `changes.repairs`. Both arrays are optional. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest.
+
+This operation performs no repack trial. Use `metadata.preview` for a single EPUB 3 metadata edit with a repack trial. Run upgrade previews separately.
+
 ### Limits
 
 - ZIP input up to 128 MiB, 10,000 entries, 64 MiB per expanded entry and 512 MiB expanded in total.
@@ -91,7 +108,7 @@ The XML reader checks selected structure and references. It does not validate al
 - `main.blood` handles standard streams. `protocol.blood` validates requests, selects a typed operation and encodes results.
 - `archive.blood`, `publication.blood` and `index.blood` load the ZIP, read the package and build lookup tables.
 - `xml_reader.blood` handles tokens, namespaces and tag matching. Package and content handlers interpret the elements.
-- `inspect.blood` coordinates inspection and previews. `query.blood` builds compact reports and counts findings.
+- `inspect.blood` coordinates inspection and previews. `query.blood` builds compact reports and counts findings. `text_query.blood` reads and searches indexed text resources.
 
 ## Verification
 

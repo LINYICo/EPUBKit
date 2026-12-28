@@ -2,7 +2,7 @@ namespace epubkit
 
 test "stable discovery and payload boundaries" {
     provide { std.sys.MemFs, std.sys.Random.Live } {
-        assert dispatch(r#"{"operation":"tools"}"#) == r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview"]}"#
+        assert dispatch(r#"{"operation":"tools"}"#) == r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview"]}"#
         for raw in [
             r#"{"operation":"metadata.preview","source":"/a"}"#,
             r#"{"operation":"upgrade.preview","source":"/a"}"#,

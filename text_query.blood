@@ -1,0 +1,115 @@
+namespace epubkit
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct ReadRequest {
+    priv path: str
+    priv offset: u64 = 0
+    priv limit: u64 = 4096
+    priv sha256: Option<str>
+}
+
+@derive(std.Json)
+priv struct TextPage {
+    priv ok: bool = true
+    priv all_entries_verified: bool = false
+    priv path: str
+    priv sha256: str
+    priv size: u64
+    priv offset: u64
+    priv next_offset: Option<u64> = .None
+    priv text: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct SearchRequest {
+    priv query: str
+    priv path: Option<str>
+    priv limit: u64 = 10
+}
+
+@derive(std.Json)
+priv struct Hit {
+    priv path: str
+    priv sha256: str
+    priv offset: u64
+    priv context: str
+}
+
+@derive(std.Json)
+priv struct SearchReport {
+    priv ok: bool = true
+    priv all_entries_verified: bool = false
+    priv scanned: u64 = 0
+    priv truncated: bool = false
+    priv hits: Vec<Hit> = []
+}
+
+priv fn text_resource(item: Item, opf: str) -> bool {
+    if item.path == opf || item.path == "mimetype" || item.path.starts_with("META-INF/") { return false }
+    item.media_type == "application/xhtml+xml" || item.media_type == "text/css" || item.media_type == "application/x-dtbncx+xml"
+}
+
+priv fn read_text_entry(archive: zip.Archive, entry: u64, remaining: u64, mut scratch: zip.DecodeScratch, mut bytes: Vec<u8>) -> str fails { Fault } {
+    let size = archive.entries()[entry].uncompressed_size
+    if size > XML_LIMIT || size > remaining { fail fault("CONTENT_LIMIT") }
+    bytes.clear()
+    let _ = archive.bytes_at_into(entry, archive_limits(), mut scratch, mut bytes) ?? fail fault("CORRUPT_ENTRY")
+    std.text.from_utf8_slice(bytes.view_of()) ?? fail fault("INVALID_UTF8")
+}
+
+priv fn read_page(archive: zip.Archive, book: Book, index: Index, request: ReadRequest) -> TextPage fails { Fault } {
+    let number = index.paths.get(request.path) ?? fail fault("RESOURCE_NOT_FOUND")
+    let item = book.manifest[number]
+    if !text_resource(item, book.opf) { fail fault("UNSUPPORTED_RESOURCE") }
+    let scratch = zip.DecodeScratch.new()
+    let bytes: Vec<u8> = []
+    let text = read_text_entry(archive, index.entries[number], XML_LIMIT, mut scratch, mut bytes)?
+    let hash = fingerprint(text)
+    if request.sha256 is .Some(expected) && expected != hash { fail fault("STALE_RESOURCE") }
+    let start = request.offset
+    if start > text.len() || !text.is_char_boundary(start) { fail fault("INVALID_OFFSET") }
+    let end = text.floor_char_boundary(start + request.limit)
+    let page = TextPage { path: item.path.clone(), sha256: move hash, size: text.len(), offset: start, text: text[start..end].clone() }
+    if end < text.len() { page.next_offset = .Some(end) }
+    page
+}
+
+priv fn search_text(archive: zip.Archive, book: Book, index: Index, request: SearchRequest) -> SearchReport fails { Fault } {
+    let report = SearchReport {}
+    let bytes: Vec<u8> = []
+    let scratch = zip.DecodeScratch.new()
+    let remaining = index.remaining
+    let start: u64 = 0
+    let end = book.manifest.len()
+    if request.path is .Some(path) {
+        start = index.paths.get(path) ?? fail fault("RESOURCE_NOT_FOUND")
+        end = start + 1
+    }
+    for number in start..end {
+        let item = book.manifest[number]
+        if !text_resource(item, book.opf) {
+            if request.path.is_some() { fail fault("UNSUPPORTED_RESOURCE") }
+            continue
+        }
+        let text = read_text_entry(archive, index.entries[number], remaining, mut scratch, mut bytes)?
+        remaining -= text.len()
+        report.scanned += 1
+        let pos: u64 = 0
+        let hash = ""
+        loop {
+            let at = text.find_from(request.query, pos) ?? break
+            if report.hits.len() == request.limit {
+                report.truncated = true
+                return report
+            }
+            if hash.is_empty() { hash = fingerprint(text) }
+            pos = at + request.query.len()
+            let left = if at > 64 { text.floor_char_boundary(at - 64) } else { 0 }
+            let right = text.floor_char_boundary(pos + 64)
+            report.hits.push(Hit { path: item.path.clone(), sha256: hash.clone(), offset: at, context: text[left..right].clone() })
+        }
+    }
+    report
+}

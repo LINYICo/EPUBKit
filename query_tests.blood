@@ -1,0 +1,62 @@
+namespace epubkit
+
+test "search offsets round trip into bounded UTF-8 reads" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(LEGACY)?
+        let text = "甲乙丙丁乙"
+        a.put("OPS/p.xhtml", text, .Deflated)?
+        a.put("hidden.xhtml", text, .Stored)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/a", bytes)?
+        let raw = r#"{"operation":"content.search","source":"/a","search":{"query":"乙","limit":1}}"#
+        let report = std.json.decode<SearchReport>(dispatch(raw))?
+        assert report.truncated && report.hits.len() == 1 && !report.all_entries_verified
+        let hit = report.hits[0]
+        assert hit.path == "OPS/p.xhtml" && hit.sha256 == fingerprint(text) && hit.offset == 3
+        let all = std.json.decode<SearchReport>(dispatch(raw.replace(":1}", ":2}")))?
+        assert !all.truncated && all.hits.len() == 2 && all.hits[1].offset == 12
+        let request = ReadRequest { path: hit.path.clone(), sha256: .Some(hit.sha256.clone()), offset: hit.offset, limit: 4 }
+        let page = std.json.decode<TextPage>(inspect_bytes(bytes.view_of(), .Read(request.clone())))?
+        assert page.text == "乙" && page.next_offset == .Some(6) && page.size == 15
+        request.offset = 12
+        let last = std.json.decode<TextPage>(inspect_bytes(bytes.view_of(), .Read(request.clone())))?
+        assert last.text == "乙" && !last.next_offset.is_some()
+        request.offset = 1
+        assert inspect_bytes(bytes.view_of(), .Read(request.clone())) == error("INVALID_OFFSET")
+        request.sha256 = .Some("old")
+        assert inspect_bytes(bytes.view_of(), .Read(request)) == error("STALE_RESOURCE")
+    }
+}
+
+test "text tools reject invalid scope and ambiguous requests" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(LEGACY)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/a", bytes)?
+        let raw = r#"{"operation":"resource.read","source":"/a","read":{"path":"OPS/cover.jpg"}}"#
+        assert dispatch(raw) == error("UNSUPPORTED_RESOURCE")
+        assert dispatch(raw.replace("cover.jpg", "../book.opf")) == error("RESOURCE_NOT_FOUND")
+        assert dispatch(raw.replace("resource.read", "book.inspect")) == error("INVALID_REQUEST")
+        assert dispatch(r#"{"operation":"resource.read","read":{"path":"a","limit":3}}"#) == error("INVALID_LIMIT")
+        assert dispatch(r#"{"operation":"content.search","search":{"query":""}}"#) == error("INVALID_QUERY")
+        assert dispatch(r#"{"operation":"content.search","search":{"query":"a","limit":33}}"#) == error("INVALID_LIMIT")
+    }
+}
+
+test "scoped CSS search skips invalid XHTML and preserves exact source offsets" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let opf = LEGACY.replace("</manifest>", "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/></manifest>")
+        let a = legacy(opf)?
+        let invalid: Vec<u8> = [255]
+        a.put("OPS/p.xhtml", invalid.view_of(), .Stored)?
+        a.put("OPS/style.css", "/*字*/p{color:red}", .Deflated)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/a", bytes)?
+        let raw = r#"{"operation":"content.search","source":"/a","search":{"path":"OPS/style.css","query":"red"}}"#
+        let report = std.json.decode<SearchReport>(dispatch(raw))?
+        assert report.scanned == 1 && report.hits.len() == 1 && report.hits[0].offset == 15
+        assert dispatch(raw.replace("style.css", "p.xhtml")) == error("INVALID_UTF8")
+        assert dispatch(raw.replace("style.css", "cover.jpg")) == error("UNSUPPORTED_RESOURCE")
+        assert dispatch(raw.replace("style.css", "absent.css")) == error("RESOURCE_NOT_FOUND")
+    }
+}

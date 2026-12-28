@@ -4,13 +4,26 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation) -> Out
     let limits = archive_limits()
     let publication = read_package(archive, mut book, op)?
     let resources = build_index(archive, mut book)?
-    if op is .Metadata(_) && !book.duplicate_cover_id.is_empty() { fail fault("DUPLICATE_RESOURCE") }
-    let batch = RepairBatch {}
-    if !(op is .Package) { batch = process_entries(archive, limits, publication, op, mut resources, mut book)? }
     match op {
-        .Metadata(edit) => .Metadata(preview(book, publication.context.spans, publication.package_bytes.view_of(), edit, mut archive, limits)?)
-        .Repairs(_) => .Repairs(move batch)
+        .Read(request) => .Read(read_page(archive, book, resources, request)?)
+        .Search(request) => .Search(search_text(archive, book, resources, request)?)
+        .Metadata(edit) => {
+            let proposed = propose_metadata(book, publication.context.spans, publication.package_bytes.view_of(), [edit.clone()])?
+            let _ = process_entries(archive, limits, publication, mut resources, mut book, [])?
+            .Metadata(preview(book, proposed.view_of(), edit, mut archive, limits))
+        }
+        .Repairs(edits) => .Repairs(process_entries(archive, limits, publication, mut resources, mut book, edits)?)
+        .Changes(plan) => {
+            let digest = book.opf_sha256.clone()
+            if !plan.metadata.is_empty() {
+                let proposed = propose_metadata(book, publication.context.spans, publication.package_bytes.view_of(), plan.metadata)?
+                digest = fingerprint(proposed.view_of())
+            }
+            let batch = process_entries(archive, limits, publication, mut resources, mut book, plan.repairs)?
+            .Changes(ChangeReport { opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: plan.metadata.clone(), repairs: move batch.results })
+        }
         .Inspect | .Upgrade(_) | .Summary => {
+            let _ = process_entries(archive, limits, publication, mut resources, mut book, [], true)?
             check_links(mut book, mut resources)
             if book.version == "2.0" {
                 let trial = NavigationTrial {}
@@ -27,14 +40,14 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation) -> Out
     }
 }
 
-priv fn process_entries(archive: zip.Archive, limits: zip.Options, publication: Publication, op: Operation, mut resources: Index, mut book: Book) -> RepairBatch fails { Fault } {
+priv fn process_entries(archive: zip.Archive, limits: zip.Options, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, analyze_all: bool = false) -> RepairBatch fails { Fault } {
     let total = book.manifest.len()
     let mime = archive.find("mimetype") ?? fail fault("MISSING_MIMETYPE")
     let scratch = zip.DecodeScratch.new()
     let plain: Vec<u8> = []
     let batch = RepairBatch {}
     let groups: Vec<Vec<Repair>> = []
-    if op is .Repairs(repairs) {
+    if !repairs.is_empty() {
         groups = Vec.filled<Vec<Repair>>(total, [])
         for edit in repairs {
             let number = resources.paths.get(edit.path) ?? fail fault("RESOURCE_NOT_FOUND")
@@ -46,9 +59,9 @@ priv fn process_entries(archive: zip.Archive, limits: zip.Options, publication: 
         plain.clear()
         let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
-        if op is .Metadata(_) { continue }
+        if !analyze_all && repairs.is_empty() { continue }
         let number = resources.paths.get(archive.entries()[index].path) ?? continue
-        if op is .Repairs(_) {
+        if !analyze_all {
             if !groups[number].is_empty() {
                 if repair_group(groups[number], book.manifest[number], plain.view_of(), resources, mut batch) is .Some(code) { fail fault(code) }
             }
@@ -57,6 +70,6 @@ priv fn process_entries(archive: zip.Archive, limits: zip.Options, publication: 
         let item = book.manifest[number].clone()
         analyze(item, number, plain.view_of(), mut resources, mut book)
     }
-    if op is .Repairs(repairs) && batch.results.len() != repairs.len() { fail fault("RESOURCE_NOT_FOUND") }
+    if batch.results.len() != repairs.len() { fail fault("RESOURCE_NOT_FOUND") }
     batch
 }

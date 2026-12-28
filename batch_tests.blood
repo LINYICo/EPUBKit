@@ -78,3 +78,33 @@ test "compatibility flags require matching headers and intact payloads" {
         assert inspect_bytes(b.view_of()) == error("ENCRYPTED_MIMETYPE")
     }
 }
+
+test "one guarded preview combines ordered metadata and paragraph repairs" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let opf = LEGACY.replace("</metadata>", "<dc:creator>Person</dc:creator></metadata>")
+        let a = legacy(opf)?
+        let html = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>字</body></html>"
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/a", bytes)?
+        let title = Change { opf_sha256: fingerprint(opf), index: 1, name: "title", before: .Some("Test"), after: "A & B" }
+        let author = Change { opf_sha256: fingerprint(opf), index: 3, name: "creator", before: .None, before_sha256: .Some(fingerprint("Person")), after: "作者" }
+        let fix = Repair { path: "OPS/p.xhtml", repair_sha256: fingerprint(html), offset: html.find("</body>")?, before: "", after: "</p>" }
+        let plan = ChangeSet { metadata: [title.clone(), author.clone()], repairs: [fix.clone()] }
+        let json = std.json.encode(plan)
+        let raw = "{\"operation\":\"changes.preview\",\"source\":\"/a\",\"changes\":$json}"
+        let result = std.json.decode<ChangeReport>(dispatch(raw))?
+        assert !result.written && result.repairs.len() == 1 && result.metadata.len() == 2
+        assert result.proposed_opf_sha256 == fingerprint(opf.replace("Test", "A &amp; B").replace("Person", "作者"))
+        assert result.repairs[0].proposed_sha256 == fingerprint(html.replace("</body>", "</p></body>"))
+        assert dispatch(raw.replace(fix.repair_sha256, "stale")) == error("STALE_RESOURCE")
+        assert dispatch(raw.replace(fingerprint("Person"), "stale")) == error("FIELD_MISMATCH")
+        assert dispatch(r#"{"operation":"changes.preview","changes":{}}"#) == error("CHANGE_COUNT")
+        assert dispatch(raw.replace("changes.preview", "upgrade.preview")) == error("INVALID_REQUEST")
+        plan.metadata = [author, title.clone()]
+        assert inspect_bytes(bytes.view_of(), .Changes(plan.clone())) == error("CHANGE_ORDER")
+        plan.metadata = [title.clone(), title]
+        assert inspect_bytes(bytes.view_of(), .Changes(plan)) == error("CHANGE_ORDER")
+        assert std.sys.Fs.read("/a")? == bytes
+    }
+}

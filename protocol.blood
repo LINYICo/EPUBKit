@@ -6,10 +6,13 @@ priv struct Request {
     priv operation: str
     priv view: Option<str>
     priv source: Option<str>
+    priv changes: Option<ChangeSet>
     priv change: Option<Change>
     priv upgrade: Option<Upgrade>
     priv repair: Option<Repair>
     priv repairs: Option<Vec<Repair>>
+    priv read: Option<ReadRequest>
+    priv search: Option<SearchRequest>
 }
 
 priv fn error(code: str) -> str {
@@ -26,8 +29,11 @@ priv fn fault(code: str) -> Fault {
 
 priv enum Operation {
     Inspect
+    Read(ReadRequest)
+    Search(SearchRequest)
     Summary
     Package
+    Changes(ChangeSet)
     Metadata(Change)
     Upgrade(Upgrade)
     Repairs(Vec<Repair>)
@@ -46,6 +52,26 @@ priv fn route(request: Request) -> Route fails { Fault } {
     if (name == "repair.preview") != (request.repair.is_some() || request.repairs.is_some()) { fail fault("INVALID_REQUEST") }
     if (name == "upgrade.preview") != request.upgrade.is_some() { fail fault("INVALID_REQUEST") }
     if (name == "metadata.preview") != request.change.is_some() { fail fault("INVALID_REQUEST") }
+    if (name == "resource.read") != request.read.is_some() { fail fault("INVALID_REQUEST") }
+    if (name == "content.search") != request.search.is_some() { fail fault("INVALID_REQUEST") }
+    if (name == "changes.preview") != request.changes.is_some() { fail fault("INVALID_REQUEST") }
+    if request.changes is .Some(plan) {
+        let count = plan.metadata.len() + plan.repairs.len()
+        if count == 0 || count > 32 { fail fault("CHANGE_COUNT") }
+        for edit in plan.metadata {
+            if edit.before.is_some() == edit.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
+        }
+        return .Process(.Changes(plan.clone()))
+    }
+    if request.read is .Some(page) {
+        if page.limit < 4 || page.limit > 16384 { fail fault("INVALID_LIMIT") }
+        return .Process(.Read(page.clone()))
+    }
+    if request.search is .Some(search) {
+        if search.query.is_empty() || search.query.len() > 256 { fail fault("INVALID_QUERY") }
+        if search.limit < 1 || search.limit > 32 { fail fault("INVALID_LIMIT") }
+        return .Process(.Search(search.clone()))
+    }
     if request.change is .Some(change) {
         if change.before.is_some() == change.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
         return .Process(.Metadata(change.clone()))
@@ -76,7 +102,7 @@ priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random } fai
     match route(request)? {
         .Tools => {
             if request.source.is_some() { fail fault("INVALID_REQUEST") }
-            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview"]}"#
+            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview"]}"#
         }
         .Probe => probe(source_path(request)?) ?? fail fault("READ_FAILED")
         .Process(op) => {
@@ -94,8 +120,11 @@ priv fn dispatch(raw: str) -> str needs { std.sys.Fs, std.sys.Random } {
 
 priv enum Outcome {
     Full(Book)
+    Read(TextPage)
+    Search(SearchReport)
     Summary(Summary)
     Package(PackageReport)
+    Changes(ChangeReport)
     Metadata(Preview)
     Upgrade(UpgradePreview)
     Repairs(RepairBatch)
@@ -104,8 +133,11 @@ priv enum Outcome {
 priv fn encode_outcome(outcome: Outcome) -> str {
     match outcome {
         .Full(book) => std.json.encode(book)
+        .Read(page) => std.json.encode(page)
+        .Search(report) => std.json.encode(report)
         .Summary(report) => std.json.encode(report)
         .Package(report) => std.json.encode(report)
+        .Changes(report) => std.json.encode(report)
         .Metadata(report) => std.json.encode(report)
         .Upgrade(report) => std.json.encode(report)
         .Repairs(batch) => if batch.results.len() == 1 { std.json.encode(batch.results[0]) } else { std.json.encode(batch) }
