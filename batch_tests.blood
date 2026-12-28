@@ -25,8 +25,8 @@ test "multiple paragraph corrections and CSS edits use original offsets and fail
         assert result.results[0].proposed_sha256 == fingerprint(html.replace("词</p>", "词").replace("文</body>", "文</p></body>"))
         assert result.results[3].proposed_sha256 == fingerprint(css.replace("url(x)", "url(cover.jpg)").replace("url(y)", "url(cover.jpg)"))
         assert dispatch(raw.replace("cover.jpg", "absent.jpg")) == error("MISSING_RESOURCE")
-        assert inspect_bytes(source.view_of(), .None, .None, [last, first]) == error("REPAIR_ORDER")
-        assert inspect_bytes(source.view_of(), .None, .None, [remove.clone(), remove]) == error("REPAIR_ORDER")
+        assert inspect_bytes(source.view_of(), .Repairs([last, first])) == error("REPAIR_ORDER")
+        assert inspect_bytes(source.view_of(), .Repairs([remove.clone(), remove])) == error("REPAIR_ORDER")
         assert dispatch(r#"{"operation":"repair.preview","source":"/a.epub","repairs":[]}"#) == error("REPAIR_COUNT")
         assert std.sys.Fs.read("/a.epub")? == source
     }
@@ -37,7 +37,7 @@ test "metadata migrations preserve identifier spelling and distinguish publicati
     let opf = LEGACY.replace("<metadata ", "<metadata xmlns:x=\"http://www.idpf.org/2007/opf\" ").replace("id=\"uid\"", "id=\"uid\" x:scheme=\"UUID\"").replace("</metadata>", "$extra</metadata>")
     let book = Book { opf: "OPS/book.opf" }
     let ctx = Content {}
-    assert scan(opf, "package", mut book, mut ctx).is_none()
+    assert scan(opf, .Package, mut book, mut ctx).is_none()
     let out = std.bytes.Bytes.new()
     assert migrate_package(opf, ctx.layout, false, "2026-12-28T00:00:00Z", mut out).is_none()
     let xml = out.to_str()?

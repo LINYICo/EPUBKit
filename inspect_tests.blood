@@ -1,5 +1,12 @@
 namespace epubkit
 
+priv fn inspect_bytes(data: [u8], op: Operation = .Inspect) -> str needs { std.sys.Random } {
+    let book = Book {}
+    let archive = open_archive(data, archive_limits(), mut book) catch { Fault { code } => return error(code) }
+    let outcome = execute(mut archive, move book, op) catch { Fault { code } => return error(code) }
+    encode_outcome(outcome)
+}
+
 priv const OCF: str = r#"<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#
 priv const OPF: str = r#"<p:package xmlns:p="http://www.idpf.org/2007/opf" version="3.0"><p:metadata xmlns:p="urn:other"><p:manifest/></p:metadata><p:manifest><p:item id="a" href="../Text/章%201.xhtml" media-type="application/xhtml+xml" properties="nav"/></p:manifest><p:spine><p:itemref idref="a" linear="no"/></p:spine></p:package>"#
 
@@ -83,6 +90,9 @@ test "dispatch preserves archives and checks unlisted payloads" {
             }
         }
         assert inspect_bytes(damaged.view_of()) == error("CORRUPT_ENTRY")
+        assert inspect_bytes(damaged.view_of(), .Summary) == error("CORRUPT_ENTRY")
+        let partial = std.json.decode<PackageReport>(inspect_bytes(damaged.view_of(), .Package))?
+        assert !partial.all_entries_verified
     }
 }
 

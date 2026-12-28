@@ -26,3 +26,38 @@ priv fn normalize_0816(data: [u8], mut copy: std.bytes.Bytes) -> bool {
     }
     local == directory && central == end
 }
+
+priv fn archive_limits() -> zip.Options {
+    zip.Options {
+        max_archive_bytes: FILE_LIMIT
+        max_entries: ENTRY_LIMIT
+        max_entry_bytes: 67108864
+        max_inflated_bytes: 536870912
+        max_inflate_bytes: 67108864
+    }
+}
+
+priv fn open_archive(data: [u8], limits: zip.Options, mut book: Book) -> zip.Archive fails { Fault } {
+    let archive = if header_error(data) is .Some(code) {
+        let copy = std.bytes.Bytes.new()
+        if code != "UNSUPPORTED_FLAGS" || std.bytes.load_u16_le(data, 6) != 0x0816 || !normalize_0816(data, mut copy) { fail fault(code) }
+        if header_error(copy.view_of()) is .Some(reason) { fail fault(reason) }
+        book.normalized_zip_flags = true
+        zip.Archive.from_bytes_with(copy.view_of(), limits) ?? fail fault("ZIP_REJECTED")
+    } else {
+        zip.Archive.from_bytes_with(data, limits) ?? fail fault("ZIP_REJECTED")
+    }
+    let .Some(mime) = archive.find("mimetype") else { fail fault("MISSING_MIMETYPE") }
+    let entry = archive.entries()[mime]
+    if !(entry.method is .Stored) || entry.uncompressed_size != 20 { fail fault("MIMETYPE_MISMATCH") }
+    for item in archive.entries() {
+        let path = item.path.strip_suffix("/") ?? item.path.clone()
+        if !safe_name(path) || (item.external_attrs >> 16) & 0xf000 == 0xa000 { fail fault("UNSAFE_ENTRY") }
+    }
+    archive
+}
+
+priv fn read_archive(path: str, mut book: Book) -> zip.Archive needs { std.sys.Fs } fails { Fault } {
+    let data = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_LIMIT) ?? fail fault("READ_FAILED_OR_TOO_LARGE")
+    open_archive(data.view_of(), archive_limits(), mut book)?
+}

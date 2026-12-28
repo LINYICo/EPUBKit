@@ -32,7 +32,7 @@ test "metadata preview separates signed and encrypted archive issues from text e
             let a = zip.Archive.from_bytes(bytes.view_of())?
             a.put("META-INF/$name.xml", "<data/>", .Stored)?
             let source = a.to_bytes()
-            let previewed = std.json.decode<Preview>(inspect_bytes(source.view_of(), .Some(title_change(opf))))?
+            let previewed = std.json.decode<Preview>(inspect_bytes(source.view_of(), .Metadata(title_change(opf))))?
             let .Some(trial) = previewed.repack_trial else { assert false; return }
             let expected = if name == "signatures" { "SIGNED_PACKAGE" } else { "ENCRYPTION_REVIEW" }
             assert trial.issue == expected && trial.archive_sha256.is_empty()
@@ -46,7 +46,7 @@ test "only EPUB 3 previews attempt an archive round trip" {
         for version in ["2.0", "3.0"] {
             let opf = edit_opf().replace("<![CDATA[风]]>", "风").replace("3.0", version)
             let source = sample(OCF, opf)?
-            let previewed = std.json.decode<Preview>(inspect_bytes(source.view_of(), .Some(title_change(opf))))?
+            let previewed = std.json.decode<Preview>(inspect_bytes(source.view_of(), .Metadata(title_change(opf))))?
             if previewed.repack_trial is .Some(trial) {
                 assert version == "3.0" && trial.issue.is_empty()
                 assert trial.archive_sha256.len() == 64 && trial.unchanged_entries == 3
@@ -62,11 +62,11 @@ test "NCX declaration allowlist is scoped to the document and does not expand en
     let root = r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"/>"#
     let book = Book {}
     let content = Content {}
-    assert scan("$declaration$root", "ncx", mut book, mut content).is_none()
-    assert scan("$declaration$root", "html", mut book, mut content) == .Some("UNSUPPORTED_DECLARATION")
+    assert scan("$declaration$root", .Ncx, mut book, mut content).is_none()
+    assert scan("$declaration$root", .Html, mut book, mut content) == .Some("UNSUPPORTED_DECLARATION")
     let other = declaration.replace("www.daisy.org", "example.org")
-    assert scan("$other$root", "ncx", mut book, mut content) == .Some("UNSUPPORTED_DECLARATION")
-    assert scan("<!DOCTYPE ncx [<!ENTITY x 'unsafe'>]>$root", "ncx", mut book, mut content).is_some()
+    assert scan("$other$root", .Ncx, mut book, mut content) == .Some("UNSUPPORTED_DECLARATION")
+    assert scan("<!DOCTYPE ncx [<!ENTITY x 'unsafe'>]>$root", .Ncx, mut book, mut content).is_some()
 }
 
 test "navigation round trip checks escaping, levels, order and targets" {

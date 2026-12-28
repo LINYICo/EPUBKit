@@ -1,150 +1,62 @@
 namespace epubkit
 
-priv const CONTAINER: str = "META-INF/container.xml"
-priv const FILE_LIMIT: u64 = 134217728
-priv const XML_LIMIT: u64 = 4194304
-
-@derive(std.Json)
-priv struct Item {
-    priv id: str
-    priv href: str
-    priv path: str
-    priv media_type: str
-    priv properties: str
-}
-
-@derive(std.Json)
-priv struct Reference {
-    priv idref: str
-    priv linear: bool
-}
-
-@derive(std.Json)
-priv struct Book {
-    priv ok: bool = true
-    priv opf: str = ""
-    priv opf_sha256: str = ""
-    priv normalized_zip_flags: bool = false
-    priv version: str = ""
-    priv manifest: Vec<Item> = []
-    priv spine: Vec<Reference> = []
-    priv metadata: Vec<Field> = []
-    priv unique_identifier: str = ""
-    priv legacy_cover_id: str = ""
-    priv cover_declarations: Vec<str> = []
-    priv duplicate_cover_id: str = ""
-    priv ncx_id: str = ""
-    priv documents: Vec<Document> = []
-    priv covers: Vec<Cover> = []
-    priv no_direct_reference: Vec<str> = []
-    priv navigation_trial: Option<NavigationTrial> = .None
-}
-
-priv fn inspect(path: str, change: Option<Change>, upgrade: Option<Upgrade>, repairs: Vec<Repair>) -> str needs { std.sys.Fs, std.sys.Random } {
-    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_LIMIT) ?? return error("READ_FAILED_OR_TOO_LARGE")
-    inspect_bytes(bytes.view_of(), change, upgrade, repairs)
-}
-
-priv fn inspect_bytes(data: [u8], change: Option<Change> = .None, upgrade: Option<Upgrade> = .None, repairs: Vec<Repair> = []) -> str needs { std.sys.Random } {
-    let limits = zip.Options {
-        max_archive_bytes: FILE_LIMIT
-        max_entries: ENTRY_LIMIT
-        max_entry_bytes: 67108864
-        max_inflated_bytes: 536870912
-        max_inflate_bytes: 67108864
-    }
-    let book = Book {}
-    let archive = if header_error(data) is .Some(code) {
-        let copy = std.bytes.Bytes.new()
-        if code != "UNSUPPORTED_FLAGS" || std.bytes.load_u16_le(data, 6) != 0x0816 || !normalize_0816(data, mut copy) { return error(code) }
-        if header_error(copy.view_of()) is .Some(reason) { return error(reason) }
-        book.normalized_zip_flags = true
-        zip.Archive.from_bytes_with(copy.view_of(), limits) ?? return error("ZIP_REJECTED")
-    } else {
-        zip.Archive.from_bytes_with(data, limits) ?? return error("ZIP_REJECTED")
-    }
-    let .Some(mime) = archive.find("mimetype") else { return error("MISSING_MIMETYPE") }
-    let entry = archive.entries()[mime]
-    if !(entry.method is .Stored) || entry.uncompressed_size != 20 { return error("MIMETYPE_MISMATCH") }
-    for item in archive.entries() {
-        let path = item.path.strip_suffix("/") ?? item.path.clone()
-        if !safe_name(path) || (item.external_attrs >> 16) & 0xf000 == 0xa000 { return error("UNSAFE_ENTRY") }
-    }
-    let .Some(container) = archive.find(CONTAINER) else { return error("MISSING_CONTAINER") }
-    let xml_limits = zip.Options { max_inflate_bytes: XML_LIMIT }
-    let context = Content { prepare_upgrade: upgrade.is_some() }
-    let descriptor = archive.bytes_at(container, xml_limits) ?? return error("CONTAINER_READ_FAILED")
-    if scan(descriptor.view_of(), "container", mut book, mut context) is .Some(code) { return error(code) }
-    if !safe_name(book.opf) || book.opf == CONTAINER || book.opf == "mimetype" { return error("INVALID_ROOTFILE") }
-    let .Some(package_index) = archive.find(book.opf) else { return error("MISSING_PACKAGE") }
-    let package_bytes = archive.bytes_at(package_index, xml_limits) ?? return error("PACKAGE_READ_FAILED")
-    if scan(package_bytes.view_of(), "package", mut book, mut context) is .Some(code) { return error(code) }
-    book.opf_sha256 = fingerprint(package_bytes.view_of())
-    if upgrade is .Some(plan) {
-        if book.version != "2.0" { return error("EPUB2_REQUIRED") }
-        if plan.opf_sha256 != book.opf_sha256 { return error("STALE_PACKAGE") }
-    }
-    let ids = std.SecureMap.new<str, u64>() ?? return error("INDEX_FAILED")
-    let paths = std.SecureMap.new<str, u64>() ?? return error("INDEX_FAILED")
-    let total = book.manifest.len()
-    for i in 0..total {
-        let item = book.manifest[i]
-        if ids.contains(item.id) { return error("DUPLICATE_ID") }
-        if paths.contains(item.path) {
-            let previous = paths.get(item.path) ?? return error("INDEX_FAILED")
-            if !cover_alias(book, book.manifest[previous], item) { return error("DUPLICATE_RESOURCE") }
-            book.duplicate_cover_id = book.cover_declarations[0].clone()
+priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation) -> Outcome needs { std.sys.Random } fails { Fault } {
+    let limits = archive_limits()
+    let publication = read_package(archive, mut book, op)?
+    let resources = build_index(archive, mut book)?
+    if op is .Metadata(_) && !book.duplicate_cover_id.is_empty() { fail fault("DUPLICATE_RESOURCE") }
+    let batch = RepairBatch {}
+    if !(op is .Package) { batch = process_entries(archive, limits, publication, op, mut resources, mut book)? }
+    match op {
+        .Metadata(edit) => .Metadata(preview(book, publication.context.spans, publication.package_bytes.view_of(), edit, mut archive, limits)?)
+        .Repairs(_) => .Repairs(move batch)
+        .Inspect | .Upgrade(_) | .Summary => {
+            check_links(mut book, mut resources)
+            if book.version == "2.0" {
+                let trial = NavigationTrial {}
+                let nav = std.bytes.Bytes.new()
+                if navigation_trial(book, mut trial, mut nav) is .Some(code) { trial.issue = move code }
+                if op is .Upgrade(plan) {
+                    return .Upgrade(upgrade_preview(book, publication.context.layout, publication.package_bytes.view_of(), trial, nav.view_of(), plan, mut archive, limits)?)
+                }
+                book.navigation_trial = .Some(move trial)
+            }
+            if op is .Summary { .Summary(summary_report(book)) } else { .Full(move book) }
         }
-        if archive.find(item.path).is_none() { return error("MISSING_RESOURCE") }
-        ids.insert(item.id.clone(), i)
-        if !paths.contains(item.path) || item.id == book.legacy_cover_id { paths.insert(item.path.clone(), i) }
+        .Package => .Package(package_report(move book))
     }
-    if !book.duplicate_cover_id.is_empty() && change.is_some() { return error("DUPLICATE_RESOURCE") }
-    let anchors = std.SecureMap.new<str, bool>() ?? return error("INDEX_FAILED")
-    let resources = Index { paths: move paths, anchors: move anchors, linked: Vec.filled<bool>(total, false), scanned: Vec.filled<bool>(total, false) }
-    for ref in book.spine {
-        let number = ids.get(ref.idref) ?? return error("MISSING_IDREF")
-        resources.linked[number] = true
-    }
+}
+
+priv fn process_entries(archive: zip.Archive, limits: zip.Options, publication: Publication, op: Operation, mut resources: Index, mut book: Book) -> RepairBatch fails { Fault } {
+    let total = book.manifest.len()
+    let mime = archive.find("mimetype") ?? fail fault("MISSING_MIMETYPE")
+    let scratch = zip.DecodeScratch.new()
+    let plain: Vec<u8> = []
     let batch = RepairBatch {}
     let groups: Vec<Vec<Repair>> = []
-    if !repairs.is_empty() {
+    if op is .Repairs(repairs) {
         groups = Vec.filled<Vec<Repair>>(total, [])
         for edit in repairs {
-            let number = resources.paths.get(edit.path) ?? return error("RESOURCE_NOT_FOUND")
+            let number = resources.paths.get(edit.path) ?? fail fault("RESOURCE_NOT_FOUND")
             groups[number].push(edit.clone())
         }
     }
     for index in 0..archive.entries().len() {
-        if index == container || index == package_index { continue }
-        let plain = archive.bytes_at(index, limits) ?? return error("CORRUPT_ENTRY")
-        if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { return error("MIMETYPE_MISMATCH") }
-        if change.is_some() { continue }
+        if index == publication.container || index == publication.package_index { continue }
+        plain.clear()
+        let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
+        if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
+        if op is .Metadata(_) { continue }
         let number = resources.paths.get(archive.entries()[index].path) ?? continue
-        if !repairs.is_empty() {
+        if op is .Repairs(_) {
             if !groups[number].is_empty() {
-                if repair_group(groups[number], book.manifest[number], plain.view_of(), resources, mut batch) is .Some(code) { return error(code) }
+                if repair_group(groups[number], book.manifest[number], plain.view_of(), resources, mut batch) is .Some(code) { fail fault(code) }
             }
             continue
         }
         let item = book.manifest[number].clone()
         analyze(item, number, plain.view_of(), mut resources, mut book)
     }
-    if !repairs.is_empty() {
-        if batch.results.len() != repairs.len() { return error("RESOURCE_NOT_FOUND") }
-        if repairs.len() == 1 { return std.json.encode(batch.results[0]) }
-        return std.json.encode(batch)
-    }
-    if change is .Some(edit) { return preview(book, context.spans, package_bytes.view_of(), edit, mut archive, limits) }
-    check_links(mut book, mut resources)
-    if book.version == "2.0" {
-        let trial = NavigationTrial {}
-        let nav = std.bytes.Bytes.new()
-        if navigation_trial(book, mut trial, mut nav) is .Some(code) { trial.issue = move code }
-        if upgrade is .Some(plan) {
-            return upgrade_preview(book, context.layout, package_bytes.view_of(), trial, nav.view_of(), plan, mut archive, limits)
-        }
-        book.navigation_trial = .Some(move trial)
-    }
-    std.json.encode(book)
+    if op is .Repairs(repairs) && batch.results.len() != repairs.len() { fail fault("RESOURCE_NOT_FOUND") }
+    batch
 }

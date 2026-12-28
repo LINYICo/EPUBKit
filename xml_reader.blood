@@ -1,0 +1,171 @@
+namespace epubkit
+
+priv struct Frame {
+    priv name: str
+    priv role: str
+    priv bindings: u64
+    priv field: u64 = std.u64.MAX
+    priv label: u64 = std.u64.MAX
+    priv heading: u64 = std.u64.MAX
+    priv point: u64 = std.u64.MAX
+    priv level: u64 = 0
+    priv toc: bool = false
+}
+
+priv struct Binding {
+    priv prefix: str
+    priv kind: str
+    priv bound: bool
+}
+
+priv fn attribute(token: xml.Token, buf: [u8], key: str) -> str {
+    if token.attr_qualified(buf, key) is .Some(attr) { return attr.value(buf) }
+    ""
+}
+
+priv fn namespace_kind(bindings: Vec<Binding>, prefix: str) -> Option<str> {
+    let i = bindings.len()
+    while i > 0 {
+        i -= 1
+        if bindings[i].prefix == prefix {
+            if !prefix.is_empty() && !bindings[i].bound { return .None }
+            return .Some(bindings[i].kind.clone())
+        }
+    }
+    if prefix.is_empty() { return .Some("") }
+    .None
+}
+
+@derive(Copy)
+priv enum XmlKind {
+    Container
+    Package
+    Html
+    Ncx
+}
+
+priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) -> Option<str> {
+    std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
+    let reader = xml.Scanner.with_options(xml.Options { max_attributes: 128, max_token_bytes: 262144 })
+    let start: u64 = if std.bytes.starts_with(data, "\u{feff}") { 3 } else { 0 }
+    reader.push(data[start..])
+    reader.finish()
+    let stack: Vec<Frame> = []
+    let bindings: Vec<Binding> = []
+    let (root, expected) = match kind {
+        .Container => ("container", "urn:oasis:names:tc:opendocument:xmlns:container")
+        .Package => ("package", "http://www.idpf.org/2007/opf")
+        .Html => ("html", "http://www.w3.org/1999/xhtml")
+        .Ncx => ("ncx", "http://www.daisy.org/z3986/2005/ncx/")
+    }
+    let seen = false
+    let declared = false
+    let sections = Sections {}
+    loop {
+        let step = reader.next() ?? return .Some("INVALID_XML")
+        if step is .Eof { break }
+        let .Token { token } = step else { return .Some("INVALID_XML") }
+        let buf = reader.buffer()
+        if token.kind is .Declaration {
+            if !seen && !declared && known_declaration(root, token.content(buf)) {
+                declared = true
+                continue
+            }
+            return .Some("UNSUPPORTED_DECLARATION")
+        }
+        if token.kind is .Text || token.kind is .Cdata {
+            if stack.is_empty() {
+                if token.kind is .Cdata || !xml.decode(token.content(buf)).trim().is_empty() { return .Some("INVALID_XML") }
+            } else {
+                let top = stack[stack.len()-1]
+                if top.field != std.u64.MAX || top.heading != std.u64.MAX || top.label != std.u64.MAX {
+                    let text = if token.kind is .Cdata { std.text.from_utf8_lossy(token.content(buf)) } else { xml.decode(token.content(buf)) }
+                    record_text(top, text, mut book, mut content)
+                }
+            }
+            continue
+        }
+        if token.kind is .Pi || token.kind is .Comment { continue }
+        let name = std.text.from_utf8_slice(token.qualified(buf)) ?? return .Some("INVALID_XML")
+        if token.kind is .EndTag {
+            let frame = stack.pop() ?? return .Some("INVALID_XML")
+            if frame.name != name {
+                let mismatch = Mismatch { offset: start + token.start, expected: frame.name.clone(), found: name.clone() }
+                if content.doc.mismatch.is_none() {
+                    content.doc.mismatch = .Some(move mismatch)
+                } else {
+                    if content.doc.additional_mismatches.len() >= 31 { return .Some("INVALID_XML") }
+                    content.doc.additional_mismatches.push(move mismatch)
+                }
+                if root != "html" || frame.role != "body" || frame.name != "body" || name != "p" { return .Some("INVALID_XML") }
+                stack.push(move frame)
+                continue
+            }
+            if kind is .Package { end_package(frame, stack.len(), start + token.start, mut content) }
+            while bindings.len() > frame.bindings { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
+            continue
+        }
+        if stack.len() >= 64 { return .Some("XML_DEPTH") }
+        let base = bindings.len()
+        let attrs = token.attrs(buf)
+        while attrs.next(buf) is .Some(attr) {
+            let key = std.text.from_utf8_slice(attr.qualified(buf)) ?? return .Some("INVALID_XML")
+            if !content.watch_id.is_empty() && key != "properties" && attr.value(buf).contains(content.watch_id) { return .Some("COVER_REFERENCE") }
+            if key == "xml:base" { return .Some("UNSUPPORTED_BASE") }
+            if key == "xmlns" || key.starts_with("xmlns:") {
+                if bindings.len() >= 128 { return .Some("NAMESPACE_LIMIT") }
+                let prefix = if key == "xmlns" { "" } else { key[6..].clone() }
+                let uri = attr.value(buf)
+                let binding_kind = if uri == expected { "main" } else if uri == "http://purl.org/dc/elements/1.1/" { "dc" } else if uri == "http://www.idpf.org/2007/ops" { "ops" } else { "" }
+                bindings.push(Binding { prefix: move prefix, kind: move binding_kind, bound: !uri.is_empty() })
+            }
+        }
+        let prefix = std.text.from_utf8_slice(token.prefix(buf)) ?? return .Some("INVALID_XML")
+        let .Some(ns) = namespace_kind(bindings, prefix) else { return .Some("UNBOUND_PREFIX") }
+        let role = if ns == "main" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
+        let depth = stack.len()
+        if depth == 0 {
+            if seen || role != root { return .Some("INVALID_ROOT") }
+            seen = true
+        }
+        let frame = Frame { name: move name, role: role.clone(), bindings: base }
+        if depth > 0 {
+            let outer = stack[depth-1]
+            frame.point = outer.point
+            frame.level = outer.level
+            frame.toc = outer.toc
+            frame.heading = outer.heading
+            frame.label = outer.label
+            frame.field = outer.field
+        }
+        let issue: Option<str> = match kind {
+            .Html | .Ncx => begin_content(token, buf, stack, bindings, mut frame, mut content)
+            .Package => begin_package(token, buf, start, stack, bindings, ns, mut frame, mut sections, mut book, mut content)
+            .Container => if depth == 2 && stack[1].role == "rootfiles" { collect(token, buf, "rootfiles", role, mut book) } else { .None }
+        }
+        if issue.is_some() { return move issue }
+        if token.kind is .EmptyTag {
+            while bindings.len() > base { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
+        } else {
+            stack.push(move frame)
+        }
+    }
+    if content.doc.mismatch.is_some() || !seen || !stack.is_empty() { return .Some("INVALID_XML") }
+    if kind is .Package && book.manifest.is_empty() { return .Some("EMPTY_MANIFEST") }
+    if kind is .Package && book.spine.is_empty() { return .Some("EMPTY_SPINE") }
+    .None
+}
+
+priv fn known_declaration(root: str, raw: [u8]) -> bool {
+    if raw.len() > 512 { return false }
+    let text = std.text.from_utf8_lossy(raw).replace("\r", " ").replace("\n", " ").replace("\t", " ").replace("'", "\"")
+    let words: Vec<str> = []
+    for part in text.split(" ") {
+        if !part.is_empty() { words.push(part.clone()) }
+    }
+    let value = std.text.join(words, " ")
+    if root == "ncx" { return value == r#"DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd""# }
+    if root != "html" { return false }
+    if value == r#"DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd""# { return true }
+    value == "DOCTYPE html" || value == r#"DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd""#
+}

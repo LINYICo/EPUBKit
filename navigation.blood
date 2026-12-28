@@ -55,7 +55,7 @@ priv fn navigation_trial(book: Book, mut trial: NavigationTrial, mut out: std.by
         if out.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
         let scratch = Book {}
         let content = Content { nav: true }
-        if scan(out.view_of(), "html", mut scratch, mut content).is_some() { return .Some("NAVIGATION_INVALID") }
+        if scan(out.view_of(), .Html, mut scratch, mut content).is_some() { return .Some("NAVIGATION_INVALID") }
         if content.doc.links.len() != doc.links.len() { return .Some("NAVIGATION_MISMATCH") }
         for i in 0..doc.links.len() {
             let before = doc.links[i]

@@ -1,0 +1,85 @@
+namespace epubkit
+
+@derive(std.Json)
+priv struct Summary {
+    priv ok: bool = true
+    priv view: str
+    priv opf: str
+    priv opf_sha256: str
+    priv version: str
+    priv normalized_zip_flags: bool
+    priv resources: u64
+    priv spine_items: u64
+    priv all_entries_verified: bool
+    priv documents: u64 = 0
+    priv document_issues: u64 = 0
+    priv unresolved_links: u64 = 0
+    priv navigation_trial: Option<NavigationTrial> = .None
+}
+
+@derive(Copy)
+priv struct Findings {
+    priv issues: u64 = 0
+    priv unresolved: u64 = 0
+}
+
+priv fn findings(book: Book) -> Findings {
+    let counts = Findings {}
+    for doc in book.documents {
+        if !doc.issue.is_empty() { counts.issues += 1 }
+        for link in doc.links {
+            if link.status != "resolved" && link.status != "external" { counts.unresolved += 1 }
+        }
+    }
+    counts
+}
+
+priv fn summary_report(book: Book) -> Summary {
+    let counts = findings(book)
+    Summary {
+        document_issues: counts.issues
+        unresolved_links: counts.unresolved
+        view: "summary"
+        opf: book.opf.clone()
+        opf_sha256: book.opf_sha256.clone()
+        version: book.version.clone()
+        normalized_zip_flags: book.normalized_zip_flags
+        resources: book.manifest.len()
+        spine_items: book.spine.len()
+        all_entries_verified: true
+        documents: book.documents.len()
+        navigation_trial: book.navigation_trial.clone()
+    }
+}
+
+@derive(std.Json)
+priv struct PackageReport {
+    priv ok: bool = true
+    priv view: str = "package"
+    priv all_entries_verified: bool = false
+    priv opf: str
+    priv opf_sha256: str
+    priv version: str
+    priv normalized_zip_flags: bool
+    priv resources: u64
+    priv spine_items: u64
+    priv unique_identifier: str
+    priv metadata: Vec<Field>
+    priv field_sha256: Vec<str>
+}
+
+priv fn package_report(move book: Book) -> PackageReport {
+    let hashes: Vec<str> = []
+    for field in book.metadata { hashes.push(fingerprint(field.value)) }
+    PackageReport {
+        opf: book.opf.clone()
+        opf_sha256: book.opf_sha256.clone()
+        version: book.version.clone()
+        normalized_zip_flags: book.normalized_zip_flags
+        resources: book.manifest.len()
+        spine_items: book.spine.len()
+        unique_identifier: book.unique_identifier.clone()
+        metadata: move book.metadata
+        field_sha256: move hashes
+    }
+}

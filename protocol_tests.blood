@@ -1,0 +1,91 @@
+namespace epubkit
+
+test "stable discovery and payload boundaries" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        assert dispatch(r#"{"operation":"tools"}"#) == r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview"]}"#
+        for raw in [
+            r#"{"operation":"metadata.preview","source":"/a"}"#,
+            r#"{"operation":"upgrade.preview","source":"/a"}"#,
+            r#"{"operation":"repair.preview","source":"/a"}"#,
+            r#"{"operation":"tools","repairs":[]}"#,
+            r#"{"operation":"book.inspect","repairs":[]}"#,
+            r#"{"operation":"container.probe","repairs":[]}"#,
+            r#"{"operation":"book.inspect","output":"/b"}"#
+        ] {
+            assert dispatch(raw) == error("INVALID_REQUEST")
+        }
+        assert dispatch(r#"{"operation":"book.inspect","source":"/absent"}"#) == error("READ_FAILED_OR_TOO_LARGE")
+    }
+}
+
+test "full inspection and preview return the established protocol" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let opf = edit_opf().replace("<![CDATA[风]]>", "风")
+        let bytes = sample(OCF, opf)?
+        std.sys.Fs.write("/a", bytes)?
+        let raw = dispatch(r#"{"operation":"book.inspect","source":"/a"}"#)
+        let report = std.json.decode<Book>(raw)?
+        assert report.ok && report.opf == "OPS/book.opf"
+        assert report.opf_sha256 == fingerprint(opf)
+        assert report.documents.len() == 1 && report.documents[0].issue == "INVALID_XML"
+        let change = std.json.encode(title_change(opf))
+        let result = dispatch("{\"operation\":\"metadata.preview\",\"source\":\"/a\",\"change\":$change}")
+        let p = std.json.decode<Preview>(result)?
+        assert p.ok && !p.written && p.change.before == .Some(report.metadata[0].value.clone())
+        assert p.repack_trial.is_some() && p.proposed_opf_sha256 != report.opf_sha256
+        assert std.sys.Fs.read("/a")? == bytes
+    }
+}
+
+test "views select the response and declare the integrity boundary" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        let bytes = sample(OCF, edit_opf())?
+        std.sys.Fs.write("/a", bytes)?
+        let full = dispatch(r#"{"operation":"book.inspect","source":"/a"}"#)
+        assert full == dispatch(r#"{"operation":"book.inspect","source":"/a","view":"full"}"#)
+        let summary = dispatch(r#"{"operation":"book.inspect","source":"/a","view":"summary"}"#)
+        let report = std.json.decode<Summary>(summary)?
+        assert report.all_entries_verified && report.documents == 1 && report.document_issues == 1
+        assert !summary.contains("\"manifest\"") && !summary.contains("\"metadata\"")
+        let package = dispatch(r#"{"operation":"book.inspect","source":"/a","view":"package"}"#)
+        let info = std.json.decode<PackageReport>(package)?
+        assert !info.all_entries_verified && info.opf_sha256 == report.opf_sha256
+        assert info.metadata[0].value == "海 & 风" && !package.contains("\"documents\"")
+        assert info.resources == report.resources && info.spine_items == report.spine_items
+        assert dispatch(r#"{"operation":"book.inspect","view":"everything","source":"/a"}"#) == error("INVALID_REQUEST")
+        assert dispatch(r#"{"operation":"container.probe","view":"summary","source":"/a"}"#) == error("INVALID_REQUEST")
+        assert dispatch(r#"{"operation":"tools","view":"package"}"#) == error("INVALID_REQUEST")
+    }
+}
+
+test "package-only inspection still rejects bad manifests and spine references" {
+    provide { std.sys.Random.Live } {
+        let missing = sample(OCF, OPF.replace("章", "missing"))?
+        assert inspect_bytes(missing.view_of(), .Package) == error("MISSING_RESOURCE")
+        let bad = sample(OCF, OPF.replace("idref=\"a\"", "idref=\"b\""))?
+        assert inspect_bytes(bad.view_of(), .Package) == error("MISSING_IDREF")
+    }
+}
+
+test "long metadata can be guarded without echoing the original value" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let long = ""
+        for _ in 0..1700 { long.push("0123456789") }
+        let opf = edit_opf().replace("<![CDATA[风]]>", long)
+        let bytes = sample(OCF, opf)?
+        std.sys.Fs.write("/a", bytes)?
+        let raw = dispatch(r#"{"operation":"book.inspect","source":"/a","view":"package"}"#)
+        let info = std.json.decode<PackageReport>(raw)?
+        let change = title_change(opf)
+        change.before = .None
+        change.before_sha256 = .Some(info.field_sha256[0].clone())
+        let json = std.json.encode(change)
+        let request = "{\"operation\":\"metadata.preview\",\"source\":\"/a\",\"change\":$json}"
+        assert request.len() < 1024
+        let result = std.json.decode<Preview>(dispatch(request))?
+        assert !result.written && result.change.before.is_none()
+        assert dispatch(request.replace(info.field_sha256[0], "stale")) == error("FIELD_MISMATCH")
+        assert dispatch(request.replace("\"after\":", "\"before\":\"wrong\",\"after\":")) == error("INVALID_REQUEST")
+        assert std.sys.Fs.read("/a")? == bytes
+    }
+}

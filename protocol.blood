@@ -1,0 +1,113 @@
+namespace epubkit
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Request {
+    priv operation: str
+    priv view: Option<str>
+    priv source: Option<str>
+    priv change: Option<Change>
+    priv upgrade: Option<Upgrade>
+    priv repair: Option<Repair>
+    priv repairs: Option<Vec<Repair>>
+}
+
+priv fn error(code: str) -> str {
+    "{\"ok\":false,\"error\":{\"code\":\"${code}\"}}"
+}
+
+priv struct Fault {
+    priv code: str
+}
+
+priv fn fault(code: str) -> Fault {
+    Fault { code: code.clone() }
+}
+
+priv enum Operation {
+    Inspect
+    Summary
+    Package
+    Metadata(Change)
+    Upgrade(Upgrade)
+    Repairs(Vec<Repair>)
+}
+
+priv enum Route {
+    Tools
+    Probe
+    Process(Operation)
+}
+
+priv fn route(request: Request) -> Route fails { Fault } {
+    let name = request.operation
+    if request.view.is_some() && name != "book.inspect" { fail fault("INVALID_REQUEST") }
+    if request.repair.is_some() && request.repairs.is_some() { fail fault("INVALID_REQUEST") }
+    if (name == "repair.preview") != (request.repair.is_some() || request.repairs.is_some()) { fail fault("INVALID_REQUEST") }
+    if (name == "upgrade.preview") != request.upgrade.is_some() { fail fault("INVALID_REQUEST") }
+    if (name == "metadata.preview") != request.change.is_some() { fail fault("INVALID_REQUEST") }
+    if request.change is .Some(change) {
+        if change.before.is_some() == change.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
+        return .Process(.Metadata(change.clone()))
+    }
+    if request.upgrade is .Some(plan) { return .Process(.Upgrade(plan.clone())) }
+    if request.repair is .Some(edit) { return .Process(.Repairs([edit.clone()])) }
+    if request.repairs is .Some(edits) {
+        if edits.is_empty() || edits.len() > 32 { fail fault("REPAIR_COUNT") }
+        return .Process(.Repairs(edits.clone()))
+    }
+    if name == "tools" { return .Tools }
+    if name == "container.probe" { return .Probe }
+    if name != "book.inspect" { fail fault("UNKNOWN_OPERATION") }
+    let view = request.view ?? "full"
+    if view == "full" { return .Process(.Inspect) }
+    if view == "summary" { return .Process(.Summary) }
+    if view == "package" { return .Process(.Package) }
+    fail fault("INVALID_REQUEST")
+}
+
+priv fn source_path(request: Request) -> str fails { Fault } {
+    let .Some(path) = request.source else { fail fault("SOURCE_REQUIRED") }
+    if !path.starts_with("/") || path.contains("\0") { fail fault("INVALID_PATH") }
+    path.clone()
+}
+
+priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random } fails { Fault } {
+    match route(request)? {
+        .Tools => {
+            if request.source.is_some() { fail fault("INVALID_REQUEST") }
+            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview"]}"#
+        }
+        .Probe => probe(source_path(request)?) ?? fail fault("READ_FAILED")
+        .Process(op) => {
+            let book = Book {}
+            let archive = read_archive(source_path(request)?, mut book)?
+            encode_outcome(execute(mut archive, move book, op)?)
+        }
+    }
+}
+
+priv fn dispatch(raw: str) -> str needs { std.sys.Fs, std.sys.Random } {
+    let request = std.json.decode<Request>(raw) ?? return error("INVALID_REQUEST")
+    handle(request) catch { Fault { code } => error(code) }
+}
+
+priv enum Outcome {
+    Full(Book)
+    Summary(Summary)
+    Package(PackageReport)
+    Metadata(Preview)
+    Upgrade(UpgradePreview)
+    Repairs(RepairBatch)
+}
+
+priv fn encode_outcome(outcome: Outcome) -> str {
+    match outcome {
+        .Full(book) => std.json.encode(book)
+        .Summary(report) => std.json.encode(report)
+        .Package(report) => std.json.encode(report)
+        .Metadata(report) => std.json.encode(report)
+        .Upgrade(report) => std.json.encode(report)
+        .Repairs(batch) => if batch.results.len() == 1 { std.json.encode(batch.results[0]) } else { std.json.encode(batch) }
+    }
+}

@@ -14,7 +14,7 @@ test "upgrade preserves existing cover markers or supplies exactly one" {
             let a = legacy(opf)?
             let source = a.to_bytes()
             let plan = plan_for(source.view_of())?
-            let response = inspect_bytes(source.view_of(), .None, .Some(plan))
+            let response = inspect_bytes(source.view_of(), .Upgrade(plan))
             let result = std.json.decode<UpgradePreview>(response)?
             assert result.ok && !result.written && !result.validated && result.cover_marked
             assert result.navigation == "OPS/epubkit-nav.xhtml" && result.entries == 2
@@ -32,14 +32,14 @@ test "stale upgrade inputs, malformed dates and conflicting covers stop the tria
         let plan = plan_for(source.view_of())?
         let bad = plan.clone()
         bad.modified = "2026-02-29T00:00:00Z"
-        assert inspect_bytes(source.view_of(), .None, .Some(bad.clone())) == error("INVALID_MODIFIED")
+        assert inspect_bytes(source.view_of(), .Upgrade(bad.clone())) == error("INVALID_MODIFIED")
         bad.navigation_sha256 = "stale"
-        assert inspect_bytes(source.view_of(), .None, .Some(bad.clone())) == error("STALE_NAVIGATION")
+        assert inspect_bytes(source.view_of(), .Upgrade(bad.clone())) == error("STALE_NAVIGATION")
         bad.opf_sha256 = "stale"
-        assert inspect_bytes(source.view_of(), .None, .Some(bad)) == error("STALE_PACKAGE")
+        assert inspect_bytes(source.view_of(), .Upgrade(bad)) == error("STALE_PACKAGE")
         let conflict = legacy(LEGACY.replace("id=\"p\"", "id=\"p\" properties=\"cover-image\""))?
         let bytes = conflict.to_bytes()
-        assert inspect_bytes(bytes.view_of(), .None, .Some(plan_for(bytes.view_of())?)) == error("COVER_REVIEW")
+        assert inspect_bytes(bytes.view_of(), .Upgrade(plan_for(bytes.view_of())?)) == error("COVER_REVIEW")
     }
 }
 
@@ -63,11 +63,11 @@ test "Strict XHTML declaration is local and mismatched tags report byte offsets"
     let decl = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">"#
     let book = Book {}
     let content = Content {}
-    assert scan("$decl$NOTES", "html", mut book, mut content).is_none()
+    assert scan("$decl$NOTES", .Html, mut book, mut content).is_none()
     let wrong = decl.replace("www.w3.org", "example.org")
-    assert scan("$wrong$NOTES", "html", mut book, mut content) == .Some("UNSUPPORTED_DECLARATION")
+    assert scan("$wrong$NOTES", .Html, mut book, mut content) == .Some("UNSUPPORTED_DECLARATION")
     let broken = "\u{feff}$decl$NOTES".replace("</aside>", "注</p>")
-    assert scan(broken, "html", mut book, mut content) == .Some("INVALID_XML")
+    assert scan(broken, .Html, mut book, mut content) == .Some("INVALID_XML")
     let .Some(m) = content.doc.mismatch else { assert false; return }
     assert m.offset == broken.find("</p>")? && m.expected == "aside" && m.found == "p"
 }

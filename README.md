@@ -27,6 +27,18 @@ Inspection checks the header, ZIP directory and entry integrity, then reports th
 
 The strict probe rejects unsupported flags. Full inspection also recognizes a narrow legacy ZIP layout with flags `0x0816` throughout, sequential matching headers, a stored mimetype and deflated resources. It normalizes the flags in a temporary memory copy before applying the same ZIP, size and CRC checks. Report `normalized_zip_flags: true` as a compatibility warning. The source remains unchanged.
 
+### Inspection views
+
+Select a `view` on `book.inspect`. The selection affects the work performed and the data returned.
+
+| View | Checks | Response |
+| --- | --- | --- |
+| `package` | ZIP directory, header, container, OPF, manifest paths and spine | Metadata, field digests and counts with `all_entries_verified: false` |
+| `summary` | Full inspection including payload CRCs and bounded document analysis | Counts, navigation trial and package fingerprint |
+| `full` (default) | Same checks as summary | Original detailed report, including link targets and document diagnostics |
+
+In a summary, `all_entries_verified` covers ZIP sizes and CRCs. Check `document_issues`, `unresolved_links` and the navigation trial separately. A skipped or unsupported document still counts as a document issue.
+
 ### Reading the report
 
 - `metadata` preserves repeated Dublin Core fields and the modification timestamp in source order. Match `unique_identifier` against the identifier field's `id`. Identifier strings are reported as supplied.
@@ -38,7 +50,7 @@ An archive can pass inspection with document issues. Check each `issue` before u
 
 ### Metadata preview
 
-The [skill](SKILL.md#metadata-preview) can preview a replacement for one plain-text title, creator, publisher, description, subject or rights field. The request must match the inspected OPF SHA-256, metadata index, field name and original value. Fields containing markup or CDATA are excluded.
+The [skill](SKILL.md#metadata-preview) can preview a replacement for one plain-text title, creator, publisher, description, subject or rights field. The request must match the inspected OPF SHA-256, metadata index, field name and original value. Supply the original text as `before` or its UTF-8 SHA-256 as `before_sha256`. The package view returns these digests in metadata order as `field_sha256`. Fields containing markup or CDATA are excluded.
 
 The tool escapes the replacement, splices it into the original OPF bytes in memory and parses the proposed package again relative to its original directory. It verifies the new value and returns the proposed OPF SHA-256. The rest of the archive undergoes integrity checks without another chapter analysis. A preview on an EPUB 2 package does not convert it to EPUB 3.
 
@@ -73,6 +85,13 @@ Use `repair` for one edit or `repairs` for up to 32 edits within the request siz
 - Unsupported cases include mimetype data descriptors, DTDs other than a simple HTML doctype or the recognized XHTML 1.0 Strict, XHTML 1.1 and NCX 2005-1 public declarations, `xml:base`, remote resources and manifest URLs with queries or fragments.
 
 The XML reader checks selected structure and references. It does not validate all XML rules, verify note semantics, assess rendering or establish EPUB conformance. Use official [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) separately for conformance checks.
+
+## Internal boundaries
+
+- `main.blood` handles standard streams. `protocol.blood` validates requests, selects a typed operation and encodes results.
+- `archive.blood`, `publication.blood` and `index.blood` load the ZIP, read the package and build lookup tables.
+- `xml_reader.blood` handles tokens, namespaces and tag matching. Package and content handlers interpret the elements.
+- `inspect.blood` coordinates inspection and previews. `query.blood` builds compact reports and counts findings.
 
 ## Verification
 

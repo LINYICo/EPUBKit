@@ -47,60 +47,55 @@ priv struct UpgradePreview {
     priv repack_trial: RepackTrial
 }
 
-priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: NavigationTrial, nav: [u8], plan: Upgrade, mut archive: zip.Archive, limits: zip.Options) -> str {
-    if !trial.issue.is_empty() { return error(trial.issue) }
-    if trial.xhtml_sha256 != plan.navigation_sha256 { return error("STALE_NAVIGATION") }
-    if plan.modified.len() != 20 || !plan.modified.ends_with("Z") { return error("INVALID_MODIFIED") }
-    let stamp = std.time.parse_rfc3339(plan.modified) ?? return error("INVALID_MODIFIED")
-    if std.time.format_rfc3339(stamp) != plan.modified { return error("INVALID_MODIFIED") }
-    if layout.id_conflict { return error("NAV_ID_CONFLICT") }
-    let path = resolve(book.opf, NAV_FILE) ?? return error("NAV_PATH_CONFLICT")
-    if resolve(trial.source, NAV_FILE) != .Some(path.clone()) { return error("NAV_DIRECTORY_MISMATCH") }
+priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: NavigationTrial, nav: [u8], plan: Upgrade, mut archive: zip.Archive, limits: zip.Options) -> UpgradePreview fails { Fault } {
+    if !trial.issue.is_empty() { fail fault(trial.issue) }
+    if trial.xhtml_sha256 != plan.navigation_sha256 { fail fault("STALE_NAVIGATION") }
+    if plan.modified.len() != 20 || !plan.modified.ends_with("Z") { fail fault("INVALID_MODIFIED") }
+    let stamp = std.time.parse_rfc3339(plan.modified) ?? fail fault("INVALID_MODIFIED")
+    if std.time.format_rfc3339(stamp) != plan.modified { fail fault("INVALID_MODIFIED") }
+    if layout.id_conflict { fail fault("NAV_ID_CONFLICT") }
+    let path = resolve(book.opf, NAV_FILE) ?? fail fault("NAV_PATH_CONFLICT")
+    if resolve(trial.source, NAV_FILE) != .Some(path.clone()) { fail fault("NAV_DIRECTORY_MISMATCH") }
     let title = false
     let language = false
     let identifier = false
     for field in book.metadata {
-        if field.name == "dcterms:modified" { return error("EXISTING_MODIFIED") }
+        if field.name == "dcterms:modified" { fail fault("EXISTING_MODIFIED") }
         if field.value.trim().is_empty() { continue }
         if field.name == "title" { title = true }
         if field.name == "language" { language = true }
         if field.name == "identifier" && !field.id.is_empty() && field.id == book.unique_identifier { identifier = true }
     }
-    if !title || !language || !identifier { return error("MISSING_CORE_METADATA") }
+    if !title || !language || !identifier { fail fault("MISSING_CORE_METADATA") }
     let cover_present = false
     for item in book.manifest {
-        if has_token(item.properties, "nav") { return error("EXISTING_NAV") }
+        if has_token(item.properties, "nav") { fail fault("EXISTING_NAV") }
         if has_token(item.properties, "cover-image") {
-            if cover_present || (!book.legacy_cover_id.is_empty() && item.id != book.legacy_cover_id) { return error("COVER_REVIEW") }
-            if !item.media_type.starts_with("image/") { return error("INVALID_COVER") }
+            if cover_present || (!book.legacy_cover_id.is_empty() && item.id != book.legacy_cover_id) { fail fault("COVER_REVIEW") }
+            if !item.media_type.starts_with("image/") { fail fault("INVALID_COVER") }
             cover_present = true
         }
-        if item.id == book.legacy_cover_id && !item.media_type.starts_with("image/") { return error("INVALID_COVER") }
+        if item.id == book.legacy_cover_id && !item.media_type.starts_with("image/") { fail fault("INVALID_COVER") }
     }
-    if !book.legacy_cover_id.is_empty() && !cover_present && layout.cover == 0 { return error("COVER_REVIEW") }
-    let unresolved: u64 = 0
-    for doc in book.documents {
-        if !doc.issue.is_empty() { return error("DOCUMENT_REVIEW") }
-        for link in doc.links {
-            if link.status != "resolved" && link.status != "external" { unresolved += 1 }
-        }
-    }
+    if !book.legacy_cover_id.is_empty() && !cover_present && layout.cover == 0 { fail fault("COVER_REVIEW") }
+    let counts = findings(book)
+    if counts.issues > 0 { fail fault("DOCUMENT_REVIEW") }
     let merge = !book.duplicate_cover_id.is_empty()
-    if book.cover_declarations.len() > 1 && !merge { return error("COVER_REVIEW") }
+    if book.cover_declarations.len() > 1 && !merge { fail fault("COVER_REVIEW") }
     let out = std.bytes.Bytes.new()
-    if migrate_package(data, layout, merge, plan.modified, mut out) is .Some(code) { return error(code) }
-    if out.len() > XML_LIMIT { return error("PACKAGE_LIMIT") }
+    if migrate_package(data, layout, merge, plan.modified, mut out) is .Some(code) { fail fault(code) }
+    if out.len() > XML_LIMIT { fail fault("PACKAGE_LIMIT") }
     let verified = Book { opf: book.opf.clone() }
     let context = Content { watch_id: book.duplicate_cover_id.clone() }
-    if scan(out.view_of(), "package", mut verified, mut context) is .Some(code) { return error(code) }
+    if scan(out.view_of(), .Package, mut verified, mut context) is .Some(code) { fail fault(code) }
     let expected = book.manifest.len() + (if merge { 0u64 } else { 1u64 })
-    if context.layout.legacy_attributes + layout.migrated != layout.legacy_attributes { return error("PREVIEW_INVALID") }
-    if verified.version != "3.0" || verified.manifest.len() != expected || verified.spine.len() != book.spine.len() || verified.metadata.len() != book.metadata.len() + 1 { return error("PREVIEW_INVALID") }
+    if context.layout.legacy_attributes + layout.migrated != layout.legacy_attributes { fail fault("PREVIEW_INVALID") }
+    if verified.version != "3.0" || verified.manifest.len() != expected || verified.spine.len() != book.spine.len() || verified.metadata.len() != book.metadata.len() + 1 { fail fault("PREVIEW_INVALID") }
     let added = verified.manifest[expected - 1]
-    if added.path != path || added.properties != "nav" || verified.metadata[book.metadata.len()].value != plan.modified { return error("PREVIEW_INVALID") }
+    if added.path != path || added.properties != "nav" || verified.metadata[book.metadata.len()].value != plan.modified { fail fault("PREVIEW_INVALID") }
     let repack = RepackTrial {}
-    if repack_trial(mut archive, book.opf, out.view_of(), limits, mut repack, path, nav) is .Some(code) { return error(code) }
-    std.json.encode(UpgradePreview {
+    if repack_trial(mut archive, book.opf, out.view_of(), limits, mut repack, path, nav) is .Some(code) { fail fault(code) }
+    UpgradePreview {
         request: plan.clone()
         navigation: move path
         entries: trial.entries
@@ -109,8 +104,8 @@ priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: Navigatio
         migrated_attributes: layout.migrated
         remaining_attributes: context.layout.legacy_attributes
         merged_cover_id: book.duplicate_cover_id.clone()
-        unresolved_links: unresolved
+        unresolved_links: counts.unresolved
         proposed_opf_sha256: fingerprint(out.view_of())
         repack_trial: move repack
-    })
+    }
 }

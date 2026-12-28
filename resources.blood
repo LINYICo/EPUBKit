@@ -37,15 +37,6 @@ priv fn cover_header(path: str, data: [u8]) -> Cover {
     c
 }
 
-priv struct Index {
-    priv paths: std.SecureMap<str, u64>
-    priv anchors: std.SecureMap<str, bool>
-    priv scanned: Vec<bool>
-    priv linked: Vec<bool>
-    priv records: u64 = 100000
-    priv remaining: u64 = 16777216
-}
-
 priv fn analyze(item: Item, number: u64, data: [u8], mut index: Index, mut book: Book) {
     if has_token(item.properties, "cover-image") || item.id == book.legacy_cover_id {
         book.covers.push(cover_header(item.path, data))
@@ -54,7 +45,7 @@ priv fn analyze(item: Item, number: u64, data: [u8], mut index: Index, mut book:
     let css = item.media_type == "text/css"
     if !css && !ncx && item.media_type != "application/xhtml+xml" { return }
     let content = Content { nav: has_token(item.properties, "nav") }
-    let root = if ncx { "ncx" } else { "html" }
+    let root: XmlKind = if ncx { .Ncx } else { .Html }
     let issue = ""
     if data.len() > XML_LIMIT || data.len() > index.remaining {
         issue = "CONTENT_LIMIT"

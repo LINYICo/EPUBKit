@@ -6,7 +6,10 @@ priv struct Change {
     priv opf_sha256: str
     priv index: u64
     priv name: str
-    priv before: str
+    @std.Json(omit_empty)
+    priv before: Option<str>
+    @std.Json(omit_empty)
+    priv before_sha256: Option<str> = .None
     priv after: str
 }
 
@@ -34,36 +37,41 @@ priv fn fingerprint(data: [u8]) -> str {
     hex
 }
 
-priv fn preview(book: Book, spans: Vec<Span>, data: [u8], change: Change, mut archive: zip.Archive, limits: zip.Options) -> str {
-    if change.opf_sha256 != book.opf_sha256 { return error("STALE_PACKAGE") }
-    if change.index >= book.metadata.len() || change.index >= spans.len() { return error("FIELD_NOT_FOUND") }
+priv fn preview(book: Book, spans: Vec<Span>, data: [u8], change: Change, mut archive: zip.Archive, limits: zip.Options) -> Preview fails { Fault } {
+    if change.opf_sha256 != book.opf_sha256 { fail fault("STALE_PACKAGE") }
+    if change.index >= book.metadata.len() || change.index >= spans.len() { fail fault("FIELD_NOT_FOUND") }
     let field = book.metadata[change.index]
-    if field.name != change.name || field.value != change.before { return error("FIELD_MISMATCH") }
+    if field.name != change.name { fail fault("FIELD_MISMATCH") }
+    if change.before is .Some(value) {
+        if field.value != value { fail fault("FIELD_MISMATCH") }
+    } else {
+        if change.before_sha256 != .Some(fingerprint(field.value)) { fail fault("FIELD_MISMATCH") }
+    }
     let editable: Vec<str> = ["title", "creator", "publisher", "description", "subject", "rights"]
-    if !editable.contains(field.name) { return error("PROTECTED_FIELD") }
-    if change.before == change.after { return error("NO_CHANGE") }
-    if change.after.trim().is_empty() { return error("EMPTY_VALUE") }
+    if !editable.contains(field.name) { fail fault("PROTECTED_FIELD") }
+    if field.value == change.after { fail fault("NO_CHANGE") }
+    if change.after.trim().is_empty() { fail fault("EMPTY_VALUE") }
     for c in change.after.chars() {
-        if (c < 32 && c != 9 && c != 10) || c == 65534 || c == 65535 { return error("INVALID_VALUE") }
+        if (c < 32 && c != 9 && c != 10) || c == 65534 || c == 65535 { fail fault("INVALID_VALUE") }
     }
     let span = spans[change.index]
-    if span.end < span.start || span.end > data.len() { return error("COMPLEX_FIELD") }
+    if span.end < span.start || span.end > data.len() { fail fault("COMPLEX_FIELD") }
     let original = std.text.from_utf8_lossy(data[span.start..span.end])
-    if original.contains("<") { return error("COMPLEX_FIELD") }
+    if original.contains("<") { fail fault("COMPLEX_FIELD") }
     let proposed = std.bytes.Bytes.new()
     proposed.push_bytes(data[..span.start])
     xml.escape_text(mut proposed, change.after)
     proposed.push_bytes(data[span.end..])
-    if proposed.len() > XML_LIMIT { return error("PACKAGE_LIMIT") }
+    if proposed.len() > XML_LIMIT { fail fault("PACKAGE_LIMIT") }
     let verified = Book { opf: book.opf.clone() }
     let context = Content {}
-    if scan(proposed.view_of(), "package", mut verified, mut context).is_some() { return error("PREVIEW_INVALID") }
-    if verified.metadata.len() != book.metadata.len() || verified.metadata[change.index].value != change.after { return error("PREVIEW_INVALID") }
+    if scan(proposed.view_of(), .Package, mut verified, mut context).is_some() { fail fault("PREVIEW_INVALID") }
+    if verified.metadata.len() != book.metadata.len() || verified.metadata[change.index].value != change.after { fail fault("PREVIEW_INVALID") }
     let result = Preview { opf: book.opf.clone(), version: book.version.clone(), change: change.clone(), proposed_opf_sha256: fingerprint(proposed.view_of()) }
     if book.version == "3.0" {
         let trial = RepackTrial {}
         if repack_trial(mut archive, book.opf, proposed.view_of(), limits, mut trial) is .Some(code) { trial.issue = move code }
         result.repack_trial = .Some(move trial)
     }
-    std.json.encode(result)
+    result
 }
