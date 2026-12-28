@@ -8,35 +8,57 @@ priv struct RepackTrial {
     priv archive_sha256: str = ""
 }
 
-priv fn repack_trial(mut archive: zip.Archive, opf: str, proposed: [u8], limits: zip.Options, mut trial: RepackTrial, nav_path: str = "", nav: [u8] = "") -> Option<str> {
+priv struct Replacement {
+    priv path: str
+    priv data: std.bytes.Bytes
+    priv append_nav: bool = false
+}
+
+priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, limits: zip.Options, mut trial: RepackTrial) -> Option<str> {
     if archive.find("META-INF/signatures.xml").is_some() { return .Some("SIGNED_PACKAGE") }
     if archive.find("META-INF/encryption.xml").is_some() { return .Some("ENCRYPTION_REVIEW") }
-    let .Some(index) = archive.find(opf) else { return .Some("MISSING_PACKAGE") }
-    let method = archive.entries()[index].method
-    if !nav_path.is_empty() {
-        if archive.find(nav_path).is_some() { return .Some("NAV_PATH_CONFLICT") }
-        archive.put(nav_path, nav, .Deflated) ?? return .Some("REPACK_FAILED")
+    let slots = Vec.filled<u64>(archive.entries().len(), changes.len())
+    for i in 0..changes.len() {
+        let change = changes[i]
+        if change.path == "mimetype" || change.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
+        if change.append_nav {
+            if archive.find(change.path).is_some() { return .Some("NAV_PATH_CONFLICT") }
+            archive.put(change.path, change.data.view_of(), .Deflated) ?? return .Some("REPACK_FAILED")
+            slots.push(i)
+        } else {
+            let index = archive.find(change.path) ?? return .Some("MISSING_RESOURCE")
+            if slots[index] != changes.len() { return .Some("DUPLICATE_RESOURCE") }
+            let method = archive.entries()[index].method
+            archive.put(change.path, change.data.view_of(), method) ?? return .Some("REPACK_FAILED")
+            slots[index] = i
+        }
     }
-    archive.put(opf, proposed, method) ?? return .Some("REPACK_FAILED")
+    if slots.len() != archive.entries().len() { return .Some("REPACK_COUNT") }
     let bytes = archive.to_bytes()
     if header_error(bytes.view_of()).is_some() { return .Some("REPACK_HEADER") }
     let reopened = zip.Archive.from_bytes_with(bytes.view_of(), limits) ?? return .Some("REPACK_REJECTED")
     if reopened.entries().len() != archive.entries().len() { return .Some("REPACK_COUNT") }
+    let unchanged: u64 = 0
+    let scratch = zip.DecodeScratch.new()
+    let restored: Vec<u8> = []
     for i in 0..archive.entries().len() {
         let expected = archive.entries()[i]
         let actual = reopened.entries()[i]
         if expected.path != actual.path || expected.method != actual.method || expected.crc32 != actual.crc32 || expected.uncompressed_size != actual.uncompressed_size {
             return .Some("REPACK_ENTRY")
         }
-        if actual.path == opf || actual.path == nav_path {
-            let restored = reopened.bytes_at(i, limits) ?? return .Some("REPACK_PACKAGE")
-            let target = if actual.path == opf { proposed } else { nav }
-            if !std.bytes.eq(restored.view_of(), target) { return .Some("REPACK_PACKAGE") }
+        if slots[i] < changes.len() {
+            let target = changes[slots[i]]
+            if target.path != actual.path { return .Some("REPACK_ENTRY") }
+            restored.clear()
+            let _ = reopened.bytes_at_into(i, limits, mut scratch, mut restored) ?? return .Some("REPACK_PACKAGE")
+            if !std.bytes.eq(restored.view_of(), target.data.view_of()) { return .Some("REPACK_PACKAGE") }
         } else {
             if !std.bytes.eq(expected.raw_compressed.view_of(), actual.raw_compressed.view_of()) { return .Some("REPACK_PAYLOAD") }
-            trial.unchanged_entries += 1
+            unchanged += 1
         }
     }
+    trial.unchanged_entries = unchanged
     trial.archive_bytes = bytes.len()
     trial.archive_sha256 = fingerprint(bytes.view_of())
     .None

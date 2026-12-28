@@ -94,6 +94,7 @@ test "one guarded preview combines ordered metadata and paragraph repairs" {
         let json = std.json.encode(plan)
         let raw = "{\"operation\":\"changes.preview\",\"source\":\"/a\",\"changes\":$json}"
         let result = std.json.decode<ChangeReport>(dispatch(raw))?
+        assert result.repack_trial.is_none()
         assert !result.written && result.repairs.len() == 1 && result.metadata.len() == 2
         assert result.proposed_opf_sha256 == fingerprint(opf.replace("Test", "A &amp; B").replace("Person", "作者"))
         assert result.repairs[0].proposed_sha256 == fingerprint(html.replace("</body>", "</p></body>"))

@@ -4,6 +4,7 @@ priv struct Frame {
     priv name: str
     priv role: str
     priv bindings: u64
+    priv offset: u64
     priv field: u64 = std.u64.MAX
     priv label: u64 = std.u64.MAX
     priv heading: u64 = std.u64.MAX
@@ -91,6 +92,12 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             let frame = stack.pop() ?? return .Some("INVALID_XML")
             if frame.name != name {
                 let mismatch = Mismatch { offset: start + token.start, expected: frame.name.clone(), found: name.clone() }
+                if kind is .Html && frame.role == "p" && name == "body" {
+                    for parent in stack {
+                        if parent.role == "p" { mismatch.open_paragraphs.push(parent.offset) }
+                    }
+                    if !mismatch.open_paragraphs.is_empty() { mismatch.open_paragraphs.push(frame.offset) }
+                }
                 if content.doc.mismatch.is_none() {
                     content.doc.mismatch = .Some(move mismatch)
                 } else {
@@ -128,7 +135,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             if seen || role != root { return .Some("INVALID_ROOT") }
             seen = true
         }
-        let frame = Frame { name: move name, role: role.clone(), bindings: base }
+        let frame = Frame { name: move name, role: role.clone(), bindings: base, offset: start + token.start }
         if depth > 0 {
             let outer = stack[depth-1]
             frame.point = outer.point

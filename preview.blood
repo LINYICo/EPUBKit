@@ -51,6 +51,7 @@ priv struct ChangeReport {
     priv opf_sha256: str
     priv proposed_opf_sha256: str
     priv metadata: Vec<Change>
+    priv repack_trial: Option<RepackTrial> = .None
     priv repairs: Vec<RepairPreview>
 }
 
@@ -103,11 +104,20 @@ priv fn propose_metadata(book: Book, spans: Vec<Span>, data: [u8], edits: Vec<Ch
     proposed
 }
 
-priv fn preview(book: Book, proposed: [u8], change: Change, mut archive: zip.Archive, limits: zip.Options) -> Preview {
-    let result = Preview { opf: book.opf.clone(), version: book.version.clone(), change: change.clone(), proposed_opf_sha256: fingerprint(proposed) }
-    if book.version == "3.0" {
+priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, edits: Vec<Change>, repairs: Vec<Repair>) -> ChangeReport fails { Fault } {
+    let limits = archive_limits()
+    let digest = book.opf_sha256.clone()
+    let work = EntryWork { mode: if book.version == "3.0" { .Stage } else { .Verify } }
+    if !edits.is_empty() {
+        let proposed = propose_metadata(book, publication.context.spans, publication.package_bytes.view_of(), edits)?
+        digest = fingerprint(proposed.view_of())
+        if work.mode is .Stage { work.changes.push(Replacement { path: book.opf.clone(), data: move proposed }) }
+    }
+    process_entries(archive, publication, mut resources, mut book, repairs, mut work)?
+    let result = ChangeReport { opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: edits.clone(), repairs: move work.batch.results }
+    if work.mode is .Stage {
         let trial = RepackTrial {}
-        if repack_trial(mut archive, book.opf, proposed, limits, mut trial) is .Some(code) { trial.issue = move code }
+        if repack_trial(mut archive, work.changes, limits, mut trial) is .Some(code) { trial.issue = move code }
         result.repack_trial = .Some(move trial)
     }
     result

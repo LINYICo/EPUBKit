@@ -54,7 +54,13 @@ test "paragraph repairs require an exact mismatch and a clean second parse" {
             let insert = m.expected == "p"
             let edit = Repair { path: doc.path.clone(), repair_sha256: doc.repair_sha256.clone(), offset: m.offset, before: if insert { "" } else { "</p>" }, after: if insert { "</p>" } else { "" } }
             let result = inspect_bytes(bytes.view_of(), .Repairs([edit]))
-            if body == "<p><p>字" { assert result == error("PREVIEW_INVALID") } else { assert result.contains("proposed_sha256") }
+            if body == "<p><p>字" {
+                assert result == error("NESTED_PARAGRAPH_REVIEW")
+                let start = raw.find("<p>")?
+                assert m.open_paragraphs.len() == 2 && m.open_paragraphs[0] == start && m.open_paragraphs[1] == start + 3
+            } else {
+                assert m.open_paragraphs.is_empty() && result.contains("proposed_sha256")
+            }
         }
     }
 }

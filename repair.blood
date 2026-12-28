@@ -44,7 +44,8 @@ priv fn validate_css_edit(edit: Repair, doc: Document, index: Index) -> Option<s
     .None
 }
 
-priv fn repair_group(edits: Vec<Repair>, item: Item, data: [u8], index: Index, mut batch: RepairBatch) -> Option<str> {
+priv fn repair_group(edits: Vec<Repair>, item: Item, data: [u8], index: Index, mut work: EntryWork) -> Option<str> {
+    if item.path == "mimetype" || item.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
     if data.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
     let hash = fingerprint(data)
     for edit in edits {
@@ -61,6 +62,9 @@ priv fn repair_group(edits: Vec<Repair>, item: Item, data: [u8], index: Index, m
         let .Some(first) = original.doc.mismatch else { return .Some("XHTML_REVIEW") }
         mismatches.push(first.clone())
         for m in original.doc.additional_mismatches { mismatches.push(m.clone()) }
+        for mismatch in mismatches {
+            if !mismatch.open_paragraphs.is_empty() { return .Some("NESTED_PARAGRAPH_REVIEW") }
+        }
         if mismatches.len() != edits.len() { return .Some("PREVIEW_INVALID") }
     } else { return .Some("UNSUPPORTED_RESOURCE") }
     let out = std.bytes.Bytes.new()
@@ -85,7 +89,7 @@ priv fn repair_group(edits: Vec<Repair>, item: Item, data: [u8], index: Index, m
         at = edit.offset + edit.before.len()
     }
     out.push_bytes(data[at..])
-    if out.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
+    if out.len() > XML_LIMIT || (work.mode is .Stage && out.len() > work.remaining) { return .Some("CONTENT_LIMIT") }
     let check = Content {}
     if css {
         if css_links(out.view_of(), mut check.doc).is_some() { return .Some("PREVIEW_INVALID") }
@@ -96,8 +100,12 @@ priv fn repair_group(edits: Vec<Repair>, item: Item, data: [u8], index: Index, m
         if scan(out.view_of(), .Html, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
     }
     let digest = fingerprint(out.view_of())
+    if work.mode is .Stage {
+        work.remaining -= out.len()
+        work.changes.push(Replacement { path: item.path.clone(), data: move out })
+    }
     for edit in edits {
-        batch.results.push(RepairPreview { repair: edit.clone(), proposed_sha256: digest.clone() })
+        work.batch.results.push(RepairPreview { repair: edit.clone(), proposed_sha256: digest.clone() })
     }
     .None
 }

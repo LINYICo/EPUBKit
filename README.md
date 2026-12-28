@@ -68,7 +68,7 @@ The tool escapes the replacement, splices it into the original OPF bytes in memo
 ### In-memory checks
 
 - For EPUB 2, `book.inspect` follows the spine's NCX ID. The `navigation_trial` builds an XHTML table of contents in memory, assuming the same directory as the NCX. It reads the result back and compares every label, target, level and position. Only resolved targets and up to 29 levels are supported. The fingerprint covers the generated XHTML. This check excludes page lists and other NCX features.
-- For EPUB 3, `metadata.preview` runs a `repack_trial`. It replaces the OPF in memory, reopens the ZIP, checks the mimetype header, compares entry order, methods, sizes and checksums, and verifies the OPF bytes and unrelated compressed payloads. ZIP headers, timestamps, extra fields and comments can change. Signature or encryption declarations block this step.
+- For EPUB 3, `metadata.preview` and `changes.preview` run a `repack_trial`. Each trial builds one ZIP in memory and reopens it. It checks the mimetype header, entry order, compression methods, sizes and checksums. Every changed entry must decompress to the proposed bytes. All other entries must retain their compressed payloads. ZIP headers, timestamps, extra fields and comments can change. Signature or encryption declarations block this step.
 - Check the applicable trial's `issue` even when `ok` is true. An empty issue and a populated digest indicate a successful round trip. No file is saved. Neither trial upgrades a book, updates modification timestamps or certifies EPUB 3.3 conformance.
 
 ### Upgrade preview
@@ -83,7 +83,7 @@ For two EPUB 2 cover IDs naming the same image with identical href and media typ
 
 ### Repair preview
 
-The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, zero-based byte offset and exact original text. The trial accepts stray paragraph end tags under the body and a missing paragraph end tag immediately before the body closes. The entire result must parse. CSS previews can retarget one missing local URL to another manifest resource. They check the URL token before and after the edit. The agent determines whether the replacement is appropriate.
+The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, zero-based byte offset and exact original text. The trial accepts stray paragraph end tags under the body and a missing paragraph end tag immediately before the body closes. When several paragraphs remain open at `</body>`, the mismatch includes `open_paragraphs` with their opening byte offsets. These locations require review. The entire result must parse. CSS previews can retarget one missing local URL to another manifest resource. They check the URL token before and after the edit. The agent determines whether the replacement is appropriate.
 
 Use `repair` for one edit or `repairs` for up to 32 edits within the request size limit. Offsets refer to the original bytes. Edits must be ordered within each resource and cannot overlap. Each affected document is checked once before and once after all its edits. Any failure rejects the whole plan. One edit returns a single preview. Larger plans return `results` grouped by archive order with the same final digest on each edit to a given resource. No file is written or repacked. It cannot certify rendering, CSS grammar or EPUB conformance. A relative path beginning with `www.` that is absent from the manifest gets `possible_web_url`. It stays unresolved until reviewed.
 
@@ -91,7 +91,7 @@ Use `repair` for one edit or `repairs` for up to 32 edits within the request siz
 
 `changes.preview` accepts 1–32 edits total across `changes.metadata` and `changes.repairs`. Both arrays are optional. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest.
 
-This operation performs no repack trial. Use `metadata.preview` for a single EPUB 3 metadata edit with a repack trial. Run upgrade previews separately.
+For EPUB 3, the [archive trial](#in-memory-checks) includes each repaired resource once, even when several edits target it. The limit for retained resource replacements is 16 MiB total, plus up to 4 MiB for the OPF. A trial issue leaves the archive digest empty. A passing trial only verifies the proposed ZIP and selected changes. Unrelated documents may still have errors. EPUB 2 returns no combined archive trial. Run `upgrade.preview` separately.
 
 ### Limits
 

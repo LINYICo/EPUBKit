@@ -53,7 +53,7 @@ Show the user the field, old value and proposed value. Report that nothing was w
 
 ## Round-trip evidence
 
-Read the [in-memory check limits](README.md#in-memory-checks). For EPUB 2 inspection, report `navigation_trial.entries`, `depth` and any `issue` when assessing an upgrade. For an EPUB 3 metadata preview, check `repack_trial.issue` before reporting the count of unchanged compressed entries. Treat a missing digest as an incomplete check. Never claim conversion, a saved file or publication readiness from these results.
+Read the [in-memory check limits](README.md#in-memory-checks). For EPUB 2 inspection, report `navigation_trial.entries`, `depth` and any `issue` when assessing an upgrade. For EPUB 3 metadata or combined previews, check `repack_trial.issue` before reporting the count of unchanged compressed entries. Treat a missing digest as an incomplete check. Never claim conversion, a saved file or publication readiness from these results.
 
 ## EPUB 2 upgrade preview
 
@@ -74,14 +74,15 @@ Run `book.inspect` with the full view first. Use the document's archive path and
 ```
 
 - For CSS, choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
-- For XHTML, insert `</p>` before `</body>` when the expected tag is `p`. Remove a stray `</p>` when the expected tag is `body`. Use an empty string on the missing side.
+- If a mismatch includes `open_paragraphs` or a preview returns `NESTED_PARAGRAPH_REVIEW`, inspect the opening byte offsets with `resource.read`. Report the ambiguity and leave that document unchanged. Do not guess closing positions.
+- For a single missing XHTML end tag, insert `</p>` before `</body>` when the expected tag is `p`. Remove a stray `</p>` when the expected tag is `body`. Use an empty string on the missing side.
 - On `STALE_RESOURCE` or `RESOURCE_MISMATCH`, inspect again. On `PREVIEW_INVALID`, report that the proposed edits failed verification. Show the proposed change and state that no file was written.
 
 For multiple repairs, send `repairs` instead of `repair` with 1–32 objects of the same shape. Use original byte offsets in ascending order per resource. Include `additional_mismatches` only when each correction fits the supported paragraph cases. Keep upgrades separate.
 
 ## Combined preview
 
-Use `changes.preview` for several fields or a mix of metadata and repairs. Put the same change objects in `changes.metadata` in increasing index order and repair objects in `changes.repairs`. Omit unused arrays. Limit the total to 32 edits. On `CHANGE_ORDER`, remove duplicate indices and sort again. Report the batch as a single preview without a repack trial.
+Use `changes.preview` for several fields or a mix of metadata and repairs. Put the same change objects in `changes.metadata` in increasing index order and repair objects in `changes.repairs`. Omit unused arrays. Limit the total to 32 edits. On `CHANGE_ORDER`, remove duplicate indices and sort again. For EPUB 3, use this operation even for repairs alone when an archive trial is needed. Verify `repack_trial.issue` is empty and `archive_sha256` is present. Report unrelated document issues separately. EPUB 2 has no combined repack trial.
 
 ## Triage
 

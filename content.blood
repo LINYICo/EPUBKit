@@ -105,4 +105,6 @@ priv struct Mismatch {
     priv offset: u64
     priv expected: str
     priv found: str
+    @std.Json(omit_empty)
+    priv open_paragraphs: Vec<u64> = []
 }

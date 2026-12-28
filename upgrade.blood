@@ -47,7 +47,7 @@ priv struct UpgradePreview {
     priv repack_trial: RepackTrial
 }
 
-priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: NavigationTrial, nav: [u8], plan: Upgrade, mut archive: zip.Archive, limits: zip.Options) -> UpgradePreview fails { Fault } {
+priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: NavigationTrial, move nav: std.bytes.Bytes, plan: Upgrade, mut archive: zip.Archive, limits: zip.Options) -> UpgradePreview fails { Fault } {
     if !trial.issue.is_empty() { fail fault(trial.issue) }
     if trial.xhtml_sha256 != plan.navigation_sha256 { fail fault("STALE_NAVIGATION") }
     if plan.modified.len() != 20 || !plan.modified.ends_with("Z") { fail fault("INVALID_MODIFIED") }
@@ -94,7 +94,9 @@ priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: Navigatio
     let added = verified.manifest[expected - 1]
     if added.path != path || added.properties != "nav" || verified.metadata[book.metadata.len()].value != plan.modified { fail fault("PREVIEW_INVALID") }
     let repack = RepackTrial {}
-    if repack_trial(mut archive, book.opf, out.view_of(), limits, mut repack, path, nav) is .Some(code) { fail fault(code) }
+    let digest = fingerprint(out.view_of())
+    let changes: Vec<Replacement> = [Replacement { path: book.opf.clone(), data: move out }, Replacement { path: path.clone(), data: move nav, append_nav: true }]
+    if repack_trial(mut archive, changes, limits, mut repack) is .Some(code) { fail fault(code) }
     UpgradePreview {
         request: plan.clone()
         navigation: move path
@@ -105,7 +107,7 @@ priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: Navigatio
         remaining_attributes: context.layout.legacy_attributes
         merged_cover_id: book.duplicate_cover_id.clone()
         unresolved_links: counts.unresolved
-        proposed_opf_sha256: fingerprint(out.view_of())
+        proposed_opf_sha256: move digest
         repack_trial: move repack
     }
 }

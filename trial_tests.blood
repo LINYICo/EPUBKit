@@ -8,7 +8,9 @@ test "repack reopens the edited package and preserves unrelated compressed data"
     let before = zip.Archive.from_bytes(original.view_of())?
     let proposed = OPF.replace("linear=\"no\"", "linear=\"yes\"")
     let trial = RepackTrial {}
-    assert repack_trial(mut a, "OPS/book.opf", proposed, zip.Options {}, mut trial).is_none()
+    let data = std.bytes.Bytes.new()
+    data.push_str(proposed)
+    assert repack_trial(mut a, [Replacement { path: "OPS/book.opf", data: move data }], zip.Options {}, mut trial).is_none()
     assert trial.unchanged_entries == 4
     let bytes = a.to_bytes()
     assert trial.archive_bytes == bytes.len() && trial.archive_sha256 == fingerprint(bytes.view_of())
@@ -86,4 +88,56 @@ test "navigation round trip checks escaping, levels, order and targets" {
     assert navigation_trial(book, mut bad, mut nav) == .Some("TOC_DEPTH")
     book.documents[0].links[0].status = "missing_anchor"
     assert navigation_trial(book, mut bad, mut nav) == .Some("UNRESOLVED_TOC_TARGET")
+}
+
+test "EPUB 3 combined preview reopens one candidate with all resources and preserves extras" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/></manifest>")
+        let a = legacy(opf)?
+        let html = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>字</body></html>"
+        let css = "p{background:url(x)}"
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        a.put("OPS/style.css", css, .Stored)?
+        a.put("extras/unknown.dat", "unknown", .Deflated)?
+        let source = a.to_bytes()
+        let title = Change { opf_sha256: fingerprint(opf), index: 1, name: "title", before: .Some("Test"), after: "Edited" }
+        let paragraph = Repair { path: "OPS/p.xhtml", repair_sha256: fingerprint(html), offset: html.find("</body>")?, before: "", after: "</p>" }
+        let url = Repair { path: "OPS/style.css", repair_sha256: fingerprint(css), offset: css.find("x)")?, before: "x", after: "cover.jpg" }
+        let plan = ChangeSet { repairs: [url, paragraph] }
+        let repairs = std.json.decode<ChangeReport>(inspect_bytes(source.view_of(), .Changes(plan.clone())))?
+        let .Some(first) = repairs.repack_trial else { assert false; return }
+        assert repairs.proposed_opf_sha256 == fingerprint(opf) && !repairs.written
+        a.put("OPS/p.xhtml", html.replace("</body>", "</p></body>"), .Deflated)?
+        a.put("OPS/style.css", css.replace("url(x)", "url(cover.jpg)"), .Stored)?
+        assert first.unchanged_entries == 6 && first.archive_sha256 == fingerprint(a.to_bytes().view_of())
+        plan.metadata.push(title)
+        let combined = std.json.decode<ChangeReport>(inspect_bytes(source.view_of(), .Changes(plan.clone())))?
+        let .Some(trial) = combined.repack_trial else { assert false; return }
+        a.put("OPS/book.opf", opf.replace("Test", "Edited"), .Stored)?
+        assert !combined.written && trial.unchanged_entries == 5 && trial.issue.is_empty()
+        assert trial.archive_sha256 == fingerprint(a.to_bytes().view_of())
+        let signed = zip.Archive.from_bytes(source.view_of())?
+        signed.put("META-INF/signatures.xml", "<data/>", .Stored)?
+        let blocked = std.json.decode<ChangeReport>(inspect_bytes(signed.to_bytes().view_of(), .Changes(plan)))?
+        let .Some(issue) = blocked.repack_trial else { assert false; return }
+        assert issue.issue == "SIGNED_PACKAGE" && issue.archive_sha256.is_empty() && issue.unchanged_entries == 0
+    }
+}
+
+test "resource staging checks final byte size before retaining a proposal" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY.replace("2.0", "3.0"))?
+        let book = Book {}
+        let _ = read_package(a, mut book, .Inspect)?
+        let index = build_index(a, mut book)?
+        let item = book.manifest[index.paths.get("OPS/p.xhtml")?]
+        let html = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>字</body></html>"
+        let edits: Vec<Repair> = [Repair { path: item.path.clone(), repair_sha256: fingerprint(html), offset: html.find("</body>")?, before: "", after: "</p>" }]
+        let work = EntryWork { mode: .Stage, remaining: html.len() + 3 }
+        assert repair_group(edits, item, html, index, mut work) == .Some("CONTENT_LIMIT")
+        assert work.changes.is_empty() && work.batch.results.is_empty()
+        work.remaining += 1
+        assert repair_group(edits, item, html, index, mut work).is_none()
+        assert work.remaining == 0 && work.changes.len() == 1
+    }
 }

@@ -37,7 +37,8 @@ priv fn cover_header(path: str, data: [u8]) -> Cover {
     c
 }
 
-priv fn analyze(item: Item, number: u64, data: [u8], mut index: Index, mut book: Book) {
+priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book) {
+    let item = book.manifest[number]
     if has_token(item.properties, "cover-image") || item.id == book.legacy_cover_id {
         book.covers.push(cover_header(item.path, data))
     }
@@ -61,7 +62,7 @@ priv fn analyze(item: Item, number: u64, data: [u8], mut index: Index, mut book:
     if count > index.records { issue = "CONTENT_LIMIT" }
     if !issue.is_empty() {
         let hash = if content.doc.mismatch.is_some() { fingerprint(data) } else { "" }
-        book.documents.push(Document { path: item.path.clone(), issue: move issue, repair_sha256: move hash, mismatch: move content.doc.mismatch, additional_mismatches: move content.doc.additional_mismatches })
+        book.documents.push(Document { path: book.manifest[number].path.clone(), issue: move issue, repair_sha256: move hash, mismatch: move content.doc.mismatch, additional_mismatches: move content.doc.additional_mismatches })
         return
     }
     index.records -= count
@@ -72,7 +73,7 @@ priv fn analyze(item: Item, number: u64, data: [u8], mut index: Index, mut book:
         index.anchors.insert(move key, unique)
     }
     index.scanned[number] = !css
-    content.doc.path = item.path.clone()
+    content.doc.path = book.manifest[number].path.clone()
     if css { content.doc.repair_sha256 = fingerprint(data) }
     book.documents.push(move content.doc)
 }
