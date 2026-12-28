@@ -6,6 +6,7 @@ priv struct Request {
     priv operation: str
     priv view: Option<str>
     priv source: Option<str>
+    priv destination: Option<str>
     priv fingerprint_source: Option<bool>
     priv source_sha256: Option<str>
     priv candidate_sha256: Option<str>
@@ -32,13 +33,14 @@ priv struct Failure {
 
 priv fn recovery(code: str) -> str {
     match code {
+        "DESTINATION_EXISTS" | "DESTINATION_PARENT" | "INVALID_DESTINATION" | "DESTINATION_UNAVAILABLE" => "review_destination"
         "STALE_SOURCE" | "STALE_CANDIDATE" => "review_source"
         "STALE_PACKAGE" | "FIELD_MISMATCH" | "FIELD_NOT_FOUND" => "inspect_package"
         "STALE_RESOURCE" | "RESOURCE_MISMATCH" | "RESOURCE_NOT_FOUND" | "STALE_NAVIGATION" | "DOCUMENT_REVIEW" => "inspect_full"
         "NESTED_PARAGRAPH_REVIEW" | "XHTML_REVIEW" | "CSS_REVIEW" | "PREVIEW_INVALID" | "COMPLEX_FIELD" => "review_source"
         "READ_FAILED" | "READ_FAILED_OR_TOO_LARGE" | "NOT_REGULAR" | "INVALID_PATH" | "SOURCE_REQUIRED" => "check_source"
         "CONTENT_LIMIT" | "INPUT_LIMIT_OR_IO" | "CHANGE_COUNT" | "REPAIR_COUNT" => "reduce_scope"
-        "INVALID_SOURCE_DIGEST" | "INVALID_CANDIDATE_DIGEST" | "SOURCE_DIGEST_REQUIRED" | "INVALID_REQUEST" | "UNKNOWN_OPERATION" | "INVALID_QUERY" | "INVALID_LIMIT" | "INVALID_OFFSET" | "CHANGE_ORDER" | "REPAIR_ORDER" | "INVALID_MODIFIED" | "INVALID_VALUE" | "EMPTY_VALUE" | "NO_CHANGE" => "correct_request"
+        "INVALID_SOURCE_DIGEST" | "INVALID_CANDIDATE_DIGEST" | "CANDIDATE_DIGEST_REQUIRED" | "SOURCE_DIGEST_REQUIRED" | "INVALID_REQUEST" | "UNKNOWN_OPERATION" | "INVALID_QUERY" | "INVALID_LIMIT" | "INVALID_OFFSET" | "CHANGE_ORDER" | "REPAIR_ORDER" | "INVALID_MODIFIED" | "INVALID_VALUE" | "EMPTY_VALUE" | "NO_CHANGE" => "correct_request"
         _ => "stop"
     }
 }
@@ -81,8 +83,22 @@ priv fn valid_digest(value: str) -> bool {
     true
 }
 
+priv fn operation_name(request: Request) -> str fails { Fault } {
+    if request.operation != "destination.check" {
+        if request.destination.is_some() { fail fault("INVALID_REQUEST") }
+        return request.operation.clone()
+    }
+    let .Some(path) = request.destination else { fail fault("INVALID_REQUEST") }
+    if request.candidate_sha256.is_none() { fail fault("CANDIDATE_DIGEST_REQUIRED") }
+    if !valid_destination(path) { fail fault("INVALID_DESTINATION") }
+    if request.upgrade.is_some() { return "upgrade.preview" }
+    if request.changes.is_some() { return "changes.preview" }
+    if request.change.is_some() { return "metadata.preview" }
+    fail fault("INVALID_REQUEST")
+}
+
 priv fn route(request: Request) -> Route fails { Fault } {
-    let name = request.operation
+    let name = operation_name(request)?
     if (request.view.is_some() || request.fingerprint_source.is_some()) && name != "book.inspect" { fail fault("INVALID_REQUEST") }
     if request.source_sha256 is .Some(expected) {
         if name == "tools" || name == "container.probe" { fail fault("INVALID_REQUEST") }
@@ -147,13 +163,18 @@ priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random } fai
     match route(request)? {
         .Tools => {
             if request.source.is_some() { fail fault("INVALID_REQUEST") }
-            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview"]}"#
+            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","destination.check"]}"#
         }
         .Probe => probe(source_path(request)?) ?? fail fault("READ_FAILED")
         .Process(op) => {
             let book = Book {}
             let archive = read_archive(source_path(request)?, request.fingerprint_source ?? false, request.source_sha256, mut book)?
-            encode_outcome(execute(mut archive, move book, op, request.candidate_sha256)?)
+            let result = execute(mut archive, move book, op, request.candidate_sha256)?
+            if request.destination is .Some(path) {
+                let source = request.source_sha256 ?? fail fault("SOURCE_DIGEST_REQUIRED")
+                return std.json.encode(destination_report(path, source, result)?)
+            }
+            encode_outcome(result)
         }
     }
 }

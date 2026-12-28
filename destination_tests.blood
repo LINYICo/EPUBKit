@@ -1,0 +1,95 @@
+namespace epubkit
+
+test "destination checks bind the replay and never reserve a path" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(LEGACY)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/source.epub", bytes)?
+        std.sys.Fs.make_dir_all("/书库")?
+        let source = fingerprint(bytes.view_of())
+        let plan = plan_for(bytes.view_of())?
+        let initial = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())))?
+        let candidate = initial.repack_trial.archive_sha256
+        let payload = std.json.encode(plan)
+        let raw = "{\"operation\":\"destination.check\",\"source\":\"/source.epub\",\"source_sha256\":\"$source\",\"candidate_sha256\":\"$candidate\",\"upgrade\":$payload,\"destination\":\"/书库/new.epub\"}"
+        let report = std.json.decode<DestinationReport>(dispatch(raw))?
+        assert report.ok && !report.written && !report.validated && !report.reserved
+        assert report.source_sha256 == source && report.repack_trial.archive_sha256 == candidate
+        assert report.repack_trial.candidate_summary.is_some() && report.destination == "/书库/new.epub"
+        assert !std.sys.Fs.exists(report.destination)?
+        assert dispatch(raw.replace("/书库/new.epub", "/source.epub")) == error("DESTINATION_EXISTS")
+        assert dispatch(raw.replace("/书库/", "/absent/")) == error("DESTINATION_PARENT")
+        assert dispatch(raw.replace("\"upgrade\":", "\"overwrite\":true,\"upgrade\":")) == error("INVALID_REQUEST")
+        assert dispatch(raw.replace("\"upgrade\":", "\"changes\":{},\"upgrade\":")) == error("INVALID_REQUEST")
+        assert dispatch(raw.replace("destination.check", "upgrade.preview")) == error("INVALID_REQUEST")
+        assert dispatch(raw.replace(candidate, fingerprint("wrong"))) == error("STALE_CANDIDATE")
+        std.sys.Fs.write(report.destination, std.bytes.of_str("other book"))?
+        assert dispatch(raw) == error("DESTINATION_EXISTS")
+        assert std.sys.Fs.read_text(report.destination)? == "other book"
+        assert std.sys.Fs.read("/source.epub")? == bytes
+    }
+}
+
+priv fn destination_issue(path: str) -> str needs { std.sys.Fs } {
+    check_destination(path) catch { Fault { code } => return move code }
+    ""
+}
+
+test "destination checks refuse path aliases and dangling symlinks" {
+    provide { std.sys.MemFs } {
+        for path in ["a.epub", "/.epub", "/a/.epub", "/a//b.epub", "/a/../b.epub", "/./b.epub", "/a\0.epub", "/a.zip"] {
+            assert !valid_destination(path)
+        }
+        std.sys.Fs.make_dir_all("/library")?
+        std.sys.Fs.symlink("/library", "/alias")?
+        std.sys.Fs.symlink("/missing", "/library/link.epub")?
+        assert destination_issue("/alias/out.epub") == "DESTINATION_PARENT"
+        assert destination_issue("/library/link.epub") == "DESTINATION_EXISTS"
+    }
+}
+
+test "in-memory staging preserves competing destinations and discards rejected candidates" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(LEGACY)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/source.epub", bytes)?
+        let archive = zip.Archive.from_bytes(bytes.view_of())?
+        let plan = plan_for(bytes.view_of())?
+        let .Upgrade(preview) = execute(mut archive, Book {}, .Upgrade(plan))? else { assert false; return }
+        let candidate = preview.repack_trial.archive_sha256
+        let rebuilt = archive.to_bytes()
+        assert fingerprint(rebuilt.view_of()) == candidate && candidate != fingerprint(bytes.view_of())
+        for scenario in ["rejected", "changed", "occupied", "success"] {
+            let path = "/$scenario.epub"
+            check_destination(path)?
+            let stage = "/.$scenario.tmp"
+            std.sys.Fs.write(stage, rebuilt)?
+            if scenario == "changed" { std.sys.Fs.write(stage, std.bytes.of_str("different"))? }
+            if scenario == "occupied" { std.sys.Fs.write(path, std.bytes.of_str("competing"))? }
+            let accepted = scenario != "rejected" && fingerprint(std.sys.Fs.read(stage)?.view_of()) == candidate
+            if accepted {
+                let from = std.path.OsPath.from_str(stage)
+                let to = std.path.OsPath.from_str(path)
+                std.sys.Fs.link_os(from, to) catch { _ => assert scenario == "occupied" }
+            }
+            std.sys.Fs.remove(stage)?
+            assert !std.sys.Fs.exists(stage)?
+            if scenario == "success" { assert std.sys.Fs.read(path)? == rebuilt }
+            else if scenario == "occupied" { assert std.sys.Fs.read_text(path)? == "competing" }
+            else { assert !std.sys.Fs.exists(path)? }
+            assert std.sys.Fs.read("/source.epub")? == bytes
+        }
+    }
+}
+
+test "destination checks require both digests before touching the filesystem" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let raw = r#"{"operation":"destination.check","source":"/missing.epub","destination":"/new.epub","changes":{}}"#
+        assert dispatch(raw) == error("CANDIDATE_DIGEST_REQUIRED")
+        let digest = fingerprint("candidate")
+        let guarded = raw.replace("\"changes\":", "\"candidate_sha256\":\"$digest\",\"changes\":")
+        assert dispatch(guarded) == error("SOURCE_DIGEST_REQUIRED")
+        assert dispatch(guarded.replace("/new.epub", "/../bad.epub")) == error("INVALID_DESTINATION")
+        assert !std.sys.Fs.exists("/new.epub")?
+    }
+}

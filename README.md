@@ -13,6 +13,7 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | Operation | Evidence returned on success |
 | --- | --- |
 | `tools` | Available operation names |
+| `destination.check` | Replayed candidate summary and a read-only check for an unused destination |
 | `container.probe` | Matching first ZIP header and file size |
 | `book.inspect` | Package, metadata, manifest, spine, covers, navigation and reference checks |
 | `resource.read` | UTF-8 source page, resource fingerprint and next byte offset |
@@ -22,7 +23,7 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | `upgrade.preview` | Guarded EPUB 2 package and navigation migration trial targeting EPUB 3.3 |
 | `repair.preview` | Guarded XHTML and CSS replacements with a final digest per resource |
 
-All file operations require an absolute regular file path. They refuse final-component symlinks. Parent directories may contain symlinks.
+Source paths must be absolute and identify regular files. Source parents may contain symlinks. The final source component cannot be a symlink. Destination checks have stricter path rules.
 
 The probe reads up to 58 bytes. It checks the [OCF mimetype](https://www.w3.org/TR/epub-33/#sec-zip-container-mime) entry's signature, flags, compression, sizes, name, extra field length, value and CRC-32. A truncated archive can pass this check.
 
@@ -81,6 +82,7 @@ A failed request returns `ok: false`, a stable `error.code` and an `error.recove
 | Recovery | Agent action |
 | --- | --- |
 | `correct_request` | Check the operation, shape, limits, order and offsets. |
+| `review_destination` | Check the proposed name and its parent directories. Leave existing entries untouched. |
 | `check_source` | Confirm the absolute path, file type, size and access. |
 | `inspect_package` | Read the package view and compare the original fields again. |
 | `inspect_full` | Refresh resource or navigation evidence. For a stale text page, repeat the original search or read. |
@@ -126,6 +128,14 @@ EPUBKit checks the source, rebuilds the ZIP in memory and compares the candidate
 
 A match confirms the resulting bytes. It does not record approval, lock the source or certify conformance. Check the candidate's `document_issues` and `unresolved_links` even on success. Counts at the top level of an upgrade preview describe the original book.
 
+### Destination check
+
+To check a proposed new path, change a guarded preview request to `"operation":"destination.check"` and add `destination`. Retain the exact source path, `source_sha256`, `candidate_sha256` and one original payload (`upgrade`, `change` or `changes`). The tool rebuilds and verifies the candidate before checking the filesystem. The response includes `repack_trial.candidate_summary`.
+
+The destination must be an absolute path ending in `.epub` with a nonempty filename stem. The limit is 4,096 UTF-8 bytes and 128 components. Empty components, control characters, `.` and `..` are rejected. Each parent must exist as a directory without symlinks. Any existing destination, including a dangling symlink or the original book, blocks the request. Overwrite flags are unsupported.
+
+Success means the path appeared unused during the check. It gives no guarantee of write permission, free space, durability or continued availability. The tool creates no files and returns `reserved: false`, `written: false` and `validated: false`. Inspect document issues and unresolved links separately.
+
 ### Upgrade preview
 
 `upgrade.preview` joins the navigation and archive checks for EPUB 2. Supply the inspected OPF and generated navigation digests plus a proposed UTC modification time. The tool builds an in-memory candidate with package version `3.0`, a modification timestamp, a navigation manifest item and a cover marker where applicable. It keeps the NCX and original spine. It reopens the ZIP and compares the new navigation and package bytes.
@@ -168,6 +178,8 @@ The XML reader checks selected structure and references. It does not validate al
 ## Write boundary
 
 All previews end in memory. A successful ZIP round trip can still contain unresolved links or legacy metadata. A future writer must keep the verified candidate bytes private until validation succeeds. It must recheck source and destination identity, require explicit approval for overwrite and validate the exact EPUB 3.3 output with the latest stable official EPUBCheck before publication. A failed validation, changed destination or interrupted write must preserve the original. A retry must start from the reviewed inputs and discard any unverified temporary output.
+
+For a new file, the final publish operation must fail if another process has claimed the name. A prior absence check cannot enforce this. The in-memory tests exercise a staged file, digest recheck, simulated validation refusal and a no-replace hard link. They do not establish crash recovery on a host filesystem. A future host implementation must also handle parent replacement, synchronization failures and interruption after the destination becomes visible.
 
 ## Verification
 

@@ -61,6 +61,10 @@ Read the [in-memory check limits](README.md#in-memory-checks). For EPUB 2 inspec
 
 For [candidate verification](README.md#candidate-verification), repeat the reviewed preview with the same `source_sha256` and add `candidate_sha256` from its `repack_trial.archive_sha256`. Keep the timestamp and edits unchanged. Require `repack_trial.candidate_summary` and report its document and link issues separately. On `STALE_CANDIDATE`, stop and review the plan again. Never substitute a new digest automatically. A matching ZIP grants no write permission.
 
+## Destination check
+
+When the user requests a proposed output location, use [destination.check](README.md#destination-check) with the reviewed payload and both digests. Replace the preview operation name and add the user-approved absolute `destination`. Never derive a host path from book content. Preserve existing files on conflict. Report the path as unreserved, check the candidate summary, and state that no book was written. EPUBCheck results for the original book do not validate the candidate.
+
 ## EPUB 2 upgrade preview
 
 Use the summary or full view first. Check for version `2.0` and a successful navigation trial. Copy `opf_sha256` and `navigation_trial.xhtml_sha256` into the fields below. Choose a proposed UTC timestamp in whole seconds.

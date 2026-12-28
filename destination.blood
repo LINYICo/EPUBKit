@@ -1,0 +1,48 @@
+namespace epubkit
+
+@derive(std.Json)
+priv struct DestinationReport {
+    priv ok: bool = true
+    priv written: bool = false
+    priv validated: bool = false
+    priv reserved: bool = false
+    priv destination: str
+    priv source_sha256: str
+    priv repack_trial: RepackTrial
+}
+
+priv fn valid_destination(path: str) -> bool {
+    if path.len() > 4096 || !path.starts_with("/") || !path.ends_with(".epub") { return false }
+    if path.ends_with("/.epub") { return false }
+    for c in path.chars() {
+        if c < 32 || c == 127 { return false }
+    }
+    let parts = path[1..].clone().split("/")
+    if parts.len() > 128 { return false }
+    for part in parts {
+        if part.is_empty() || part == "." || part == ".." { return false }
+    }
+    true
+}
+
+priv fn check_destination(path: str) needs { std.sys.Fs } fails { Fault } {
+    for i in 1..path.len() {
+        if path.byte(i) != 47 { continue }
+        let parent = std.sys.Fs.stat(path[..i].clone()) ?? fail fault("DESTINATION_PARENT")
+        if !(parent.kind is .Dir) { fail fault("DESTINATION_PARENT") }
+    }
+    let exists = std.sys.Fs.exists(path) ?? fail fault("DESTINATION_UNAVAILABLE")
+    if exists { fail fault("DESTINATION_EXISTS") }
+}
+
+priv fn destination_report(path: str, source: str, result: Outcome) -> DestinationReport needs { std.sys.Fs } fails { Fault } {
+    let trial = match result {
+        .Metadata(report) => report.repack_trial.clone() ?? fail fault("NO_REPACK_TRIAL")
+        .Changes(report) => report.repack_trial.clone() ?? fail fault("NO_REPACK_TRIAL")
+        .Upgrade(report) => report.repack_trial.clone()
+        _ => fail fault("INVALID_REQUEST")
+    }
+    if !trial.issue.is_empty() || trial.candidate_summary.is_none() { fail fault("NO_REPACK_TRIAL") }
+    check_destination(path)?
+    DestinationReport { destination: path.clone(), source_sha256: source.clone(), repack_trial: move trial }
+}
