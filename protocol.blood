@@ -15,8 +15,32 @@ priv struct Request {
     priv search: Option<SearchRequest>
 }
 
+@derive(std.Json)
+priv struct ErrorDetail {
+    priv code: str
+    priv recovery: str
+}
+
+@derive(std.Json)
+priv struct Failure {
+    priv ok: bool = false
+    priv error: ErrorDetail
+}
+
+priv fn recovery(code: str) -> str {
+    match code {
+        "STALE_PACKAGE" | "FIELD_MISMATCH" | "FIELD_NOT_FOUND" => "inspect_package"
+        "STALE_RESOURCE" | "RESOURCE_MISMATCH" | "RESOURCE_NOT_FOUND" | "STALE_NAVIGATION" | "DOCUMENT_REVIEW" => "inspect_full"
+        "NESTED_PARAGRAPH_REVIEW" | "XHTML_REVIEW" | "CSS_REVIEW" | "PREVIEW_INVALID" | "COMPLEX_FIELD" => "review_source"
+        "READ_FAILED" | "READ_FAILED_OR_TOO_LARGE" | "NOT_REGULAR" | "INVALID_PATH" | "SOURCE_REQUIRED" => "check_source"
+        "CONTENT_LIMIT" | "INPUT_LIMIT_OR_IO" | "CHANGE_COUNT" | "REPAIR_COUNT" => "reduce_scope"
+        "INVALID_REQUEST" | "UNKNOWN_OPERATION" | "INVALID_QUERY" | "INVALID_LIMIT" | "INVALID_OFFSET" | "CHANGE_ORDER" | "REPAIR_ORDER" | "INVALID_MODIFIED" | "INVALID_VALUE" | "EMPTY_VALUE" | "NO_CHANGE" => "correct_request"
+        _ => "stop"
+    }
+}
+
 priv fn error(code: str) -> str {
-    "{\"ok\":false,\"error\":{\"code\":\"${code}\"}}"
+    std.json.encode(Failure { error: ErrorDetail { code: code.clone(), recovery: recovery(code) } })
 }
 
 priv struct Fault {

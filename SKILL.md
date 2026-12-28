@@ -10,7 +10,7 @@ On the first book request, check for Blood 0.0.25 on PATH or in `$HOME/.blood/bi
 From this directory, send one UTF-8 JSON object to the standard input of `blood --frozen run`. Close stdin. Use JSON encoding for paths and keep user data out of shell commands. Use the process status for execution failures and the response's `ok` field for operation results. The input limit is 16 KiB.
 
 - Discover operations with `{"operation":"tools"}`.
-- For a general health check use `{"operation":"book.inspect","source":"/absolute/path/book.epub","view":"summary"}`. This checks every ZIP payload and summarizes document issues and unresolved links. Report any navigation trial issue separately.
+- For a general health check use `{"operation":"book.inspect","source":"/absolute/path/book.epub","view":"summary"}`. This checks every ZIP payload and summarizes document issues and unresolved links. Use `document_issue_counts` and `link_issue_counts` when present. Report any navigation trial issue separately.
 - For metadata use `"view":"package"`. This checks the container, OPF, manifest and spine. It skips unrelated payloads and content. Never report whole-book integrity from this view.
 - For a detailed audit, resource links or repair offsets use `"view":"full"` or omit `view`. All three views include the header check. Skip a separate probe.
 - For a header-only request use `{"operation":"container.probe","source":"/absolute/path/book.epub"}`. A match covers only the first 58 bytes.
@@ -23,7 +23,7 @@ For content requests, read [the report fields and limits](README.md#reading-the-
 
 Check `documents[].issue` even when `ok` is true. Distinguish `missing_anchor`, `ambiguous_anchor` and `not_in_manifest` from `unchecked`, `unsupported` and `external`. A resolved link only confirms its target. Never recommend deletion based solely on `no_direct_reference`.
 
-On failure, report `error.code`. Check source access and [limits](README.md#limits) for read or ZIP errors. Unsupported features can occur in legal books. Preserve the source and avoid inferring validity from a probe after inspection fails.
+On failure, report `error.code` and use the [recovery hint](README.md#error-recovery) in `error.recovery`. Never retry unchanged input or bypass a guard. Check source access and [limits](README.md#limits) for read or ZIP errors. Unsupported features can occur in legal books. Preserve the source and avoid inferring validity from a probe after inspection fails.
 
 Use official EPUBCheck separately for requested conformance checks. Editing and publishing are unavailable.
 
@@ -74,6 +74,8 @@ Run `book.inspect` with the full view first. Use the document's archive path and
 ```
 
 - For CSS, choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
+- For an unexpected end of file (`mismatch.found` is empty), read from `mismatch.opening_offset` and review the truncated structure. Avoid guessing missing markup.
+- If a document reports `nested_paragraph`, inspect `outer_offset` and `inner_offset`. Check this even for balanced tags.
 - If a mismatch includes `open_paragraphs` or a preview returns `NESTED_PARAGRAPH_REVIEW`, inspect the opening byte offsets with `resource.read`. Report the ambiguity and leave that document unchanged. Do not guess closing positions.
 - For a single missing XHTML end tag, insert `</p>` before `</body>` when the expected tag is `p`. Remove a stray `</p>` when the expected tag is `body`. Use an empty string on the missing side.
 - On `STALE_RESOURCE` or `RESOURCE_MISMATCH`, inspect again. On `PREVIEW_INVALID`, report that the proposed edits failed verification. Show the proposed change and state that no file was written.

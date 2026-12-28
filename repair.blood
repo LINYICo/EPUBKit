@@ -58,7 +58,9 @@ priv fn repair_group(edits: Vec<Repair>, item: Item, data: [u8], index: Index, m
     if css {
         if css_links(data, mut original.doc).is_some() { return .Some("CSS_REVIEW") }
     } else if item.media_type == "application/xhtml+xml" {
-        if scan(data, .Html, mut book, mut original) != .Some("INVALID_XML") { return .Some("XHTML_REVIEW") }
+        let issue = scan(data, .Html, mut book, mut original)
+        if original.doc.nested_paragraph.is_some() { return .Some("NESTED_PARAGRAPH_REVIEW") }
+        if issue != .Some("INVALID_XML") { return .Some("XHTML_REVIEW") }
         let .Some(first) = original.doc.mismatch else { return .Some("XHTML_REVIEW") }
         mismatches.push(first.clone())
         for m in original.doc.additional_mismatches { mismatches.push(m.clone()) }
@@ -98,6 +100,7 @@ priv fn repair_group(edits: Vec<Repair>, item: Item, data: [u8], index: Index, m
         }
     } else {
         if scan(out.view_of(), .Html, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
+        if check.doc.nested_paragraph.is_some() { return .Some("NESTED_PARAGRAPH_REVIEW") }
     }
     let digest = fingerprint(out.view_of())
     if work.mode is .Stage {

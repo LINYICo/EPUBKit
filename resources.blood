@@ -37,15 +37,15 @@ priv fn cover_header(path: str, data: [u8]) -> Cover {
     c
 }
 
-priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book) {
+priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compact: bool) {
     let item = book.manifest[number]
-    if has_token(item.properties, "cover-image") || item.id == book.legacy_cover_id {
+    if !compact && (has_token(item.properties, "cover-image") || item.id == book.legacy_cover_id) {
         book.covers.push(cover_header(item.path, data))
     }
     let ncx = item.media_type == "application/x-dtbncx+xml"
     let css = item.media_type == "text/css"
     if !css && !ncx && item.media_type != "application/xhtml+xml" { return }
-    let content = Content { nav: has_token(item.properties, "nav") }
+    let content = Content { compact: compact, nav: has_token(item.properties, "nav") }
     let root: XmlKind = if ncx { .Ncx } else { .Html }
     let issue = ""
     if data.len() > XML_LIMIT || data.len() > index.remaining {
@@ -58,13 +58,14 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book) {
             if scan(data, root, mut book, mut content) is .Some(code) { issue = move code }
         }
     }
-    let count = content.ids.len() + content.doc.links.len() + content.doc.headings.len()
+    let count = content.ids.len() + content.doc.links.len() + content.heading_count
     if count > index.records { issue = "CONTENT_LIMIT" }
     if !issue.is_empty() {
-        let hash = if content.doc.mismatch.is_some() { fingerprint(data) } else { "" }
-        book.documents.push(Document { path: book.manifest[number].path.clone(), issue: move issue, repair_sha256: move hash, mismatch: move content.doc.mismatch, additional_mismatches: move content.doc.additional_mismatches })
+        let hash = if !compact && content.doc.mismatch.is_some() { fingerprint(data) } else { "" }
+        book.documents.push(Document { path: book.manifest[number].path.clone(), issue: move issue, nested_paragraph: move content.doc.nested_paragraph, repair_sha256: move hash, mismatch: move content.doc.mismatch, additional_mismatches: move content.doc.additional_mismatches })
         return
     }
+    if content.doc.nested_paragraph.is_some() { content.doc.issue = "NESTED_PARAGRAPH_REVIEW" }
     index.records -= count
     for id in content.ids {
         let key = "$number#$id"
@@ -74,7 +75,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book) {
     }
     index.scanned[number] = !css
     content.doc.path = book.manifest[number].path.clone()
-    if css { content.doc.repair_sha256 = fingerprint(data) }
+    if css && !compact { content.doc.repair_sha256 = fingerprint(data) }
     book.documents.push(move content.doc)
 }
 
@@ -96,18 +97,29 @@ priv fn link_status(source: str, href: str, mut index: Index) -> str {
     if unique { "resolved" } else { "ambiguous_anchor" }
 }
 
-priv fn check_links(mut book: Book, mut index: Index) {
+priv fn check_links(mut book: Book, move index: Index, compact: bool) -> Findings {
+    let counts = Findings {}
     for d in 0..book.documents.len() {
         let source = book.documents[d].path
+        if compact && !book.documents[d].issue.is_empty() {
+            counts.issues += 1
+            count_issue(mut counts.documents, book.documents[d].issue)
+        }
         for i in 0..book.documents[d].links.len() {
             let status = link_status(source, book.documents[d].links[i].href, mut index)
+            if compact && status != "resolved" && status != "external" {
+                counts.unresolved += 1
+                count_issue(mut counts.links, status)
+            }
             book.documents[d].links[i].status = move status
         }
     }
+    if compact { return counts }
     for i in 0..book.manifest.len() {
         let item = book.manifest[i]
         if !index.linked[i] && item.id != book.duplicate_cover_id && item.id != book.legacy_cover_id && item.id != book.ncx_id && !has_token(item.properties, "nav") && !has_token(item.properties, "cover-image") {
             book.no_direct_reference.push(item.path.clone())
         }
     }
+    counts
 }

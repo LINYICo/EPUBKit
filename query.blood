@@ -14,29 +14,40 @@ priv struct Summary {
     priv documents: u64 = 0
     priv document_issues: u64 = 0
     priv unresolved_links: u64 = 0
+    @std.Json(omit_empty)
+    priv document_issue_counts: Vec<IssueCount> = []
+    @std.Json(omit_empty)
+    priv link_issue_counts: Vec<IssueCount> = []
     priv navigation_trial: Option<NavigationTrial> = .None
 }
 
-@derive(Copy)
+@derive(std.Json)
+priv struct IssueCount {
+    priv code: str
+    priv count: u64 = 1
+}
+
 priv struct Findings {
     priv issues: u64 = 0
     priv unresolved: u64 = 0
+    priv documents: Vec<IssueCount> = []
+    priv links: Vec<IssueCount> = []
 }
 
-priv fn findings(book: Book) -> Findings {
-    let counts = Findings {}
-    for doc in book.documents {
-        if !doc.issue.is_empty() { counts.issues += 1 }
-        for link in doc.links {
-            if link.status != "resolved" && link.status != "external" { counts.unresolved += 1 }
+priv fn count_issue(mut counts: Vec<IssueCount>, code: str) {
+    for i in 0..counts.len() {
+        if counts[i].code == code {
+            counts[i].count += 1
+            return
         }
     }
-    counts
+    counts.push(IssueCount { code: code.clone() })
 }
 
-priv fn summary_report(book: Book) -> Summary {
-    let counts = findings(book)
+priv fn summary_report(book: Book, move counts: Findings) -> Summary {
     Summary {
+        document_issue_counts: move counts.documents
+        link_issue_counts: move counts.links
         document_issues: counts.issues
         unresolved_links: counts.unresolved
         view: "summary"

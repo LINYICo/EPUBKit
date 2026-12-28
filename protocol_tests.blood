@@ -89,3 +89,59 @@ test "long metadata can be guarded without echoing the original value" {
         assert std.sys.Fs.read("/a")? == bytes
     }
 }
+
+test "recovery hints are stable and never echo request data" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let missing = std.json.decode<Failure>(dispatch(r#"{"operation":"book.inspect","source":"/private/path"}"#))?
+        assert !missing.ok && missing.error.code == "READ_FAILED_OR_TOO_LARGE" && missing.error.recovery == "check_source"
+        let invalid = dispatch(r#"{"operation":"secret-operation"}"#)
+        assert !invalid.contains("secret-operation")
+        assert std.json.decode<Failure>(invalid)?.error.recovery == "correct_request"
+        assert recovery("STALE_PACKAGE") == "inspect_package"
+        assert recovery("STALE_NAVIGATION") == "inspect_full"
+        assert recovery("NESTED_PARAGRAPH_REVIEW") == "review_source"
+        assert recovery("CHANGE_COUNT") == "reduce_scope"
+        assert recovery("ENCRYPTION_REVIEW") == "stop" && recovery("UNKNOWN") == "stop"
+    }
+}
+
+test "summary groups unresolved links and preserves NCX navigation evidence" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = NOTES.replace("</body>", r##"<h1>Heading</h1><a href="www.example.org">x</a><a href="www.example.org">y</a><a href="#absent">z</a><a href="https://example.org">External</a></body>"##)
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        let full = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        let raw = inspect_bytes(bytes.view_of(), .Summary)
+        let summary = std.json.decode<Summary>(raw)?
+        assert summary.document_issues == 0 && summary.document_issue_counts.is_empty()
+        assert summary.unresolved_links == 3 && summary.link_issue_counts.len() == 2
+        assert summary.link_issue_counts[0].code == "possible_web_url" && summary.link_issue_counts[0].count == 2
+        assert summary.link_issue_counts[1].code == "missing_anchor" && summary.link_issue_counts[1].count == 1
+        assert !raw.contains("example.org") && !raw.contains("Heading")
+        assert std.json.encode(summary.navigation_trial) == std.json.encode(full.navigation_trial)
+        let .Some(trial) = summary.navigation_trial else { assert false; return }
+        assert trial.issue.is_empty() && trial.xhtml_sha256.len() == 64
+    }
+}
+
+test "XHTML errors identify opening bytes and distinguish EOF from a mismatched end tag" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let start = "\u{feff}<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>中文"
+        for end in ["", "</p>"] {
+            let html = "$start<strong>文$end"
+            a.put("OPS/p.xhtml", html, .Deflated)?
+            let bytes = a.to_bytes()
+            let book = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+            let doc = book.documents[1]
+            let .Some(issue) = doc.mismatch else { assert false; return }
+            assert issue.opening_offset == start.len() && issue.offset == html.len() - end.len()
+            assert issue.expected == "strong" && issue.found == (if end.is_empty() { "" } else { "p" })
+            assert doc.repair_sha256 == fingerprint(html)
+            let summary = std.json.decode<Summary>(inspect_bytes(bytes.view_of(), .Summary))?
+            assert summary.document_issue_counts.len() == 1 && summary.document_issue_counts[0].code == "INVALID_XML"
+            assert summary.document_issue_counts[0].count == 1 && summary.document_issues == 1
+        }
+    }
+}

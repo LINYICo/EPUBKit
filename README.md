@@ -40,7 +40,7 @@ Select a `view` on `book.inspect`. The selection affects the work performed and 
 | `summary` | Full inspection including payload CRCs and bounded document analysis | Counts, navigation trial and package fingerprint |
 | `full` (default) | Same checks as summary | Original detailed report, including link targets and document diagnostics |
 
-In a summary, `all_entries_verified` covers ZIP sizes and CRCs. Check `document_issues`, `unresolved_links` and the navigation trial separately. A skipped or unsupported document still counts as a document issue.
+In a summary, `all_entries_verified` covers ZIP sizes and CRCs. Check `document_issues`, `unresolved_links` and the navigation trial separately. A skipped or unsupported document still counts as a document issue. When nonempty, `document_issue_counts` and `link_issue_counts` group these totals by code in first-seen order. Each group has a `code` and a `count`. Resolved and external links are excluded. The summary skips cover dimensions, heading text and ordinary link labels while keeping the NCX labels needed for the navigation trial.
 
 ### Reading the report
 
@@ -49,7 +49,23 @@ In a summary, `all_entries_verified` covers ZIP sizes and CRCs. Check `document_
 - `documents` follows archive order. Join by path to recover spine order. XHTML headings, note counts, links and nested table of contents entries share one scan. NCX entries retain their label, target and level. External stylesheets contribute simple `url(...)` references.
 - `no_direct_reference` lists manifest paths without a detected incoming link or recognized package role. Inline CSS, scripted references, SVG, escaped CSS and indirect relationships can be missed. This list cannot establish that a resource is unused.
 
-An archive can pass inspection with document issues. Check each `issue` before using the results. Unreadable documents keep their paths and issue codes. Incoming fragments for these documents stay unchecked. For mismatched closing tags, `mismatch` reports the expected and actual names and the zero-based byte offset in the uncompressed document. External links are never fetched.
+An archive can pass inspection with document issues. Check each `issue` before using the results. Unreadable documents keep their paths and issue codes. Incoming fragments for these documents stay unchecked. For mismatched tags, `mismatch.opening_offset` locates the opening tag and `mismatch.offset` locates the unexpected closing tag. Offsets count bytes from the start of the uncompressed document, including any UTF-8 BOM. When the XML scanner reaches EOF with an open XHTML element, `found` is empty and `offset` equals the resource size. Use `opening_offset` to read the surrounding source.
+
+The first XHTML paragraph directly nested inside another is reported in `nested_paragraph` with `outer_offset` and `inner_offset`. Well-formed XML can still trigger `NESTED_PARAGRAPH_REVIEW`. Links and anchors remain available when parsing completes. External links are never fetched.
+
+### Error recovery
+
+A failed request returns `ok: false`, a stable `error.code` and an `error.recovery` hint. The hint describes the next check. It never authorizes edits or automatic retries.
+
+| Recovery | Agent action |
+| --- | --- |
+| `correct_request` | Check the operation, shape, limits, order and offsets. |
+| `check_source` | Confirm the absolute path, file type, size and access. |
+| `inspect_package` | Read the package view and compare the original fields again. |
+| `inspect_full` | Refresh resource or navigation evidence. For a stale text page, repeat the original search or read. |
+| `review_source` | Inspect the relevant document or field and leave ambiguous changes pending. |
+| `reduce_scope` | Check byte and edit limits. Keep dependent edits together. |
+| `stop` | Report the code and preserve the source. This includes unknown failures. |
 
 ### Text queries
 

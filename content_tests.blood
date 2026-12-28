@@ -115,3 +115,25 @@ test "resources without a detected incoming reference remain in the manifest" {
         assert b.manifest.len() == 5
     }
 }
+
+test "balanced XHTML paragraph nesting keeps anchor evidence and blocks structural repairs" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = NOTES.replace("</body>", r##"<p>外<p><a href="#n">内</a></p></p></body>"##)
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        let d = b.documents[1]
+        let .Some(nested) = d.nested_paragraph else { assert false; return }
+        assert d.issue == "NESTED_PARAGRAPH_REVIEW" && d.mismatch.is_none()
+        assert nested.outer_offset == html.find("<p>外")? && nested.inner_offset == html.find("<p><a")?
+        assert d.links[0].status == "resolved"
+        let summary = std.json.decode<Summary>(inspect_bytes(bytes.view_of(), .Summary))?
+        assert summary.document_issues == 1 && summary.document_issue_counts[0].code == d.issue
+        let edit = Repair { path: d.path.clone(), repair_sha256: fingerprint(html), offset: nested.inner_offset, before: "", after: "</p>" }
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit])) == error("NESTED_PARAGRAPH_REVIEW")
+        a.put("OPS/p.xhtml", html.replace("<p><a", "<p xmlns=\"urn:foreign\"><a"), .Stored)?
+        let foreign = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+        assert foreign.documents[1].nested_paragraph.is_none()
+    }
+}

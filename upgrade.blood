@@ -47,7 +47,7 @@ priv struct UpgradePreview {
     priv repack_trial: RepackTrial
 }
 
-priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: NavigationTrial, move nav: std.bytes.Bytes, plan: Upgrade, mut archive: zip.Archive, limits: zip.Options) -> UpgradePreview fails { Fault } {
+priv fn upgrade_preview(book: Book, counts: Findings, layout: Layout, data: [u8], trial: NavigationTrial, move nav: std.bytes.Bytes, plan: Upgrade, mut archive: zip.Archive, limits: zip.Options) -> UpgradePreview fails { Fault } {
     if !trial.issue.is_empty() { fail fault(trial.issue) }
     if trial.xhtml_sha256 != plan.navigation_sha256 { fail fault("STALE_NAVIGATION") }
     if plan.modified.len() != 20 || !plan.modified.ends_with("Z") { fail fault("INVALID_MODIFIED") }
@@ -78,7 +78,6 @@ priv fn upgrade_preview(book: Book, layout: Layout, data: [u8], trial: Navigatio
         if item.id == book.legacy_cover_id && !item.media_type.starts_with("image/") { fail fault("INVALID_COVER") }
     }
     if !book.legacy_cover_id.is_empty() && !cover_present && layout.cover == 0 { fail fault("COVER_REVIEW") }
-    let counts = findings(book)
     if counts.issues > 0 { fail fault("DOCUMENT_REVIEW") }
     let merge = !book.duplicate_cover_id.is_empty()
     if book.cover_declarations.len() > 1 && !merge { fail fault("COVER_REVIEW") }

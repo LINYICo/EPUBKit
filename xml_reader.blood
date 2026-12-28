@@ -91,7 +91,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         if token.kind is .EndTag {
             let frame = stack.pop() ?? return .Some("INVALID_XML")
             if frame.name != name {
-                let mismatch = Mismatch { offset: start + token.start, expected: frame.name.clone(), found: name.clone() }
+                let mismatch = Mismatch { offset: start + token.start, opening_offset: frame.offset, expected: frame.name.clone(), found: name.clone() }
                 if kind is .Html && frame.role == "p" && name == "body" {
                     for parent in stack {
                         if parent.role == "p" { mismatch.open_paragraphs.push(parent.offset) }
@@ -156,6 +156,10 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         } else {
             stack.push(move frame)
         }
+    }
+    if kind is .Html && !stack.is_empty() && content.doc.mismatch.is_none() {
+        let frame = stack[stack.len()-1]
+        content.doc.mismatch = .Some(Mismatch { offset: data.len(), opening_offset: frame.offset, expected: frame.name.clone(), found: "" })
     }
     if content.doc.mismatch.is_some() || !seen || !stack.is_empty() { return .Some("INVALID_XML") }
     if kind is .Package && book.manifest.is_empty() { return .Some("EMPTY_MANIFEST") }

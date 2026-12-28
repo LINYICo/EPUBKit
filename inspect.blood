@@ -18,19 +18,21 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation) -> Out
         }
         .Changes(plan) => .Changes(preview_changes(mut archive, publication, mut resources, mut book, plan.metadata, plan.repairs)?)
         .Inspect | .Upgrade(_) | .Summary => {
-            let work = EntryWork { mode: .Analyze }
+            let compact = !(op is .Inspect)
+            let work = EntryWork { mode: if compact { .Compact } else { .Analyze } }
             process_entries(archive, publication, mut resources, mut book, [], mut work)?
-            check_links(mut book, mut resources)
+            let counts = check_links(mut book, move resources, compact)
             if book.version == "2.0" {
                 let trial = NavigationTrial {}
                 let nav = std.bytes.Bytes.new()
                 if navigation_trial(book, mut trial, mut nav) is .Some(code) { trial.issue = move code }
                 if op is .Upgrade(plan) {
-                    return .Upgrade(upgrade_preview(book, publication.context.layout, publication.package_bytes.view_of(), trial, move nav, plan, mut archive, limits)?)
+                    book.documents = []
+                    return .Upgrade(upgrade_preview(book, counts, publication.context.layout, publication.package_bytes.view_of(), trial, move nav, plan, mut archive, limits)?)
                 }
                 book.navigation_trial = .Some(move trial)
             }
-            if op is .Summary { .Summary(summary_report(book)) } else { .Full(move book) }
+            if op is .Summary { .Summary(summary_report(book, move counts)) } else { .Full(move book) }
         }
         .Package => .Package(package_report(move book))
     }
@@ -39,6 +41,7 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation) -> Out
 @derive(Copy)
 priv enum EntryMode {
     Analyze
+    Compact
     Verify
     Stage
 }
@@ -74,9 +77,9 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
         plain.clear()
         let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
-        if work.mode is .Analyze {
+        if work.mode is .Analyze || work.mode is .Compact {
             let number = resources.paths.get(archive.entries()[index].path) ?? continue
-            analyze(number, plain.view_of(), mut resources, mut book)
+            analyze(number, plain.view_of(), mut resources, mut book, work.mode is .Compact)
         } else if !slots.is_empty() && slots[index] < groups.len() {
             let edits = groups[slots[index]]
             let number = resources.paths.get(edits[0].path) ?? fail fault("RESOURCE_NOT_FOUND")

@@ -18,11 +18,19 @@ priv struct Link {
     priv offset: Option<u64> = .None
 }
 
+@derive(Copy, std.Json)
+priv struct NestedParagraph {
+    priv outer_offset: u64
+    priv inner_offset: u64
+}
+
 @derive(std.Json)
 priv struct Document {
     priv path: str = ""
     priv issue: str = ""
     priv mismatch: Option<Mismatch> = .None
+    @std.Json(omit_empty)
+    priv nested_paragraph: Option<NestedParagraph> = .None
     @std.Json(omit_empty)
     priv additional_mismatches: Vec<Mismatch> = []
     @std.Json(omit_empty)
@@ -39,6 +47,8 @@ priv struct Content {
     priv prepare_upgrade: bool = true
     priv layout: Layout = Layout {}
     priv watch_id: str = ""
+    priv compact: bool = false
+    priv heading_count: u64 = 0
     priv nav: bool = false
 }
 
@@ -59,6 +69,12 @@ priv fn semantics(token: xml.Token, buf: [u8], bindings: Vec<Binding>) -> str {
 
 priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: Vec<Binding>, mut frame: Frame, mut content: Content) -> Option<str> {
     let role = frame.role
+    if role == "p" && !stack.is_empty() && stack[0].role == "html" && content.doc.nested_paragraph.is_none() {
+        let parent = stack[stack.len()-1]
+        if parent.role == "p" {
+            content.doc.nested_paragraph = .Some(NestedParagraph { outer_offset: parent.offset, inner_offset: frame.offset })
+        }
+    }
     let id = attribute(token, buf, "id")
     if !id.is_empty() { content.ids.push(move id) }
     let types = semantics(token, buf, bindings)
@@ -79,18 +95,21 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
         frame.label = frame.point
     }
     if role == "h1" || role == "h2" || role == "h3" || role == "h4" || role == "h5" || role == "h6" {
-        frame.heading = content.doc.headings.len()
-        content.doc.headings.push("")
+        content.heading_count += 1
+        if !content.compact {
+            frame.heading = content.doc.headings.len()
+            content.doc.headings.push("")
+        }
     }
     if role == "a" || role == "link" || role == "img" || role == "audio" || role == "video" || role == "source" || role == "script" {
         let attr = if role == "a" || role == "link" { "href" } else { "src" }
         if token.attr_qualified(buf, attr).is_some() {
             let kind = if role == "a" && frame.toc { "toc" } else if role == "a" && has_token(types, "noteref") { "noteref" } else { role.clone() }
-            if role == "a" { frame.label = content.doc.links.len() }
+            if role == "a" && !content.compact { frame.label = content.doc.links.len() }
             content.doc.links.push(Link { kind: move kind, href: attribute(token, buf, attr), level: frame.level })
         }
     }
-    if content.ids.len() + content.doc.links.len() + content.doc.headings.len() > 30000 { return .Some("CONTENT_LIMIT") }
+    if content.ids.len() + content.doc.links.len() + content.heading_count > 30000 { return .Some("CONTENT_LIMIT") }
     .None
 }
 
@@ -103,6 +122,7 @@ priv fn record_text(frame: Frame, text: str, mut book: Book, mut content: Conten
 @derive(std.Json)
 priv struct Mismatch {
     priv offset: u64
+    priv opening_offset: u64
     priv expected: str
     priv found: str
     @std.Json(omit_empty)
