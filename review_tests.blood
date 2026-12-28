@@ -52,3 +52,23 @@ test "EPUB 2 property and cover alias reviews are scoped to the source package" 
         assert std.json.decode<PackageReport>(inspect_bytes(modern.to_bytes().view_of(), .Package))?.reviews.is_empty()
     }
 }
+
+test "NCX order reuse and gaps are distinct from equal targets with the same order" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let ncx = r##"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap><navPoint playOrder="1"><content src="p.xhtml"/></navPoint><navPoint playOrder="1"><content src="p.xhtml#n"/></navPoint><navPoint playOrder="999999999"><content src="p.xhtml#other"/></navPoint></navMap></ncx>"##
+        a.put("OPS/toc.ncx", ncx, .Stored)?
+        let summary = std.json.decode<Summary>(inspect_bytes(a.to_bytes().view_of(), .Summary))?
+        assert summary.reviews.len() == 2 && summary.reviews[0].code == "NCX_PLAY_ORDER_REUSED"
+        assert summary.reviews[1].code == "NCX_PLAY_ORDER_GAP"
+        let same = ncx.replace("p.xhtml#n", "p.xhtml").replace("999999999", "3")
+        let zero = same.replace("playOrder=\"1\"", "playOrder=\"0\"")
+        a.put("OPS/toc.ncx", zero, .Stored)?
+        assert std.json.decode<Summary>(inspect_bytes(a.to_bytes().view_of(), .Summary))?.reviews[0].code == "NCX_PLAY_ORDER_GAP"
+        let with_page = same.replace("</ncx>", "<pageList><pageTarget playOrder=\"2\"/></pageList></ncx>")
+        for clean in [zero.replace("playOrder=\"3\"", "playOrder=\"1\""), with_page, same.replace("playOrder=\"3\"", ""), same.replace("playOrder=\"3\"", "playOrder=\"2\"")] {
+            a.put("OPS/toc.ncx", clean, .Stored)?
+            assert std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?.reviews.is_empty()
+        }
+    }
+}

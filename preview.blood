@@ -13,7 +13,7 @@ priv struct Change {
     priv after: str
 }
 
-@derive(Copy)
+@derive(Copy, std.Json)
 priv struct Span {
     priv start: u64
     priv end: u64

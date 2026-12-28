@@ -1,5 +1,13 @@
 namespace epubkit
 
+priv fn ascii_prefix(data: [u8], word: str) -> bool {
+    if data.len() < word.len() { return false }
+    for i in 0..word.len() {
+        if std.text.ascii_lower(data[i]) != word.byte(i) { return false }
+    }
+    true
+}
+
 priv fn safe_name(path: str) -> bool {
     if path.is_empty() || path.len() > 4096 || path.contains("\\") || path.contains(":") { return false }
     for c in path.chars() {

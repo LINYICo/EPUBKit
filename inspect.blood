@@ -87,7 +87,7 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
         } else if !slots.is_empty() && slots[index] < groups.len() {
             let edits = groups[slots[index]]
             let number = resources.item_by_entry[index]
-            if repair_group(edits, book.manifest[number], plain.view_of(), resources, mut work) is .Some(code) { fail fault(code) }
+            if repair_group(edits, book, book.manifest[number], plain.view_of(), resources, mut work) is .Some(code) { fail fault(code) }
         }
     }
     if work.batch.results.len() != repairs.len() { fail fault("RESOURCE_NOT_FOUND") }

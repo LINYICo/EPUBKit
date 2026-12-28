@@ -14,14 +14,6 @@ priv fn css_name(c: u8) -> bool {
     c >= 128 || c == 95 || c == 45 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
 }
 
-priv fn ascii_prefix(data: [u8], word: str) -> bool {
-    if data.len() < word.len() { return false }
-    for i in 0..word.len() {
-        if std.text.ascii_lower(data[i]) != word.byte(i) { return false }
-    }
-    true
-}
-
 priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false) -> Option<str> {
     std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
     let n = data.len()

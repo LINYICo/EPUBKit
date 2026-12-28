@@ -111,9 +111,12 @@ test "manifest membership wins over a web-like relative name" {
         let reviews: Vec<Review> = []
         assert link_status("p.xhtml", "www.example.org", mut index, archive, mut reviews) == "possible_web_url"
         assert reviews.len() == 1 && reviews[0].related_check == "RSC-007"
+        assert link_status("p.xhtml", "HTTPS://example.org", mut index, archive, mut reviews) == "external"
+        assert link_status("p.xhtml", "MailTo:reader@example.org", mut index, archive, mut reviews) == "external"
         archive.put("unlisted.dat", "kept", .Stored)?
         assert link_status("p.xhtml", "unlisted.dat", mut index, archive, mut reviews) == "not_in_manifest"
         assert reviews[0].count == 1
+        assert link_status("p.xhtml", "WWW.example.org", mut index, archive, mut reviews) == "possible_web_url"
         index.paths.insert("www.example.org", 0)
         assert link_status("p.xhtml", "www.example.org", mut index, archive, mut reviews) == "resolved"
     }

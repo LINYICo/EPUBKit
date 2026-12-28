@@ -1,0 +1,105 @@
+namespace epubkit
+
+test "NCX repair targets the unique primary UID value and escapes the OPF identifier" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let opf = LEGACY.replace(">test<", ">A &amp; B's<")
+        let a = legacy(opf)?
+        let ncx = "\u{feff}<ncx xmlns='http://www.daisy.org/z3986/2005/ncx/'><head><meta name='dtb:uid' content='旧&amp;值'/></head><navMap/></ncx>"
+        a.put("OPS/toc.ncx", ncx, .Deflated)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/source", bytes)?
+        let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        let d = b.documents[0]
+        let .Some(span) = d.uid_span else { assert false; return }
+        assert span.start == ncx.find("旧")? && span.end == ncx.find("'/>")?
+        let edit = Repair { path: d.path.clone(), offset: span.start, repair_sha256: d.repair_sha256.clone(), before: "旧&amp;值", after: "A & B's" }
+        let payload = std.json.encode(edit)
+        let raw = "{\"operation\":\"repair.preview\",\"source\":\"/source\",\"repair\":$payload}"
+        let result = std.json.decode<RepairPreview>(dispatch(raw))?
+        assert !result.written && result.proposed_sha256 == fingerprint(ncx.replace("旧&amp;值", "A &amp; B&apos;s"))
+        assert std.sys.Fs.read("/source")? == bytes
+        edit.before = "旧"
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])) == error("RESOURCE_MISMATCH")
+        edit.before = "旧&amp;值"
+        edit.after = "invented"
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])) == error("NCX_REVIEW")
+        edit.repair_sha256 = "stale"
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit])) == error("STALE_RESOURCE")
+    }
+}
+
+test "ambiguous and already matching NCX identifiers provide no repair span" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        for meta in ["<meta name='dtb:uid' content='test'/>", "<meta name='dtb:uid' content='a'/><meta name='dtb:uid' content='b'/>", "<meta name='dtb:uid'/>"] {
+            let ncx = "<ncx xmlns='http://www.daisy.org/z3986/2005/ncx/'><head>$meta</head><navMap/></ncx>"
+            a.put("OPS/toc.ncx", ncx, .Stored)?
+            let bytes = a.to_bytes()
+            let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+            assert b.documents[0].uid_span.is_none()
+            let edit = Repair { path: "OPS/toc.ncx", repair_sha256: fingerprint(ncx), offset: 0, before: "", after: "test" }
+            assert inspect_bytes(bytes.view_of(), .Repairs([edit])) == error("NCX_REVIEW")
+        }
+    }
+}
+
+test "paired paragraph tag changes preserve attributes and text in an EPUB 3 trial" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY.replace("2.0", "3.0"))?
+        let html = "\u{feff}<html xmlns='http://www.w3.org/1999/xhtml'><body><p>正文</p><p id='n'>前<div/>后<table/></p></body></html>"
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        let d = b.documents[1]
+        assert d.paragraph_pairs.len() == 1
+        let pair = d.paragraph_pairs[0]
+        let open = Repair { path: d.path.clone(), offset: pair.opening, repair_sha256: d.repair_sha256.clone(), before: "p", after: "div" }
+        let close = open.clone()
+        close.offset = pair.closing
+        assert inspect_bytes(bytes.view_of(), .Repairs([open.clone()])) == error("PARAGRAPH_PAIR_REQUIRED")
+        let plan = ChangeSet { repairs: [open.clone(), close.clone()] }
+        let result = std.json.decode<ChangeReport>(inspect_bytes(bytes.view_of(), .Changes(plan)))?
+        let expected = html.replace("<p id=", "<div id=").replace("</p></body>", "</div></body>")
+        assert !result.written && result.repairs[0].proposed_sha256 == fingerprint(expected)
+        let .Some(trial) = result.repack_trial else { assert false; return }
+        assert trial.issue.is_empty() && trial.unchanged_entries == 5
+        open.offset = html.find("<p>")? + 1
+        assert inspect_bytes(bytes.view_of(), .Repairs([open.clone(), close.clone()])) == error("RESOURCE_MISMATCH")
+        open.offset = pair.opening
+        close.after = "script"
+        assert inspect_bytes(bytes.view_of(), .Repairs([open, close])) == error("XHTML_REVIEW")
+    }
+}
+
+test "replaying a combined NCX and XHTML preview removes only the reviewed findings" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(LEGACY.replace("2.0", "3.0"))?
+        let ncx = "<ncx xmlns='http://www.daisy.org/z3986/2005/ncx/'><head><meta name='dtb:uid' content='old'/></head><navMap/></ncx>"
+        let html = NOTES.replace("</body>", "<p><div/></p><li/></body>")
+        a.put("OPS/toc.ncx", ncx, .Stored)?
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/book", bytes)?
+        let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        assert b.reviews.len() == 3
+        let .Some(span) = b.documents[0].uid_span else { assert false; return }
+        let pair = b.documents[1].paragraph_pairs[0]
+        let fix = Repair { path: "OPS/toc.ncx", repair_sha256: fingerprint(ncx), offset: span.start, before: "old", after: "test" }
+        let open = Repair { path: "OPS/p.xhtml", repair_sha256: fingerprint(html), offset: pair.opening, before: "p", after: "div" }
+        let close = open.clone()
+        close.offset = pair.closing
+        let plan = ChangeSet { repairs: [fix, open, close] }
+        let first = std.json.decode<ChangeReport>(inspect_bytes(bytes.view_of(), .Changes(plan.clone())))?
+        let .Some(trial) = first.repack_trial else { assert false; return }
+        let source = fingerprint(bytes.view_of())
+        let payload = std.json.encode(plan)
+        let raw = "{\"operation\":\"changes.preview\",\"source\":\"/book\",\"source_sha256\":\"$source\",\"candidate_sha256\":\"${trial.archive_sha256}\",\"changes\":$payload}"
+        let result = std.json.decode<ChangeReport>(dispatch(raw))?
+        let .Some(verified) = result.repack_trial else { assert false; return }
+        let .Some(summary) = verified.candidate_summary else { assert false; return }
+        assert summary.reviews.len() == 1 && summary.reviews[0].code == "LIST_ITEM_PARENT"
+        assert !result.written && verified.unchanged_entries == 4 && summary.all_entries_verified
+        assert dispatch(raw.replace("old", "bad")) == error("RESOURCE_MISMATCH")
+        assert std.sys.Fs.read("/book")? == bytes
+    }
+}

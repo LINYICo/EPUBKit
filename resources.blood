@@ -67,8 +67,11 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
         book.documents.push(Document { path: move content.doc.path, issue: move issue, nested_paragraph: move content.doc.nested_paragraph, repair_sha256: move hash, mismatch: move content.doc.mismatch, additional_mismatches: move content.doc.additional_mismatches })
         return
     }
-    if primary_ncx { review_ncx(content, mut book)? }
-    if content.doc.nested_paragraph.is_some() { content.doc.issue = "NESTED_PARAGRAPH_REVIEW" }
+    if primary_ncx { review_ncx(mut content, mut book)? } else { content.doc.uid_span = .None }
+    if content.doc.nested_paragraph.is_some() {
+        content.doc.issue = "NESTED_PARAGRAPH_REVIEW"
+        content.doc.paragraph_pairs.clear()
+    }
     index.records -= count
     for id in content.ids {
         let key = "$number#$id"
@@ -77,18 +80,18 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
         index.anchors.insert(move key, unique)
     }
     index.scanned[number] = !css
-    if css && !compact { content.doc.repair_sha256 = fingerprint(data) }
+    if !compact && (css || content.doc.uid_span.is_some() || !content.doc.paragraph_pairs.is_empty()) { content.doc.repair_sha256 = fingerprint(data) }
     book.documents.push(move content.doc)
 }
 
 priv fn link_status(source: str, href: str, mut index: Index, archive: zip.Archive, mut reviews: Vec<Review>) -> str {
     if href.is_empty() || href.len() > 4096 { return "unsupported" }
-    if href.starts_with("//") || href.starts_with("https:") || href.starts_with("http:") || href.starts_with("mailto:") { return "external" }
+    if href.starts_with("//") || ascii_prefix(href, "https:") || ascii_prefix(href, "http:") || ascii_prefix(href, "mailto:") { return "external" }
     let hash = href.find("#") ?? href.len()
     let path = if hash == 0 { source.clone() } else { resolve(source, href[..hash]) ?? return "unsupported" }
     let target = index.paths.get(path) ?? {
         if archive.find(path).is_none() { review(mut reviews, "MISSING_ARCHIVE_TARGET", "RSC-007", source) }
-        if href.starts_with("www.") { return "possible_web_url" }
+        if ascii_prefix(href, "www.") { return "possible_web_url" }
         return "not_in_manifest"
     }
     index.linked[target] = true

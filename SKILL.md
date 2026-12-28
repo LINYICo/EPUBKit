@@ -79,12 +79,14 @@ On stale input, inspect again. Report the [preview limits](README.md#upgrade-pre
 
 ## Resource repair preview
 
-Run `book.inspect` with the full view first. Use the document's archive path and `repair_sha256`. Copy the zero-based byte offset from the mismatch or CSS link. Never use a character index. The example uses a placeholder offset.
+Run `book.inspect` with the full view first. Use the document's archive path and `repair_sha256`. Copy the zero-based byte offset from the reported repair location. Never use a character index. The example uses a placeholder offset.
 
 ```json
 {"operation":"repair.preview","source":"/absolute/path/book.epub","source_sha256":"<source digest>","repair":{"path":"OPS/style.css","repair_sha256":"<resource digest>","offset":123,"before":"missing.jpg","after":"cover.jpg"}}
 ```
 
+- For a block inside a paragraph, review the content and selectors first. Use a reported `paragraph_pairs` entry only if a div is appropriate. Send two consecutive repairs using `opening` then `closing`, both with `"before":"p","after":"div"`. Never infer the second offset.
+- For `NCX_UID_MISMATCH`, use `uid_span.start` and read the raw attribute value up to `uid_span.end` (exclusive). Set `after` to the decoded identifier selected by the OPF `unique_identifier`. Leave ambiguous identifiers and play order issues for review.
 - For CSS, use only `kind: "url"` with an offset in a standalone stylesheet. Choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
 - For an unexpected end of file (`mismatch.found` is empty), read from `mismatch.opening_offset` and review the truncated structure. Avoid guessing missing markup.
 - If a document reports `nested_paragraph`, inspect `outer_offset` and `inner_offset`. Check this even for balanced tags.

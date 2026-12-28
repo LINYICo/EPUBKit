@@ -24,6 +24,12 @@ priv struct NestedParagraph {
     priv inner_offset: u64
 }
 
+@derive(Copy, std.Json)
+priv struct ParagraphPair {
+    priv opening: u64
+    priv closing: u64
+}
+
 @derive(std.Json)
 priv struct Document {
     priv path: str = ""
@@ -35,6 +41,10 @@ priv struct Document {
     priv additional_mismatches: Vec<Mismatch> = []
     @std.Json(omit_empty)
     priv repair_sha256: str = ""
+    @std.Json(omit_empty)
+    priv paragraph_pairs: Vec<ParagraphPair> = []
+    @std.Json(omit_empty)
+    priv uid_span: Option<Span> = .None
     priv headings: Vec<str> = []
     priv links: Vec<Link> = []
     priv notes: u64 = 0
@@ -43,8 +53,10 @@ priv struct Document {
 priv struct Content {
     priv doc: Document = Document {}
     priv ids: Vec<str> = []
+    priv uid_count: u64 = 0
     priv uid_offset: Option<u64> = .None
     priv ncx_uid: str = ""
+    priv other_ncx_targets: bool = false
     priv orders: Vec<NcxOrder> = []
     priv spans: Vec<Span> = []
     priv package_mode: PackageMode = .Read
@@ -127,17 +139,25 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     if role == "base" { return .Some("UNSUPPORTED_BASE") }
     if role == "nav" { frame.toc = content.nav && has_token(types, "toc") }
     if role == "ol" && frame.toc { frame.level += 1 }
-    if kind is .Ncx && role == "meta" && stack.len() == 2 && stack[1].role == "head" && content.uid_offset.is_none() && attribute(token, buf, "name") == "dtb:uid" {
-        content.uid_offset = .Some(frame.offset)
-        content.ncx_uid = attribute(token, buf, "content")
+    if kind is .Ncx && role == "meta" && stack.len() == 2 && stack[1].role == "head" && attribute(token, buf, "name") == "dtb:uid" {
+        content.uid_count += 1
+        if content.uid_count == 1 {
+            content.uid_offset = .Some(frame.offset)
+            if token.attr_qualified(buf, "content") is .Some(attr) {
+                let base = frame.offset - token.start
+                content.doc.uid_span = .Some(Span { start: base + attr.value_start, end: base + attr.value_end })
+                content.ncx_uid = attr.value(buf)
+            }
+        }
     }
+    if kind is .Ncx && (role == "pageTarget" || role == "navTarget") { content.other_ncx_targets = true }
     if role == "navMap" && stack.len() == 1 && stack[0].role == "ncx" { frame.toc = true }
     if role == "navPoint" && frame.toc && stack[0].role == "ncx" {
         frame.level += 1
         frame.point = content.doc.links.len()
         if token.attr_qualified(buf, "playOrder") is .Some(attr) {
-            let order = std.text.parse_u64(attr.value(buf).trim()) ?? 0
-            if order > 0 { content.orders.push(NcxOrder { point: frame.point, order, offset: frame.offset }) }
+            let order = std.text.parse_u64(attr.value(buf).trim()) ?? std.u64.MAX
+            if order != std.u64.MAX { content.orders.push(NcxOrder { point: frame.point, order, offset: frame.offset }) }
         }
         content.doc.links.push(Link { kind: "toc", href: "", level: frame.level })
     }

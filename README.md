@@ -21,7 +21,7 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | `changes.preview` | Ordered metadata edits and resource repairs checked together |
 | `metadata.preview` | One proposed text replacement, old and new OPF fingerprints, and write status |
 | `upgrade.preview` | Guarded EPUB 2 package and navigation migration trial targeting EPUB 3.3 |
-| `repair.preview` | Guarded XHTML and CSS replacements with a final digest per resource |
+| `repair.preview` | Guarded XHTML, NCX and CSS replacements with a final digest per resource |
 
 Source paths must be absolute and identify regular files. Source parents may contain symlinks. The final source component cannot be a symlink. Destination checks have stricter path rules.
 
@@ -72,11 +72,13 @@ Inspection returns `reviews` when it detects a pattern worth checking. Each code
 | `DUPLICATE_COVER_RESOURCE` | Two recognized legacy cover declarations reference the same image | OPF-074 |
 | `MISSING_ARCHIVE_TARGET` | A resolved local path is absent from both the manifest and the ZIP | RSC-007 |
 | `NCX_UID_MISMATCH` | The first `dtb:uid` in the spine NCX differs from the OPF identifier selected by `unique-identifier` | NCX-001 |
-| `NCX_PLAY_ORDER_CONFLICT` | Positive numeric `playOrder` values differ from the first value for the same XML-decoded navPoint target | RSC-005 |
+| `NCX_PLAY_ORDER_CONFLICT` | Numeric `playOrder` values differ from the first value for the same XML-decoded navPoint target | RSC-005 |
+| `NCX_PLAY_ORDER_REUSED` | A navPoint reuses a sequence number for a different target | RSC-005 |
+| `NCX_PLAY_ORDER_GAP` | The observed sequence skips a number, accounting for a start at zero or one | RSC-005 |
 | `BLOCK_IN_PARAGRAPH` | A paragraph directly contains a div, list or table | RSC-005 |
 | `LIST_ITEM_PARENT` | A list item is directly under body, div, p or another li | RSC-005 |
 
-`related_check` helps correlate independent EPUBCheck output. One element can trigger several validator messages. A missing target also contributes to unresolved links. Do not sum these counts or infer conformance from an empty list. Reviews alone preserve parsed anchors and navigation evidence. The NCX comparison excludes page lists and does not normalize different spellings of a target.
+`related_check` helps correlate independent EPUBCheck output. One element can trigger several validator messages. A missing target also contributes to unresolved links. Do not sum these counts or infer conformance from an empty list. Reviews alone preserve parsed anchors and navigation evidence. The NCX comparison uses literal navPoint targets. Gap checks require numeric orders for every point and skip documents with pageTarget or navTarget entries. A gap counts once per affected NCX. The tool never renumbers navigation points.
 
 ### Style and SVG references
 
@@ -166,7 +168,11 @@ For two EPUB 2 cover IDs naming the same image with identical href and media typ
 
 The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, zero-based byte offset and exact original text. The trial accepts stray paragraph end tags under the body and a missing paragraph end tag immediately before the body closes. When several paragraphs remain open at `</body>`, the mismatch includes `open_paragraphs` with their opening byte offsets. These locations require review. The entire result must parse. CSS previews can retarget one missing local URL to another manifest resource. They check the URL token before and after the edit. The agent determines whether the replacement is appropriate.
 
-Use `repair` for one edit or `repairs` for up to 32 edits within the request size limit. Offsets refer to the original bytes. Edits must be ordered within each resource and cannot overlap. Each affected document is checked once before and once after all its edits. Any failure rejects the whole plan. One edit returns a single preview. Larger plans return `results` grouped by archive order with the same final digest on each edit to a given resource. No file is written or repacked. It cannot certify rendering, CSS grammar or EPUB conformance. A relative path beginning with `www.` that is absent from the manifest gets `possible_web_url`. It stays unresolved until reviewed.
+**Paragraph wrappers**. A full report can include up to 16 `paragraph_pairs` per document. Each identifies an unprefixed paragraph directly under a body or div that contains a recognized block element. The two offsets point to the tag names. Submit adjacent edits at `opening` and `closing`, each replacing `p` with `div`. The trial preserves attributes and children. Review paragraph semantics and CSS selectors before choosing this change. Nested or malformed paragraphs require separate review.
+
+**NCX identity**. For a mismatched `dtb:uid` in the spine NCX, `uid_span` gives the original content attribute value as a half-open byte range, excluding quotes. Supply the entire original XML spelling as `before` and the trimmed, decoded OPF primary identifier as `after`. The tool escapes the new attribute and verifies its decoded value after reparsing. It rejects ambiguous UID declarations, other identifiers and edits outside that span.
+
+Use `repair` for one edit or `repairs` for up to 32 edits within the request size limit. Offsets refer to the original bytes. Edits must be ordered within each resource and cannot overlap. Each affected document is checked once before and once after all its edits. Any failure rejects the whole plan. One edit returns a single preview. Larger plans return `results` grouped by archive order with the same final digest on each edit to a given resource. No file is written or repacked. It cannot certify rendering, CSS grammar or EPUB conformance. A relative path beginning with `www.` (ASCII case-insensitive) that is absent from the manifest gets `possible_web_url`. It stays unresolved until reviewed.
 
 ### Combined preview
 

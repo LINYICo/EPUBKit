@@ -44,50 +44,89 @@ priv fn validate_css_edit(edit: Repair, doc: Document, index: Index) -> Option<s
     .None
 }
 
-priv fn repair_group(edits: Vec<Repair>, item: Item, data: [u8], index: Index, mut work: EntryWork) -> Option<str> {
+priv fn validate_pairs(edits: Vec<Repair>, pairs: Vec<ParagraphPair>) -> Option<str> {
+    if edits.is_empty() || edits.len() % 2 != 0 { return .Some("PARAGRAPH_PAIR_REQUIRED") }
+    for i in 0..edits.len() {
+        if edits[i].before != "p" || edits[i].after != "div" { return .Some("XHTML_REVIEW") }
+        if i % 2 == 0 { continue }
+        let pair = ParagraphPair { opening: edits[i-1].offset, closing: edits[i].offset }
+        let matched = false
+        for site in pairs {
+            if pair.opening == site.opening && pair.closing == site.closing { matched = true }
+        }
+        if !matched { return .Some("RESOURCE_MISMATCH") }
+    }
+    .None
+}
+
+priv fn validate_uid(edits: Vec<Repair>, source: Book, original: Content) -> Option<str> {
+    if edits.len() != 1 || original.uid_count != 1 { return .Some("NCX_REVIEW") }
+    let .Some(span) = original.doc.uid_span else { return .Some("NCX_REVIEW") }
+    let .Some(id) = primary_identifier(source) else { return .Some("IDENTIFIER_REVIEW") }
+    let edit = edits[0]
+    if edit.after != id || original.ncx_uid.trim() == id { return .Some("NCX_REVIEW") }
+    if edit.offset != span.start || edit.before.len() != span.end - span.start { return .Some("RESOURCE_MISMATCH") }
+    .None
+}
+
+priv fn validate_mismatch(edit: Repair, mismatch: Mismatch) -> Option<str> {
+    if !mismatch.open_paragraphs.is_empty() { return .Some("NESTED_PARAGRAPH_REVIEW") }
+    if mismatch.offset != edit.offset { return .Some("RESOURCE_MISMATCH") }
+    let insert = mismatch.expected == "p" && mismatch.found == "body" && edit.before == "" && edit.after == "</p>"
+    let remove = mismatch.expected == "body" && mismatch.found == "p" && edit.before == "</p>" && edit.after == ""
+    if !insert && !remove { return .Some("XHTML_REVIEW") }
+    .None
+}
+
+priv fn validate_paragraphs(edits: Vec<Repair>, doc: Document, issue: Option<str>) -> Option<str> {
+    if doc.nested_paragraph.is_some() { return .Some("NESTED_PARAGRAPH_REVIEW") }
+    if issue.is_none() && !doc.paragraph_pairs.is_empty() { return validate_pairs(edits, doc.paragraph_pairs) }
+    if issue != .Some("INVALID_XML") { return .Some("XHTML_REVIEW") }
+    let .Some(first) = doc.mismatch else { return .Some("XHTML_REVIEW") }
+    if edits.len() != doc.additional_mismatches.len() + 1 { return .Some("PREVIEW_INVALID") }
+    if validate_mismatch(edits[0], first) is .Some(code) { return .Some(move code) }
+    for i in 0..doc.additional_mismatches.len() {
+        if validate_mismatch(edits[i+1], doc.additional_mismatches[i]) is .Some(code) { return .Some(move code) }
+    }
+    .None
+}
+
+priv fn repair_group(edits: Vec<Repair>, source: Book, item: Item, data: [u8], index: Index, mut work: EntryWork) -> Option<str> {
     if item.path == "mimetype" || item.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
     if data.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
     let hash = fingerprint(data)
-    for edit in edits {
-        if edit.repair_sha256 != hash { return .Some("STALE_RESOURCE") }
+    for i in 0..edits.len() {
+        if edits[i].repair_sha256 != hash { return .Some("STALE_RESOURCE") }
+        if i > 0 {
+            let previous = edits[i-1]
+            if edits[i].offset <= previous.offset || edits[i].offset - previous.offset < previous.before.len() { return .Some("REPAIR_ORDER") }
+        }
     }
     let css = item.media_type == "text/css"
+    let ncx = item.media_type == "application/x-dtbncx+xml"
     let book = Book {}
     let original = Content {}
-    let mismatches: Vec<Mismatch> = []
     if css {
         if css_links(data, mut original.doc).is_some() { return .Some("CSS_REVIEW") }
+    } else if ncx {
+        if item.id != source.ncx_id || scan(data, .Ncx, mut book, mut original).is_some() { return .Some("NCX_REVIEW") }
+        if validate_uid(edits, source, original) is .Some(code) { return .Some(move code) }
     } else if item.media_type == "application/xhtml+xml" {
         let issue = scan(data, .Html, mut book, mut original)
-        if original.doc.nested_paragraph.is_some() { return .Some("NESTED_PARAGRAPH_REVIEW") }
-        if issue != .Some("INVALID_XML") { return .Some("XHTML_REVIEW") }
-        let .Some(first) = original.doc.mismatch else { return .Some("XHTML_REVIEW") }
-        mismatches.push(first.clone())
-        for m in original.doc.additional_mismatches { mismatches.push(m.clone()) }
-        for mismatch in mismatches {
-            if !mismatch.open_paragraphs.is_empty() { return .Some("NESTED_PARAGRAPH_REVIEW") }
-        }
-        if mismatches.len() != edits.len() { return .Some("PREVIEW_INVALID") }
+        if validate_paragraphs(edits, original.doc, issue) is .Some(code) { return .Some(move code) }
     } else { return .Some("UNSUPPORTED_RESOURCE") }
     let out = std.bytes.Bytes.new()
     let offsets: Vec<u64> = []
     let at: u64 = 0
     for i in 0..edits.len() {
         let edit = edits[i]
-        if edit.offset < at || (i > 0 && edit.offset <= edits[i-1].offset) { return .Some("REPAIR_ORDER") }
         if edit.offset > data.len() || !std.bytes.starts_with(data[edit.offset..], edit.before) { return .Some("RESOURCE_MISMATCH") }
         if css {
             if validate_css_edit(edit, original.doc, index) is .Some(code) { return .Some(move code) }
-        } else {
-            let m = mismatches[i]
-            if m.offset != edit.offset { return .Some("RESOURCE_MISMATCH") }
-            let insert = m.expected == "p" && m.found == "body" && edit.before == "" && edit.after == "</p>"
-            let remove = m.expected == "body" && m.found == "p" && edit.before == "</p>" && edit.after == ""
-            if !insert && !remove { return .Some("XHTML_REVIEW") }
         }
         out.push_bytes(data[at..edit.offset])
-        offsets.push(out.len())
-        out.push_str(edit.after)
+        if css { offsets.push(out.len()) }
+        if ncx { xml.escape_attr(mut out, edit.after) } else { out.push_str(edit.after) }
         at = edit.offset + edit.before.len()
     }
     out.push_bytes(data[at..])
@@ -98,6 +137,8 @@ priv fn repair_group(edits: Vec<Repair>, item: Item, data: [u8], index: Index, m
         for i in 0..edits.len() {
             if !css_target(check.doc, offsets[i], edits[i].after) { return .Some("PREVIEW_INVALID") }
         }
+    } else if ncx {
+        if scan(out.view_of(), .Ncx, mut book, mut check).is_some() || check.uid_count != 1 || check.ncx_uid != edits[0].after { return .Some("PREVIEW_INVALID") }
     } else {
         if scan(out.view_of(), .Html, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
         if check.doc.nested_paragraph.is_some() { return .Some("NESTED_PARAGRAPH_REVIEW") }

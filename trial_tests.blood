@@ -147,10 +147,10 @@ test "resource staging checks final byte size before retaining a proposal" {
         let html = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>字</body></html>"
         let edits: Vec<Repair> = [Repair { path: item.path.clone(), repair_sha256: fingerprint(html), offset: html.find("</body>")?, before: "", after: "</p>" }]
         let work = EntryWork { mode: .Stage, remaining: html.len() + 3 }
-        assert repair_group(edits, item, html, index, mut work) == .Some("CONTENT_LIMIT")
+        assert repair_group(edits, book, item, html, index, mut work) == .Some("CONTENT_LIMIT")
         assert work.changes.is_empty() && work.batch.results.is_empty()
         work.remaining += 1
-        assert repair_group(edits, item, html, index, mut work).is_none()
+        assert repair_group(edits, book, item, html, index, mut work).is_none()
         assert work.remaining == 0 && work.changes.len() == 1
     }
 }

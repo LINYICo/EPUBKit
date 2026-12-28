@@ -10,6 +10,7 @@ priv struct Frame {
     priv heading: u64 = std.u64.MAX
     priv point: u64 = std.u64.MAX
     priv level: u64 = 0
+    priv wraps_block: bool = false
     priv style: bool = false
     priv toc: bool = false
 }
@@ -111,6 +112,9 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 stack.push(move frame)
                 continue
             }
+            if frame.wraps_block && content.doc.paragraph_pairs.len() < 16 {
+                content.doc.paragraph_pairs.push(ParagraphPair { opening: frame.offset + 1, closing: start + token.start + 2 })
+            }
             if frame.style {
                 if css_links(content.style_text, mut content.doc, true) is .Some(code) { return .Some(move code) }
                 if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
@@ -162,7 +166,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             frame.label = outer.label
             frame.field = outer.field
         }
-        if kind is .Html { review_html(stack, frame, content.doc.path, mut book.reviews) }
+        if kind is .Html { review_html(mut stack, frame, content.doc.path, mut book.reviews) }
         let issue: Option<str> = match kind {
             .Html | .Svg | .Ncx => begin_content(token, buf, stack, bindings, kind, ns, mut frame, mut content)
             .Package => begin_package(token, buf, start, stack, bindings, ns, mut frame, mut sections, mut book, mut content)
