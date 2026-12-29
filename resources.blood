@@ -4,7 +4,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
     if !compact {
         let item = book.manifest[number]
         let cover = has_token(item.properties, "cover-image") || book.cover_declarations.contains(item.id)
-        let expected = binary_kind(item.media_type)
+        let expected = media_rules(item.media_type).format
         if expected.is_empty() {
             if cover { book.covers.push(Cover { path: item.path.clone() }) }
         } else {

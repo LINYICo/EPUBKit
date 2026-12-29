@@ -6,16 +6,21 @@ priv fn package_sites(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
     if depth == 1 && role == "tours" && token.attr_count == 0 {
         frame.empty_tours = true
         frame.value_start = start + token.end
-        if token.kind is .EmptyTag { match_site(mut content, "empty-tours", frame.offset, frame.value_start) }
+        if token.kind is .EmptyTag { match_site(mut content, .EmptyTours, frame.offset, frame.value_start) }
     }
     if depth == 2 && stack[1].role == "spine" && role == "itemref" {
         let attrs = token.attrs(buf)
         while attrs.next(buf) is .Some(attr) {
             if !attr.prefix(buf).is_empty() { continue }
-            if attr.named(buf, "linear") { match_site(mut content, "linear", start + attr.value_start, start + attr.value_end) }
-            if attr.named(buf, "properties") { match_site(mut content, "drop-properties", start + attr.name_start, start + attr.value_end + 1) }
+            if attr.named(buf, "linear") { match_site(mut content, .Linear, start + attr.value_start, start + attr.value_end) }
+            if attr.named(buf, "properties") { match_site(mut content, .DropProperties, start + attr.name_start, start + attr.value_end + 1) }
         }
     }
+}
+
+priv fn attribute_site(kind: SiteKind, role: str) -> str {
+    if kind == .AttrAlt && role != "img" { return "" }
+    editable_attribute(kind)
 }
 
 priv fn html_sites(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>, mut frame: Frame, mut content: Content) {
@@ -27,32 +32,34 @@ priv fn html_sites(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>, m
     frame.block = depth > 0 && block_parent(stack[depth-1].role) && block_name(role) && token.attr_count == 0 && frame.name == role
     if role == "link" && depth == 2 && stack[1].role == "head" && token.kind is .EmptyTag && attribute(token, buf, "rel") == "stylesheet" && token.attr_qualified(buf, "href").is_some() {
         let allowed: u64 = if token.attr_qualified(buf, "type").is_some() { 3 } else { 2 }
-        if token.attr_count == allowed { match_site(mut content, "drop-stylesheet", frame.offset, frame.value_start) }
+        if token.attr_count == allowed { match_site(mut content, .DropStylesheet, frame.offset, frame.value_start) }
     }
     let end = start + token.name_end
     if container_name(role) && !(token.kind is .EmptyTag) {
         let previous = content.matched
-        match_site(mut content, "container", end - role.len(), end)
+        match_site(mut content, .Container, end - role.len(), end)
         frame.rename = previous != content.matched
     }
     if content.matched >= content.sites.len() { return }
-    let field = editable_attribute(content.sites[content.matched].kind)
-    if !field.is_empty() && (field != "alt" || role == "img") && token.attr_qualified(buf, field).is_none() {
-        match_site(mut content, "attr-$field", end, end)
+    let pending = content.sites[content.matched].kind
+    let field = attribute_site(pending, role)
+    if !field.is_empty() && token.attr_qualified(buf, field).is_none() {
+        match_site(mut content, pending, end, end)
     }
     let attrs = token.attrs(buf)
     while attrs.next(buf) is .Some(attr) {
         if !attr.prefix(buf).is_empty() { continue }
-        if attr.named(buf, "class") { match_site(mut content, "attr-class", start + attr.name_start, start + attr.value_end + 1) }
-        if attr.named(buf, "title") {
-            match_site(mut content, "attr-title", start + attr.name_start, start + attr.value_end + 1)
-            match_site(mut content, "title", start + attr.value_start, start + attr.value_end)
+        if content.matched >= content.sites.len() { return }
+        let kind = content.sites[content.matched].kind
+        let name = attribute_site(kind, role)
+        if !name.is_empty() && attr.named(buf, name) {
+            match_site(mut content, kind, start + attr.name_start, start + attr.value_end + 1)
         }
-        if role == "link" && attr.named(buf, "href") && has_token(attribute(token, buf, "rel"), "stylesheet") { match_site(mut content, "stylesheet", start + attr.value_start, start + attr.value_end) }
-        if role == "img" && attr.named(buf, "src") { match_site(mut content, "image", start + attr.value_start, start + attr.value_end) }
+        if attr.named(buf, "title") { match_site(mut content, .Title, start + attr.value_start, start + attr.value_end) }
+        if role == "link" && attr.named(buf, "href") && has_token(attribute(token, buf, "rel"), "stylesheet") { match_site(mut content, .Stylesheet, start + attr.value_start, start + attr.value_end) }
+        if role == "img" && attr.named(buf, "src") { match_site(mut content, .Image, start + attr.value_start, start + attr.value_end) }
         if role == "img" && attr.named(buf, "alt") {
-            match_site(mut content, "attr-alt", start + attr.name_start, start + attr.value_end + 1)
-            match_site(mut content, "alt", start + attr.value_start, start + attr.value_end)
+            match_site(mut content, .Alt, start + attr.value_start, start + attr.value_end)
         }
     }
 }

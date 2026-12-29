@@ -33,7 +33,7 @@ test "font table ranges and glyph counts are bounded before exposure" {
         assert bad.issue == "INVALID_HEADER" && bad.glyphs.is_none()
     }
     font.put_u32_be(20, 4294967295)
-    assert !asset_format("font/ttf", font.view_of())
+    assert !asset_format(media_rules("font/ttf"), font.view_of())
     for bad in ["wOFF", "wOF2", "OTTO", "wOFF12345678", "wOF2123456789"] {
         assert inspect_binary("woff", bad).issue == "INVALID_HEADER"
     }
@@ -59,4 +59,22 @@ test "incoming indices preserve repeated targets fragments and exact XML and CSS
         let ncx = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
         assert ncx.documents[0].links[0].value_span.is_some() && ncx.manifest[2].incoming.len() == 2
     }
+}
+
+test "media rules separate image targets from asset write access" {
+    for mime in ["image/gif", "image/webp"] {
+        let rules = media_rules(mime)
+        assert rules.image && rules.access is .Inspect
+    }
+    for mime in ["image/jpeg", "image/png"] {
+        let rules = media_rules(mime)
+        assert rules.image && rules.access is .Editable
+    }
+    for mime in ["font/ttf", "font/otf", "font/woff", "font/woff2"] {
+        let rules = media_rules(mime)
+        assert !rules.image && rules.access is .Editable && rules.payload is .Regular
+    }
+    assert media_rules("application/x-font-ttf").access is .Existing
+    assert media_rules("text/css").payload is .Stylesheet
+    assert media_rules("unknown").access is .Inspect
 }

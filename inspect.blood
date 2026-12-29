@@ -17,8 +17,8 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, candid
         }
         .Changes(plan) => .Changes(preview_changes(mut archive, publication, mut resources, mut book, plan, candidate, move inputs)?)
         .Inspect | .Upgrade(_) | .Summary => {
-            let compact = !(op is .Inspect)
-            let counts = analyze_entries(archive, publication, move resources, mut book, compact)?
+            let mode: ScanMode = if op is .Inspect { .Full } else { .Summary }
+            let counts = analyze_entries(archive, publication, move resources, mut book, mode)?
             if book.version == "2.0" {
                 let trial = NavigationTrial {}
                 let nav = std.bytes.Bytes.new()
@@ -35,23 +35,28 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, candid
     }
 }
 
-priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, compact: bool, reopened: bool = false) -> Findings needs { std.sys.Random } fails { Fault } {
-    let work = EntryWork { reopened, mode: if compact { .Compact } else { .Analyze } }
+priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, mode: ScanMode) -> Findings needs { std.sys.Random } fails { Fault } {
+    let work = EntryWork { mode: .Analyze(mode) }
     process_entries(archive, publication, mut resources, mut book, [], mut work)?
-    check_links(archive, mut book, move resources, compact)
+    check_links(archive, mut book, move resources, !(mode is .Full))
+}
+
+@derive(Copy)
+priv enum ScanMode {
+    Full
+    Summary
+    Candidate
 }
 
 @derive(Copy)
 priv enum EntryMode {
-    Analyze
-    Compact
+    Analyze(ScanMode)
     Verify
     Stage
 }
 
 priv struct EntryWork {
     priv mode: EntryMode
-    priv reopened: bool = false
     priv changes: Vec<Replacement> = []
     priv batch: RepairBatch = RepairBatch {}
     priv remaining: u64 = CONTENT_BUDGET
@@ -78,21 +83,21 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
     }
     for index in 0..archive.entries().len() {
         if index == publication.container || index == publication.package_index { continue }
-        if work.reopened {
+        if work.mode is .Analyze(.Candidate) {
             let number = resources.item_by_entry[index]
             if number == book.manifest.len() || !text_resource(book.manifest[number], book.opf) { continue }
         }
         plain.clear()
         let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
-        if work.mode is .Analyze || work.mode is .Compact {
+        if work.mode is .Analyze(scan_mode) {
             let number = resources.item_by_entry[index]
             if number == book.manifest.len() { continue }
-            analyze(number, plain.view_of(), mut resources, mut book, work.mode is .Compact)?
+            analyze(number, plain.view_of(), mut resources, mut book, !(scan_mode is .Full))?
         } else if !slots.is_empty() && slots[index] < groups.len() {
-            let edits = groups[slots[index]]
+            let edits = groups.replace(slots[index], []) ?? fail fault("INVALID_REQUEST")
             let number = resources.item_by_entry[index]
-            if repair_group(edits, book, book.manifest[number], plain.view_of(), resources, mut work) is .Some(code) { fail fault(code) }
+            if repair_group(move edits, book, book.manifest[number], plain.view_of(), resources, mut work) is .Some(code) { fail fault(code) }
         }
     }
     if work.batch.results.len() != repairs.len() { fail fault("RESOURCE_NOT_FOUND") }

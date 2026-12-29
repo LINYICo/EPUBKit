@@ -81,7 +81,7 @@ priv fn read_package(archive: zip.Archive, mut book: Book, op: Operation) -> Pub
     let package_bytes = archive.bytes_at(package_index, xml_limits) ?? fail fault("PACKAGE_READ_FAILED")
     if op is .Changes(plan) {
         for edit in plan.package_edits {
-            context.sites.push(ValueSite { kind: edit.kind.clone(), start: edit.offset, length: edit.before.len() })
+            context.sites.push(ValueSite { kind: site_kind(edit.kind) ?? fail fault("PACKAGE_REVIEW"), start: edit.offset, length: edit.before.len() })
         }
     }
     if scan(package_bytes.view_of(), .Package, mut book, mut context) is .Some(code) { fail fault(code) }

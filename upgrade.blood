@@ -99,7 +99,7 @@ priv fn upgrade_preview(book: Book, counts: Findings, layout: Layout, data: [u8]
     if added.path != path || added.properties != "nav" || verified.metadata[book.metadata.len()].value != plan.modified { fail fault("PREVIEW_INVALID") }
     let repack = RepackTrial {}
     let digest = fingerprint(out.view_of())
-    let changes: Vec<Replacement> = [Replacement { path: book.opf.clone(), data: move out }, Replacement { path: path.clone(), data: move nav, append: true }]
+    let changes: Vec<Replacement> = [Replacement { path: book.opf.clone(), data: move out }, Replacement { path: path.clone(), data: move nav, action: .Add(.Regular) }]
     if repack_trial(mut archive, changes, mut repack, candidate) is .Some(code) { fail fault(code) }
     UpgradePreview {
         request: plan.clone()

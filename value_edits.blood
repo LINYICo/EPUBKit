@@ -1,10 +1,54 @@
 namespace epubkit
 
-priv fn editable_attribute(kind: str) -> str {
+@derive(Copy, Eq)
+priv enum SiteKind {
+    Text
+    Title
+    Alt
+    AttrClass
+    AttrTitle
+    AttrAlt
+    Container
+    Block
+    Image
+    Stylesheet
+    DropStylesheet
+    Declaration
+    Entity
+    Doctype
+    Linear
+    DropProperties
+    EmptyTours
+}
+
+priv fn site_kind(name: str) -> Option<SiteKind> {
+    match name {
+        "text" => .Some(.Text)
+        "title" => .Some(.Title)
+        "alt" => .Some(.Alt)
+        "attr-class" => .Some(.AttrClass)
+        "attr-title" => .Some(.AttrTitle)
+        "attr-alt" => .Some(.AttrAlt)
+        "container" => .Some(.Container)
+        "block" => .Some(.Block)
+        "image" => .Some(.Image)
+        "stylesheet" => .Some(.Stylesheet)
+        "drop-stylesheet" => .Some(.DropStylesheet)
+        "declaration" => .Some(.Declaration)
+        "entity" => .Some(.Entity)
+        "doctype" => .Some(.Doctype)
+        "linear" => .Some(.Linear)
+        "drop-properties" => .Some(.DropProperties)
+        "empty-tours" => .Some(.EmptyTours)
+        _ => .None
+    }
+}
+
+priv fn editable_attribute(kind: SiteKind) -> str {
     match kind {
-        "attr-class" => "class"
-        "attr-title" => "title"
-        "attr-alt" => "alt"
+        .AttrClass => "class"
+        .AttrTitle => "title"
+        .AttrAlt => "alt"
         _ => ""
     }
 }
@@ -23,48 +67,48 @@ priv fn plain_block(value: str) -> bool {
     !value[end+1..value.len()-close.len()].contains("<")
 }
 
-priv fn validate_value(edit: Repair, item: Item, source: Book, index: Index) -> Option<str> {
-    if edit.kind == "declaration" {
+priv fn validate_value(kind: SiteKind, edit: Repair, item: Item, source: Book, index: Index) -> Option<str> {
+    if kind == .Declaration {
         if item.media_type != "text/css" { return .Some("INVALID_REQUEST") }
         if !simple_declaration(edit.before) || !simple_declaration(edit.after) { return .Some("CSS_REVIEW") }
         return .None
     }
     if item.media_type != "application/xhtml+xml" { return .Some("INVALID_REQUEST") }
-    if edit.kind == "container" {
+    if kind == .Container {
         if !container_name(edit.before) || !container_name(edit.after) { return .Some("XHTML_REVIEW") }
         return .None
     }
-    if edit.kind == "doctype" {
+    if kind == .Doctype {
         if edit.after != "<!DOCTYPE html>" { return .Some("UNSUPPORTED_DECLARATION") }
         return .None
     }
-    if edit.kind == "entity" {
+    if kind == .Entity {
         if edit.before != "&nbsp;" || edit.after != "&#160;" { return .Some("INVALID_VALUE") }
         return .None
     }
-    if edit.kind == "drop-stylesheet" {
+    if kind == .DropStylesheet {
         if !edit.after.is_empty() || edit.before.is_empty() { return .Some("XHTML_REVIEW") }
         return .None
     }
-    if !editable_attribute(edit.kind).is_empty() {
+    if !editable_attribute(kind).is_empty() {
         if !valid_xml_value(edit.after, true) { return .Some("INVALID_VALUE") }
         return .None
     }
-    if edit.kind == "block" {
+    if kind == .Block {
         if !plain_block(edit.before) || !plain_block(edit.after) || !valid_xml_value(edit.after, false) { return .Some("XHTML_REVIEW") }
         return .None
     }
-    if edit.kind == "image" || edit.kind == "stylesheet" {
+    if kind == .Image || kind == .Stylesheet {
         let path = resolve(edit.path, edit.after) ?? return .Some("UNSUPPORTED_HREF")
         if index.retiring.contains(path) { return .Some("MISSING_RESOURCE") }
         let number = index.paths.get(path) ?? return .Some("MISSING_RESOURCE")
-        let mime = source.manifest[number].media_type
-        if edit.kind == "stylesheet" {
-            if mime != "text/css" { return .Some("UNSUPPORTED_RESOURCE") }
-        } else if mime != "image/jpeg" && mime != "image/png" && mime != "image/gif" && mime != "image/webp" { return .Some("UNSUPPORTED_RESOURCE") }
-    } else if edit.kind != "text" && edit.kind != "title" && edit.kind != "alt" { return .Some("INVALID_REQUEST") }
-    if !valid_xml_value(edit.after, edit.kind != "text") { return .Some("INVALID_VALUE") }
-    if edit.kind == "text" && edit.after.trim().is_empty() { return .Some("EMPTY_VALUE") }
+        let rules = media_rules(source.manifest[number].media_type)
+        if kind == .Stylesheet {
+            if !(rules.payload is .Stylesheet) { return .Some("UNSUPPORTED_RESOURCE") }
+        } else if !rules.image { return .Some("UNSUPPORTED_RESOURCE") }
+    } else if kind != .Text && kind != .Title && kind != .Alt { return .Some("INVALID_REQUEST") }
+    if !valid_xml_value(edit.after, kind != .Text) { return .Some("INVALID_VALUE") }
+    if kind == .Text && edit.after.trim().is_empty() { return .Some("EMPTY_VALUE") }
     .None
 }
 
@@ -77,8 +121,9 @@ priv fn prepare_repairs(edits: Vec<Repair>, item: Item, data: [u8], source: Book
         let edit = edits[i]
         if values == edit.kind.is_empty() { return .Some("INVALID_REQUEST") }
         if values {
-            if validate_value(edit, item, source, index) is .Some(code) { return .Some(move code) }
-            original.sites.push(ValueSite { kind: edit.kind.clone(), start: edit.offset, length: edit.before.len() })
+            let kind = site_kind(edit.kind) ?? return .Some("INVALID_REQUEST")
+            if validate_value(kind, edit, item, source, index) is .Some(code) { return .Some(move code) }
+            original.sites.push(ValueSite { kind, start: edit.offset, length: edit.before.len() })
         }
         if i > 0 {
             let previous = edits[i-1]
@@ -88,20 +133,31 @@ priv fn prepare_repairs(edits: Vec<Repair>, item: Item, data: [u8], source: Book
     .None
 }
 
-priv fn append_edit(mut out: std.bytes.Bytes, edit: Repair, ncx: bool) {
-    match edit.kind {
-        "block" | "declaration" | "entity" | "doctype" | "container" => out.push_str(edit.after)
-        "attr-class" | "attr-title" | "attr-alt" => {
+priv fn append_value(mut out: std.bytes.Bytes, edit: Repair, kind: SiteKind, mut sites: Vec<ValueSite>) -> Option<str> {
+    let start = out.len()
+    let site = start
+    match kind {
+        .Block | .Declaration | .Entity | .Doctype | .Container => out.push_str(edit.after)
+        .DropStylesheet => ()
+        .AttrClass | .AttrTitle | .AttrAlt => {
             if !edit.after.is_empty() {
-                if edit.before.is_empty() { out.push_str(" ") }
-                let name = editable_attribute(edit.kind)
+                if edit.before.is_empty() {
+                    out.push_str(" ")
+                    site += 1
+                }
+                let name = editable_attribute(kind)
                 out.push_str("$name=\"")
                 xml.escape_attr(mut out, edit.after)
                 out.push_str("\"")
             }
         }
-        "text" => xml.escape_text(mut out, edit.after)
-        "" if !ncx => out.push_str(edit.after)
-        _ => xml.escape_attr(mut out, edit.after)
+        .Text => xml.escape_text(mut out, edit.after)
+        .Title | .Alt | .Image | .Stylesheet => xml.escape_attr(mut out, edit.after)
+        .Linear | .DropProperties | .EmptyTours => return .Some("INVALID_REQUEST")
     }
+    if edit.before.len() == out.len() - start && std.bytes.starts_with(out.view_of()[start..], edit.before) { return .Some("NO_CHANGE") }
+    if out.len() != start || kind == .Title || kind == .Alt {
+        sites.push(ValueSite { kind, start: site, length: out.len() - site })
+    }
+    .None
 }

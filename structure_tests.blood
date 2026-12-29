@@ -74,3 +74,25 @@ test "guarded OPF edits target spine attributes and empty tours only" {
         assert dispatch(asset_request(fingerprint(original.view_of()), ChangeSet { package_edits: [edit] })) == error("PACKAGE_REVIEW")
     }
 }
+
+test "empty attribute values and whole attribute removals keep distinct byte boundaries" {
+    provide { std.sys.Random.Live } {
+        let html = NOTES.replace("<body>", "<body><img title='abc' alt='def' src='cover.jpg'/>")
+        let a = legacy(LEGACY)?
+        a.put("OPS/p.xhtml", html, .Stored)?
+        let bytes = a.to_bytes()
+        let title = html_edit(html, "title", html.find("abc")?, "abc", "")
+        let alt = html_edit(html, "attr-alt", html.find("alt=")?, "alt='def'", "")
+        let raw = inspect_bytes(bytes.view_of(), .Repairs([title, alt]))
+        let result = std.json.decode<RepairBatch>(raw)?
+        let expected = html.replace("title='abc' alt='def'", "title='' ")
+        assert result.results.len() == 2 && result.results[0].proposed_sha256 == fingerprint(expected)
+        assert result.results[0].repair.kind == "title" && result.results[1].repair.kind == "attr-alt"
+        let bad = html_edit(html, "attr-alt", html.find("<body>")? + 5, "", "wrong")
+        assert inspect_bytes(bytes.view_of(), .Repairs([bad])) == error("RESOURCE_MISMATCH")
+        for kind in ["linear", "empty-tours", "drop-properties", "unknown", "declaration"] {
+            let edit = html_edit(html, kind, html.find("abc")?, "abc", "xyz")
+            assert inspect_bytes(bytes.view_of(), .Repairs([edit])) == error("INVALID_REQUEST")
+        }
+    }
+}

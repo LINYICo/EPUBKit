@@ -109,7 +109,7 @@ priv fn validate_paragraphs(edits: Vec<Repair>, doc: Document, issue: Option<str
     .None
 }
 
-priv fn repair_group(edits: Vec<Repair>, source: Book, item: Item, data: [u8], index: Index, mut work: EntryWork) -> Option<str> needs { std.sys.Random } {
+priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u8], index: Index, mut work: EntryWork) -> Option<str> needs { std.sys.Random } {
     if item.path == "mimetype" || item.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
     if data.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
     let original = Content {}
@@ -151,16 +151,12 @@ priv fn repair_group(edits: Vec<Repair>, source: Book, item: Item, data: [u8], i
         }
         out.push_bytes(data[at..edit.offset])
         if css && !values { offsets.push(out.len()) }
-        let start = out.len()
-        append_edit(mut out, edit, ncx)
         if values {
-            if edit.before.len() == out.len() - start && std.bytes.starts_with(out.view_of()[start..], edit.before) { return .Some("NO_CHANGE") }
-            let attribute_edit = !editable_attribute(edit.kind).is_empty()
-            let removal = edit.after.is_empty() && (edit.kind == "block" || edit.kind == "drop-stylesheet" || attribute_edit)
-            if !removal {
-                let site = if attribute_edit && edit.before.is_empty() { start + 1 } else { start }
-                check.sites.push(ValueSite { kind: edit.kind.clone(), start: site, length: out.len() - site })
-            }
+            if append_value(mut out, edit, original.sites[i].kind, mut check.sites) is .Some(code) { return .Some(move code) }
+        } else if ncx {
+            xml.escape_attr(mut out, edit.after)
+        } else {
+            out.push_str(edit.after)
         }
         at = edit.offset + edit.before.len()
     }
@@ -191,8 +187,8 @@ priv fn repair_group(edits: Vec<Repair>, source: Book, item: Item, data: [u8], i
         work.remaining -= out.len()
         work.changes.push(Replacement { path: item.path.clone(), data: move out })
     }
-    for edit in edits {
-        work.batch.results.push(RepairPreview { repair: edit.clone(), proposed_sha256: digest.clone() })
+    for edit in move edits {
+        work.batch.results.push(RepairPreview { repair: move edit, proposed_sha256: digest.clone() })
     }
     .None
 }

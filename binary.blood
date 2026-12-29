@@ -53,17 +53,33 @@ priv struct BinaryInfo {
     priv glyphs: Option<u64> = .None
 }
 
-priv fn binary_kind(mime: str) -> str {
+@derive(Copy)
+priv enum AssetAccess {
+    Inspect
+    Existing
+    Editable
+}
+
+priv struct MediaRules {
+    priv format: str = ""
+    priv access: AssetAccess = .Inspect
+    priv image: bool = false
+    priv payload: PayloadKind = .Regular
+}
+
+priv fn media_rules(mime: str) -> MediaRules {
     match mime {
-        "image/jpeg" => "jpeg"
-        "image/png" => "png"
-        "image/gif" => "gif"
-        "image/webp" => "webp"
-        "font/ttf" | "application/x-font-ttf" => "ttf"
-        "font/otf" => "otf"
-        "font/woff" => "woff"
-        "font/woff2" => "woff2"
-        _ => ""
+        "image/jpeg" => MediaRules { format: "jpeg", image: true, access: .Editable }
+        "image/png" => MediaRules { format: "png", image: true, access: .Editable }
+        "image/gif" => MediaRules { format: "gif", image: true }
+        "image/webp" => MediaRules { format: "webp", image: true }
+        "font/ttf" => MediaRules { format: "ttf", access: .Editable }
+        "application/x-font-ttf" => MediaRules { format: "ttf", access: .Existing }
+        "font/otf" => MediaRules { format: "otf", access: .Editable }
+        "font/woff" => MediaRules { format: "woff", access: .Editable }
+        "font/woff2" => MediaRules { format: "woff2", access: .Editable }
+        "text/css" => MediaRules { payload: .Stylesheet, access: .Editable }
+        _ => MediaRules {}
     }
 }
 

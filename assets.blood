@@ -19,17 +19,16 @@ priv struct AssetPlan {
     priv additions: std.bytes.Bytes = std.bytes.Bytes.new()
 }
 
-priv fn asset_format(mime: str, data: [u8]) -> bool {
-    if mime == "text/css" {
+priv fn asset_format(rules: MediaRules, data: [u8]) -> bool {
+    if rules.access is .Inspect { return false }
+    if rules.payload is .Stylesheet {
         if data.is_empty() || data.len() > XML_LIMIT { return false }
         for i in 0..data.len() {
             if data[i] == 0 { return false }
         }
         return true
     }
-    let expected = binary_kind(mime)
-    if expected.is_empty() || mime == "application/x-font-ttf" || mime == "image/gif" || mime == "image/webp" { return false }
-    inspect_binary(expected, data).issue.is_empty()
+    inspect_binary(rules.format, data).issue.is_empty()
 }
 
 priv fn asset_inputs(op: Operation) -> Vec<Replacement> needs { std.sys.Fs } fails { Fault } {
@@ -37,21 +36,26 @@ priv fn asset_inputs(op: Operation) -> Vec<Replacement> needs { std.sys.Fs } fai
     let .Changes(plan) = op else { return inputs }
     let remaining = CONTENT_BUDGET
     for asset in plan.assets {
-        if asset.action == "remove" {
+        let rules = media_rules(asset.media_type)
+        let action: EntryAction = match asset.action {
+            "add" => .Add(rules.payload)
+            "replace" => .Replace(rules.payload)
+            "remove" => .Remove
+            _ => fail fault("INVALID_REQUEST")
+        }
+        if action is .Remove {
             if asset.file.is_some() || asset.sha256.is_some() { fail fault("INVALID_REQUEST") }
-            inputs.push(Replacement { path: "", remove: true, data: std.bytes.Bytes.new() })
+            inputs.push(Replacement { path: "", action, data: std.bytes.Bytes.new() })
             continue
         }
-        if asset.action != "add" && asset.action != "replace" { fail fault("INVALID_REQUEST") }
         let file = asset.file ?? fail fault("INVALID_REQUEST")
         let digest = asset.sha256 ?? fail fault("INVALID_REQUEST")
         if !file.starts_with("/") || !valid_digest(digest) { fail fault("INVALID_REQUEST") }
         let data = std.sys.Fs.read_regular_bounded_nofollow(file, remaining) ?? fail fault("ASSET_READ_FAILED")
         if fingerprint(data.view_of()) != digest { fail fault("STALE_ASSET") }
-        let mime = if asset.action == "replace" && asset.media_type == "application/x-font-ttf" { "font/ttf" } else { asset.media_type.clone() }
-        if !asset_format(mime, data.view_of()) { fail fault("ASSET_FORMAT") }
+        if (rules.access is .Existing && action is .Add(_)) || !asset_format(rules, data.view_of()) { fail fault("ASSET_FORMAT") }
         remaining -= data.len()
-        inputs.push(Replacement { path: "", append: asset.action == "add", stylesheet: asset.media_type == "text/css", data: move data })
+        inputs.push(Replacement { path: "", action, data: move data })
     }
     inputs
 }
@@ -108,7 +112,7 @@ priv fn plan_assets(archive: zip.Archive, layout: Content, mut index: Index, mut
         for edit in repairs {
             if edit.path == path { fail fault("DUPLICATE_RESOURCE") }
         }
-        if asset.action == "add" {
+        if inputs[i].action is .Add(_) {
             if !simple_asset_name(asset.id, false) || !simple_asset_name(asset.href, true) || !safe_name(asset.href) { fail fault("INVALID_REQUEST") }
             if archive.find(path).is_some() || layout.ids.contains(asset.id) { fail fault("DUPLICATE_RESOURCE") }
             if book.manifest.len() >= ENTRY_LIMIT { fail fault("MANIFEST_LIMIT") }
@@ -119,9 +123,8 @@ priv fn plan_assets(archive: zip.Archive, layout: Content, mut index: Index, mut
             let number = index.paths.get(path) ?? fail fault("RESOURCE_NOT_FOUND")
             let item = book.manifest[number]
             if item.id != asset.id || item.href != asset.href || item.media_type != asset.media_type { fail fault("RESOURCE_MISMATCH") }
-            if asset.action == "remove" {
-                let mime = item.media_type
-                if mime != "image/jpeg" && mime != "image/png" && mime != "text/css" && mime != "font/ttf" && mime != "font/otf" && mime != "font/woff" && mime != "font/woff2" && mime != "application/x-font-ttf" { fail fault("UNSUPPORTED_RESOURCE") }
+            if inputs[i].action is .Remove {
+                if media_rules(item.media_type).access is .Inspect { fail fault("UNSUPPORTED_RESOURCE") }
                 if index.linked[number] || book.cover_declarations.contains(item.id) || !item.properties.is_empty() { fail fault("ASSET_REFERENCED") }
                 index.retiring.push(path.clone())
                 plan.retired.push(item.clone())

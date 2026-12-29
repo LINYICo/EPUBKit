@@ -113,13 +113,15 @@ priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Chan
     if !package_edits.is_empty() {
         if book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
         if layout.matched != package_edits.len() { fail fault("PACKAGE_REVIEW") }
-        for edit in package_edits {
+        for i in 0..package_edits.len() {
+            let edit = package_edits[i]
+            let kind = layout.sites[i].kind
             if edit.path != book.opf || edit.repair_sha256 != book.opf_sha256 { fail fault("STALE_PACKAGE") }
             if edit.offset < cursor || edit.offset > data.len() || !std.bytes.starts_with(data[edit.offset..], edit.before) { fail fault("RESOURCE_MISMATCH") }
             if edit.before.is_empty() || edit.before == edit.after { fail fault("NO_CHANGE") }
-            if edit.kind == "linear" {
+            if kind == .Linear {
                 if edit.after != "yes" && edit.after != "no" { fail fault("INVALID_VALUE") }
-            } else if (edit.kind != "drop-properties" && edit.kind != "empty-tours") || !edit.after.is_empty() { fail fault("PACKAGE_REVIEW") }
+            } else if (kind != .DropProperties && kind != .EmptyTours) || !edit.after.is_empty() { fail fault("PACKAGE_REVIEW") }
             proposed.push_bytes(data[cursor..edit.offset])
             proposed.push_str(edit.after)
             cursor = edit.offset + edit.before.len()
