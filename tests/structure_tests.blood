@@ -141,3 +141,57 @@ test "grouped repairs require bounded nonempty edits and a source guard" {
         assert dispatch(asset_request(fingerprint("book"), plan)) == error("REPAIR_COUNT")
     }
 }
+
+test "close edits bind to an unclosed element immediately before its parent ends" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = NOTES.replace("<body>", "<body><p>字<em>text</p>")
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        let edit = html_edit(html, "close", html.find("</p>")?, "", "</em>")
+        let batch = std.json.decode<RepairPreview>(inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])))?
+        assert batch.proposed_sha256 == fingerprint(html.replace("</p>", "</em></p>"))
+        edit.after = "</em><img/>"
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])) == error("RESOURCE_MISMATCH")
+        edit.after = "</em>"
+        edit.offset += 1
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit])) == error("RESOURCE_MISMATCH")
+    }
+}
+
+test "href repairs check the final document and unique decoded fragments" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("</manifest>", "<item id='other' href='note.xhtml' media-type='application/xhtml+xml'/></manifest>")
+        let a = legacy(opf)?
+        let html = NOTES.replace("<body>", "<body><a href='bad'>go</a>")
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        a.put("OPS/note.xhtml", NOTES, .Deflated)?
+        let bytes = a.to_bytes()
+        let edit = html_edit(html, "href", html.find("bad")?, "bad", "note.xhtml#%6E")
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])).contains("proposed_sha256")
+        edit.after = "#n"
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])).contains("proposed_sha256")
+        edit.after = "note.xhtml#missing"
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])) == error("MISSING_ANCHOR")
+        edit.after = "missing.xhtml"
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])) == error("MISSING_RESOURCE")
+        a.put("OPS/note.xhtml", NOTES.replace("<body>", "<body><p id='n'/>"), .Deflated)?
+        edit.after = "note.xhtml#n"
+        assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit])) == error("AMBIGUOUS_ANCHOR")
+    }
+}
+
+test "HTTPS completion cannot change the hostname or hide an unlisted archive entry" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = NOTES.replace("<body>", "<body><a href='www.example.org'>go</a>")
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let edit = html_edit(html, "href", html.find("www.example.org")?, "www.example.org", "https://www.other.org")
+        let bytes = a.to_bytes()
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])) == error("UNSUPPORTED_HREF")
+        edit.after = "https://www.example.org"
+        assert inspect_bytes(bytes.view_of(), .Repairs([edit.clone()])).contains("proposed_sha256")
+        a.put("OPS/www.example.org", "local", .Stored)?
+        assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit])) == error("EXISTING_TARGET")
+    }
+}

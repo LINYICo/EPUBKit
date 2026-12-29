@@ -209,6 +209,8 @@ The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, z
 
 | Kind | Exact original range | Replacement |
 |---|---|---|
+| `close` | Empty `before` at a mismatch with `can_close: true` | Insert exactly the expected closing tag before its parent closes. Use a single edit for that document. The result must parse. |
+| `href` | Full raw value of an existing XHTML `a` or `area` href | Point to a local XHTML document or a unique fragment. A bare `www.` address without a matching archive entry can also receive the exact `https://` prefix. No network request is made. |
 | `attr-class`, `attr-title`, `attr-alt` | Whole unprefixed attribute including quotes, excluding leading whitespace. For insertion use empty `before` just after the opening tag name. | Plain value, escaped on output. Empty `after` removes the attribute. Only images accept `attr-alt`. Use `alt` to set an existing alt value to an empty string. |
 | `container` | Local tag name in both opening and closing tags, excluding the namespace prefix | Choose `div`, `section`, `article`, `aside` or `blockquote` for both. Attributes, namespace and descendants remain intact. |
 | `table-style` | Complete unprefixed `cellspacing="0"` on a table or `width="35%"` on a td/th, with no existing inline style | `border-spacing:0` or the matching `width:35%`. Supports whole percentages from 1 to 100 and either quote style. Review the CSS cascade. |

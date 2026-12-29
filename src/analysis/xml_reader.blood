@@ -152,6 +152,11 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             let frame = stack.pop() ?? return .Some("INVALID_XML")
             if frame.name != name {
                 let mismatch = Mismatch { offset: start + token.start, opening_offset: frame.offset, expected: frame.name.clone(), found: name.clone() }
+                if kind is .Html && !stack.is_empty() && frame.name == frame.role && stack[stack.len()-1].name == name {
+                    let parent = stack[stack.len()-1].role
+                    let inline = frame.role == "span" || frame.role == "em" || frame.role == "strong" || frame.role == "a"
+                    mismatch.can_close = (block_parent(parent) && (container_name(frame.role) || block_name(frame.role))) || (inline && block_name(parent))
+                }
                 if kind is .Html && frame.role == "p" && name == "body" {
                     for parent in stack {
                         if parent.role == "p" { mismatch.open_paragraphs.push(parent.offset) }

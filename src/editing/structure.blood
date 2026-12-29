@@ -79,6 +79,7 @@ priv fn html_sites(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>, m
             match_site(mut content, kind, start + attr.name_start, start + attr.value_end + 1)
         }
         if attr.named(buf, "title") { match_site(mut content, .Title, start + attr.value_start, start + attr.value_end) }
+        if (role == "a" || role == "area") && attr.named(buf, "href") { match_site(mut content, .Href, start + attr.value_start, start + attr.value_end) }
         if role == "link" && attr.named(buf, "href") && has_token(attribute(token, buf, "rel"), "stylesheet") { match_site(mut content, .Stylesheet, start + attr.value_start, start + attr.value_end) }
         if role == "img" && attr.named(buf, "src") { match_site(mut content, .Image, start + attr.value_start, start + attr.value_end) }
         if role == "img" && attr.named(buf, "alt") {

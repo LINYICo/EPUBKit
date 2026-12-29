@@ -62,6 +62,7 @@ priv enum EntryMode {
 priv struct EntryWork {
     priv mode: EntryMode
     priv changes: Vec<Replacement> = []
+    priv targets: Vec<LinkGuard> = []
     priv batch: RepairBatch = RepairBatch {}
     priv remaining: u64 = CONTENT_BUDGET
 }
@@ -76,6 +77,7 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
     if !repairs.is_empty() {
         slots = Vec.filled<u64>(archive.entries().len(), repairs.len())
         for edit in repairs {
+            if edit.kind == "href" { guard_href(edit, archive, book, resources, mut work)? }
             let number = resources.paths.get(edit.path) ?? fail fault("RESOURCE_NOT_FOUND")
             let entry = resources.entries[number]
             if slots[entry] == repairs.len() {
@@ -115,7 +117,22 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
             let edits = groups.replace(slots[index], []) ?? fail fault("INVALID_REQUEST")
             let number = resources.item_by_entry[index]
             if repair_group(move edits, book, book.manifest[number], plain.view_of(), resources, mut work) is .Some(code) { fail fault(code) }
+        } else if !work.targets.is_empty() {
+            let path = archive.entries()[index].path
+            for target in work.targets {
+                if target.path != path { continue }
+                if plain.len() > XML_LIMIT || plain.len() > resources.remaining { fail fault("CONTENT_LIMIT") }
+                resources.remaining -= plain.len()
+                let context = Content { compact: true }
+                let temporary = Book {}
+                if scan(plain.view_of(), .Html, mut temporary, mut context).is_some() { fail fault("XHTML_REVIEW") }
+                if verify_targets(path, context.ids, mut work.targets) is .Some(code) { fail fault(code) }
+                break
+            }
         }
+    }
+    for target in work.targets {
+        if !target.checked { fail fault("MISSING_RESOURCE") }
     }
     if work.batch.results.len() != repairs.len() { fail fault("RESOURCE_NOT_FOUND") }
 }

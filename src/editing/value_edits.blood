@@ -2,6 +2,8 @@ namespace epubkit
 
 @derive(Copy, Eq)
 priv enum SiteKind {
+    Href
+    Close
     Text
     Title
     Alt
@@ -24,6 +26,8 @@ priv enum SiteKind {
 
 priv fn site_kind(name: str) -> Option<SiteKind> {
     match name {
+        "href" => .Some(.Href)
+        "close" => .Some(.Close)
         "text" => .Some(.Text)
         "title" => .Some(.Title)
         "alt" => .Some(.Alt)
@@ -76,6 +80,10 @@ priv fn validate_value(kind: SiteKind, edit: Repair, item: Item, source: Book, i
         return .None
     }
     if item.media_type != "application/xhtml+xml" { return .Some("INVALID_REQUEST") }
+    if kind == .Close {
+        if !edit.before.is_empty() { return .Some("XHTML_REVIEW") }
+        return .None
+    }
     if kind == .TableStyle {
         if !table_style(edit.before, edit.after) { return .Some("XHTML_REVIEW") }
         return .None
@@ -112,7 +120,7 @@ priv fn validate_value(kind: SiteKind, edit: Repair, item: Item, source: Book, i
         if kind == .Stylesheet {
             if !(rules.payload is .Stylesheet) { return .Some("UNSUPPORTED_RESOURCE") }
         } else if !rules.image { return .Some("UNSUPPORTED_RESOURCE") }
-    } else if kind != .Text && kind != .Title && kind != .Alt { return .Some("INVALID_REQUEST") }
+    } else if kind != .Href && kind != .Text && kind != .Title && kind != .Alt { return .Some("INVALID_REQUEST") }
     if !valid_xml_value(edit.after, kind != .Text) { return .Some("INVALID_VALUE") }
     if kind == .Text && edit.after.trim().is_empty() { return .Some("EMPTY_VALUE") }
     .None
@@ -158,8 +166,9 @@ priv fn append_value(mut out: std.bytes.Bytes, edit: Repair, kind: SiteKind, mut
                 out.push_str("\"")
             }
         }
+        .Close => { out.push_str(edit.after); return .None }
+        .Href | .Title | .Alt | .Image | .Stylesheet => xml.escape_attr(mut out, edit.after)
         .Text => xml.escape_text(mut out, edit.after)
-        .Title | .Alt | .Image | .Stylesheet => xml.escape_attr(mut out, edit.after)
         .Linear | .DropProperties | .EmptyTours => return .Some("INVALID_REQUEST")
     }
     if edit.before.len() == out.len() - start && std.bytes.starts_with(out.view_of()[start..], edit.before) { return .Some("NO_CHANGE") }

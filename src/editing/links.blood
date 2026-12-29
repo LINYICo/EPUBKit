@@ -1,0 +1,61 @@
+namespace epubkit
+
+priv struct LinkGuard {
+    priv path: str
+    priv fragment: str
+    priv checked: bool = false
+}
+
+priv fn web_reference(value: str) -> bool {
+    if !ascii_prefix(value, "www.") { return false }
+    let end = value.find("/") ?? value.len()
+    let host = value[..end].clone()
+    let labels = host.split(".")
+    if labels.len() < 3 || host.len() > 253 { return false }
+    for label in labels {
+        if label.is_empty() || label.len() > 63 || label.starts_with("-") || label.ends_with("-") { return false }
+        for c in label.chars() {
+            if (c < 48 || c > 57) && (c < 65 || c > 90) && (c < 97 || c > 122) && c != 45 { return false }
+        }
+    }
+    !value.contains(" ") && !value.contains("&")
+}
+
+priv fn guard_href(edit: Repair, archive: zip.Archive, book: Book, index: Index, mut work: EntryWork) fails { Fault } {
+    let href = edit.after
+    if href.is_empty() || href.len() > 4096 || href.trim() != href { fail fault("UNSUPPORTED_HREF") }
+    if href.starts_with("https://") {
+        if !web_reference(edit.before) || href != "https://${edit.before}" { fail fault("UNSUPPORTED_HREF") }
+        let local = resolve(edit.path, edit.before) ?? fail fault("UNSUPPORTED_HREF")
+        if archive.find(local).is_some() || index.paths.contains(local) { fail fault("EXISTING_TARGET") }
+        return
+    }
+    let hash = href.find("#") ?? href.len()
+    let target = if hash == 0 { edit.path.clone() } else { resolve(edit.path, href[..hash]) ?? fail fault("UNSUPPORTED_HREF") }
+    let number = index.paths.get(target) ?? fail fault("MISSING_RESOURCE")
+    if index.retiring.contains(target) || number >= book.manifest.len() { fail fault("MISSING_RESOURCE") }
+    if book.manifest[number].media_type != "application/xhtml+xml" { fail fault("UNSUPPORTED_RESOURCE") }
+    let fragment = ""
+    if hash < href.len() {
+        std.url.decode_segment(href[hash+1..], mut fragment) ?? fail fault("UNSUPPORTED_HREF")
+        if fragment.is_empty() { fail fault("UNSUPPORTED_HREF") }
+    }
+    work.targets.push(LinkGuard { path: move target, fragment: move fragment })
+}
+
+priv fn verify_targets(path: str, ids: Vec<str>, mut targets: Vec<LinkGuard>) -> Option<str> {
+    for i in 0..targets.len() {
+        if targets[i].path != path { continue }
+        if !targets[i].fragment.is_empty() {
+            let found = false
+            for id in ids {
+                if id != targets[i].fragment { continue }
+                if found { return .Some("AMBIGUOUS_ANCHOR") }
+                found = true
+            }
+            if !found { return .Some("MISSING_ANCHOR") }
+        }
+        targets[i].checked = true
+    }
+    .None
+}
