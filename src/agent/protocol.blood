@@ -136,14 +136,15 @@ priv fn route(request: Request) -> Route fails { Fault } {
             if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
             validate_modified(value)?
         }
-        let count = plan.metadata.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len()
+        if !plan.repair_groups.is_empty() && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+        let count = plan.metadata.len() + plan.repair_groups.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len()
         if (!plan.assets.is_empty() || !plan.package_edits.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
         if count == 0 || count > 32 { fail fault("CHANGE_COUNT") }
         for edit in plan.metadata {
             if edit.before.is_some() == edit.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
         }
         require_value_guard(plan.repairs, request)?
-        return .Process(.Changes(plan.clone()))
+        return .Process(.Changes(expand_groups(plan.clone())?))
     }
     if request.read is .Some(page) {
         validate_page(page)?

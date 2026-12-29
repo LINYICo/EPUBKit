@@ -9,6 +9,8 @@ priv struct Index {
     priv retiring: Vec<str> = []
     priv check_removal: bool = false
     priv linked: Vec<bool>
+    priv nonlinear: Vec<u64> = []
+    priv linear: Vec<u64> = []
     priv records: u64 = 100000
     priv remaining: u64 = CONTENT_BUDGET
 }
@@ -41,6 +43,9 @@ priv fn build_index(archive: zip.Archive, mut book: Book) -> Index needs { std.s
     for ref in book.spine {
         let number = ids.get(ref.idref) ?? fail fault("MISSING_IDREF")
         resources.linked[number] = true
+        if book.version == "3.0" {
+            if ref.linear { resources.linear.push(number) } else { resources.nonlinear.push(number) }
+        }
     }
     resources
 }

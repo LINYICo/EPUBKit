@@ -23,6 +23,23 @@ priv fn attribute_site(kind: SiteKind, role: str) -> str {
     editable_attribute(kind)
 }
 
+priv fn table_field(role: str) -> str {
+    match role {
+        "table" => "cellspacing"
+        "td" | "th" => "width"
+        _ => ""
+    }
+}
+
+priv fn table_style(before: str, after: str) -> bool {
+    if before == "cellspacing=\"0\"" || before == "cellspacing='0'" { return after == "border-spacing:0" }
+    if before.len() < 10 || before.len() > 12 { return false }
+    if !(before.starts_with("width=\"") && before.ends_with("%\"")) && !(before.starts_with("width='") && before.ends_with("%'")) { return false }
+    let digits = before[7..before.len()-2]
+    let width = std.text.parse_u64(digits) ?? return false
+    width > 0 && width <= 100 && digits == "$width" && after == "width:$width%"
+}
+
 priv fn html_sites(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>, mut frame: Frame, mut content: Content) {
     let role = frame.role
     let depth = stack.len()
@@ -51,6 +68,12 @@ priv fn html_sites(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>, m
         if !attr.prefix(buf).is_empty() { continue }
         if content.matched >= content.sites.len() { return }
         let kind = content.sites[content.matched].kind
+        if kind == .TableStyle {
+            let field = table_field(role)
+            if !field.is_empty() && (attr.named(buf, "style") || (attr.named(buf, field) && token.attr_qualified(buf, "style").is_none())) {
+                match_site(mut content, .TableStyle, start + attr.name_start, start + attr.value_end + 1)
+            }
+        }
         let name = attribute_site(kind, role)
         if !name.is_empty() && attr.named(buf, name) {
             match_site(mut content, kind, start + attr.name_start, start + attr.value_end + 1)

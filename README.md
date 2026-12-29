@@ -73,6 +73,9 @@ Inspection returns `reviews` when it detects a pattern worth checking. Each code
 | Code | Evidence | Related EPUBCheck ID |
 | --- | --- | --- |
 | `EPUB2_META_PROPERTY` | EPUB 2 metadata uses a nonempty `property` on an OPF `meta` element | RSC-005 |
+| `EMPTY_TITLE`, `MISSING_TITLE` | EPUB 3 XHTML has a blank head title or no recognized head title | RSC-005 |
+| `LEGACY_TABLE_ATTRIBUTE` | EPUB 3 table spacing or cell width uses a legacy attribute | RSC-005 |
+| `NONLINEAR_UNREACHED` | No resolved hyperlink chain from the EPUB 3 navigation document or linear spine items reaches this non-linear entry. Incomplete scans can hide links. | OPF-096 |
 | `LEGACY_TOURS` | EPUB 3 package retains a top-level tours element | RSC-005 |
 | `LEGACY_HTML_DOCTYPE` | EPUB 3 XHTML retains a recognized public XHTML declaration | HTM-004 |
 | `NAMED_NBSP` | EPUB 3 XHTML text uses a named nonbreaking space. Counted once per document | RSC-016 |
@@ -199,6 +202,7 @@ The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, z
 |---|---|---|
 | `attr-class`, `attr-title`, `attr-alt` | Whole unprefixed attribute including quotes, excluding leading whitespace. For insertion use empty `before` just after the opening tag name. | Plain value, escaped on output. Empty `after` removes the attribute. Only images accept `attr-alt`. Use `alt` to set an existing alt value to an empty string. |
 | `container` | Local tag name in both opening and closing tags, excluding the namespace prefix | Choose `div`, `section`, `article`, `aside` or `blockquote` for both. Attributes, namespace and descendants remain intact. |
+| `table-style` | Complete unprefixed `cellspacing="0"` on a table or `width="35%"` on a td/th, with no existing inline style | `border-spacing:0` or the matching `width:35%`. Supports whole percentages from 1 to 100 and either quote style. Review the CSS cascade. |
 | `doctype` | Entire recognized XHTML declaration | `<!DOCTYPE html>` |
 | `entity` | Literal `&nbsp;` in an XHTML text node | `&#160;` |
 | `drop-stylesheet` | Self-closing XHTML head link with only `rel="stylesheet"`, `href` and optional `type` | Empty string. Removes this link only. |
@@ -221,7 +225,13 @@ Use `repair` for one edit or `repairs` for up to 32 edits within the request siz
 
 ### Combined preview
 
-`changes.preview` accepts 1–32 edits total across `changes.metadata`, `changes.repairs`, `changes.package_edits` and `changes.assets`. Omit unused arrays. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest.
+`changes.preview` accepts 1–32 entries across metadata, repairs, package edits and assets. Each repair group counts as one entry. Omit unused arrays. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest unless `changes.modified` updates it.
+
+For repeated edits to a file, use `changes.repair_groups` in place of `changes.repairs`. Each group carries one unique manifest path and a shared resource digest. Provide the top-level `source_sha256` guard. Use 1–128 edits total across all groups within the 16 KiB request limit. Keep offsets increasing and non-overlapping within each file. Omit `kind` for NCX ordering. Include all dependent order fixes in one group. The response retains the flat per-edit results.
+
+```json
+{"repair_groups":[{"path":"OPS/chapter.xhtml","repair_sha256":"<resource digest>","edits":[{"kind":"text","offset":120,"before":"","after":"Chapter 1"},{"kind":"table-style","offset":420,"before":"width=\"35%\"","after":"width:35%"}]}]}
+```
 
 For EPUB 3, the [archive trial](#in-memory-checks) includes each repaired resource once, even when several edits target it. The limit for retained resource replacements is 16 MiB total, plus up to 4 MiB for the OPF. A trial issue leaves the archive digest empty. A passing trial only verifies the proposed ZIP and selected changes. Unrelated documents may still have errors. EPUB 2 returns no combined archive trial. Run `upgrade.preview` separately.
 
@@ -263,10 +273,16 @@ The XML reader checks selected structure and references. It does not validate al
 
 ## Internal boundaries
 
-- `main.blood` handles standard streams. `protocol.blood` validates requests, selects a typed operation and encodes results.
-- `archive.blood`, `publication.blood` and `index.blood` load the ZIP, read the package and map ZIP entries to manifest items in both directions. The OPF reader records field spans for metadata previews and migration patches for upgrades.
-- `xml_reader.blood` handles tokens, namespaces and tag matching. Package and content handlers interpret the elements. `review.blood` groups structural findings during inspection.
-- `inspect.blood` coordinates inspection and previews. `query.blood` builds compact reports and counts findings. `text_query.blood` reads and searches indexed text resources.
+Blood discovers nested sources in one `epubkit` namespace. Keep `package.blood` and `package.lock` at the root and run commands from there.
+
+| Directory | Responsibility |
+| --- | --- |
+| [src/agent](src/agent) | Standard streams, request routing, inspection and queries |
+| [src/publication](src/publication) | ZIP safety, package loading, archive paths and manifest indexes |
+| [src/analysis](src/analysis) | XML, CSS, binary headers, link resolution and review findings |
+| [src/editing](src/editing) | Guarded edit plans, value checks, structural sites and assets |
+| [src/candidate](src/candidate) | Migration, navigation, repacking, replay and destination checks |
+| [tests](tests) | Synthetic fixtures and native regression tests |
 
 ## Write boundary
 

@@ -91,6 +91,8 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
     }
     let epub3_html = kind is .Html && book.version == "3.0"
     let check_nbsp = epub3_html
+    let has_title = false
+    let title_text = false
     let seen = false
     let declared = false
     let sections = Sections {}
@@ -115,6 +117,11 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 if token.kind is .Cdata || !xml.decode(token.content(buf)).trim().is_empty() { return .Some("INVALID_XML") }
             } else {
                 let top = stack[stack.len()-1]
+                if epub3_html && stack.len() == 3 && top.role == "title" && stack[1].role == "head" {
+                    let raw = token.content(buf)
+                    let text = if token.kind is .Cdata { std.text.from_utf8_lossy(raw) } else { xml.decode(raw) }
+                    if !text.trim().is_empty() && (token.kind is .Cdata || text.trim() != "&nbsp;") { title_text = true }
+                }
                 if check_nbsp && token.kind is .Text {
                     let raw = token.content(buf)
                     let at = std.bytes.find(raw, 0, raw.len(), "&nbsp;")
@@ -159,6 +166,9 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 if root != "html" || frame.role != "body" || frame.name != "body" || name != "p" { return .Some("INVALID_XML") }
                 stack.push(move frame)
                 continue
+            }
+            if epub3_html && frame.role == "title" && stack.len() == 2 && stack[1].role == "head" && !title_text {
+                review(mut book.reviews, "EMPTY_TITLE", "RSC-005", content.doc.path, .Some(frame.offset))
             }
             if frame.empty_tours && std.text.from_utf8_lossy(data[frame.value_start..start+token.start]).trim().is_empty() {
                 match_site(mut content, .EmptyTours, frame.offset, start + token.end)
@@ -247,6 +257,17 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             if kind is .Package { package_sites(token, buf, start, stack, mut frame, mut content) }
             if kind is .Html { html_sites(token, buf, start, stack, mut frame, mut content) }
         }
+        if epub3_html {
+            if depth == 2 && stack[1].role == "head" && role == "title" {
+                has_title = true
+                title_text = false
+                if token.kind is .EmptyTag { review(mut book.reviews, "EMPTY_TITLE", "RSC-005", content.doc.path, .Some(frame.offset)) }
+            }
+            let field = table_field(role)
+            if !field.is_empty() && token.attr_qualified(buf, field) is .Some(attr) {
+                review(mut book.reviews, "LEGACY_TABLE_ATTRIBUTE", "RSC-005", content.doc.path, .Some(start + attr.name_start))
+            }
+        }
         if kind is .Html { review_html(mut stack, frame, content.doc.path, mut book.reviews) }
         let issue: Option<str> = match kind {
             .Html | .Svg | .Ncx => begin_content(token, buf, stack, bindings, kind, ns, mut frame, mut content)
@@ -265,6 +286,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         content.doc.mismatch = .Some(Mismatch { offset: data.len(), opening_offset: frame.offset, expected: frame.name.clone(), found: "" })
     }
     if content.doc.mismatch.is_some() || !seen || !stack.is_empty() { return .Some("INVALID_XML") }
+    if epub3_html && !has_title { review(mut book.reviews, "MISSING_TITLE", "RSC-005", content.doc.path) }
     if kind is .Package && book.manifest.is_empty() { return .Some("EMPTY_MANIFEST") }
     if kind is .Package && book.spine.is_empty() { return .Some("EMPTY_SPINE") }
     .None

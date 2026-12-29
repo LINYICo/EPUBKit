@@ -82,10 +82,39 @@ test "EPUB 3 reviews locate legacy markup and distinguish CDATA from entity refe
         html.push(NOTES.replace("<body>", "<body><![CDATA[&nbsp;]]><p>字&nbsp;&nbsp;</p>"))
         a.put("OPS/p.xhtml", html, .Stored)?
         let book = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
-        assert book.reviews.len() == 3
+        assert book.reviews.len() == 4 && book.reviews[3].code == "MISSING_TITLE"
         assert book.reviews[0].code == "LEGACY_TOURS"
         assert book.reviews[1].code == "LEGACY_HTML_DOCTYPE"
         assert book.reviews[2].code == "NAMED_NBSP" && book.reviews[2].count == 1
         assert book.reviews[2].first_offset == .Some(html.find("&nbsp;&nbsp;")?)
+    }
+}
+
+test "nonlinear reachability follows hyperlinks from linear pages through cycles" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/><item id='b' href='b.xhtml' media-type='application/xhtml+xml'/></manifest>").replace("</spine>", "<itemref idref='a' linear='no'/><itemref idref='b' linear='no'/></spine>")
+        let a = legacy(opf)?
+        let page = NOTES.replace("<body>", "<head><title>Chapter</title></head><body>")
+        a.put("OPS/a.xhtml", page.replace("<body>", "<body><a href='b.xhtml'/>"), .Stored)?
+        a.put("OPS/b.xhtml", page.replace("<body>", "<body><a href='a.xhtml'/>"), .Stored)?
+        a.put("OPS/p.xhtml", page.replace("<body>", "<body><img src='a.xhtml'/>"), .Stored)?
+        let orphan = std.json.decode<Summary>(inspect_bytes(a.to_bytes().view_of(), .Summary))?
+        assert orphan.reviews.len() == 1 && orphan.reviews[0].code == "NONLINEAR_UNREACHED" && orphan.reviews[0].count == 2
+        a.put("OPS/p.xhtml", page.replace("<body>", "<body><a href='a.xhtml'/>"), .Stored)?
+        assert std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?.reviews.is_empty()
+    }
+}
+
+test "title checks distinguish empty head titles from foreign elements and CDATA" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY.replace("2.0", "3.0"))?
+        for title in ["<title/>", "<title>  </title>", "<title>&nbsp;</title>"] {
+            a.put("OPS/p.xhtml", NOTES.replace("<body>", "<head>$title</head><body>"), .Stored)?
+            let result = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+            assert result.reviews[result.reviews.len()-1].code == "EMPTY_TITLE"
+        }
+        let good = NOTES.replace("<body>", "<head><title><![CDATA[Page]]></title></head><body><svg xmlns='http://www.w3.org/2000/svg'><title/></svg>")
+        a.put("OPS/p.xhtml", good, .Stored)?
+        assert std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?.reviews.is_empty()
     }
 }

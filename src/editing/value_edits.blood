@@ -13,6 +13,7 @@ priv enum SiteKind {
     Image
     Stylesheet
     DropStylesheet
+    TableStyle
     Declaration
     Entity
     Doctype
@@ -30,6 +31,7 @@ priv fn site_kind(name: str) -> Option<SiteKind> {
         "attr-title" => .Some(.AttrTitle)
         "attr-alt" => .Some(.AttrAlt)
         "container" => .Some(.Container)
+        "table-style" => .Some(.TableStyle)
         "block" => .Some(.Block)
         "image" => .Some(.Image)
         "stylesheet" => .Some(.Stylesheet)
@@ -74,6 +76,10 @@ priv fn validate_value(kind: SiteKind, edit: Repair, item: Item, source: Book, i
         return .None
     }
     if item.media_type != "application/xhtml+xml" { return .Some("INVALID_REQUEST") }
+    if kind == .TableStyle {
+        if !table_style(edit.before, edit.after) { return .Some("XHTML_REVIEW") }
+        return .None
+    }
     if kind == .Container {
         if !container_name(edit.before) || !container_name(edit.after) { return .Some("XHTML_REVIEW") }
         return .None
@@ -139,6 +145,7 @@ priv fn append_value(mut out: std.bytes.Bytes, edit: Repair, kind: SiteKind, mut
     match kind {
         .Block | .Declaration | .Entity | .Doctype | .Container => out.push_str(edit.after)
         .DropStylesheet => ()
+        .TableStyle => out.push_str("style=\"${edit.after}\"")
         .AttrClass | .AttrTitle | .AttrAlt => {
             if !edit.after.is_empty() {
                 if edit.before.is_empty() {

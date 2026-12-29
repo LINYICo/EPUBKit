@@ -121,3 +121,28 @@ priv fn review_orders(content: Content, mut findings: Vec<Review>) needs { std.s
         review(mut findings, "NCX_PLAY_ORDER_GAP", "RSC-005", path)
     }
 }
+
+priv fn review_reachability(index: Index, edges: Vec<Vec<u64>>, mut book: Book) {
+    let reachable = Vec.filled<bool>(edges.len(), false)
+    let queue: Vec<u64> = []
+    for n in index.linear { reachable[n] = true }
+    for i in 0..edges.len() {
+        if reachable[i] || has_token(book.manifest[i].properties, "nav") {
+            reachable[i] = true
+            queue.push(i)
+        }
+    }
+    let at: u64 = 0
+    while at < queue.len() {
+        let n = queue[at]
+        at += 1
+        for target in edges[n] {
+            if reachable[target] { continue }
+            reachable[target] = true
+            queue.push(target)
+        }
+    }
+    for n in index.nonlinear {
+        if !reachable[n] { review(mut book.reviews, "NONLINEAR_UNREACHED", "OPF-096", book.manifest[n].path) }
+    }
+}

@@ -86,7 +86,7 @@ test "replaying a combined NCX and XHTML preview removes only the reviewed findi
         let bytes = a.to_bytes()
         std.sys.Fs.write("/book", bytes)?
         let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
-        assert b.reviews.len() == 3
+        assert b.reviews.len() == 4 && b.reviews[3].code == "MISSING_TITLE"
         let .Some(span) = b.documents[0].uid_span else { assert false; return }
         let pair = b.documents[1].paragraph_pairs[0]
         let fix = Repair { path: "OPS/toc.ncx", repair_sha256: fingerprint(ncx), offset: span.start, before: "old", after: "test" }
@@ -102,7 +102,7 @@ test "replaying a combined NCX and XHTML preview removes only the reviewed findi
         let result = std.json.decode<ChangeReport>(dispatch(raw))?
         let .Some(verified) = result.repack_trial else { assert false; return }
         let .Some(summary) = verified.candidate_summary else { assert false; return }
-        assert summary.reviews.len() == 1 && summary.reviews[0].code == "LIST_ITEM_PARENT"
+        assert summary.reviews.len() == 2 && summary.reviews[0].code == "LIST_ITEM_PARENT" && summary.reviews[1].code == "MISSING_TITLE"
         assert !result.written && verified.unchanged_entries == 4 && summary.all_entries_verified
         assert dispatch(raw.replace("old", "bad")) == error("RESOURCE_MISMATCH")
         assert std.sys.Fs.read("/book")? == bytes

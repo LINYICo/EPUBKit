@@ -38,6 +38,8 @@ priv struct ChangeSet {
     priv metadata: Vec<Change> = []
     priv repairs: Vec<Repair> = []
     @std.Json(omit_empty)
+    priv repair_groups: Vec<RepairGroup> = []
+    @std.Json(omit_empty)
     priv assets: Vec<Asset> = []
     @std.Json(omit_empty)
     priv package_edits: Vec<Repair> = []

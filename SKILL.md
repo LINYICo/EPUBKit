@@ -112,13 +112,15 @@ For multiple repairs, send `repairs` instead of `repair` with 1–32 objects of 
 
 ## Structural edits
 
-Use [typed repairs](README.md#repair-preview) for XHTML attributes, paired container names, declarations, text entities and stylesheet links. Preserve prefixes, IDs and child content. Inspect every occurrence of a repeated validator message. Use existing titles or verified chapter labels when filling empty titles.
+Use [typed repairs](README.md#repair-preview) for XHTML attributes, paired container names, declarations, text entities and stylesheet links. For `LEGACY_TABLE_ATTRIBUTE`, use `table-style` only when the proposed inline CSS preserves the intended layout. Leave existing inline styles for review. Preserve prefixes, IDs and child content. Inspect every occurrence of a repeated validator message. Use existing titles or verified chapter labels when filling empty titles.
 
 Read the exact `opf` path with `resource.read` for [package edits](README.md#package-structure). Decide reading order and stylesheet use explicitly. Check reachability before changing `linear`. Preserve mixed property lists and populated tours for review.
 
 ## Combined preview
 
-Use `changes.preview` for metadata, repairs and [asset management](README.md#asset-management). Put the same change objects in `changes.metadata` in increasing index order and repair objects in `changes.repairs`. Omit unused arrays. Limit the total to 32 edits and 16 KiB of input. Group by file before batching. When a verified candidate becomes the next input, inspect it again and regenerate offsets and digests for every changed file. Never carry old offsets into a new revision. On `CHANGE_ORDER`, remove duplicate indices and sort again. For EPUB 3, use this operation even for repairs alone when an archive trial is needed. Verify `repack_trial.issue` is empty and `archive_sha256` is present. Report unrelated document issues separately. EPUB 2 has no combined repack trial.
+For [grouped edits](README.md#combined-preview), use `changes.repair_groups` instead of `changes.repairs`. Share one path and digest per file. Keep all dependent NCX order fixes together. A group counts once against the 32-entry limit. Stay within 128 grouped edits and 16 KiB per request.
+
+Use `changes.preview` for metadata, repairs and [asset management](README.md#asset-management). Put the same change objects in `changes.metadata` in increasing index order and repair objects in `changes.repairs`. Omit unused arrays. Group by file before batching. When a verified candidate becomes the next input, inspect it again and regenerate offsets and digests for every changed file. Never carry old offsets into a new revision. On `CHANGE_ORDER`, remove duplicate indices and sort again. For EPUB 3, use this operation even for repairs alone when an archive trial is needed. Verify `repack_trial.issue` is empty and `archive_sha256` is present. Report unrelated document issues separately. EPUB 2 has no combined repack trial.
 
 ### EPUB 3 assets
 

@@ -90,14 +90,23 @@ priv fn anchor_status(href: str, hash: u64, target: u64, index: Index) -> str {
 
 priv fn check_links(archive: zip.Archive, mut book: Book, move index: Index, compact: bool) -> Findings {
     let counts = Findings {}
+    let edges: Vec<Vec<u64>> = []
+    if !index.nonlinear.is_empty() { edges = Vec.filled<Vec<u64>>(book.manifest.len(), []) }
     for d in 0..book.documents.len() {
         let source = book.documents[d].path
         if compact && !book.documents[d].issue.is_empty() {
             counts.issues += 1
             count_issue(mut counts.documents, book.documents[d].issue)
         }
+        let origin = if edges.is_empty() { edges.len() } else { index.paths.get(source) ?? edges.len() }
         for i in 0..book.documents[d].links.len() {
             let result = link_status(source, book.documents[d].links[i].href, mut index, archive, mut book.reviews)
+            if origin < edges.len() && result.status == "resolved" && result.target is .Some(target) {
+                let kind = book.documents[d].links[i].kind
+                if kind == "a" || kind == "area" || kind == "noteref" || kind == "svg-a" || (kind == "toc" && book.manifest[origin].media_type == "application/xhtml+xml") {
+                    edges[origin].push(target)
+                }
+            }
             if !compact && result.target is .Some(target) {
                 book.manifest[target].incoming.push(Incoming { document: d, link: i })
             }
@@ -109,6 +118,7 @@ priv fn check_links(archive: zip.Archive, mut book: Book, move index: Index, com
             book.documents[d].links[i].status = move status
         }
     }
+    if !edges.is_empty() { review_reachability(index, edges, mut book) }
     if compact { return counts }
     for i in 0..book.manifest.len() {
         let item = book.manifest[i]

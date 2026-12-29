@@ -96,3 +96,48 @@ test "empty attribute values and whole attribute removals keep distinct byte bou
         }
     }
 }
+
+test "grouped table edits preserve layout and reject unrelated attributes and injected CSS" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(LEGACY.replace("2.0", "3.0"))?
+        let html = NOTES.replace("<body>", "<head><title>Test</title></head><body><table cellspacing='0'><tr><td width=\"35%\">A</td></tr></table>")
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/book", bytes)?
+        let hash = fingerprint(bytes.view_of())
+        let before = std.json.decode<Summary>(inspect_bytes(bytes.view_of(), .Summary))?
+        assert before.reviews[0].code == "LEGACY_TABLE_ATTRIBUTE" && before.reviews[0].count == 2
+        let first = RangeEdit { kind: "table-style", offset: html.find("cellspacing")?, before: "cellspacing='0'", after: "border-spacing:0" }
+        let second = RangeEdit { kind: "table-style", offset: html.find("width=")?, before: "width=\"35%\"", after: "width:35%" }
+        let group = RepairGroup { path: "OPS/p.xhtml", repair_sha256: fingerprint(html), edits: [first, second] }
+        let plan = ChangeSet { repair_groups: [group.clone()] }
+        let raw = asset_request(hash, plan)
+        let result = std.json.decode<ChangeReport>(dispatch(raw))?
+        let expected = html.replace("cellspacing='0'", "style=\"border-spacing:0\"").replace("width=\"35%\"", "style=\"width:35%\"")
+        assert result.repairs.len() == 2 && result.repairs[1].proposed_sha256 == fingerprint(expected)
+        assert dispatch(raw.replace("width:35%", "width:35%;color:red")) == error("XHTML_REVIEW")
+        assert dispatch(raw.replace("width:35%", "width:40%")) == error("XHTML_REVIEW")
+        assert dispatch(raw.replace(fingerprint(html), hash)) == error("STALE_RESOURCE")
+        plan.repair_groups.push(group)
+        assert dispatch(asset_request(hash, plan)) == error("DUPLICATE_RESOURCE")
+        for tag in ["<img width=\"35%\"/>", "<td style='color:red' width=\"35%\"/>"] {
+            let other = NOTES.replace("<body>", "<body>$tag")
+            a.put("OPS/p.xhtml", other, .Stored)?
+            let edit = html_edit(other, "table-style", other.find("width=")?, "width=\"35%\"", "width:35%")
+            assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit])) == error("RESOURCE_MISMATCH")
+        }
+    }
+}
+
+test "grouped repairs require bounded nonempty edits and a source guard" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let group = RepairGroup { path: "OPS/p.xhtml", repair_sha256: fingerprint("a"), edits: [] }
+        let plan = ChangeSet { repair_groups: [group] }
+        let payload = std.json.encode(plan)
+        assert dispatch("{\"operation\":\"changes.preview\",\"changes\":$payload}") == error("SOURCE_DIGEST_REQUIRED")
+        assert dispatch(asset_request(fingerprint("book"), plan)) == error("REPAIR_COUNT")
+        let edit = RangeEdit { offset: 0, before: "a", after: "b" }
+        plan.repair_groups[0].edits = Vec.filled<RangeEdit>(129, edit)
+        assert dispatch(asset_request(fingerprint("book"), plan)) == error("REPAIR_COUNT")
+    }
+}

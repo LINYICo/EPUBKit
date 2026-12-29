@@ -13,6 +13,40 @@ priv struct Repair {
 }
 
 @derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct RangeEdit {
+    priv kind: str = ""
+    priv offset: u64
+    priv before: str
+    priv after: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct RepairGroup {
+    priv path: str
+    priv repair_sha256: str
+    priv edits: Vec<RangeEdit>
+}
+
+priv fn expand_groups(move plan: ChangeSet) -> ChangeSet fails { Fault } {
+    if plan.repair_groups.is_empty() { return move plan }
+    if !plan.repairs.is_empty() { fail fault("INVALID_REQUEST") }
+    let groups = std.mem.take(mut plan.repair_groups)
+    let paths: Vec<str> = []
+    for group in move groups {
+        if group.edits.is_empty() || group.edits.len() + plan.repairs.len() > 128 { fail fault("REPAIR_COUNT") }
+        if !safe_name(group.path) || !valid_digest(group.repair_sha256) { fail fault("INVALID_REQUEST") }
+        if paths.contains(group.path) { fail fault("DUPLICATE_RESOURCE") }
+        for edit in move group.edits {
+            plan.repairs.push(Repair { path: group.path.clone(), repair_sha256: group.repair_sha256.clone(), kind: move edit.kind, offset: edit.offset, before: move edit.before, after: move edit.after })
+        }
+        paths.push(move group.path)
+    }
+    move plan
+}
+
+@derive(std.Json)
 priv struct RepairPreview {
     priv ok: bool = true
     priv written: bool = false
