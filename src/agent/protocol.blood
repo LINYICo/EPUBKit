@@ -148,13 +148,13 @@ priv fn route(request: Request) -> Route fails { Fault } {
         if !plan.repair_groups.is_empty() && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
         let count = plan.metadata.len() + plan.repair_groups.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len() + plan.renames.len()
         if plan.toc.is_some() {
-            if count != 0 { fail fault("INVALID_REQUEST") }
+            if !plan.assets.is_empty() { fail fault("INVALID_REQUEST") }
             if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
             count += 1
         }
         if !plan.renames.is_empty() && count != plan.renames.len() { fail fault("INVALID_RENAME") }
         if (!plan.renames.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-        if count == 0 || count > 32 { fail fault("CHANGE_COUNT") }
+        if count == 0 || count - plan.repair_groups.len() > 32 || plan.repair_groups.len() > 256 { fail fault("CHANGE_COUNT") }
         for edit in plan.metadata {
             if edit.before.is_some() == edit.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
         }
@@ -230,7 +230,7 @@ priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random, std.
             let book = Book {}
             let archive = read_archive(source_path(request)?, request.fingerprint_source ?? false, request.source_sha256, mut book)?
             let inputs = asset_inputs(op)?
-            let result = execute(mut archive, move book, op, mut stage, move inputs)?
+            let result = execute(mut archive, move book, op, mut stage, move inputs, request.destination.is_none())?
             if request.destination is .Some(path) {
                 let source = request.source_sha256 ?? fail fault("SOURCE_DIGEST_REQUIRED")
                 let .Reviewed(artifact) = stage else { fail fault("NO_REPACK_TRIAL") }

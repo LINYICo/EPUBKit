@@ -32,7 +32,8 @@ test "private staging reuses only matching content and never treats a fake check
         prefix.truncate(20)
         std.sys.Fs.write(report.stage, prefix)?
         assert dispatch(save) == error("STAGE_CHANGED")
-        assert std.json.decode<SaveReport>(dispatch(recover))?.staged
+        assert std.json.decode<SaveReport>(dispatch(recover))?.recovered_bytes == .Some(data.len()-20)
+        assert std.json.decode<SaveReport>(dispatch(recover))?.recovered_bytes == .Some(0)
         assert std.sys.Fs.read(report.stage)? == data
         assert std.json.decode<StageStatus>(dispatch(discard))?.discarded
         assert !std.sys.Fs.exists(report.stage)? && !std.sys.Fs.exists("/new.epub")?

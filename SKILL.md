@@ -9,7 +9,7 @@ Choose content, reading order, semantics, styling and compatibility tradeoffs fr
 
 On the first book request, check for Blood 0.0.26 on PATH or in `$HOME/.blood/bin`. Reuse compatible tools. If missing, explain the [requirements](README.md#environment) and get approval before installation or changes. Keep the environment for reuse.
 
-From this directory, send one UTF-8 JSON object to the standard input of `blood --frozen run`. Close stdin. Use JSON encoding for paths and keep user data out of shell commands. Use the process status for execution failures and the response's `ok` field for operation results. The input limit is 16 KiB.
+From this directory, send one UTF-8 JSON object to the standard input of `blood --frozen run`. Close stdin. Use JSON encoding for paths and keep user data out of shell commands. Use the process status for execution failures and the response's `ok` field for operation results. The input limit is 128 KiB.
 
 - Discover operations with `{"operation":"tools"}`.
 - For a general health check use `{"operation":"book.inspect","source":"/absolute/path/book.epub","view":"summary"}`. This checks every ZIP payload and summarizes document issues and unresolved links. Use `document_issue_counts` and `link_issue_counts` when present. Report any navigation trial issue separately.
@@ -59,11 +59,11 @@ Use a user-authorized new output path. Never overwrite the original or follow a 
 
 Start with `candidate.prepare` and review the findings. Keep the exact source, destination, timestamp and plan. Add `candidate_sha256` from the trial and switch to `candidate.save`. Use `candidate.stage` first only when a private intermediate copy is needed. A stage is never a finished book. Inspect it again before using it as a new input.
 
-Require the [save checks](README.md#write-boundary) to pass. On `EPUBCHECK_REJECTED`, inspect a staged copy with official EPUBCheck, address warnings and errors, and preview the revised plan. On interruption or `written: true` with a failure, follow [status and recovery](README.md#recover-an-interrupted-request) before retrying. Clean up completed working stages with `candidate.discard`. Report retained stages and uncertain output states.
+Require the [save checks](README.md#write-boundary) to pass. On `EPUBCHECK_REJECTED`, inspect a staged copy with official EPUBCheck, address warnings and errors, and preview the revised plan. On interruption or `written: true` with a failure, follow [status and recovery](README.md#recover-an-interrupted-request) before retrying. After a successful recovery check `recovered_bytes` and the candidate digest before resuming the same guarded save. Clean up completed working stages with `candidate.discard`. Report retained stages and uncertain output states.
 
 ## Metadata preview
 
-Use the package view first. Select a zero-based `metadata` index and copy the field name and OPF digest. Supply exactly one original-value guard. Use `before` for the exact text or `before_sha256` from `field_sha256[index]` for long text. Send the proposed plain text as `after` within the 16 KiB request limit.
+Use the package view first. Select a zero-based `metadata` index and copy the field name and OPF digest. Supply exactly one original-value guard. Use `before` for the exact text or `before_sha256` from `field_sha256[index]` for long text. Send the proposed plain text as `after` within the 128 KiB request limit.
 
 ```json
 {"operation":"metadata.preview","source":"/absolute/path/book.epub","source_sha256":"<source digest>","change":{"opf_sha256":"<digest from inspection>","index":0,"name":"title","before":"Old title","after":"New title"}}
@@ -128,7 +128,7 @@ Read the exact `opf` path with `resource.read` for [package edits](README.md#pac
 
 ## Combined preview
 
-For [grouped edits](README.md#combined-preview), use `changes.repair_groups` instead of `changes.repairs`. Share one path and digest per file. Keep all dependent NCX order fixes together. A group counts once against the 32-entry limit. Stay within 128 grouped edits and 16 KiB per request.
+For [grouped edits](README.md#combined-preview), use `changes.repair_groups` instead of `changes.repairs`. Share one path and digest per file. Keep all dependent NCX order fixes together. Use up to 256 groups, 128 edits per group and 1,024 edits total. Keep the entire request within 128 KiB. Combine the TOC with repairs to other documents when all guards refer to the same source. Keep asset edits separate from TOC rebuilds.
 
 Use `changes.preview` for metadata, repairs and [asset management](README.md#asset-management). Put the same change objects in `changes.metadata` in increasing index order and repair objects in `changes.repairs`. Omit unused arrays. Group by file before batching. When a verified candidate becomes the next input, inspect it again and regenerate offsets and digests for every changed file. Never carry old offsets into a new revision. On `CHANGE_ORDER`, remove duplicate indices and sort again. For EPUB 3, use this operation even for repairs alone when an archive trial is needed. Verify `repack_trial.issue` is empty and `archive_sha256` is present. Report unrelated document issues separately. EPUB 2 has no combined repack trial.
 

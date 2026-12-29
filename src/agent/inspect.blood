@@ -1,6 +1,6 @@
 namespace epubkit
 
-priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut stage: CandidateStage, move inputs: Vec<Replacement> = []) -> Outcome needs { std.sys.Random } fails { Fault } {
+priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut stage: CandidateStage, move inputs: Vec<Replacement> = [], details: bool = true) -> Outcome needs { std.sys.Random } fails { Fault } {
     let publication = read_package(archive, mut book, op)?
     let resources = build_index(archive, mut book)?
     match op {
@@ -19,7 +19,7 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut st
             process_entries(archive, publication, mut resources, mut book, edits, mut work)?
             .Repairs(move work.batch)
         }
-        .Changes(plan) => .Changes(preview_changes(mut archive, publication, mut resources, mut book, plan, mut stage, move inputs)?)
+        .Changes(plan) => .Changes(preview_changes(mut archive, publication, mut resources, mut book, plan, mut stage, move inputs, details)?)
         .Inspect | .Upgrade(_) | .Summary => {
             let mode: ScanMode = if op is .Inspect { .Full } else { .Summary }
             let counts = analyze_entries(archive, publication, move resources, mut book, mode)?
@@ -39,9 +39,9 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut st
     }
 }
 
-priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, mode: ScanMode) -> Findings needs { std.sys.Random } fails { Fault } {
+priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, mode: ScanMode, verified: Vec<Replacement> = [], positions: Vec<u64> = []) -> Findings needs { std.sys.Random } fails { Fault } {
     let work = EntryWork { mode: .Analyze(mode) }
-    process_entries(archive, publication, mut resources, mut book, [], mut work)?
+    process_entries(archive, publication, mut resources, mut book, [], mut work, [], .None, verified, positions)?
     check_links(archive, mut book, move resources, !(mode is .Full))
 }
 
@@ -63,11 +63,13 @@ priv struct EntryWork {
     priv mode: EntryMode
     priv changes: Vec<Replacement> = []
     priv targets: Vec<LinkGuard> = []
+    priv completed: u64 = 0
+    priv details: bool = true
     priv batch: RepairBatch = RepairBatch {}
     priv remaining: u64 = CONTENT_BUDGET
 }
 
-priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork, renames: Vec<Rename> = [], toc: Option<TocEdit> = .None) needs { std.sys.Random } fails { Fault } {
+priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork, renames: Vec<Rename> = [], toc: Option<TocEdit> = .None, verified: Vec<Replacement> = [], positions: Vec<u64> = []) needs { std.sys.Random } fails { Fault } {
     let limits = archive_limits()
     let mime = archive.find("mimetype") ?? fail fault("MISSING_MIMETYPE")
     let scratch = zip.DecodeScratch.new()
@@ -98,11 +100,24 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
             groups[slots[entry]].push(edit.clone())
         }
     }
+    let targeted: Vec<bool> = []
+    if !work.targets.is_empty() {
+        targeted = Vec.filled<bool>(archive.entries().len(), false)
+        for target in work.targets {
+            let item = resources.paths.get(target.path) ?? fail fault("MISSING_RESOURCE")
+            if item >= resources.entries.len() { fail fault("MISSING_RESOURCE") }
+            targeted[resources.entries[item]] = true
+        }
+    }
     for index in 0..archive.entries().len() {
         if index == publication.container || index == publication.package_index { continue }
         if work.mode is .Analyze(.Candidate) {
             let number = resources.item_by_entry[index]
             if number == book.manifest.len() || !text_resource(book.manifest[number], book.opf) { continue }
+            if !positions.is_empty() && positions[index] < verified.len() {
+                analyze(number, verified[positions[index]].data.view_of(), mut resources, mut book, true)?
+                continue
+            }
         }
         plain.clear()
         let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
@@ -136,22 +151,17 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
             let edits = groups.replace(slots[index], []) ?? fail fault("INVALID_REQUEST")
             let number = resources.item_by_entry[index]
             if repair_group(move edits, book, book.manifest[number], plain.view_of(), resources, mut work) is .Some(code) { fail fault(code) }
-        } else if !work.targets.is_empty() {
-            let path = archive.entries()[index].path
-            for target in work.targets {
-                if target.path != path { continue }
-                if plain.len() > XML_LIMIT || plain.len() > resources.remaining { fail fault("CONTENT_LIMIT") }
-                resources.remaining -= plain.len()
-                let context = Content { compact: true }
-                let temporary = Book {}
-                if scan(plain.view_of(), .Html, mut temporary, mut context).is_some() { fail fault("XHTML_REVIEW") }
-                if verify_targets(path, context.ids, mut work.targets) is .Some(code) { fail fault(code) }
-                break
-            }
+        } else if !targeted.is_empty() && targeted[index] {
+            if plain.len() > XML_LIMIT || plain.len() > resources.remaining { fail fault("CONTENT_LIMIT") }
+            resources.remaining -= plain.len()
+            let context = Content { compact: true }
+            let temporary = Book {}
+            if scan(plain.view_of(), .Html, mut temporary, mut context).is_some() { fail fault("XHTML_REVIEW") }
+            if verify_targets(archive.entries()[index].path, context.ids, mut work.targets) is .Some(code) { fail fault(code) }
         }
     }
     for target in work.targets {
         if !target.checked { fail fault("MISSING_RESOURCE") }
     }
-    if work.batch.results.len() != repairs.len() { fail fault("RESOURCE_NOT_FOUND") }
+    if work.completed != repairs.len() { fail fault("RESOURCE_NOT_FOUND") }
 }

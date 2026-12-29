@@ -35,7 +35,7 @@ priv fn expand_groups(move plan: ChangeSet) -> ChangeSet fails { Fault } {
     let groups = std.mem.take(mut plan.repair_groups)
     let paths: Vec<str> = []
     for group in move groups {
-        if group.edits.is_empty() || group.edits.len() + plan.repairs.len() > 128 { fail fault("REPAIR_COUNT") }
+        if group.edits.is_empty() || group.edits.len() > 128 || group.edits.len() + plan.repairs.len() > 1024 { fail fault("REPAIR_COUNT") }
         if !safe_name(group.path) || !valid_digest(group.repair_sha256) { fail fault("INVALID_REQUEST") }
         if paths.contains(group.path) { fail fault("DUPLICATE_RESOURCE") }
         for edit in move group.edits {
@@ -230,11 +230,13 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         if verify_targets(item.path, check.ids, mut work.targets) is .Some(code) { return .Some(move code) }
         if check.doc.nested_paragraph.is_some() { return .Some("NESTED_PARAGRAPH_REVIEW") }
     }
-    let digest = fingerprint(out.view_of())
+    work.completed += edits.len()
+    let digest = if work.details { fingerprint(out.view_of()) } else { "" }
     if work.mode is .Stage {
         work.remaining -= out.len()
         work.changes.push(Replacement { path: item.path.clone(), data: move out })
     }
+    if !work.details { return .None }
     for edit in move edits {
         work.batch.results.push(RepairPreview { repair: move edit, proposed_sha256: digest.clone() })
     }

@@ -1,7 +1,7 @@
 namespace epubkit
 
 priv fn respond() -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Random, std.sys.Process } {
-    let data = std.sys.Stdio.read_all_bytes(16384) ?? return error("INPUT_LIMIT_OR_IO")
+    let data = std.sys.Stdio.read_all_bytes(131072) ?? return error("INPUT_LIMIT_OR_IO")
     let raw = data.to_str() ?? return error("INVALID_UTF8")
     dispatch(raw)
 }

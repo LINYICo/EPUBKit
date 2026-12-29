@@ -131,7 +131,7 @@ A failed request returns `ok: false`, a stable `error.code` and an `error.recove
 
 Use an exact manifest path or the inspected `opf` path for `resource.read`. OPF reads reuse the parsed package buffer and return `opf_sha256` as the page digest. The offset defaults to zero and must fall on a UTF-8 boundary. Pages contain up to 4,096 bytes by default. Choose a limit from 4 to 16,384 bytes. Reuse the returned SHA-256 for subsequent reads. At EOF there is no further offset.
 
-Use `read` for one page or `reads` for an array of 1–32 pages. A batch accepts up to 65,536 requested bytes across all limits, including defaults and repeated ranges. Each distinct resource counts once toward the 16 MiB decoded budget. The 16 KiB JSON input limit still applies.
+Use `read` for one page or `reads` for an array of 1–32 pages. A batch accepts up to 65,536 requested bytes across all limits, including defaults and repeated ranges. Each distinct resource counts once toward the 16 MiB decoded budget. The 128 KiB JSON input limit still applies.
 
 ```json
 {"operation":"resource.read","source":"/books/sample.epub","reads":[{"path":"OPS/a.xhtml","limit":1024},{"path":"OPS/book.opf","limit":512},{"path":"OPS/a.xhtml","offset":120,"limit":512}]}
@@ -237,9 +237,9 @@ Use `repair` for one edit or `repairs` for up to 32 edits within the request siz
 
 ### Combined preview
 
-`changes.preview` accepts 1–32 entries across metadata, repairs, package edits and assets. Each repair group counts as one entry. Omit unused arrays. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest unless `changes.modified` updates it.
+`changes.preview` requires at least one change. The limit of 32 ordinary entries covers metadata, flat repairs, package edits, assets and one optional TOC replacement. Grouped repairs have a separate allowance. Omit unused arrays. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest unless `changes.modified` updates it.
 
-For repeated edits to a file, use `changes.repair_groups` in place of `changes.repairs`. Each group carries one unique manifest path and a shared resource digest. Provide the top-level `source_sha256` guard. Use 1–128 edits total across all groups within the 16 KiB request limit. Keep offsets increasing and non-overlapping within each file. Omit `kind` for NCX ordering. Include all dependent order fixes in one group. The response retains the flat per-edit results.
+For repeated edits to a file, use `changes.repair_groups` in place of `changes.repairs`. Each group carries one unique manifest path and a shared resource digest. Provide the top-level `source_sha256` guard. Use up to 256 groups, 1–128 edits per group and 1,024 edits total within the 128 KiB request limit. Keep offsets increasing and non-overlapping within each file. Omit `kind` for NCX ordering. Include all dependent order fixes in one group. The preview returns flat per-edit results. Candidate operations omit per-edit digests and reuse verified replacement bytes during analysis. A combined plan saves intermediate writes and repeated ZIP rebuilds. It retains all replacements in memory until verification, so peak memory can increase. If a batch exceeds the edit budget, split it at independent document boundaries and refresh the source digest and offsets after each stage.
 
 ```json
 {"repair_groups":[{"path":"OPS/chapter.xhtml","repair_sha256":"<resource digest>","edits":[{"kind":"text","offset":120,"before":"","after":"Chapter 1"},{"kind":"table-style","offset":420,"before":"width=\"35%\"","after":"width:35%"}]}]}
@@ -259,7 +259,7 @@ Use `changes.package_edits` on EPUB 3 with `source_sha256`. Each object uses the
 
 ### Navigation editing
 
-Send a standalone `changes.toc` object for an EPUB 3 manifest item marked `nav`. Supply `source_sha256` and the navigation resource digest. Provide the complete ordered list within the 16 KiB request limit. Hrefs resolve from the navigation document. Levels start at 1 and can increase by one up to 29.
+Send a `changes.toc` object for an EPUB 3 manifest item marked `nav`. Supply `source_sha256` and the navigation resource digest. Provide the complete ordered list of up to 512 entries within the 128 KiB request limit. Combine it with metadata, package edits or repairs to other documents. Keep asset operations and renames separate. Hrefs resolve from the navigation document. Levels start at 1 and can increase by one up to 29.
 
 ```json
 {"toc":{"path":"OPS/nav.xhtml","repair_sha256":"<resource digest>","entries":[{"level":1,"label":"Chapter","href":"Text/one.xhtml"},{"level":2,"label":"Notes","href":"Text/one.xhtml#notes"}]}}
@@ -294,6 +294,8 @@ Asset files share the 16 MiB edit budget. The tool reads bounded regular files w
 Removal rejects protected entries, detected dependencies, incomplete document scans and unresolved links. OPF checks distinguish ID references and URI targets from ordinary text such as `xml:lang`. Ambiguous SVG targets, unrecognized XHTML source attributes and unsupported NCX targets block removal for review. Unrelated `possible_web_url` findings remain visible. A web-looking target that resolves to the removed path blocks removal. Static checks cannot establish the absence of all dynamic or unsupported references. Review the book before authorizing any deletion.
 
 ### Limits
+
+- One UTF-8 JSON request up to 128 KiB including whitespace.
 
 - ZIP input up to 128 MiB, 10,000 entries, 64 MiB per expanded entry and 512 MiB expanded in total.
 - One rendition with a UTF-8 container and OPF, each up to 4 MiB. Up to 64 nested elements, 128 attributes per tag, 128 active namespace bindings and 256 KiB per XML token.
@@ -334,7 +336,7 @@ Send `candidate.status` with the original `source`, `destination`, `source_sha25
 
 - Matching destination: preserve it. Check the output independently if the save response was lost. If both names survived the commit, use `candidate.discard` with the status fields to remove only the matching stage.
 - Absent destination and matching stage: repeat the reviewed save. Validation runs again.
-- Interrupted stage write: use `candidate.recover` with the full guarded save payload. It only appends missing bytes to a private, locked, exact prefix of the replayed candidate. A different prefix stops recovery. Save separately after recovery.
+- Interrupted stage write: use `candidate.recover` with the full guarded save payload. It only appends missing bytes to a private, locked, exact prefix of the replayed candidate. On success, `recovered_bytes` reports the number appended, including zero for an already complete stage. A different prefix stops recovery. Save separately after recovery.
 - Changed input, unexpected destination or conflicting stage: stop and inspect. Never overwrite, truncate or remove an unrelated file. A post-link failure can return `ok: false` with `written: true`. Check status before taking any action.
 
 ## Verification

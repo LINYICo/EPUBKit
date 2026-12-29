@@ -22,6 +22,7 @@ priv fn plan_toc(plan: TocEdit, book: Book, index: Index, mut work: EntryWork) f
     let item = book.manifest[number]
     if item.media_type != "application/xhtml+xml" || !has_token(item.properties, "nav") { fail fault("NAVIGATION_INVALID") }
     if plan.entries.is_empty() { fail fault("EMPTY_TOC") }
+    if plan.entries.len() > 512 { fail fault("CHANGE_COUNT") }
     for entry in plan.entries {
         if entry.href.starts_with("#") || entry.href.trim() != entry.href || !valid_xml_value(entry.href, true) || !valid_xml_value(entry.label, false) { fail fault("INVALID_TOC_ENTRY") }
         guard_local_href(plan.path, entry.href, book, index, mut work)?
@@ -45,7 +46,7 @@ priv fn replace_toc(plan: TocEdit, data: [u8], mut work: EntryWork) fails { Faul
     out.push_bytes(data[..span.start])
     if render_toc(links, mut trial, mut out, true) is .Some(code) { fail fault(code) }
     out.push_bytes(data[span.end..])
-    if out.len() > XML_LIMIT { fail fault("CONTENT_LIMIT") }
+    if out.len() > XML_LIMIT || out.len() > work.remaining { fail fault("CONTENT_LIMIT") }
     if std.bytes.eq(data, out.view_of()) { fail fault("NO_CHANGE") }
     let check = Content { nav: true }
     if scan(out.view_of(), .Html, mut book, mut check).is_some() || check.ids.len() != original.ids.len() { fail fault("NAVIGATION_INVALID") }
@@ -57,5 +58,6 @@ priv fn replace_toc(plan: TocEdit, data: [u8], mut work: EntryWork) fails { Faul
     }
     if n != links.len() { fail fault("NAVIGATION_MISMATCH") }
     if verify_targets(plan.path, check.ids, mut work.targets) is .Some(code) { fail fault(code) }
+    work.remaining -= out.len()
     work.changes.push(Replacement { path: plan.path.clone(), data: move out })
 }

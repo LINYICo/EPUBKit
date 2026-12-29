@@ -113,3 +113,58 @@ test "one guarded preview combines ordered metadata and paragraph repairs" {
         assert std.sys.Fs.read("/a")? == bytes
     }
 }
+
+test "grouped document and navigation edits produce one reviewed archive or no stage" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let nav = NOTES.replace("<body>", "<body><nav epub:type='toc'><ol><li><a href='p.xhtml'>Old</a></li></ol></nav>")
+        let items = "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+        let a = legacy(LEGACY)?
+        a.put("OPS/nav.xhtml", nav, .Deflated)?
+        let groups: Vec<RepairGroup> = []
+        let html = NOTES.replace("注", "original")
+        for i in 0..40 {
+            items.push("<item id='doc$i' href='doc$i.xhtml' media-type='application/xhtml+xml'/>")
+            let path = "OPS/doc$i.xhtml"
+            a.put(path, html, .Deflated)?
+            let edit = RangeEdit { kind: "text", offset: html.find("original")?, before: "original", after: "Edited $i" }
+            groups.push(RepairGroup { path, repair_sha256: fingerprint(html), edits: [edit] })
+        }
+        let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "$items</manifest>")
+        a.put("OPS/book.opf", opf, .Stored)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/book", bytes)?
+        let toc = TocEdit { path: "OPS/nav.xhtml", repair_sha256: fingerprint(nav), entries: [TocEntry { level: 1, label: "New", href: "doc39.xhtml#n" }] }
+        let hash = fingerprint(bytes.view_of())
+        let plan = ChangeSet { modified: .Some("2026-12-28T00:00:00Z"), repair_groups: move groups, toc: .Some(toc) }
+        let raw = asset_request(hash, plan)
+        let preview = std.json.decode<ChangeReport>(dispatch(raw))?
+        assert preview.repairs.len() == 40
+        let trial = preview.repack_trial ?? RepackTrial {}
+        let guard = "\"candidate_sha256\":\"${trial.archive_sha256}\","
+        let replay = raw.replace("\"changes\":", "$guard\"changes\":")
+        let reviewed = std.json.decode<ChangeReport>(dispatch(replay))?
+        assert reviewed.repairs.len() == 40 && reviewed.proposed_opf_sha256 == preview.proposed_opf_sha256
+        let stage = replay.replace("\"changes.preview\"", "\"candidate.stage\",\"destination\":\"/out.epub\"")
+        assert dispatch(stage.replace("Edited 39", "Other")) == error("STALE_CANDIDATE")
+        let saved = std.json.decode<SaveReport>(dispatch(stage))?
+        assert !saved.reused && !saved.written && saved.staged
+        assert std.sys.Fs.read("/book")? == bytes
+        plan.repair_groups[39].path = "OPS/nav.xhtml"
+        assert dispatch(asset_request(hash, plan)) == error("DUPLICATE_RESOURCE")
+    }
+}
+
+test "expanded repair batches cap groups and total changes separately" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let hash = fingerprint("source")
+        let edit = RangeEdit { offset: 1, before: "x", after: "y" }
+        let plan = ChangeSet {}
+        for i in 0..9 {
+            plan.repair_groups.push(RepairGroup { path: "OPS/$i.xhtml", repair_sha256: hash.clone(), edits: Vec.filled<RangeEdit>(128, edit.clone()) })
+        }
+        assert dispatch(asset_request(hash, plan)) == error("REPAIR_COUNT")
+        let group = RepairGroup { path: "OPS/p.xhtml", repair_sha256: hash.clone(), edits: [edit] }
+        plan.repair_groups = Vec.filled<RepairGroup>(257, group)
+        assert dispatch(asset_request(hash, plan)) == error("CHANGE_COUNT")
+    }
+}

@@ -183,15 +183,20 @@ priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Chan
     proposed
 }
 
-priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, changes: ChangeSet, mut stage: CandidateStage, move inputs: Vec<Replacement> = []) -> ChangeReport needs { std.sys.Random } fails { Fault } {
+priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, changes: ChangeSet, mut stage: CandidateStage, move inputs: Vec<Replacement> = [], details: bool = true) -> ChangeReport needs { std.sys.Random } fails { Fault } {
     let assets = changes.assets
     let repairs = changes.repairs
     let edits = changes.metadata
     if changes.modified.is_some() && book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
     if !(stage is .Preview) && book.version != "3.0" { fail fault("NO_REPACK_TRIAL") }
     let digest = book.opf_sha256.clone()
-    let work = EntryWork { mode: if book.version == "3.0" { .Stage } else { .Verify } }
-    if changes.toc is .Some(plan) { plan_toc(plan, book, resources, mut work)? }
+    let work = EntryWork { details, mode: if book.version == "3.0" { .Stage } else { .Verify } }
+    if changes.toc is .Some(plan) {
+        for edit in repairs {
+            if edit.path == plan.path { fail fault("DUPLICATE_RESOURCE") }
+        }
+        plan_toc(plan, book, resources, mut work)?
+    }
     if !changes.renames.is_empty() {
         if book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
         check_renames(archive, resources, changes.renames)?
@@ -200,11 +205,18 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
     let plan = plan_assets(archive, publication.context, mut resources, mut book, repairs, assets, move inputs, mut work)?
     if !changes.renames.is_empty() || changes.modified.is_some() || !edits.is_empty() || !changes.package_edits.is_empty() || !plan.removals.is_empty() || !plan.additions.is_empty() {
         let proposed = propose_package(book, publication.context, publication.package_bytes.view_of(), edits, plan, changes.package_edits, changes.modified, changes.renames)?
-        digest = fingerprint(proposed.view_of())
+        if work.details { digest = fingerprint(proposed.view_of()) }
         if work.mode is .Stage { work.changes.push(Replacement { path: book.opf.clone(), data: move proposed }) }
     }
     process_entries(archive, publication, mut resources, mut book, repairs, mut work, changes.renames, changes.toc)?
-    let result = ChangeReport { toc: changes.toc.clone(), renames: changes.renames.clone(), package_edits: changes.package_edits.clone(), assets: assets.clone(), opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: edits.clone(), repairs: move work.batch.results }
+    let result = ChangeReport { opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: [], repairs: move work.batch.results }
+    if details {
+        result.toc = changes.toc.clone()
+        result.renames = changes.renames.clone()
+        result.package_edits = changes.package_edits.clone()
+        result.assets = assets.clone()
+        result.metadata = edits.clone()
+    }
     if work.mode is .Stage {
         let trial = RepackTrial {}
         if repack_trial(mut archive, work.changes, mut trial, mut stage, !changes.renames.is_empty() || !assets.is_empty()) is .Some(code) {

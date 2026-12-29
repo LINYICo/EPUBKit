@@ -41,11 +41,11 @@ priv fn private_stage(paths: PublicationPaths, fd: std.os.Fd) -> std.sys.Stat ne
     st
 }
 
-priv fn recover_prefix(paths: PublicationPaths, fd: std.os.Fd, artifact: PreparedCandidate) needs { std.sys.Fs } fails { Fault } {
+priv fn recover_prefix(paths: PublicationPaths, fd: std.os.Fd, artifact: PreparedCandidate) -> u64 needs { std.sys.Fs } fails { Fault } {
     let data = artifact.bytes.view_of()
     let identity = stage_snapshot(paths, fd, data, true)?
-    if identity.len == data.len() { return }
-    let _ = std.sys.Fs.write_at(fd, identity.len, data[identity.len..]) ?? fail fault("STAGE_IO")
+    if identity.len == data.len() { return 0 }
+    std.sys.Fs.write_at(fd, identity.len, data[identity.len..]) ?? fail fault("STAGE_IO")
 }
 
 priv fn stage_snapshot(paths: PublicationPaths, fd: std.os.Fd, expected: [u8], allow_prefix: bool = false) -> std.sys.Stat needs { std.sys.Fs } fails { Fault } {

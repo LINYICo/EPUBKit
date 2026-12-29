@@ -41,7 +41,7 @@ priv struct Replacement {
     priv action: EntryAction = .Replace(.Regular)
 }
 
-priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec<Replacement>) -> Summary needs { std.sys.Random } fails { Fault } {
+priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec<Replacement>, slots: Vec<u64>) -> Summary needs { std.sys.Random } fails { Fault } {
     let book = Book {}
     let publication = read_package(archive, mut book, .Summary)?
     if book.version != "3.0" { fail fault("CANDIDATE_VERSION") }
@@ -53,7 +53,7 @@ priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec
             if has_token(item.properties, "scripted") || item.media_type == "application/javascript" || item.media_type == "text/javascript" || item.media_type == "application/smil+xml" { fail fault("ASSET_REVIEW") }
         }
     }
-    let counts = analyze_entries(archive, publication, move resources, mut book, .Candidate)?
+    let counts = analyze_entries(archive, publication, move resources, mut book, .Candidate, changes, slots)?
     if !retiring.is_empty() {
         for finding in book.reviews {
             if finding.code == "ASSET_REFERENCED" { fail fault("ASSET_REFERENCED") }
@@ -133,7 +133,7 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
         }
     }
     if !(stage is .Preview) || assets {
-        let summary = candidate_summary(reopened, retiring, changes) catch { Fault { code } => return .Some(move code) }
+        let summary = candidate_summary(reopened, retiring, changes, slots) catch { Fault { code } => return .Some(move code) }
         trial.candidate_summary = .Some(move summary)
     }
     trial.unchanged_entries = unchanged
