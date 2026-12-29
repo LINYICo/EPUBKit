@@ -4,7 +4,11 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, candid
     let publication = read_package(archive, mut book, op)?
     let resources = build_index(archive, mut book)?
     match op {
-        .Read(request) => .Read(read_page(archive, publication, book, resources, request)?)
+        .Read(request) => {
+            let batch = read_pages(archive, publication, book, resources, [request.clone()])?
+            .Read(batch.pages.pop() ?? fail fault("READ_COUNT"))
+        }
+        .Reads(requests) => .Reads(read_pages(archive, publication, book, resources, requests)?)
         .Search(request) => .Search(search_text(archive, book, resources, request)?)
         .Metadata(edit) => {
             let result = preview_changes(mut archive, publication, mut resources, mut book, ChangeSet { metadata: [edit.clone()] }, candidate)?

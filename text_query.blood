@@ -51,36 +51,79 @@ priv fn text_resource(item: Item, opf: str) -> bool {
     item.media_type == "application/xhtml+xml" || item.media_type == "text/css" || item.media_type == "image/svg+xml" || item.media_type == "application/x-dtbncx+xml"
 }
 
-priv fn read_text_entry(archive: zip.Archive, entry: u64, remaining: u64, mut scratch: zip.DecodeScratch, mut bytes: Vec<u8>) -> str fails { Fault } {
+priv fn decode_entry(archive: zip.Archive, entry: u64, remaining: u64, mut scratch: zip.DecodeScratch, mut bytes: Vec<u8>) fails { Fault } {
     let size = archive.entries()[entry].uncompressed_size
     if size > XML_LIMIT || size > remaining { fail fault("CONTENT_LIMIT") }
     bytes.clear()
     let _ = archive.bytes_at_into(entry, archive_limits(), mut scratch, mut bytes) ?? fail fault("CORRUPT_ENTRY")
-    std.text.from_utf8_slice(bytes.view_of()) ?? fail fault("INVALID_UTF8")
 }
 
-priv fn read_page(archive: zip.Archive, publication: Publication, book: Book, index: Index, request: ReadRequest) -> TextPage fails { Fault } {
-    if request.path == book.opf {
-        let text = std.text.from_utf8_slice(publication.package_bytes.view_of()) ?? fail fault("INVALID_UTF8")
-        return text_page(request, text, book.opf_sha256)?
+@derive(std.Json)
+priv struct ReadBatch {
+    priv ok: bool = true
+    priv all_entries_verified: bool = false
+    priv resources: u64 = 0
+    priv pages: Vec<TextPage> = []
+}
+
+priv fn validate_page(page: ReadRequest) fails { Fault } {
+    if page.limit < 4 || page.limit > 16384 { fail fault("INVALID_LIMIT") }
+    if page.offset > XML_LIMIT { fail fault("INVALID_OFFSET") }
+    if !safe_name(page.path) { fail fault("RESOURCE_NOT_FOUND") }
+}
+
+priv fn read_pages(archive: zip.Archive, publication: Publication, book: Book, index: Index, requests: Vec<ReadRequest>) -> ReadBatch fails { Fault } {
+    let targets: Vec<u64> = []
+    let unique: Vec<u64> = []
+    let remaining = CONTENT_BUDGET
+    for request in requests {
+        let entry = publication.package_index
+        if request.path != book.opf {
+            let number = index.paths.get(request.path) ?? fail fault("RESOURCE_NOT_FOUND")
+            if !text_resource(book.manifest[number], book.opf) { fail fault("UNSUPPORTED_RESOURCE") }
+            entry = index.entries[number]
+        }
+        targets.push(entry)
+        if unique.contains(entry) { continue }
+        let size = archive.entries()[entry].uncompressed_size
+        if size > XML_LIMIT || size > remaining { fail fault("CONTENT_LIMIT") }
+        remaining -= size
+        unique.push(entry)
     }
-    let number = index.paths.get(request.path) ?? fail fault("RESOURCE_NOT_FOUND")
-    let item = book.manifest[number]
-    if !text_resource(item, book.opf) { fail fault("UNSUPPORTED_RESOURCE") }
     let scratch = zip.DecodeScratch.new()
     let bytes: Vec<u8> = []
-    let text = read_text_entry(archive, index.entries[number], XML_LIMIT, mut scratch, mut bytes)?
-    text_page(request, text, fingerprint(text))?
+    let slots = Vec.filled<Option<TextPage>>(requests.len(), .None)
+    for entry in unique {
+        if entry == publication.package_index {
+            collect_pages(requests, targets, entry, publication.package_bytes.view_of(), book.opf_sha256, mut slots)?
+        } else {
+            decode_entry(archive, entry, XML_LIMIT, mut scratch, mut bytes)?
+            std.bytes.validate_utf8(bytes.view_of()) ?? fail fault("INVALID_UTF8")
+            collect_pages(requests, targets, entry, bytes.view_of(), fingerprint(bytes.view_of()), mut slots)?
+        }
+    }
+    let result = ReadBatch { resources: unique.len() }
+    for slot in move slots {
+        result.pages.push(slot ?? fail fault("RESOURCE_NOT_FOUND"))
+    }
+    result
 }
 
-priv fn text_page(request: ReadRequest, text: str, hash: str) -> TextPage fails { Fault } {
-    if request.sha256 is .Some(expected) && expected != hash { fail fault("STALE_RESOURCE") }
-    let start = request.offset
-    if start > text.len() || !text.is_char_boundary(start) { fail fault("INVALID_OFFSET") }
-    let end = text.floor_char_boundary(start + request.limit)
-    let page = TextPage { path: request.path.clone(), sha256: hash.clone(), size: text.len(), offset: start, text: text[start..end].clone() }
-    if end < text.len() { page.next_offset = .Some(end) }
-    page
+priv fn collect_pages(requests: Vec<ReadRequest>, targets: Vec<u64>, entry: u64, data: [u8], hash: str, mut slots: Vec<Option<TextPage>>) fails { Fault } {
+    for i in 0..targets.len() {
+        if targets[i] != entry { continue }
+        let request = requests[i]
+        if request.sha256 is .Some(expected) && expected != hash { fail fault("STALE_RESOURCE") }
+        let start = request.offset
+        if start > data.len() || (start < data.len() && data[start] & 192 == 128) { fail fault("INVALID_OFFSET") }
+        let end = start + request.limit
+        if end > data.len() { end = data.len() }
+        while end > start && end < data.len() && data[end] & 192 == 128 { end -= 1 }
+        let text = std.text.from_utf8_slice(data[start..end]) ?? fail fault("INVALID_UTF8")
+        let page = TextPage { path: request.path.clone(), sha256: hash.clone(), size: data.len(), offset: start, text: move text }
+        if end < data.len() { page.next_offset = .Some(end) }
+        slots[i] = .Some(move page)
+    }
 }
 
 priv fn search_text(archive: zip.Archive, book: Book, index: Index, request: SearchRequest) -> SearchReport fails { Fault } {
@@ -100,7 +143,8 @@ priv fn search_text(archive: zip.Archive, book: Book, index: Index, request: Sea
             if request.path.is_some() { fail fault("UNSUPPORTED_RESOURCE") }
             continue
         }
-        let text = read_text_entry(archive, index.entries[number], remaining, mut scratch, mut bytes)?
+        decode_entry(archive, index.entries[number], remaining, mut scratch, mut bytes)?
+        let text = std.text.from_utf8_slice(bytes.view_of()) ?? fail fault("INVALID_UTF8")
         remaining -= text.len()
         report.scanned += 1
         let pos: u64 = 0

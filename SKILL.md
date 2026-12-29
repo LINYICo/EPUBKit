@@ -51,6 +51,8 @@ Copy a hit's path, byte offset and digest into a read. For a first read without 
 {"operation":"resource.read","source":"/absolute/path/book.epub","read":{"path":"OPS/chapter.xhtml","offset":0,"limit":4096,"sha256":"<resource digest>"}}
 ```
 
+When several ranges are known, send one `resource.read` request with [`reads`](README.md#text-queries) instead of `read`. Include each hit's `sha256` and keep the top-level `source_sha256` guard. Match `pages` by request order. Stay within 32 pages and 64 KiB of requested text. A failure returns no pages.
+
 ## Metadata preview
 
 Use the package view first. Select a zero-based `metadata` index and copy the field name and OPF digest. Supply exactly one original-value guard. Use `before` for the exact text or `before_sha256` from `field_sha256[index]` for long text. Send the proposed plain text as `after` within the 16 KiB request limit.

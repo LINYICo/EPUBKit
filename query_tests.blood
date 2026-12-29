@@ -60,3 +60,56 @@ test "scoped CSS search skips invalid XHTML and preserves exact source offsets" 
         assert dispatch(raw.replace("style.css", "absent.css")) == error("RESOURCE_NOT_FOUND")
     }
 }
+
+test "batch reads preserve interleaved byte ranges, duplicates and per-page guards" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(LEGACY)?
+        let text = "甲🌙乙"
+        a.put("OPS/p.xhtml", text, .Deflated)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/a", bytes)?
+        let hash = fingerprint(text)
+        let raw = r#"{"operation":"resource.read","source":"/a","reads":[{"path":"OPS/p.xhtml","offset":3,"limit":4},{"path":"OPS/book.opf","limit":8},{"path":"OPS/p.xhtml","offset":0,"limit":5,"sha256":"HASH"},{"path":"OPS/p.xhtml","offset":3,"limit":4},{"path":"OPS/p.xhtml","offset":10}]}"#.replace("HASH", hash)
+        let batch = std.json.decode<ReadBatch>(dispatch(raw))?
+        assert batch.ok && !batch.all_entries_verified && batch.resources == 2 && batch.pages.len() == 5
+        assert batch.pages[0].text == "🌙" && batch.pages[0].next_offset == .Some(7)
+        assert batch.pages[1].sha256 == fingerprint(LEGACY) && batch.pages[1].text == "<package"
+        assert batch.pages[2].text == "甲" && batch.pages[2].next_offset == .Some(3)
+        assert std.json.encode(batch.pages[3]) == std.json.encode(batch.pages[0])
+        assert batch.pages[4].text.is_empty() && batch.pages[4].next_offset.is_none()
+        assert dispatch(raw.replace(hash, fingerprint("different"))) == error("STALE_RESOURCE")
+        assert dispatch(raw.replace(":10}", ":6}")) == error("INVALID_OFFSET")
+        assert dispatch(raw.replace("book.opf", "cover.jpg")) == error("UNSUPPORTED_RESOURCE")
+        assert dispatch(raw.replace("book.opf", "absent")) == error("RESOURCE_NOT_FOUND")
+        assert std.sys.Fs.read("/a")? == bytes
+    }
+}
+
+test "read request budgets and scope are checked before opening the source" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let raw = r#"{"operation":"resource.read","source":"/missing","reads":[]}"#
+        assert dispatch(raw) == error("READ_COUNT")
+        assert dispatch(raw.replace("[]", r#"[],"read":{"path":"a"}"#)) == error("INVALID_REQUEST")
+        assert dispatch(raw.replace("resource.read", "book.inspect")) == error("INVALID_REQUEST")
+        assert dispatch(raw.replace("[]", r#"[{"path":"../a"}]"#)) == error("RESOURCE_NOT_FOUND")
+        assert dispatch(raw.replace("[]", r#"[{"path":"a","limit":3}]"#)) == error("INVALID_LIMIT")
+        assert dispatch(raw.replace("[]", r#"[{"path":"a","offset":4194305}]"#)) == error("INVALID_OFFSET")
+        let page = ReadRequest { path: "a", limit: 16384, sha256: .None }
+        assert dispatch(raw.replace("[]", std.json.encode(Vec.filled<ReadRequest>(4, page.clone())))) == error("READ_FAILED_OR_TOO_LARGE")
+        assert dispatch(raw.replace("[]", std.json.encode(Vec.filled<ReadRequest>(5, page.clone())))) == error("CONTENT_LIMIT")
+        assert dispatch(raw.replace("[]", std.json.encode(Vec.filled<ReadRequest>(33, page)))) == error("READ_COUNT")
+    }
+}
+
+test "a batch validates the entire selected entry but skips unrelated invalid text" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(LEGACY)?
+        let invalid: Vec<u8> = [65,66,67,68,255]
+        a.put("OPS/p.xhtml", invalid.view_of(), .Stored)?
+        std.sys.Fs.write("/a", a.to_bytes())?
+        let raw = r#"{"operation":"resource.read","source":"/a","reads":[{"path":"OPS/book.opf"},{"path":"OPS/p.xhtml","limit":4}]}"#
+        assert dispatch(raw) == error("INVALID_UTF8")
+        let result = std.json.decode<ReadBatch>(dispatch(raw.replace("p.xhtml", "toc.ncx")))?
+        assert result.resources == 2 && result.pages.len() == 2
+    }
+}

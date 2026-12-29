@@ -18,6 +18,8 @@ test "source guards bind reads and previews to original bytes beyond the OPF" {
         let plan = std.json.encode(ChangeSet { metadata: [title] })
         let preview = "{\"operation\":\"changes.preview\",\"source\":\"/a\",\"source_sha256\":\"$hash\",\"changes\":$plan}"
         let page = "{\"operation\":\"resource.read\",\"source\":\"/a\",\"source_sha256\":\"$hash\",\"read\":{\"path\":\"OPS/p.xhtml\"}}"
+        let batch = "{\"operation\":\"resource.read\",\"source\":\"/a\",\"source_sha256\":\"$hash\",\"reads\":[{\"path\":\"OPS/p.xhtml\"},{\"path\":\"OPS/book.opf\"}]}"
+        assert std.json.decode<ReadBatch>(dispatch(batch))?.resources == 2
         assert std.json.decode<ChangeReport>(dispatch(preview))?.ok
         assert std.json.decode<TextPage>(dispatch(page))?.ok
         a.put("OPS/cover.jpg", "different cover", .Stored)?
@@ -25,6 +27,7 @@ test "source guards bind reads and previews to original bytes beyond the OPF" {
         std.sys.Fs.write("/a", changed)?
         let next = std.json.decode<Book>(dispatch(raw))?
         assert next.opf_sha256 == full.opf_sha256 && next.source_sha256 != full.source_sha256
+        assert dispatch(batch) == error("STALE_SOURCE")
         assert dispatch(preview) == error("STALE_SOURCE") && dispatch(page) == error("STALE_SOURCE")
         assert std.sys.Fs.read("/a")? == changed
     }

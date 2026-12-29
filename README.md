@@ -16,7 +16,7 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | `destination.check` | Replayed candidate summary and a read-only check for an unused destination |
 | `container.probe` | Matching first ZIP header and file size |
 | `book.inspect` | Package, metadata, manifest, spine, covers, navigation and reference checks |
-| `resource.read` | UTF-8 source page, resource fingerprint and next byte offset |
+| `resource.read` | One UTF-8 page or an ordered batch of ranges with per-resource fingerprints |
 | `content.search` | Literal source matches with paths, byte offsets and surrounding text |
 | `changes.preview` | Metadata, resource edits and manifest changes checked together |
 | `metadata.preview` | One proposed text replacement, old and new OPF fingerprints, and write status |
@@ -114,6 +114,14 @@ A failed request returns `ok: false`, a stable `error.code` and an `error.recove
 ### Text queries
 
 Use an exact manifest path or the inspected `opf` path for `resource.read`. OPF reads reuse the parsed package buffer and return `opf_sha256` as the page digest. The offset defaults to zero and must fall on a UTF-8 boundary. Pages contain up to 4,096 bytes by default. Choose a limit from 4 to 16,384 bytes. Reuse the returned SHA-256 for subsequent reads. At EOF there is no further offset.
+
+Use `read` for one page or `reads` for an array of 1–32 pages. A batch accepts up to 65,536 requested bytes across all limits, including defaults and repeated ranges. Each distinct resource counts once toward the 16 MiB decoded budget. The 16 KiB JSON input limit still applies.
+
+```json
+{"operation":"resource.read","source":"/books/sample.epub","reads":[{"path":"OPS/a.xhtml","limit":1024},{"path":"OPS/book.opf","limit":512},{"path":"OPS/a.xhtml","offset":120,"limit":512}]}
+```
+
+The example assumes byte 120 starts a UTF-8 character. Use offsets from scan results or previous pages. The response includes `resources` (distinct entries) and `pages` in request order. Each page has the single-read schema. Repeated paths share decoding and hashing within the request. Every supplied page digest must match. A failed batch returns one error without partial results. For `READ_COUNT` or `CONTENT_LIMIT`, reduce the batch or the page limits. Split a failing batch to isolate a bad range, preserving all digest guards.
 
 `content.search` matches 1–256 UTF-8 bytes literally in source order within each resource. Matches are case-sensitive and non-overlapping. Markup, entities and CSS remain intact. Supply a path to search one resource or omit it for manifest order. The default limit is 10 hits, adjustable from 1 to 32. An extra match sets `truncated`. Each hit includes a short context and a byte offset from the beginning of the resource.
 
