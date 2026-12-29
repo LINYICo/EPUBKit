@@ -210,3 +210,21 @@ test "grouped close fixes must cover every independent mismatch" {
         assert result.results.len() == 2 && result.results[1].proposed_sha256 == fingerprint(expected)
     }
 }
+
+test "repeated link targets share an index but identical IDs remain document scoped" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("</manifest>", "<item id='other' href='note.xhtml' media-type='application/xhtml+xml'/></manifest>")
+        let a = legacy(opf)?
+        let html = NOTES.replace("<body>", "<body><a href='bad1'>A</a><a href='bad2'>B</a><a href='bad3'>C</a>")
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        a.put("OPS/note.xhtml", NOTES, .Deflated)?
+        let first = html_edit(html, "href", html.find("bad1")?, "bad1", "#n")
+        let second = html_edit(html, "href", html.find("bad2")?, "bad2", "note.xhtml#n")
+        let third = html_edit(html, "href", html.find("bad3")?, "bad3", "note.xhtml#%6E")
+        let edits: Vec<Repair> = [first, second, third]
+        let result = std.json.decode<RepairBatch>(inspect_bytes(a.to_bytes().view_of(), .Repairs(edits.clone())))?
+        assert result.results.len() == 3
+        a.put("OPS/note.xhtml", NOTES.replace("id=\"n\"", "id=\"other\""), .Deflated)?
+        assert inspect_bytes(a.to_bytes().view_of(), .Repairs(edits)) == error("MISSING_ANCHOR")
+    }
+}

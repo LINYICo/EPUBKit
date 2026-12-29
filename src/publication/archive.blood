@@ -3,7 +3,10 @@ namespace epubkit
 priv const ENTRY_LIMIT: u64 = 10000
 
 priv fn fingerprint(data: [u8]) -> str {
-    let digest = std.crypto.sha256(data)
+    digest_hex(std.crypto.sha256(data))
+}
+
+priv fn digest_hex(digest: [u8; 32]) -> str {
     let hex = ""
     std.enc.push_hex(mut hex, digest, 32)
     hex

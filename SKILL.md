@@ -59,7 +59,7 @@ Use a user-authorized new output path. Never overwrite the original or follow a 
 
 Start with `candidate.prepare` and review the findings. Keep the exact source, destination, timestamp and plan. Add `candidate_sha256` from the trial and switch to `candidate.save`. Use `candidate.stage` first only when a private intermediate copy is needed. A stage is never a finished book. Inspect it again before using it as a new input.
 
-Require the [save checks](README.md#write-boundary) to pass. On `EPUBCHECK_REJECTED`, inspect a staged copy with official EPUBCheck, address warnings and errors, and preview the revised plan. On interruption or `written: true` with a failure, follow [status and recovery](README.md#recover-an-interrupted-request) before retrying. After a successful recovery check `recovered_bytes` and the candidate digest before resuming the same guarded save. Clean up completed working stages with `candidate.discard`. Report retained stages and uncertain output states.
+Require the [save checks](README.md#write-boundary) to pass. On `EPUBCHECK_REJECTED`, inspect a staged copy with official EPUBCheck, address warnings and errors, and preview the revised plan. On interruption or `written: true` with a failure, follow [status and recovery](README.md#recover-an-interrupted-request) before retrying. After a successful recovery check `recovered_bytes` and the candidate digest before resuming the same guarded save. Discard completed working stages in reverse order with `candidate.discard`. If cleanup refuses an unexpected link or file identity, preserve the file and report its status.
 
 ## Metadata preview
 
@@ -118,7 +118,7 @@ Use the full view for diagnostics or `resource.read` for a known resource. Use i
 - For a single missing XHTML end tag, insert `</p>` before `</body>` when the expected tag is `p`. Remove a stray `</p>` when the expected tag is `body`. Use an empty string on the missing side.
 - On `STALE_RESOURCE` or `RESOURCE_MISMATCH`, inspect again. On `PREVIEW_INVALID`, report that the proposed edits failed verification. Show the proposed change and state that no file was written.
 
-For multiple repairs, send `repairs` instead of `repair` with 1–32 objects of the same shape. Use original byte offsets in ascending order per resource. Include `additional_mismatches` only when each correction fits the supported paragraph cases. Keep upgrades separate.
+For multiple repairs, send `repairs` instead of `repair` with 1–32 objects of the same shape. Use original byte offsets in ascending order per resource. Keep untyped paragraph fixes separate from typed `close` groups. Review every `additional_mismatches` entry before submitting either group. Keep upgrades separate.
 
 ## Structural edits
 

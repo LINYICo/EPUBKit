@@ -34,10 +34,15 @@ priv fn same_file(a: std.sys.Stat, b: std.sys.Stat) -> bool {
     a.file_id().is_some() && a.file_id() == b.file_id()
 }
 
-priv fn private_stage(paths: PublicationPaths, fd: std.os.Fd) -> std.sys.Stat needs { std.sys.Fs } fails { Fault } {
+priv fn private_stage(paths: PublicationPaths, fd: std.os.Fd, allow_published: bool = false) -> std.sys.Stat needs { std.sys.Fs } fails { Fault } {
     let st = std.sys.Fs.stat_fd(fd) ?? fail fault("STAGE_IO")
     let named = std.sys.Fs.stat(paths.stage) ?? fail fault("STAGE_CHANGED")
-    if !(named.kind is .File) || !same_file(st, named) || st.nlink > 1 || (st.mode & 63) != 0 { fail fault("STAGE_CHANGED") }
+    if !(named.kind is .File) || !same_file(st, named) || !(st.kind is .File) || (st.mode & 63) != 0 { fail fault("STAGE_CHANGED") }
+    if st.nlink > 1 {
+        if !allow_published || st.nlink != 2 { fail fault("STAGE_CHANGED") }
+        let output = std.sys.Fs.stat(paths.destination) ?? fail fault("STAGE_CHANGED")
+        if !(output.kind is .File) || !same_file(output, st) { fail fault("STAGE_CHANGED") }
+    }
     st
 }
 
@@ -48,16 +53,24 @@ priv fn recover_prefix(paths: PublicationPaths, fd: std.os.Fd, artifact: Prepare
     std.sys.Fs.write_at(fd, identity.len, data[identity.len..]) ?? fail fault("STAGE_IO")
 }
 
+priv const CHECK_BLOCK: u64 = 262144
+
+priv fn read_block(fd: std.os.Fd, at: u64, remaining: u64, mut data: std.bytes.Bytes) -> u64 needs { std.sys.Fs } fails { Fault } {
+    let size = if remaining > CHECK_BLOCK { CHECK_BLOCK } else { remaining }
+    data.clear()
+    let n = std.sys.Fs.read_at(fd, at, size, mut data) ?? fail fault("STAGE_IO")
+    if n != size { fail fault("STAGE_CHANGED") }
+    n
+}
+
 priv fn stage_snapshot(paths: PublicationPaths, fd: std.os.Fd, expected: [u8], allow_prefix: bool = false) -> std.sys.Stat needs { std.sys.Fs } fails { Fault } {
     let st = private_stage(paths, fd)?
     if st.len > expected.len() || (!allow_prefix && st.len != expected.len()) { fail fault("STAGE_CHANGED") }
     let data = std.bytes.Bytes.new()
     let at: u64 = 0
     while at < st.len {
-        let size = if st.len - at > 262144 { 262144 } else { st.len - at }
-        data.clear()
-        let n = std.sys.Fs.read_at(fd, at, size, mut data) ?? fail fault("STAGE_IO")
-        if n != size || !std.bytes.eq(data.view_of(), expected[at..at+n]) { fail fault("STAGE_CHANGED") }
+        let n = read_block(fd, at, st.len - at, mut data)?
+        if !std.bytes.eq(data.view_of(), expected[at..at+n]) { fail fault("STAGE_CHANGED") }
         at += n
     }
     if st != private_stage(paths, fd)? { fail fault("STAGE_CHANGED") }
@@ -76,11 +89,30 @@ priv fn sync_parent(paths: PublicationPaths) -> bool needs { std.sys.Fs } {
     true
 }
 
+priv fn observed_digest(path: str, fd: std.os.Fd, st: std.sys.Stat) -> str needs { std.sys.Fs } fails { Fault } {
+    if !(st.kind is .File) || st.len > FILE_LIMIT { fail fault("STAGE_IO") }
+    let hash = std.crypto.Sha256.new()
+    let data = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < st.len {
+        let n = read_block(fd, at, st.len - at, mut data)?
+        hash.update(data.view_of())
+        at += n
+    }
+    let named = std.sys.Fs.stat(path) ?? fail fault("STAGE_CHANGED")
+    let current = std.sys.Fs.stat_fd(fd) ?? fail fault("STAGE_IO")
+    if current != st || !(named.kind is .File) || !same_file(named, st) { fail fault("STAGE_CHANGED") }
+    digest_hex(hash.finish())
+}
+
 priv fn observed_file(path: str, digest: str) -> str needs { std.sys.Fs } {
     let exists = std.sys.Fs.exists(path) ?? return "unavailable"
     if !exists { return "absent" }
-    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_LIMIT) ?? return "unavailable"
-    if fingerprint(bytes.view_of()) == digest { "matching" } else { "different" }
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow) ?? return "unavailable"
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = std.sys.Fs.stat_fd(fd) ?? return "unavailable"
+    let actual = observed_digest(path, fd, st) ?? return "unavailable"
+    if actual == digest { "matching" } else { "different" }
 }
 
 @derive(std.Json)
@@ -103,12 +135,10 @@ priv fn manage_candidate(request: Request) -> str needs { std.sys.Fs } fails { F
         let fd = std.sys.Fs.open(paths.stage, .ReadNonBlockNoFollow) ?? fail fault("STAGE_IO")
         defer std.sys.Fs.close_quiet(move fd)
         std.sys.Fs.lock(fd, .ExclusiveNonBlocking) ?? fail fault("STAGE_BUSY")
-        let identity = std.sys.Fs.stat_fd(fd) ?? fail fault("STAGE_IO")
-        let named = std.sys.Fs.stat(paths.stage) ?? fail fault("STAGE_CHANGED")
-        if !same_file(identity, named) || !(named.kind is .File) || (identity.mode & 63) != 0 { fail fault("STAGE_CHANGED") }
+        let identity = private_stage(paths, fd, true)?
         let original = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(paths.source)) ?? fail fault("STALE_SOURCE")
         if same_file(original, identity) { fail fault("STAGE_CHANGED") }
-        if observed_file(paths.stage, paths.digest) != "matching" { fail fault("STAGE_CHANGED") }
+        if observed_digest(paths.stage, fd, identity)? != paths.digest || private_stage(paths, fd, true)? != identity { fail fault("STAGE_CHANGED") }
         if !remove_owned(paths, identity) || !sync_parent(paths) { fail fault("STAGE_CLEANUP") }
         discarded = true
     }

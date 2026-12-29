@@ -82,3 +82,36 @@ test "save requires a reviewed guarded plan and denies validator and overwrite f
         assert !std.sys.Fs.exists("/new.epub")?
     }
 }
+
+test "discard refuses a matching stage linked outside its destination" {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        let bytes = legacy(LEGACY)?.to_bytes()
+        std.sys.Fs.write("/source.epub", bytes)?
+        let hash = fingerprint(bytes.view_of())
+        let plan = plan_for(bytes.view_of())?
+        let trial = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())))?
+        let digest = trial.repack_trial.archive_sha256
+        let payload = std.json.encode(plan)
+        let fields = "\"source\":\"/source.epub\",\"destination\":\"/new.epub\",\"source_sha256\":\"$hash\",\"candidate_sha256\":\"$digest\""
+        let raw = "{\"operation\":\"candidate.stage\",$fields,\"upgrade\":$payload}"
+        let report = std.json.decode<SaveReport>(dispatch(raw))?
+        std.sys.Fs.link_os(std.path.OsPath.from_str(report.stage), std.path.OsPath.from_str("/unrelated.epub"))?
+        assert dispatch("{\"operation\":\"candidate.discard\",$fields}") == error("STAGE_CHANGED")
+        assert std.sys.Fs.exists(report.stage)? && std.sys.Fs.exists("/unrelated.epub")?
+    }
+}
+
+test "status compares bounded blocks including an empty file and a changed final byte" {
+    provide { std.sys.MemFs } {
+        let data = Vec.filled<u8>(CHECK_BLOCK + 1, 42)
+        let digest = fingerprint(data.view_of())
+        std.sys.Fs.write("/book", data)?
+        assert observed_file("/book", digest) == "matching"
+        data[CHECK_BLOCK] = 43
+        std.sys.Fs.write("/book", data)?
+        assert observed_file("/book", digest) == "different"
+        std.sys.Fs.write("/book", [])?
+        assert observed_file("/book", fingerprint("")) == "matching"
+        assert observed_file("/absent", digest) == "absent"
+    }
+}

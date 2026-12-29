@@ -20,6 +20,7 @@ priv fn plan_toc(plan: TocEdit, book: Book, index: Index, mut work: EntryWork) f
     if book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
     let number = index.paths.get(plan.path) ?? fail fault("RESOURCE_NOT_FOUND")
     let item = book.manifest[number]
+    if item.path == book.opf || item.path == "mimetype" || item.path.starts_with("META-INF/") { fail fault("UNSUPPORTED_RESOURCE") }
     if item.media_type != "application/xhtml+xml" || !has_token(item.properties, "nav") { fail fault("NAVIGATION_INVALID") }
     if plan.entries.is_empty() { fail fault("EMPTY_TOC") }
     if plan.entries.len() > 512 { fail fault("CHANGE_COUNT") }
@@ -29,7 +30,7 @@ priv fn plan_toc(plan: TocEdit, book: Book, index: Index, mut work: EntryWork) f
     }
 }
 
-priv fn replace_toc(plan: TocEdit, data: [u8], mut work: EntryWork) fails { Fault } {
+priv fn replace_toc(plan: TocEdit, data: [u8], mut index: Index, mut work: EntryWork) fails { Fault } {
     if data.len() > XML_LIMIT { fail fault("CONTENT_LIMIT") }
     if fingerprint(data) != plan.repair_sha256 { fail fault("STALE_RESOURCE") }
     let book = Book {}
@@ -57,7 +58,8 @@ priv fn replace_toc(plan: TocEdit, data: [u8], mut work: EntryWork) fails { Faul
         n += 1
     }
     if n != links.len() { fail fault("NAVIGATION_MISMATCH") }
-    if verify_targets(plan.path, check.ids, mut work.targets) is .Some(code) { fail fault(code) }
+    let number = index.paths.get(plan.path) ?? fail fault("RESOURCE_NOT_FOUND")
+    if work.targeted[number] && record_targets(number, check.ids, mut index) is .Some(code) { fail fault(code) }
     work.remaining -= out.len()
     work.changes.push(Replacement { path: plan.path.clone(), data: move out })
 }

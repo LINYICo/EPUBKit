@@ -62,6 +62,7 @@ priv enum EntryMode {
 priv struct EntryWork {
     priv mode: EntryMode
     priv changes: Vec<Replacement> = []
+    priv targeted: Vec<bool> = []
     priv targets: Vec<LinkGuard> = []
     priv completed: u64 = 0
     priv details: bool = true
@@ -74,41 +75,7 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
     let mime = archive.find("mimetype") ?? fail fault("MISSING_MIMETYPE")
     let scratch = zip.DecodeScratch.new()
     let plain: Vec<u8> = []
-    let groups: Vec<Vec<Repair>> = []
-    let fonts: Vec<u64> = []
-    let slots: Vec<u64> = []
-    if !repairs.is_empty() {
-        slots = Vec.filled<u64>(archive.entries().len(), repairs.len())
-        for edit in repairs {
-            if edit.kind == "font" {
-                let target = resolve(edit.path, edit.after) ?? fail fault("UNSUPPORTED_HREF")
-                let replaced = for change in work.changes {
-                    if change.path == target { break true }
-                } else { false }
-                if !replaced {
-                    let font = resources.paths.get(target) ?? fail fault("MISSING_RESOURCE")
-                    fonts.push(resources.entries[font])
-                }
-            }
-            if edit.kind == "href" { guard_href(edit, archive, book, resources, mut work)? }
-            let number = resources.paths.get(edit.path) ?? fail fault("RESOURCE_NOT_FOUND")
-            let entry = resources.entries[number]
-            if slots[entry] == repairs.len() {
-                slots[entry] = groups.len()
-                groups.push([])
-            }
-            groups[slots[entry]].push(edit.clone())
-        }
-    }
-    let targeted: Vec<bool> = []
-    if !work.targets.is_empty() {
-        targeted = Vec.filled<bool>(archive.entries().len(), false)
-        for target in work.targets {
-            let item = resources.paths.get(target.path) ?? fail fault("MISSING_RESOURCE")
-            if item >= resources.entries.len() { fail fault("MISSING_RESOURCE") }
-            targeted[resources.entries[item]] = true
-        }
-    }
+    let schedule = schedule_repairs(archive, book, resources, repairs, mut work)?
     for index in 0..archive.entries().len() {
         if index == publication.container || index == publication.package_index { continue }
         if work.mode is .Analyze(.Candidate) {
@@ -122,12 +89,12 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
         plain.clear()
         let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
-        if fonts.contains(index) {
+        if !schedule.fonts.is_empty() && schedule.fonts[index] {
             let item = book.manifest[resources.item_by_entry[index]]
             if !asset_format(media_rules(item.media_type), plain.view_of()) { fail fault("ASSET_FORMAT") }
         }
         if toc is .Some(plan) && archive.entries()[index].path == plan.path {
-            replace_toc(plan, plain.view_of(), mut work)?
+            replace_toc(plan, plain.view_of(), mut resources, mut work)?
             continue
         }
         if work.mode is .Analyze(scan_mode) {
@@ -147,21 +114,21 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
                 if !doc.issue.is_empty() { fail fault("ASSET_REVIEW") }
                 rename_entry(path, plain.view_of(), doc.links, renames, mut work)?
             }
-        } else if !slots.is_empty() && slots[index] < groups.len() {
-            let edits = groups.replace(slots[index], []) ?? fail fault("INVALID_REQUEST")
+        } else if !schedule.slots.is_empty() && schedule.slots[index] < schedule.groups.len() {
+            let edits = schedule.groups.replace(schedule.slots[index], []) ?? fail fault("INVALID_REQUEST")
             let number = resources.item_by_entry[index]
-            if repair_group(move edits, book, book.manifest[number], plain.view_of(), resources, mut work) is .Some(code) { fail fault(code) }
-        } else if !targeted.is_empty() && targeted[index] {
+            if repair_group(move edits, book, book.manifest[number], plain.view_of(), mut resources, mut work) is .Some(code) { fail fault(code) }
+        } else if !work.targeted.is_empty() {
+            let number = resources.item_by_entry[index]
+            if number >= work.targeted.len() || !work.targeted[number] { continue }
             if plain.len() > XML_LIMIT || plain.len() > resources.remaining { fail fault("CONTENT_LIMIT") }
             resources.remaining -= plain.len()
             let context = Content { compact: true }
             let temporary = Book {}
             if scan(plain.view_of(), .Html, mut temporary, mut context).is_some() { fail fault("XHTML_REVIEW") }
-            if verify_targets(archive.entries()[index].path, context.ids, mut work.targets) is .Some(code) { fail fault(code) }
+            if record_targets(number, context.ids, mut resources) is .Some(code) { fail fault(code) }
         }
     }
-    for target in work.targets {
-        if !target.checked { fail fault("MISSING_RESOURCE") }
-    }
+    verify_targets(resources, work.targets)?
     if work.completed != repairs.len() { fail fault("RESOURCE_NOT_FOUND") }
 }

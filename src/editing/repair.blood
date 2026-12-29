@@ -149,7 +149,7 @@ priv fn validate_paragraphs(edits: Vec<Repair>, doc: Document, issue: Option<str
     .None
 }
 
-priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u8], index: Index, mut work: EntryWork) -> Option<str> needs { std.sys.Random } {
+priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u8], mut index: Index, mut work: EntryWork) -> Option<str> needs { std.sys.Random } {
     if item.path == "mimetype" || item.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
     if data.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
     let original = Content {}
@@ -227,7 +227,10 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     } else {
         if scan(out.view_of(), .Html, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
         if values && check.matched != check.sites.len() { return .Some("PREVIEW_INVALID") }
-        if verify_targets(item.path, check.ids, mut work.targets) is .Some(code) { return .Some(move code) }
+        if !work.targeted.is_empty() {
+            let number = index.paths.get(item.path) ?? return .Some("RESOURCE_NOT_FOUND")
+            if work.targeted[number] && record_targets(number, check.ids, mut index) is .Some(code) { return .Some(move code) }
+        }
         if check.doc.nested_paragraph.is_some() { return .Some("NESTED_PARAGRAPH_REVIEW") }
     }
     work.completed += edits.len()
@@ -241,4 +244,40 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         work.batch.results.push(RepairPreview { repair: move edit, proposed_sha256: digest.clone() })
     }
     .None
+}
+
+priv struct RepairSchedule {
+    priv groups: Vec<Vec<Repair>> = []
+    priv fonts: Vec<bool> = []
+    priv slots: Vec<u64> = []
+}
+
+priv fn schedule_repairs(archive: zip.Archive, book: Book, resources: Index, repairs: Vec<Repair>, mut work: EntryWork) -> RepairSchedule fails { Fault } {
+    let schedule = RepairSchedule {}
+    if repairs.is_empty() { return schedule }
+    schedule.slots = Vec.filled<u64>(archive.entries().len(), repairs.len())
+    for edit in repairs {
+        if edit.kind == "font" {
+            let target = resolve(edit.path, edit.after) ?? fail fault("UNSUPPORTED_HREF")
+            let replaced = for change in work.changes {
+                if change.path == target { break true }
+            } else { false }
+            if !replaced {
+                let font = resources.paths.get(target) ?? fail fault("MISSING_RESOURCE")
+                if font >= resources.entries.len() { fail fault("MISSING_RESOURCE") }
+                if schedule.fonts.is_empty() { schedule.fonts = Vec.filled<bool>(archive.entries().len(), false) }
+                schedule.fonts[resources.entries[font]] = true
+            }
+        }
+        if edit.kind == "href" { guard_href(edit, archive, book, resources, mut work)? }
+        let number = resources.paths.get(edit.path) ?? fail fault("RESOURCE_NOT_FOUND")
+        if number >= resources.entries.len() { fail fault("RESOURCE_NOT_FOUND") }
+        let entry = resources.entries[number]
+        if schedule.slots[entry] == repairs.len() {
+            schedule.slots[entry] = schedule.groups.len()
+            schedule.groups.push([])
+        }
+        schedule.groups[schedule.slots[entry]].push(edit.clone())
+    }
+    schedule
 }

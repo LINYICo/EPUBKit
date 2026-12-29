@@ -47,15 +47,21 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
         content.doc.paragraph_pairs.clear()
     }
     index.records -= count
-    for id in content.ids {
-        let key = "$number#$id"
-        let unique = !index.anchors.contains(key)
-        if !unique { content.doc.issue = "DUPLICATE_ANCHOR" }
-        index.anchors.insert(move key, unique)
-    }
+    if index_document_ids(number, content.ids, mut index) { content.doc.issue = "DUPLICATE_ANCHOR" }
     index.scanned[number] = !css
     if !compact && content.doc.repair_sha256.is_empty() && (css || content.doc.uid_span.is_some() || !content.doc.paragraph_pairs.is_empty()) { content.doc.repair_sha256 = fingerprint(data) }
     book.documents.push(move content.doc)
+}
+
+priv fn index_document_ids(number: u64, ids: Vec<str>, mut index: Index) -> bool {
+    let duplicate = false
+    for id in ids {
+        let key = "$number#$id"
+        let unique = !index.anchors.contains(key)
+        if !unique { duplicate = true }
+        index.anchors.insert(move key, unique)
+    }
+    duplicate
 }
 
 priv struct Resolution {

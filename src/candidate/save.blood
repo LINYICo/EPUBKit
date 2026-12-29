@@ -60,8 +60,7 @@ priv fn publish_candidate(request: Request, op: Operation, artifact: PreparedCan
     }
     validate_epub(paths.stage)?
     let _ = asset_inputs(op)?
-    let source = std.sys.Fs.read_regular_bounded_nofollow(paths.source, FILE_LIMIT) ?? fail fault("STALE_SOURCE")
-    if fingerprint(source.view_of()) != paths.source_hash { fail fault("STALE_SOURCE") }
+    if observed_file(paths.source, paths.source_hash) != "matching" { fail fault("STALE_SOURCE") }
     let current = std.sys.Fs.stat(paths.source) ?? fail fault("STALE_SOURCE")
     if !same_file(original, current) { fail fault("STALE_SOURCE") }
     if snapshot != stage_snapshot(paths, fd, artifact.bytes.view_of())? { fail fault("STAGE_CHANGED") }

@@ -1,9 +1,8 @@
 namespace epubkit
 
 priv struct LinkGuard {
-    priv path: str
+    priv number: u64
     priv fragment: str
-    priv checked: bool = false
 }
 
 priv fn web_reference(value: str) -> bool {
@@ -44,22 +43,25 @@ priv fn guard_local_href(source: str, href: str, book: Book, index: Index, mut w
         std.url.decode_segment(href[hash+1..], mut fragment) ?? fail fault("UNSUPPORTED_HREF")
         if fragment.is_empty() { fail fault("UNSUPPORTED_HREF") }
     }
-    work.targets.push(LinkGuard { path: move target, fragment: move fragment })
+    if number >= index.entries.len() { fail fault("MISSING_RESOURCE") }
+    if work.targeted.is_empty() { work.targeted = Vec.filled<bool>(index.entries.len(), false) }
+    work.targeted[number] = true
+    work.targets.push(LinkGuard { number, fragment: move fragment })
 }
 
-priv fn verify_targets(path: str, ids: Vec<str>, mut targets: Vec<LinkGuard>) -> Option<str> {
-    for i in 0..targets.len() {
-        if targets[i].path != path { continue }
-        if !targets[i].fragment.is_empty() {
-            let found = false
-            for id in ids {
-                if id != targets[i].fragment { continue }
-                if found { return .Some("AMBIGUOUS_ANCHOR") }
-                found = true
-            }
-            if !found { return .Some("MISSING_ANCHOR") }
-        }
-        targets[i].checked = true
-    }
+priv fn record_targets(number: u64, ids: Vec<str>, mut index: Index) -> Option<str> {
+    if ids.len() > index.records { return .Some("CONTENT_LIMIT") }
+    index.records -= ids.len()
+    let _ = index_document_ids(number, ids, mut index)
+    index.scanned[number] = true
     .None
+}
+
+priv fn verify_targets(index: Index, targets: Vec<LinkGuard>) fails { Fault } {
+    for target in targets {
+        if !index.scanned[target.number] { fail fault("MISSING_RESOURCE") }
+        if target.fragment.is_empty() { continue }
+        let unique = index.anchors.get("${target.number}#${target.fragment}") ?? fail fault("MISSING_ANCHOR")
+        if !unique { fail fault("AMBIGUOUS_ANCHOR") }
+    }
 }

@@ -203,7 +203,7 @@ For two EPUB 2 cover IDs naming the same image with identical href and media typ
 
 ### Repair preview
 
-The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, zero-based byte offset and exact original text. The trial accepts stray paragraph end tags under the body and a missing paragraph end tag immediately before the body closes. When several paragraphs remain open at `</body>`, the mismatch includes `open_paragraphs` with their opening byte offsets. These locations require review. The entire result must parse. CSS previews can retarget one missing local URL to another manifest resource. They check the URL token before and after the edit. The agent determines whether the replacement is appropriate.
+The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, zero-based byte offset and exact original text. The trial accepts stray paragraph end tags under the body and a missing paragraph end tag immediately before the body closes. When several paragraphs remain open at `</body>`, the mismatch includes `open_paragraphs` with their opening byte offsets. These locations require review. The entire result must parse. CSS previews can retarget one missing local URL to another manifest resource. They check the URL token before and after the edit. The agent determines whether the replacement is appropriate. Local XHTML and TOC targets share a document-scoped ID index. When a target is also edited, checks use the proposed document.
 
 **Typed edits**. Use `repair.kind` or the same field on each entry in `changes.repairs`. Supply `source_sha256` and the original resource digest and byte offset. Values, blocks and image references can share one XHTML group. Keep untyped repairs separate on the same path.
 
@@ -332,9 +332,9 @@ After validation the tool rechecks the input digests, candidate file identity, b
 
 ### Recover an interrupted request
 
-Send `candidate.status` with the original `source`, `destination`, `source_sha256` and `candidate_sha256` only. It reports `matching`, `absent`, `different` or `unavailable` for each path. A match establishes current bytes only. Status does not attest to an earlier validation.
+Send `candidate.status` with the original `source`, `destination`, `source_sha256` and `candidate_sha256` only. It reports `matching`, `absent`, `different` or `unavailable` for each path. Status hashes each regular file in 256 KiB blocks and checks its identity and metadata again after reading. A match establishes current bytes only. Status does not attest to an earlier validation.
 
-- Matching destination: preserve it. Check the output independently if the save response was lost. If both names survived the commit, use `candidate.discard` with the status fields to remove only the matching stage.
+- Matching destination: preserve it. Check the output independently if the save response was lost. If both names survived the commit, use `candidate.discard` with the status fields to remove only the matching stage. Cleanup checks the locked file descriptor. It rejects extra hard links unless the sole other link is the requested destination.
 - Absent destination and matching stage: repeat the reviewed save. Validation runs again.
 - Interrupted stage write: use `candidate.recover` with the full guarded save payload. It only appends missing bytes to a private, locked, exact prefix of the replayed candidate. On success, `recovered_bytes` reports the number appended, including zero for an already complete stage. A different prefix stops recovery. Save separately after recovery.
 - Changed input, unexpected destination or conflicting stage: stop and inspect. Never overwrite, truncate or remove an unrelated file. A post-link failure can return `ok: false` with `written: true`. Check status before taking any action.
