@@ -13,6 +13,7 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | Operation | Evidence returned on success |
 | --- | --- |
 | `tools` | Available operation names |
+| `candidate.prepare` | First candidate summary, archive digest and proposed path check in one request |
 | `destination.check` | Replayed candidate summary and a read-only check for an unused destination |
 | `container.probe` | Matching first ZIP header and file size |
 | `book.inspect` | Package, metadata, manifest, spine, covers, navigation and reference checks |
@@ -72,6 +73,9 @@ Inspection returns `reviews` when it detects a pattern worth checking. Each code
 | Code | Evidence | Related EPUBCheck ID |
 | --- | --- | --- |
 | `EPUB2_META_PROPERTY` | EPUB 2 metadata uses a nonempty `property` on an OPF `meta` element | RSC-005 |
+| `LEGACY_TOURS` | EPUB 3 package retains a top-level tours element | RSC-005 |
+| `LEGACY_HTML_DOCTYPE` | EPUB 3 XHTML retains a recognized public XHTML declaration | HTM-004 |
+| `NAMED_NBSP` | EPUB 3 XHTML text uses a named nonbreaking space. Counted once per document | RSC-016 |
 | `DUPLICATE_COVER_RESOURCE` | Two recognized legacy cover declarations reference the same image | OPF-074 |
 | `MISSING_ARCHIVE_TARGET` | A resolved local path is absent from both the manifest and the ZIP | RSC-007 |
 | `NCX_UID_MISMATCH` | The first `dtb:uid` in the spine NCX differs from the OPF identifier selected by `unique-identifier` | NCX-001 |
@@ -157,9 +161,19 @@ EPUBKit checks the source, rebuilds the ZIP in memory and compares the candidate
 
 A match confirms the resulting bytes. It does not record approval, lock the source or certify conformance. Check the candidate's `document_issues` and `unresolved_links` even on success. Counts at the top level of an upgrade preview describe the original book.
 
+### Candidate preparation
+
+Use `candidate.prepare` when you need an initial candidate summary and already know the proposed destination. Supply `source`, `source_sha256`, `destination` and exactly one payload. For EPUB 2 reuse `upgrade`. For EPUB 3 use `changes` with at least one edit and an explicit `changes.modified` timestamp. Put single metadata edits in `changes.metadata`. Omit `candidate_sha256` for this first pass.
+
+Choose a UTC timestamp such as `2026-03-01T10:11:12Z` once per revision. EPUB 3 edits update the publication-level `dcterms:modified` or insert it if missing. Refined values stay intact. Multiple publication timestamps or complex markup block the change. Ordinary `changes.preview` accepts the same timestamp with a source guard. Omitting it there preserves the old behavior.
+
+The response includes `repack_trial.archive_sha256`, `repack_trial.candidate_summary` and `replayed: false`. Review the findings and keep the exact payload. For an independent replay use `destination.check` with both digests. A fresh preparation cannot verify a previously reviewed digest.
+
+Each request owns its candidate bytes until the checks finish. No staged file, cross-request cache or validation credential persists. An independent replay reopens the source and regenerates the candidate. A clean internal summary can still fail EPUBCheck. Only a separate check of the exact candidate bytes can establish external validation.
+
 ### Destination check
 
-To check a proposed new path, change a guarded preview request to `"operation":"destination.check"` and add `destination`. Retain the exact source path, `source_sha256`, `candidate_sha256` and one original payload (`upgrade`, `change` or `changes`). The tool rebuilds and verifies the candidate before checking the filesystem. The response includes `repack_trial.candidate_summary`.
+To check a proposed new path, change a guarded preview request to `"operation":"destination.check"` and add `destination`. Retain the exact source path, `source_sha256`, `candidate_sha256` and one original payload (`upgrade`, `change` or `changes`). Both destination operations check the path before loading the source and again after candidate inspection. A successful `destination.check` returns `replayed: true` and `repack_trial.candidate_summary`. Skip a separate digest replay when this check already covers it.
 
 The destination must be an absolute path ending in `.epub` with a nonempty filename stem. The limit is 4,096 UTF-8 bytes and 128 components. Empty components, control characters, `.` and `..` are rejected. Each parent must exist as a directory without symlinks. Any existing destination, including a dangling symlink or the original book, blocks the request. Overwrite flags are unsupported.
 

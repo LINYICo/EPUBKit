@@ -33,6 +33,8 @@ priv struct Preview {
 @derive(std.Json)
 @std.Json(deny_unknown_fields: true)
 priv struct ChangeSet {
+    @std.Json(omit_empty)
+    priv modified: Option<str> = .None
     priv metadata: Vec<Change> = []
     priv repairs: Vec<Repair> = []
     @std.Json(omit_empty)
@@ -85,12 +87,32 @@ priv fn checked_span(book: Book, spans: Vec<Span>, data: [u8], change: Change) -
     span
 }
 
-priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Change>, assets: AssetPlan, package_edits: Vec<Repair>) -> std.bytes.Bytes fails { Fault } {
+priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Change>, assets: AssetPlan, package_edits: Vec<Repair>, modified: Option<str>) -> std.bytes.Bytes fails { Fault } {
     if !book.duplicate_cover_id.is_empty() { fail fault("DUPLICATE_RESOURCE") }
     let proposed = std.bytes.Bytes.new()
     let cursor: u64 = 0
     let next_index: u64 = 0
-    for change in edits {
+    let pending = modified.is_some()
+    let stamp_index = layout.layout.modified_field ?? book.metadata.len()
+    let insert = stamp_index == book.metadata.len()
+    if pending && (layout.layout.metadata_count != 1 || layout.layout.duplicate_modified) { fail fault("PACKAGE_REVIEW") }
+    for i in 0..=edits.len() {
+        if pending && (i == edits.len() || stamp_index < edits[i].index) {
+            let value = modified ?? fail fault("INVALID_MODIFIED")
+            let end = layout.layout.metadata_end
+            let stamp = if insert { Span { start: end, end } } else { layout.spans[stamp_index] }
+            if stamp.start < cursor || stamp.end < stamp.start || stamp.end > data.len() { fail fault("PACKAGE_REVIEW") }
+            proposed.push_bytes(data[cursor..stamp.start])
+            if insert { append_modified(mut proposed, value) }
+            else {
+                if std.text.from_utf8_lossy(data[stamp.start..stamp.end]).contains("<") { fail fault("COMPLEX_FIELD") }
+                proposed.push_str(value)
+            }
+            cursor = stamp.end
+            pending = false
+        }
+        if i == edits.len() { break }
+        let change = edits[i]
         let span = checked_span(book, layout.spans, data, change)?
         if change.index < next_index || span.start < cursor { fail fault("CHANGE_ORDER") }
         proposed.push_bytes(data[cursor..span.start])
@@ -135,23 +157,29 @@ priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Chan
         if code == "ASSET_REFERENCED" || code == "ASSET_REVIEW" { fail fault(code) }
         fail fault("PREVIEW_INVALID")
     }
-    if verified.metadata.len() != book.metadata.len() { fail fault("PREVIEW_INVALID") }
+    let expected = book.metadata.len()
+    if modified is .Some(value) {
+        if insert { expected += 1 }
+        if stamp_index >= verified.metadata.len() || context.layout.modified_field != .Some(stamp_index) || context.layout.duplicate_modified || verified.metadata[stamp_index].value != value { fail fault("PREVIEW_INVALID") }
+    }
+    if verified.metadata.len() != expected { fail fault("PREVIEW_INVALID") }
     for change in edits {
         if verified.metadata[change.index].value != change.after { fail fault("PREVIEW_INVALID") }
     }
     proposed
 }
 
-priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, changes: ChangeSet, candidate: Option<str>, move inputs: Vec<Replacement> = []) -> ChangeReport needs { std.sys.Random } fails { Fault } {
+priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, changes: ChangeSet, mut stage: CandidateStage, move inputs: Vec<Replacement> = []) -> ChangeReport needs { std.sys.Random } fails { Fault } {
     let assets = changes.assets
     let repairs = changes.repairs
     let edits = changes.metadata
-    if candidate.is_some() && book.version != "3.0" { fail fault("NO_REPACK_TRIAL") }
+    if changes.modified.is_some() && book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
+    if !(stage is .Preview) && book.version != "3.0" { fail fault("NO_REPACK_TRIAL") }
     let digest = book.opf_sha256.clone()
     let work = EntryWork { mode: if book.version == "3.0" { .Stage } else { .Verify } }
     let plan = plan_assets(archive, publication.context, mut resources, mut book, repairs, assets, move inputs, mut work)?
-    if !edits.is_empty() || !changes.package_edits.is_empty() || !plan.removals.is_empty() || !plan.additions.is_empty() {
-        let proposed = propose_package(book, publication.context, publication.package_bytes.view_of(), edits, plan, changes.package_edits)?
+    if changes.modified.is_some() || !edits.is_empty() || !changes.package_edits.is_empty() || !plan.removals.is_empty() || !plan.additions.is_empty() {
+        let proposed = propose_package(book, publication.context, publication.package_bytes.view_of(), edits, plan, changes.package_edits, changes.modified)?
         digest = fingerprint(proposed.view_of())
         if work.mode is .Stage { work.changes.push(Replacement { path: book.opf.clone(), data: move proposed }) }
     }
@@ -159,8 +187,8 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
     let result = ChangeReport { package_edits: changes.package_edits.clone(), assets: assets.clone(), opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: edits.clone(), repairs: move work.batch.results }
     if work.mode is .Stage {
         let trial = RepackTrial {}
-        if repack_trial(mut archive, work.changes, mut trial, candidate, !assets.is_empty()) is .Some(code) {
-            if candidate.is_some() || !changes.package_edits.is_empty() || !assets.is_empty() { fail fault(code) }
+        if repack_trial(mut archive, work.changes, mut trial, mut stage, !assets.is_empty()) is .Some(code) {
+            if !(stage is .Preview) || !changes.package_edits.is_empty() || !assets.is_empty() { fail fault(code) }
             trial.issue = move code
         }
         result.repack_trial = .Some(move trial)

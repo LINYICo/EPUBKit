@@ -69,7 +69,7 @@ priv fn read_package(archive: zip.Archive, mut book: Book, op: Operation) -> Pub
     let mode: PackageMode = match op {
         .Upgrade(_) => .Migrate
         .Metadata(_) => .Edit
-        .Changes(plan) if !plan.metadata.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty() => .Edit
+        .Changes(plan) if plan.modified.is_some() || !plan.metadata.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty() => .Edit
         _ => .Read
     }
     let context = Content { package_mode: mode }

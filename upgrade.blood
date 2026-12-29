@@ -15,6 +15,8 @@ priv struct Upgrade {
 
 priv struct Layout {
     priv version: Span = Span { start: 0, end: 0 }
+    priv modified_field: Option<u64> = .None
+    priv duplicate_modified: bool = false
     priv metadata_count: u64 = 0
     priv metadata_end: u64 = 0
     priv manifest_end: u64 = 0
@@ -49,12 +51,16 @@ priv struct UpgradePreview {
     priv repack_trial: RepackTrial
 }
 
-priv fn upgrade_preview(book: Book, counts: Findings, layout: Layout, data: [u8], trial: NavigationTrial, move nav: std.bytes.Bytes, plan: Upgrade, mut archive: zip.Archive, candidate: Option<str>) -> UpgradePreview needs { std.sys.Random } fails { Fault } {
+priv fn validate_modified(value: str) fails { Fault } {
+    if value.len() != 20 || !value.ends_with("Z") { fail fault("INVALID_MODIFIED") }
+    let stamp = std.time.parse_rfc3339(value) ?? fail fault("INVALID_MODIFIED")
+    if std.time.format_rfc3339(stamp) != value { fail fault("INVALID_MODIFIED") }
+}
+
+priv fn upgrade_preview(book: Book, counts: Findings, layout: Layout, data: [u8], trial: NavigationTrial, move nav: std.bytes.Bytes, plan: Upgrade, mut archive: zip.Archive, mut stage: CandidateStage) -> UpgradePreview needs { std.sys.Random } fails { Fault } {
     if !trial.issue.is_empty() { fail fault(trial.issue) }
     if trial.xhtml_sha256 != plan.navigation_sha256 { fail fault("STALE_NAVIGATION") }
-    if plan.modified.len() != 20 || !plan.modified.ends_with("Z") { fail fault("INVALID_MODIFIED") }
-    let stamp = std.time.parse_rfc3339(plan.modified) ?? fail fault("INVALID_MODIFIED")
-    if std.time.format_rfc3339(stamp) != plan.modified { fail fault("INVALID_MODIFIED") }
+    validate_modified(plan.modified)?
     if layout.id_conflict { fail fault("NAV_ID_CONFLICT") }
     let path = resolve(book.opf, NAV_FILE) ?? fail fault("NAV_PATH_CONFLICT")
     if resolve(trial.source, NAV_FILE) != .Some(path.clone()) { fail fault("NAV_DIRECTORY_MISMATCH") }
@@ -100,7 +106,7 @@ priv fn upgrade_preview(book: Book, counts: Findings, layout: Layout, data: [u8]
     let repack = RepackTrial {}
     let digest = fingerprint(out.view_of())
     let changes: Vec<Replacement> = [Replacement { path: book.opf.clone(), data: move out }, Replacement { path: path.clone(), data: move nav, action: .Add(.Regular) }]
-    if repack_trial(mut archive, changes, mut repack, candidate) is .Some(code) { fail fault(code) }
+    if repack_trial(mut archive, changes, mut repack, mut stage) is .Some(code) { fail fault(code) }
     UpgradePreview {
         request: plan.clone()
         navigation: move path

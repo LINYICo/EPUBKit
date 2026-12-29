@@ -71,7 +71,9 @@ For [candidate verification](README.md#candidate-verification), repeat the revie
 
 ## Destination check
 
-When the user requests a proposed output location, use [destination.check](README.md#destination-check) with the reviewed payload and both digests. Replace the preview operation name and add the user-approved absolute `destination`. Never derive a host path from book content. Preserve existing files on conflict. Report the path as unreserved, check the candidate summary, and state that no book was written. EPUBCheck results for the original book do not validate the candidate.
+For a first summary with a known destination, use [candidate.prepare](README.md#candidate-preparation) with the source digest and either `upgrade` or `changes`. Set `upgrade.modified` or `changes.modified` once in UTC and keep it fixed through replay. Review `repack_trial.candidate_summary.reviews` alongside issue counts. This first pass returns `replayed: false`. If a reviewed digest already exists, go directly to `destination.check`. Never replace a failed replay with a fresh preparation.
+
+When the user requests a proposed output location, use [destination.check](README.md#destination-check) with the reviewed payload and both digests. Replace the preview operation name and add the user-approved absolute `destination`. Never derive a host path from book content. Preserve existing files on conflict. Require `replayed: true` on success. Skip a separate replay for the same check. Report the path as unreserved, check the candidate summary, and state that no book was written. EPUBCheck results for the original book do not validate the candidate.
 
 ## EPUB 2 upgrade preview
 

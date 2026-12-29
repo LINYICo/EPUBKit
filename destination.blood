@@ -5,6 +5,7 @@ priv struct DestinationReport {
     priv ok: bool = true
     priv written: bool = false
     priv validated: bool = false
+    priv replayed: bool = false
     priv reserved: bool = false
     priv destination: str
     priv source_sha256: str
@@ -35,14 +36,15 @@ priv fn check_destination(path: str) needs { std.sys.Fs } fails { Fault } {
     if exists { fail fault("DESTINATION_EXISTS") }
 }
 
-priv fn destination_report(path: str, source: str, result: Outcome) -> DestinationReport needs { std.sys.Fs } fails { Fault } {
-    let trial = match result {
-        .Metadata(report) => report.repack_trial.clone() ?? fail fault("NO_REPACK_TRIAL")
-        .Changes(report) => report.repack_trial.clone() ?? fail fault("NO_REPACK_TRIAL")
-        .Upgrade(report) => report.repack_trial.clone()
+priv fn destination_report(path: str, source: str, move result: Outcome, artifact: PreparedCandidate, replayed: bool) -> DestinationReport needs { std.sys.Fs } fails { Fault } {
+    let trial = match move result {
+        .Metadata(report) => report.repack_trial ?? fail fault("NO_REPACK_TRIAL")
+        .Changes(report) => report.repack_trial ?? fail fault("NO_REPACK_TRIAL")
+        .Upgrade(report) => report.repack_trial
         _ => fail fault("INVALID_REQUEST")
     }
     if !trial.issue.is_empty() || trial.candidate_summary.is_none() { fail fault("NO_REPACK_TRIAL") }
+    if trial.archive_sha256 != artifact.sha256 || trial.archive_bytes != artifact.bytes.len() { fail fault("STALE_CANDIDATE") }
     check_destination(path)?
-    DestinationReport { destination: path.clone(), source_sha256: source.clone(), repack_trial: move trial }
+    DestinationReport { replayed, destination: path.clone(), source_sha256: source.clone(), repack_trial: move trial }
 }

@@ -55,6 +55,10 @@ priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, st
     }
 }
 
+priv fn append_modified(mut out: std.bytes.Bytes, modified: str) {
+    out.push_str("<meta xmlns=\"http://www.idpf.org/2007/opf\" property=\"dcterms:modified\">$modified</meta>")
+}
+
 priv fn migrate_package(data: [u8], layout: Layout, manifest: Vec<Item>, merge: bool, modified: str, mut out: std.bytes.Bytes) -> Option<str> {
     let v = layout.version
     let m = layout.metadata_end
@@ -77,7 +81,7 @@ priv fn migrate_package(data: [u8], layout: Layout, manifest: Vec<Item>, merge: 
         out.push_str(patch.replacement)
         if patch.start == m {
             out.push_bytes(layout.refinements.view_of())
-            out.push_str("<meta xmlns=\"http://www.idpf.org/2007/opf\" property=\"dcterms:modified\">$modified</meta>")
+            append_modified(mut out, modified)
         }
         at = patch.end
     }

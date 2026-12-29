@@ -89,6 +89,8 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         .Svg => ("svg", "http://www.w3.org/2000/svg")
         .Ncx => ("ncx", "http://www.daisy.org/z3986/2005/ncx/")
     }
+    let epub3_html = kind is .Html && book.version == "3.0"
+    let check_nbsp = epub3_html
     let seen = false
     let declared = false
     let sections = Sections {}
@@ -100,6 +102,9 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         if token.kind is .Declaration {
             if !seen && !declared && known_declaration(root, token.content(buf)) {
                 if kind is .Html { match_site(mut content, .Doctype, start + token.start, start + token.end) }
+                if epub3_html && std.text.from_utf8_lossy(token.content(buf)).contains("PUBLIC") {
+                    review(mut book.reviews, "LEGACY_HTML_DOCTYPE", "HTM-004", content.doc.path, .Some(start + token.start))
+                }
                 declared = true
                 continue
             }
@@ -110,6 +115,14 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 if token.kind is .Cdata || !xml.decode(token.content(buf)).trim().is_empty() { return .Some("INVALID_XML") }
             } else {
                 let top = stack[stack.len()-1]
+                if check_nbsp && token.kind is .Text {
+                    let raw = token.content(buf)
+                    let at = std.bytes.find(raw, 0, raw.len(), "&nbsp;")
+                    if at < raw.len() {
+                        review(mut book.reviews, "NAMED_NBSP", "RSC-016", content.doc.path, .Some(start + token.start + at))
+                        check_nbsp = false
+                    }
+                }
                 if token.kind is .Text && !top.protected_value && content.matched < content.sites.len() {
                     match_site(mut content, .Text, start + token.start, start + token.end)
                     while content.matched < content.sites.len() {

@@ -41,10 +41,12 @@ priv fn collect(token: xml.Token, buf: [u8], parent: str, role: str, mut book: B
 
 priv fn end_package(frame: Frame, depth: u64, at: u64, mut content: Content) {
     if depth == 1 && frame.role == "manifest" && content.asset_layout { content.layout.manifest_end = at }
+    if depth == 1 && frame.role == "metadata" {
+        content.layout.metadata_count += 1
+        content.layout.metadata_end = at
+    }
     if depth == 1 && content.package_mode is .Migrate {
         if frame.role == "metadata" {
-            content.layout.metadata_count += 1
-            content.layout.metadata_end = at
             content.layout.patches.push(Patch { start: at, end: at })
         }
         if frame.role == "manifest" { content.layout.manifest_end = at }
@@ -75,6 +77,7 @@ priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
         if book.version != "2.0" && book.version != "3.0" { return .Some("UNSUPPORTED_VERSION") }
     }
     if depth == 1 {
+        if role == "tours" && book.version == "3.0" { review(mut book.reviews, "LEGACY_TOURS", "RSC-005", book.opf, .Some(start + token.start)) }
         if role == "manifest" {
             if sections.manifest { return .Some("DUPLICATE_MANIFEST") }
             sections.manifest = true
@@ -114,7 +117,7 @@ priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
             }
         }
         if parent == "metadata" {
-            let property = if role == "meta" { attribute(token, buf, "property") } else { "" }
+            let property = if role == "meta" { attribute(token, buf, "property").trim().clone() } else { "" }
             if book.version == "2.0" && !property.is_empty() {
                 review(mut book.reviews, "EPUB2_META_PROPERTY", "RSC-005", book.opf, .Some(start + token.start))
             }
@@ -126,6 +129,10 @@ priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
             if ns == "dc" || property == "dcterms:modified" {
                 if book.metadata.len() >= 4096 { return .Some("METADATA_LIMIT") }
                 frame.field = book.metadata.len()
+                if property == "dcterms:modified" && token.attr_qualified(buf, "refines").is_none() {
+                    if content.layout.modified_field.is_some() { content.layout.duplicate_modified = true }
+                    content.layout.modified_field = .Some(frame.field)
+                }
                 if content.package_mode is .Edit { content.spans.push(Span { start: start + token.end, end: 0 }) }
                 let field = if ns == "dc" { std.text.from_utf8_lossy(token.local(buf)) } else { "dcterms:modified" }
                 book.metadata.push(Field { name: move field, id: attribute(token, buf, "id") })

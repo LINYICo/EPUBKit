@@ -5,7 +5,8 @@ priv fn inspect_bytes(data: [u8], op: Operation = .Inspect) -> str needs { std.s
     let buffer = std.bytes.Bytes.new()
     buffer.push_bytes(data)
     let archive = open_archive(move buffer, archive_limits(), mut book) catch { Fault { code } => return error(code) }
-    let outcome = execute(mut archive, move book, op) catch { Fault { code } => return error(code) }
+    let stage: CandidateStage = .Preview
+    let outcome = execute(mut archive, move book, op, mut stage) catch { Fault { code } => return error(code) }
     encode_outcome(outcome)
 }
 

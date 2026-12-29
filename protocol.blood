@@ -86,12 +86,16 @@ priv fn valid_digest(value: str) -> bool {
 }
 
 priv fn operation_name(request: Request) -> str fails { Fault } {
-    if request.operation != "destination.check" {
+    let prepare = request.operation == "candidate.prepare"
+    if request.operation != "destination.check" && !prepare {
         if request.destination.is_some() { fail fault("INVALID_REQUEST") }
         return request.operation.clone()
     }
     let .Some(path) = request.destination else { fail fault("INVALID_REQUEST") }
-    if request.candidate_sha256.is_none() { fail fault("CANDIDATE_DIGEST_REQUIRED") }
+    if prepare {
+        if request.candidate_sha256.is_some() || request.change.is_some() { fail fault("INVALID_REQUEST") }
+        if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+    } else if request.candidate_sha256.is_none() { fail fault("CANDIDATE_DIGEST_REQUIRED") }
     if !valid_destination(path) { fail fault("INVALID_DESTINATION") }
     if request.upgrade.is_some() { return "upgrade.preview" }
     if request.changes.is_some() { return "changes.preview" }
@@ -127,6 +131,11 @@ priv fn route(request: Request) -> Route fails { Fault } {
     if (name == "content.search") != request.search.is_some() { fail fault("INVALID_REQUEST") }
     if (name == "changes.preview") != request.changes.is_some() { fail fault("INVALID_REQUEST") }
     if request.changes is .Some(plan) {
+        if request.operation == "candidate.prepare" && plan.modified.is_none() { fail fault("INVALID_MODIFIED") }
+        if plan.modified is .Some(value) {
+            if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+            validate_modified(value)?
+        }
         let count = plan.metadata.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len()
         if (!plan.assets.is_empty() || !plan.package_edits.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
         if count == 0 || count > 32 { fail fault("CHANGE_COUNT") }
@@ -193,17 +202,22 @@ priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random } fai
     match route(request)? {
         .Tools => {
             if request.source.is_some() { fail fault("INVALID_REQUEST") }
-            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","destination.check"]}"#
+            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","candidate.prepare","destination.check"]}"#
         }
         .Probe => probe(source_path(request)?) ?? fail fault("READ_FAILED")
         .Process(op) => {
+            let stage: CandidateStage = .Preview
+            if request.candidate_sha256 is .Some(hash) { stage = .Replay(hash.clone()) }
+            if request.operation == "candidate.prepare" { stage = .Prepare }
+            if request.destination is .Some(path) { check_destination(path)? }
             let book = Book {}
             let archive = read_archive(source_path(request)?, request.fingerprint_source ?? false, request.source_sha256, mut book)?
             let inputs = asset_inputs(op)?
-            let result = execute(mut archive, move book, op, request.candidate_sha256, move inputs)?
+            let result = execute(mut archive, move book, op, mut stage, move inputs)?
             if request.destination is .Some(path) {
                 let source = request.source_sha256 ?? fail fault("SOURCE_DIGEST_REQUIRED")
-                return std.json.encode(destination_report(path, source, result)?)
+                let .Reviewed(artifact) = stage else { fail fault("NO_REPACK_TRIAL") }
+                return std.json.encode(destination_report(path, source, move result, artifact, request.candidate_sha256.is_some())?)
             }
             encode_outcome(result)
         }

@@ -55,9 +55,12 @@ test "in-memory staging preserves competing destinations and discards rejected c
         std.sys.Fs.write("/source.epub", bytes)?
         let archive = zip.Archive.from_bytes(bytes.view_of())?
         let plan = plan_for(bytes.view_of())?
-        let .Upgrade(preview) = execute(mut archive, Book {}, .Upgrade(plan))? else { assert false; return }
+        let state: CandidateStage = .Prepare
+        let .Upgrade(preview) = execute(mut archive, Book {}, .Upgrade(plan), mut state)? else { assert false; return }
         let candidate = preview.repack_trial.archive_sha256
-        let rebuilt = archive.to_bytes()
+        let .Reviewed(artifact) = state else { assert false; return }
+        assert artifact.sha256 == candidate
+        let rebuilt = artifact.bytes
         assert fingerprint(rebuilt.view_of()) == candidate && candidate != fingerprint(bytes.view_of())
         for scenario in ["rejected", "changed", "occupied", "success"] {
             let path = "/$scenario.epub"
@@ -90,6 +93,59 @@ test "destination checks require both digests before touching the filesystem" {
         let guarded = raw.replace("\"changes\":", "\"candidate_sha256\":\"$digest\",\"changes\":")
         assert dispatch(guarded) == error("SOURCE_DIGEST_REQUIRED")
         assert dispatch(guarded.replace("/new.epub", "/../bad.epub")) == error("INVALID_DESTINATION")
+        assert !std.sys.Fs.exists("/new.epub")?
+    }
+}
+
+test "prepare stamps edited EPUB 3 metadata once and replay binds the exact result" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let stamp = "2026-03-01T10:11:12Z"
+        let old = "<meta property='dcterms:modified'>2025-01-01T00:00:00Z</meta>"
+        let refined = "<meta property='dcterms:modified' refines='#uid'>2001-01-01T00:00:00Z</meta>"
+        for existing in ["", old.clone(), "$old$old"] {
+            let opf = LEGACY.replace("2.0", "3.0").replace("<dc:title>", "$existing<dc:title>").replace("</metadata>", "$refined</metadata>")
+            let a = legacy(opf)?
+            let source = a.to_bytes()
+            std.sys.Fs.write("/source", source)?
+            let hash = fingerprint(source.view_of())
+            let index: u64 = if existing.is_empty() { 1 } else { 2 }
+            let edit = Change { opf_sha256: fingerprint(opf), index, name: "title", before: .Some("Test"), after: "Edited" }
+            let plan = ChangeSet { modified: .Some(stamp.clone()), metadata: [edit] }
+            let payload = std.json.encode(plan)
+            let raw = "{\"operation\":\"candidate.prepare\",\"source\":\"/source\",\"source_sha256\":\"$hash\",\"destination\":\"/new.epub\",\"changes\":$payload}"
+            if existing.len() > old.len() {
+                assert dispatch(raw) == error("PACKAGE_REVIEW")
+                continue
+            }
+            let report = std.json.decode<DestinationReport>(dispatch(raw))?
+            assert !report.replayed && !report.written && !report.validated && !report.reserved
+            let expected = opf.replace("Test", "Edited")
+            if existing.is_empty() {
+                expected = expected.replace("</metadata>", "<meta xmlns=\"http://www.idpf.org/2007/opf\" property=\"dcterms:modified\">$stamp</meta></metadata>")
+            } else { expected = expected.replace("2025-01-01T00:00:00Z", stamp) }
+            let .Some(summary) = report.repack_trial.candidate_summary else { assert false; return }
+            assert summary.opf_sha256 == fingerprint(expected)
+            let digest = report.repack_trial.archive_sha256
+            let guarded = raw.replace("\"changes\":", "\"candidate_sha256\":\"$digest\",\"changes\":")
+            assert dispatch(guarded) == error("INVALID_REQUEST")
+            let replay = guarded.replace("candidate.prepare", "destination.check")
+            assert std.json.decode<DestinationReport>(dispatch(replay))?.replayed
+            assert dispatch(replay.replace(stamp, "2026-03-01T10:11:13Z")) == error("STALE_CANDIDATE")
+            assert dispatch(raw.replace(stamp, "2026-02-30T00:00:00Z")) == error("INVALID_MODIFIED")
+            assert dispatch(raw.replace(hash, fingerprint("different"))) == error("STALE_SOURCE")
+            assert !std.sys.Fs.exists("/new.epub")? && std.sys.Fs.read("/source")? == source
+        }
+    }
+}
+
+test "candidate preparation rejects missing guards and untrusted validation claims" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let raw = r#"{"operation":"candidate.prepare","source":"/missing","destination":"/new.epub","changes":{}}"#
+        assert dispatch(raw) == error("SOURCE_DIGEST_REQUIRED")
+        let hash = fingerprint("source")
+        let guarded = raw.replace("\"changes\":", "\"source_sha256\":\"$hash\",\"changes\":")
+        assert dispatch(guarded) == error("INVALID_MODIFIED")
+        assert dispatch(guarded.replace("\"changes\":", "\"validated\":true,\"changes\":")) == error("INVALID_REQUEST")
         assert !std.sys.Fs.exists("/new.epub")?
     }
 }

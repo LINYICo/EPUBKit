@@ -11,7 +11,8 @@ test "repack reopens the edited package and preserves unrelated compressed data"
     let data = std.bytes.Bytes.new()
     data.push_str(proposed)
     provide { std.sys.Random.Live } {
-        assert repack_trial(mut a, [Replacement { path: "OPS/book.opf", data: move data }], mut trial, .None).is_none()
+        let stage: CandidateStage = .Preview
+        assert repack_trial(mut a, [Replacement { path: "OPS/book.opf", data: move data }], mut trial, mut stage).is_none()
     }
     assert trial.unchanged_entries == 4
     let bytes = a.to_bytes()
@@ -152,5 +153,21 @@ test "resource staging checks final byte size before retaining a proposal" {
         work.remaining += 1
         assert repair_group(move edits, book, item, html, index, mut work).is_none()
         assert work.remaining == 0 && work.changes.len() == 1
+    }
+}
+
+test "failed trials expose no candidate and reviewed bytes cannot be restaged" {
+    provide { std.sys.Random.Live } {
+        let archive = legacy(LEGACY.replace("2.0", "3.0"))?
+        let trial = RepackTrial {}
+        let state: CandidateStage = .Replay(fingerprint("different"))
+        assert repack_trial(mut archive, [], mut trial, mut state) == .Some("STALE_CANDIDATE")
+        assert state is .Replay(_) && trial.archive_sha256.is_empty() && trial.candidate_summary.is_none()
+        state = .Prepare
+        assert repack_trial(mut archive, [], mut trial, mut state).is_none()
+        assert state is .Reviewed(_) && trial.candidate_summary.is_some()
+        let next = RepackTrial {}
+        assert repack_trial(mut archive, [], mut next, mut state) == .Some("INVALID_REQUEST")
+        assert next.archive_sha256.is_empty()
     }
 }

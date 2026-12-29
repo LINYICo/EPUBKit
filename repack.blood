@@ -1,5 +1,17 @@
 namespace epubkit
 
+priv struct PreparedCandidate {
+    priv bytes: Vec<u8>
+    priv sha256: str
+}
+
+priv enum CandidateStage {
+    Preview
+    Prepare
+    Replay(str)
+    Reviewed(PreparedCandidate)
+}
+
 @derive(std.Json)
 priv struct RepackTrial {
     priv issue: str = ""
@@ -64,7 +76,8 @@ priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec
     summary_report(book, move counts)
 }
 
-priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut trial: RepackTrial, candidate: Option<str>, assets: bool = false) -> Option<str> needs { std.sys.Random } {
+priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut trial: RepackTrial, mut stage: CandidateStage, assets: bool = false) -> Option<str> needs { std.sys.Random } {
+    if stage is .Reviewed(_) { return .Some("INVALID_REQUEST") }
     let limits = archive_limits()
     if archive.find("META-INF/signatures.xml").is_some() { return .Some("SIGNED_PACKAGE") }
     if archive.find("META-INF/encryption.xml").is_some() { return .Some("ENCRYPTION_REVIEW") }
@@ -96,7 +109,7 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
     let bytes = archive.to_bytes()
     if header_error(bytes.view_of()).is_some() { return .Some("REPACK_HEADER") }
     let digest = fingerprint(bytes.view_of())
-    if candidate is .Some(expected) && digest != expected { return .Some("STALE_CANDIDATE") }
+    if stage is .Replay(expected) && digest != expected { return .Some("STALE_CANDIDATE") }
     let reopened = zip.Archive.from_bytes_with(bytes.view_of(), limits) ?? return .Some("REPACK_REJECTED")
     if reopened.entries().len() != archive.entries().len() { return .Some("REPACK_COUNT") }
     let unchanged: u64 = 0
@@ -119,12 +132,15 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
             unchanged += 1
         }
     }
-    if candidate.is_some() || assets {
+    if !(stage is .Preview) || assets {
         let summary = candidate_summary(reopened, retiring, changes) catch { Fault { code } => return .Some(move code) }
         trial.candidate_summary = .Some(move summary)
     }
     trial.unchanged_entries = unchanged
     trial.archive_bytes = bytes.len()
+    if !(stage is .Preview) {
+        stage = .Reviewed(PreparedCandidate { bytes: move bytes, sha256: digest.clone() })
+    }
     trial.archive_sha256 = move digest
     .None
 }

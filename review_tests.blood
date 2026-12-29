@@ -72,3 +72,20 @@ test "NCX order reuse and gaps are distinct from equal targets with the same ord
         }
     }
 }
+
+test "EPUB 3 reviews locate legacy markup and distinguish CDATA from entity references" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("2.0", "3.0").replace("</package>", "<tours/></package>")
+        let a = legacy(opf)?
+        let dtd = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">"#
+        let html = dtd
+        html.push(NOTES.replace("<body>", "<body><![CDATA[&nbsp;]]><p>字&nbsp;&nbsp;</p>"))
+        a.put("OPS/p.xhtml", html, .Stored)?
+        let book = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+        assert book.reviews.len() == 3
+        assert book.reviews[0].code == "LEGACY_TOURS"
+        assert book.reviews[1].code == "LEGACY_HTML_DOCTYPE"
+        assert book.reviews[2].code == "NAMED_NBSP" && book.reviews[2].count == 1
+        assert book.reviews[2].first_offset == .Some(html.find("&nbsp;&nbsp;")?)
+    }
+}
