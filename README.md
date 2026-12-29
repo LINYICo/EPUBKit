@@ -1,12 +1,14 @@
 # EPUBKit
 
-Read-only EPUB inspection for agents, written in Blood. [SKILL.md](SKILL.md) describes the request protocol.
+Agent-first EPUB inspection, editing and validated save-as in Blood. [SKILL.md](SKILL.md) describes the request protocol.
 
 ## Environment
 
-Use [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) on Apple Silicon macOS 15 or newer with Xcode Command Line Tools. The compiler is pre-alpha. The [package](package.blood) pins the toolchain and grants filesystem, standard stream and randomness capabilities. Randomness seeds the hash tables for untrusted IDs and paths.
+Use [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) on Apple Silicon macOS 15 or newer with Xcode Command Line Tools. The compiler is pre-alpha. The [package](package.blood) pins the toolchain and grants filesystem, standard stream, randomness and process capabilities. Only the save path runs a child process. Randomness seeds the hash tables for untrusted IDs and paths.
 
 The [lock file](package.lock) pins the official [zip](https://github.com/anomalyco/blood/tree/v0.0.26/pkg/zip) and [xml](https://github.com/anomalyco/blood/tree/v0.0.26/pkg/xml) packages. Blood manages its build cache. No Python environment or background service is required.
+
+Saving requires the Homebrew installation of [EPUBCheck 5.4.0](https://github.com/w3c/epubcheck/releases/tag/v5.4.0) at `/opt/homebrew/bin/epubcheck`. Check the [latest stable release](https://github.com/w3c/epubcheck/releases/latest) before publication. A release change requires reviewing the pinned validator version. No network lookup runs inside EPUBKit.
 
 ## Scope
 
@@ -14,6 +16,11 @@ The [lock file](package.lock) pins the official [zip](https://github.com/anomaly
 | --- | --- |
 | `tools` | Available operation names |
 | `candidate.prepare` | First candidate summary, archive digest and proposed path check in one request |
+| `candidate.stage` | Private, unvalidated copy of a reviewed candidate |
+| `candidate.recover` | Restored stage after checking the exact interrupted prefix |
+| `candidate.save` | Validated EPUB 3.3 output under a new name |
+| `candidate.status` | Source, stage and destination digest comparisons |
+| `candidate.discard` | Removal of a matching private stage |
 | `destination.check` | Replayed candidate summary and a read-only check for an unused destination |
 | `container.probe` | Matching first ZIP header and file size |
 | `book.inspect` | Package, metadata, manifest, spine, covers, navigation and reference checks |
@@ -111,6 +118,8 @@ A failed request returns `ok: false`, a stable `error.code` and an `error.recove
 | --- | --- |
 | `correct_request` | Check the operation, shape, limits, order and offsets. |
 | `review_destination` | Check the proposed name and its parent directories. Leave existing entries untouched. |
+| `inspect_stage` | Run `candidate.status` before retrying. Check `written` even on failure. |
+| `check_validator` | Verify the Homebrew executable, pinned version and Java runtime. |
 | `check_source` | Confirm the absolute path, file type, size and access. |
 | `inspect_package` | Read the package view and compare the original fields again. |
 | `inspect_full` | Refresh resource or navigation evidence. For a stale text page, repeat the original search or read. |
@@ -144,7 +153,7 @@ The tool escapes the replacement, splices it into the original OPF bytes in memo
 
 - For EPUB 2, `book.inspect` follows the spine's NCX ID. The `navigation_trial` builds an XHTML table of contents in memory, assuming the same directory as the NCX. It reads the result back and compares every label, target, level and position. Only resolved targets and up to 29 levels are supported. The fingerprint covers the generated XHTML. This check excludes page lists and other NCX features.
 - For EPUB 3, `metadata.preview` and `changes.preview` run a `repack_trial`. Each trial builds one ZIP in memory and reopens it. It checks the mimetype header, entry order, compression methods, sizes and checksums. Every changed entry must decompress to the proposed bytes. All other entries must retain their compressed payloads. ZIP headers, timestamps, extra fields and comments can change. Signature or encryption declarations block this step.
-- Check the applicable trial's `issue` even when `ok` is true. An empty issue and a populated digest indicate a successful round trip. No file is saved. Neither trial upgrades a book, updates modification timestamps or certifies EPUB 3.3 conformance.
+- Check the applicable trial's `issue` even when `ok` is true. An empty issue and a populated digest indicate a successful round trip. No file is saved. These checks alone cannot certify EPUB 3.3 conformance.
 
 ### Candidate verification
 
@@ -172,7 +181,7 @@ Choose a UTC timestamp such as `2026-03-01T10:11:12Z` once per revision. EPUB 3 
 
 The response includes `repack_trial.archive_sha256`, `repack_trial.candidate_summary` and `replayed: false`. Review the findings and keep the exact payload. For an independent replay use `destination.check` with both digests. A fresh preparation cannot verify a previously reviewed digest.
 
-Each request owns its candidate bytes until the checks finish. No staged file, cross-request cache or validation credential persists. An independent replay reopens the source and regenerates the candidate. A clean internal summary can still fail EPUBCheck. Only a separate check of the exact candidate bytes can establish external validation.
+Preparation stays in memory. An explicit [staging request](#write-boundary) can retain the reviewed bytes across calls. An independent replay reopens the source and regenerates the candidate. A clean internal summary can still fail EPUBCheck. Only a separate check of the exact candidate bytes can establish external validation.
 
 ### Destination check
 
@@ -281,14 +290,29 @@ Blood discovers nested sources in one `epubkit` namespace. Keep `package.blood` 
 | [src/publication](src/publication) | ZIP safety, package loading, archive paths and manifest indexes |
 | [src/analysis](src/analysis) | XML, CSS, binary headers, link resolution and review findings |
 | [src/editing](src/editing) | Guarded edit plans, value checks, structural sites and assets |
-| [src/candidate](src/candidate) | Migration, navigation, repacking, replay and destination checks |
+| [src/candidate](src/candidate) | Migration, navigation, repacking, staging, validation and safe save-as |
 | [tests](tests) | Synthetic fixtures and native regression tests |
 
 ## Write boundary
 
-All previews end in memory. A successful ZIP round trip can still contain unresolved links or legacy metadata. A future writer must keep the verified candidate bytes private until validation succeeds. It must recheck source and destination identity, require explicit approval for overwrite and validate the exact EPUB 3.3 output with the latest stable official EPUBCheck before publication. A failed validation, changed destination or interrupted write must preserve the original. A retry must start from the reviewed inputs and discard any unverified temporary output.
+### Save a new file
 
-For a new file, the final publish operation must fail if another process has claimed the name. A prior absence check cannot enforce this. The in-memory tests exercise a staged file, digest recheck, simulated validation refusal and a no-replace hard link. They do not establish crash recovery on a host filesystem. A future host implementation must also handle parent replacement, synchronization failures and interruption after the destination becomes visible.
+1. Inspect the source with `fingerprint_source: true`. Choose a new absolute destination in a trusted local directory. Run `candidate.prepare` with the exact `upgrade` or timestamped `changes` plan and review its summary.
+2. Keep that request, add `candidate_sha256` from `repack_trial.archive_sha256` and change the operation to `candidate.save`. An optional `candidate.stage` with the same fields retains a private working copy for inspection or further editing. The stage is unvalidated. `written` refers only to the destination.
+3. Require `ok`, `written`, `validated`, `output_verified` and `directory_synced` to be true and `staged` to be false. Keep the two SHA-256 values with the result.
+
+The tool derives a hidden sibling name from both digests and both paths. It exclusively creates a mode-0600 file or locks and checks an existing stage. Each save replays the plan, verifies the staged bytes, checks the installed validator version and runs EPUBCheck with `--failonwarnings` and a 120-second limit. No request can select an executable or supply a validation result. The validator must exit successfully. On rejection use an explicit stage to inspect EPUBCheck diagnostics. A failed save attempts to remove its own newly created stage and preserves a pre-existing stage.
+
+After validation the tool rechecks the input digests, candidate file identity, bytes and destination. It creates the destination with a hard link, checks its digest, removes the stage name and synchronizes the directory. A conflicting name fails without replacement. Filesystems without hard links cannot complete a save. Use a directory controlled by the user. Locks are advisory and filesystem checks cannot exclude hostile concurrent modification of directory components.
+
+### Recover an interrupted request
+
+Send `candidate.status` with the original `source`, `destination`, `source_sha256` and `candidate_sha256` only. It reports `matching`, `absent`, `different` or `unavailable` for each path. A match establishes current bytes only. Status does not attest to an earlier validation.
+
+- Matching destination: preserve it. Check the output independently if the save response was lost. If both names survived the commit, use `candidate.discard` with the status fields to remove only the matching stage.
+- Absent destination and matching stage: repeat the reviewed save. Validation runs again.
+- Interrupted stage write: use `candidate.recover` with the full guarded save payload. It only appends missing bytes to a private, locked, exact prefix of the replayed candidate. A different prefix stops recovery. Save separately after recovery.
+- Changed input, unexpected destination or conflicting stage: stop and inspect. Never overwrite, truncate or remove an unrelated file. A post-link failure can return `ok: false` with `written: true`. Check status before taking any action.
 
 ## Verification
 

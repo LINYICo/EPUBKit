@@ -1,8 +1,8 @@
 namespace epubkit
 
 test "stable discovery and payload boundaries" {
-    provide { std.sys.MemFs, std.sys.Random.Live } {
-        assert dispatch(r#"{"operation":"tools"}"#) == r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","candidate.prepare","destination.check"]}"#
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        assert dispatch(r#"{"operation":"tools"}"#) == r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","candidate.prepare","destination.check","candidate.stage","candidate.recover","candidate.save","candidate.status","candidate.discard"]}"#
         for raw in [
             r#"{"operation":"metadata.preview","source":"/a"}"#,
             r#"{"operation":"upgrade.preview","source":"/a"}"#,
@@ -19,7 +19,7 @@ test "stable discovery and payload boundaries" {
 }
 
 test "full inspection and preview return the established protocol" {
-    provide { std.sys.MemFs, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         let opf = edit_opf().replace("<![CDATA[风]]>", "风")
         let bytes = sample(OCF, opf)?
         std.sys.Fs.write("/a", bytes)?
@@ -38,7 +38,7 @@ test "full inspection and preview return the established protocol" {
 }
 
 test "views select the response and declare the integrity boundary" {
-    provide { std.sys.MemFs, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         let bytes = sample(OCF, edit_opf())?
         std.sys.Fs.write("/a", bytes)?
         let full = dispatch(r#"{"operation":"book.inspect","source":"/a"}"#)
@@ -68,7 +68,7 @@ test "package-only inspection still rejects bad manifests and spine references" 
 }
 
 test "long metadata can be guarded without echoing the original value" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let long = ""
         for _ in 0..1700 { long.push("0123456789") }
         let opf = edit_opf().replace("<![CDATA[风]]>", long)
@@ -91,7 +91,7 @@ test "long metadata can be guarded without echoing the original value" {
 }
 
 test "recovery hints are stable and never echo request data" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let missing = std.json.decode<Failure>(dispatch(r#"{"operation":"book.inspect","source":"/private/path"}"#))?
         assert !missing.ok && missing.error.code == "READ_FAILED_OR_TOO_LARGE" && missing.error.recovery == "check_source"
         let invalid = dispatch(r#"{"operation":"secret-operation"}"#)

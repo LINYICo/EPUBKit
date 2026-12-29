@@ -94,7 +94,7 @@ test "navigation round trip checks escaping, levels, order and targets" {
 }
 
 test "EPUB 3 combined preview reopens one candidate with all resources and preserves extras" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/></manifest>")
         let a = legacy(opf)?
         let html = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>字</body></html>"

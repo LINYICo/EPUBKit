@@ -1,13 +1,13 @@
 namespace epubkit
 
 test "discovery needs no file" {
-    provide { std.sys.MemFs, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         assert dispatch(r#"{"operation":"tools"}"#).contains("container.probe")
     }
 }
 
 test "invalid JSON never dispatches" {
-    provide { std.sys.MemFs, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         for raw in ["", "[]", "null", "{}", "{", r#"{"operation":1}"#, r#"{"operation":"tools"}{}"#, r#"{"operation":"tools","extra":3}"#, r#"{"operation":"tools","operation":"tools"}"#] {
             assert dispatch(raw) == error("INVALID_REQUEST")
         }
@@ -15,7 +15,7 @@ test "invalid JSON never dispatches" {
 }
 
 test "reject writes and misplaced sources" {
-    provide { std.sys.MemFs, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         assert dispatch(r#"{"operation":"publish"}"#) == error("UNKNOWN_OPERATION")
         assert dispatch(r#"{"operation":"tools","source":"/a"}"#) == error("INVALID_REQUEST")
         assert dispatch(r#"{"operation":"container.probe"}"#) == error("SOURCE_REQUIRED")
@@ -82,7 +82,7 @@ test "bad signature length name value and CRC" {
 }
 
 test "probe reads a bounded prefix and leaves the input alone" {
-    provide { std.sys.MemFs, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         let path = "/中文 book.epub"
         let b = fixture()
         b.push_str("trailing bytes")

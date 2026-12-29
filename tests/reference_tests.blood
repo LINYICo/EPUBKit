@@ -22,7 +22,7 @@ test "embedded styles and namespaced SVG resolve against the containing document
 }
 
 test "standalone SVG supports fragment checks and read-only source queries" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let opf = LEGACY.replace("</manifest>", "<item id=\"artwork\" href=\"img/map.svg\" media-type=\"image/svg+xml\"/></manifest>")
         let a = legacy(opf)?
         let svg = r##"<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:style><![CDATA[path{fill:url(#icon)}]]></s:style><s:path id="icon"/><s:image href="../cover.jpg"/><s:use href="../p.xhtml#n"/></s:svg>"##

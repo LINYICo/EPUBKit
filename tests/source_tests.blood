@@ -1,7 +1,7 @@
 namespace epubkit
 
 test "source guards bind reads and previews to original bytes beyond the OPF" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY)?
         let bytes = a.to_bytes()
         std.sys.Fs.write("/a", bytes)?
@@ -34,7 +34,7 @@ test "source guards bind reads and previews to original bytes beyond the OPF" {
 }
 
 test "source guards reject malformed requests before filesystem access" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         assert dispatch(r#"{"operation":"book.inspect","source":"/absent","source_sha256":"old"}"#) == error("INVALID_SOURCE_DIGEST")
         assert dispatch(r#"{"operation":"container.probe","source":"/absent","source_sha256":"old"}"#) == error("INVALID_REQUEST")
         assert dispatch(r#"{"operation":"tools","fingerprint_source":true}"#) == error("INVALID_REQUEST")

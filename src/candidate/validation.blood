@@ -1,0 +1,23 @@
+namespace epubkit
+
+priv const CHECKER: str = "/opt/homebrew/bin/epubcheck"
+priv const CHECKER_VERSION: str = "EPUBCheck v5.4.0"
+
+priv fn validator_command(move args: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(CHECKER)
+    cmd.args = move args
+    cmd.env = .Some(["PATH=/usr/bin:/bin", "LC_ALL=en_US.UTF-8"])
+    cmd.timeout_ns = 120000000000
+    cmd.stderr = .Null
+    cmd
+}
+
+priv fn validate_epub(path: str) needs { std.sys.Process } fails { Fault } {
+    let version = std.sys.Process.run_status(validator_command(["--version"])) ?? fail fault("EPUBCHECK_MISSING")
+    if version.timed_out || version.status != (.Code { code: 0 }) || version.stdout.trim() != CHECKER_VERSION { fail fault("EPUBCHECK_VERSION") }
+    let cmd = validator_command([path.clone(), "--quiet", "--failonwarnings"])
+    cmd.stdout = .Null
+    let result = std.sys.Process.run_status(cmd) ?? fail fault("EPUBCHECK_FAILED")
+    if result.timed_out || !(result.status is .Code { .. }) { fail fault("EPUBCHECK_FAILED") }
+    if result.status != (.Code { code: 0 }) { fail fault("EPUBCHECK_REJECTED") }
+}

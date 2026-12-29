@@ -1,7 +1,7 @@
 namespace epubkit
 
 test "search offsets round trip into bounded UTF-8 reads" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY)?
         let text = "甲乙丙丁乙"
         a.put("OPS/p.xhtml", text, .Deflated)?
@@ -29,7 +29,7 @@ test "search offsets round trip into bounded UTF-8 reads" {
 }
 
 test "text tools reject invalid scope and ambiguous requests" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY)?
         let bytes = a.to_bytes()
         std.sys.Fs.write("/a", bytes)?
@@ -44,7 +44,7 @@ test "text tools reject invalid scope and ambiguous requests" {
 }
 
 test "scoped CSS search skips invalid XHTML and preserves exact source offsets" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let opf = LEGACY.replace("</manifest>", "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/></manifest>")
         let a = legacy(opf)?
         let invalid: Vec<u8> = [255]
@@ -62,7 +62,7 @@ test "scoped CSS search skips invalid XHTML and preserves exact source offsets" 
 }
 
 test "batch reads preserve interleaved byte ranges, duplicates and per-page guards" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY)?
         let text = "甲🌙乙"
         a.put("OPS/p.xhtml", text, .Deflated)?
@@ -86,7 +86,7 @@ test "batch reads preserve interleaved byte ranges, duplicates and per-page guar
 }
 
 test "read request budgets and scope are checked before opening the source" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let raw = r#"{"operation":"resource.read","source":"/missing","reads":[]}"#
         assert dispatch(raw) == error("READ_COUNT")
         assert dispatch(raw.replace("[]", r#"[],"read":{"path":"a"}"#)) == error("INVALID_REQUEST")
@@ -102,7 +102,7 @@ test "read request budgets and scope are checked before opening the source" {
 }
 
 test "a batch validates the entire selected entry but skips unrelated invalid text" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY)?
         let invalid: Vec<u8> = [65,66,67,68,255]
         a.put("OPS/p.xhtml", invalid.view_of(), .Stored)?

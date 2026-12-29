@@ -34,6 +34,9 @@ priv struct Failure {
 
 priv fn recovery(code: str) -> str {
     match code {
+        "STAGE_BUSY" | "STAGE_CHANGED" | "STAGE_IO" | "PUBLISH_FAILED" | "STAGE_CLEANUP" => "inspect_stage"
+        "EPUBCHECK_REJECTED" => "review_source"
+        "EPUBCHECK_MISSING" | "EPUBCHECK_VERSION" | "EPUBCHECK_FAILED" => "check_validator"
         "DESTINATION_EXISTS" | "DESTINATION_PARENT" | "INVALID_DESTINATION" | "DESTINATION_UNAVAILABLE" => "review_destination"
         "STALE_SOURCE" | "STALE_CANDIDATE" => "review_source"
         "STALE_PACKAGE" | "FIELD_MISMATCH" | "FIELD_NOT_FOUND" => "inspect_package"
@@ -75,6 +78,7 @@ priv enum Route {
     Tools
     Probe
     Process(Operation)
+    Manage
 }
 
 priv fn valid_digest(value: str) -> bool {
@@ -87,7 +91,9 @@ priv fn valid_digest(value: str) -> bool {
 
 priv fn operation_name(request: Request) -> str fails { Fault } {
     let prepare = request.operation == "candidate.prepare"
-    if request.operation != "destination.check" && !prepare {
+    let write = staging_operation(request.operation)
+    let manage = request.operation == "candidate.status" || request.operation == "candidate.discard"
+    if request.operation != "destination.check" && !prepare && !write && !manage {
         if request.destination.is_some() { fail fault("INVALID_REQUEST") }
         return request.operation.clone()
     }
@@ -97,6 +103,8 @@ priv fn operation_name(request: Request) -> str fails { Fault } {
         if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
     } else if request.candidate_sha256.is_none() { fail fault("CANDIDATE_DIGEST_REQUIRED") }
     if !valid_destination(path) { fail fault("INVALID_DESTINATION") }
+    if manage { return "manage" }
+    if write && request.change.is_some() { fail fault("INVALID_REQUEST") }
     if request.upgrade.is_some() { return "upgrade.preview" }
     if request.changes.is_some() { return "changes.preview" }
     if request.change.is_some() { return "metadata.preview" }
@@ -118,7 +126,7 @@ priv fn route(request: Request) -> Route fails { Fault } {
         if !valid_digest(expected) { fail fault("INVALID_SOURCE_DIGEST") }
     }
     if request.candidate_sha256 is .Some(expected) {
-        if name != "metadata.preview" && name != "changes.preview" && name != "upgrade.preview" { fail fault("INVALID_REQUEST") }
+        if name != "manage" && name != "metadata.preview" && name != "changes.preview" && name != "upgrade.preview" { fail fault("INVALID_REQUEST") }
         if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
         if !valid_digest(expected) { fail fault("INVALID_CANDIDATE_DIGEST") }
     }
@@ -130,8 +138,9 @@ priv fn route(request: Request) -> Route fails { Fault } {
     if (name == "resource.read") != (request.read.is_some() || request.reads.is_some()) { fail fault("INVALID_REQUEST") }
     if (name == "content.search") != request.search.is_some() { fail fault("INVALID_REQUEST") }
     if (name == "changes.preview") != request.changes.is_some() { fail fault("INVALID_REQUEST") }
+    if name == "manage" { return .Manage }
     if request.changes is .Some(plan) {
-        if request.operation == "candidate.prepare" && plan.modified.is_none() { fail fault("INVALID_MODIFIED") }
+        if request.destination.is_some() && request.operation != "destination.check" && plan.modified.is_none() { fail fault("INVALID_MODIFIED") }
         if plan.modified is .Some(value) {
             if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
             validate_modified(value)?
@@ -199,12 +208,13 @@ priv fn source_path(request: Request) -> str fails { Fault } {
     path.clone()
 }
 
-priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random } fails { Fault } {
+priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random, std.sys.Process } fails { Fault } {
     match route(request)? {
         .Tools => {
             if request.source.is_some() { fail fault("INVALID_REQUEST") }
-            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","candidate.prepare","destination.check"]}"#
+            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","candidate.prepare","destination.check","candidate.stage","candidate.recover","candidate.save","candidate.status","candidate.discard"]}"#
         }
+        .Manage => manage_candidate(request)?
         .Probe => probe(source_path(request)?) ?? fail fault("READ_FAILED")
         .Process(op) => {
             let stage: CandidateStage = .Preview
@@ -218,14 +228,18 @@ priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random } fai
             if request.destination is .Some(path) {
                 let source = request.source_sha256 ?? fail fault("SOURCE_DIGEST_REQUIRED")
                 let .Reviewed(artifact) = stage else { fail fault("NO_REPACK_TRIAL") }
-                return std.json.encode(destination_report(path, source, move result, artifact, request.candidate_sha256.is_some())?)
+                let report = destination_report(path, source, move result, artifact, request.candidate_sha256.is_some())?
+                if staging_operation(request.operation) {
+                    return publish_candidate(request, op, artifact)?
+                }
+                return std.json.encode(report)
             }
             encode_outcome(result)
         }
     }
 }
 
-priv fn dispatch(raw: str) -> str needs { std.sys.Fs, std.sys.Random } {
+priv fn dispatch(raw: str) -> str needs { std.sys.Fs, std.sys.Random, std.sys.Process } {
     let request = std.json.decode<Request>(raw) ?? return error("INVALID_REQUEST")
     handle(request) catch { Fault { code } => error(code) }
 }

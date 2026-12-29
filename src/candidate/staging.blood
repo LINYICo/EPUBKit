@@ -1,0 +1,110 @@
+namespace epubkit
+
+priv fn staging_operation(name: str) -> bool {
+    name == "candidate.stage" || name == "candidate.recover" || name == "candidate.save"
+}
+
+priv struct PublicationPaths {
+    priv source: str
+    priv destination: str
+    priv parent: str
+    priv stage: str
+    priv source_hash: str
+    priv digest: str
+}
+
+priv fn publication_paths(request: Request) -> PublicationPaths fails { Fault } {
+    let source = source_path(request)?
+    let destination = request.destination ?? fail fault("INVALID_DESTINATION")
+    let digest = request.candidate_sha256 ?? fail fault("CANDIDATE_DIGEST_REQUIRED")
+    let source_hash = request.source_sha256 ?? fail fault("SOURCE_DIGEST_REQUIRED")
+    let key = fingerprint("$source_hash:$digest:${source.len()}:$source$destination")
+    let slash: u64 = 0
+    for i in 0..destination.len() {
+        if destination.byte(i) == 47 { slash = i }
+    }
+    let dir = destination[..slash]
+    let stage = "$dir/.epubkit-$key.epub"
+    if stage.len() > 4096 || source == stage || source == destination { fail fault("INVALID_DESTINATION") }
+    let parent = if slash == 0 { "/" } else { dir.clone() }
+    PublicationPaths { source: move source, destination: destination.clone(), parent: move parent, stage: move stage, source_hash: source_hash.clone(), digest: digest.clone() }
+}
+
+priv fn same_file(a: std.sys.Stat, b: std.sys.Stat) -> bool {
+    a.file_id().is_some() && a.file_id() == b.file_id()
+}
+
+priv fn private_stage(paths: PublicationPaths, fd: std.os.Fd) -> std.sys.Stat needs { std.sys.Fs } fails { Fault } {
+    let st = std.sys.Fs.stat_fd(fd) ?? fail fault("STAGE_IO")
+    let named = std.sys.Fs.stat(paths.stage) ?? fail fault("STAGE_CHANGED")
+    if !(named.kind is .File) || !same_file(st, named) || st.nlink > 1 || (st.mode & 63) != 0 { fail fault("STAGE_CHANGED") }
+    st
+}
+
+priv fn recover_prefix(paths: PublicationPaths, fd: std.os.Fd, artifact: PreparedCandidate) needs { std.sys.Fs } fails { Fault } {
+    let identity = private_stage(paths, fd)?
+    let partial = std.sys.Fs.read_regular_bounded_fd(fd, FILE_LIMIT) ?? fail fault("STAGE_IO")
+    let data = artifact.bytes.view_of()
+    if partial.len() > data.len() || !std.bytes.starts_with(data, partial.view_of()) { fail fault("STAGE_CHANGED") }
+    if partial.len() == data.len() { return }
+    if identity != private_stage(paths, fd)? { fail fault("STAGE_CHANGED") }
+    let _ = std.sys.Fs.write_at(fd, partial.len(), data[partial.len()..]) ?? fail fault("STAGE_IO")
+}
+
+priv fn stage_snapshot(paths: PublicationPaths, fd: std.os.Fd) -> std.sys.Stat needs { std.sys.Fs } fails { Fault } {
+    let st = private_stage(paths, fd)?
+    let data = std.sys.Fs.read_regular_bounded_fd(fd, FILE_LIMIT) ?? fail fault("STAGE_IO")
+    if fingerprint(data.view_of()) != paths.digest { fail fault("STAGE_CHANGED") }
+    st
+}
+
+priv fn remove_owned(paths: PublicationPaths, identity: std.sys.Stat) -> bool needs { std.sys.Fs } {
+    let named = std.sys.Fs.stat(paths.stage) ?? return false
+    if !(named.kind is .File) || !same_file(named, identity) { return false }
+    std.sys.Fs.remove(paths.stage) ?? return false
+    true
+}
+
+priv fn sync_parent(paths: PublicationPaths) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(paths.parent)) ?? return false
+    true
+}
+
+priv fn observed_file(path: str, digest: str) -> str needs { std.sys.Fs } {
+    let exists = std.sys.Fs.exists(path) ?? return "unavailable"
+    if !exists { return "absent" }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, FILE_LIMIT) ?? return "unavailable"
+    if fingerprint(bytes.view_of()) == digest { "matching" } else { "different" }
+}
+
+@derive(std.Json)
+priv struct StageStatus {
+    priv ok: bool = true
+    priv written: bool = false
+    priv validated: bool = false
+    priv discarded: bool = false
+    priv stage: str
+    priv source_status: str
+    priv stage_status: str
+    priv destination_status: str
+}
+
+priv fn manage_candidate(request: Request) -> str needs { std.sys.Fs } fails { Fault } {
+    let paths = publication_paths(request)?
+    check_parents(paths.destination)?
+    let discarded = false
+    if request.operation == "candidate.discard" {
+        let fd = std.sys.Fs.open(paths.stage, .ReadNonBlockNoFollow) ?? fail fault("STAGE_IO")
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.lock(fd, .ExclusiveNonBlocking) ?? fail fault("STAGE_BUSY")
+        let identity = std.sys.Fs.stat_fd(fd) ?? fail fault("STAGE_IO")
+        let named = std.sys.Fs.stat(paths.stage) ?? fail fault("STAGE_CHANGED")
+        if !same_file(identity, named) || !(named.kind is .File) || (identity.mode & 63) != 0 { fail fault("STAGE_CHANGED") }
+        let original = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(paths.source)) ?? fail fault("STALE_SOURCE")
+        if same_file(original, identity) { fail fault("STAGE_CHANGED") }
+        if observed_file(paths.stage, paths.digest) != "matching" { fail fault("STAGE_CHANGED") }
+        if !remove_owned(paths, identity) || !sync_parent(paths) { fail fault("STAGE_CLEANUP") }
+        discarded = true
+    }
+    std.json.encode(StageStatus { stage: paths.stage.clone(), discarded, source_status: observed_file(paths.source, paths.source_hash), stage_status: observed_file(paths.stage, paths.digest), destination_status: observed_file(paths.destination, paths.digest) })
+}

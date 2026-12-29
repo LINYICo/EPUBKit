@@ -1,7 +1,7 @@
 namespace epubkit
 
 test "one candidate binds block insertion replacement deletion image references CSS and OPF" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id='css' href='style.css' media-type='text/css'/></manifest>")
         let html = "\u{feff}<html xmlns='http://www.w3.org/1999/xhtml'><body><p>旧</p><p>删</p><img src='lost.png'/><div id='n'></div></body></html>"
         let css = "p { color: red; background: url(cover.jpg); margin: 0 }"

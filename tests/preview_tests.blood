@@ -57,7 +57,7 @@ test "preview refuses complex content, identifiers and invalid text" {
 }
 
 test "preview dispatch rejects write requests and leaves source unchanged" {
-    provide { std.sys.MemFs, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         let opf = edit_opf().replace("<![CDATA[风]]>", "风")
         let bytes = sample(OCF, opf)?
         std.sys.Fs.write("/a.epub", bytes)?

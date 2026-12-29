@@ -1,0 +1,83 @@
+namespace epubkit
+
+test "private staging reuses only matching content and never treats a fake checker as validation" {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        let bytes = legacy(LEGACY)?.to_bytes()
+        std.sys.Fs.write("/source.epub", bytes)?
+        let hash = fingerprint(bytes.view_of())
+        let plan = plan_for(bytes.view_of())?
+        let trial = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())))?
+        let digest = trial.repack_trial.archive_sha256
+        let payload = std.json.encode(plan)
+        let fields = "\"source\":\"/source.epub\",\"destination\":\"/new.epub\",\"source_sha256\":\"$hash\",\"candidate_sha256\":\"$digest\""
+        let raw = "{\"operation\":\"candidate.stage\",$fields,\"upgrade\":$payload}"
+        let save = raw.replace("candidate.stage", "candidate.save")
+        let status = "{\"operation\":\"candidate.status\",$fields}"
+        let discard = status.replace("candidate.status", "candidate.discard")
+        assert dispatch(save) == error("EPUBCHECK_VERSION")
+        assert std.json.decode<StageStatus>(dispatch(status))?.stage_status == "absent"
+        let report = std.json.decode<SaveReport>(dispatch(raw))?
+        assert report.staged && !report.reused && !report.written && !report.validated
+        assert std.json.decode<SaveReport>(dispatch(raw))?.reused
+        assert dispatch(save) == error("EPUBCHECK_VERSION")
+        assert std.json.decode<StageStatus>(dispatch(status))?.stage_status == "matching"
+        let data = std.sys.Fs.read(report.stage)?
+        assert fingerprint(data.view_of()) == digest
+        std.sys.Fs.write(report.stage, std.bytes.of_str("foreign"))?
+        assert dispatch(save) == error("STAGE_CHANGED") && dispatch(discard) == error("STAGE_CHANGED")
+        let recover = raw.replace("candidate.stage", "candidate.recover")
+        assert dispatch(recover) == error("STAGE_CHANGED")
+        assert std.sys.Fs.read_text(report.stage)? == "foreign"
+        let prefix = data.clone()
+        prefix.truncate(20)
+        std.sys.Fs.write(report.stage, prefix)?
+        assert dispatch(save) == error("STAGE_CHANGED")
+        assert std.json.decode<SaveReport>(dispatch(recover))?.staged
+        assert std.sys.Fs.read(report.stage)? == data
+        assert std.json.decode<StageStatus>(dispatch(discard))?.discarded
+        assert !std.sys.Fs.exists(report.stage)? && !std.sys.Fs.exists("/new.epub")?
+        assert std.sys.Fs.read("/source.epub")? == bytes
+    }
+}
+
+test "recovery after linking can discard the stage without deleting the published file" {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        let bytes = legacy(LEGACY)?.to_bytes()
+        std.sys.Fs.write("/source.epub", bytes)?
+        let hash = fingerprint(bytes.view_of())
+        let plan = plan_for(bytes.view_of())?
+        let trial = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())))?
+        let digest = trial.repack_trial.archive_sha256
+        let payload = std.json.encode(plan)
+        let fields = "\"source\":\"/source.epub\",\"destination\":\"/out.epub\",\"source_sha256\":\"$hash\",\"candidate_sha256\":\"$digest\""
+        let raw = "{\"operation\":\"candidate.stage\",$fields,\"upgrade\":$payload}"
+        let status = "{\"operation\":\"candidate.status\",$fields}"
+        let report = std.json.decode<SaveReport>(dispatch(raw))?
+        std.sys.Fs.link_os(std.path.OsPath.from_str(report.stage), std.path.OsPath.from_str("/out.epub"))?
+        assert dispatch(raw.replace("candidate.stage", "candidate.save")) == error("DESTINATION_EXISTS")
+        let after = std.json.decode<StageStatus>(dispatch(status))?
+        assert after.source_status == "matching" && after.stage_status == "matching" && after.destination_status == "matching"
+        let discard = status.replace("candidate.status", "candidate.discard")
+        assert std.json.decode<StageStatus>(dispatch(discard))?.discarded
+        assert fingerprint(std.sys.Fs.read("/out.epub")?.view_of()) == digest
+        std.sys.Fs.symlink("/out.epub", report.stage)?
+        assert dispatch(discard) == error("STAGE_IO")
+        assert std.sys.Fs.read("/source.epub")? == bytes
+    }
+}
+
+test "save requires a reviewed guarded plan and denies validator and overwrite flags" {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        let raw = r#"{"operation":"candidate.save","source":"/a","destination":"/new.epub","changes":{}}"#
+        assert dispatch(raw) == error("CANDIDATE_DIGEST_REQUIRED")
+        let digest = fingerprint("test")
+        let guarded = raw.replace("\"changes\":", "\"candidate_sha256\":\"$digest\",\"changes\":")
+        assert dispatch(guarded) == error("SOURCE_DIGEST_REQUIRED")
+        let both = guarded.replace("\"changes\":", "\"source_sha256\":\"$digest\",\"changes\":")
+        assert dispatch(both) == error("INVALID_MODIFIED")
+        for field in ["validated", "overwrite", "validator", "stage"] {
+            assert dispatch(both.replace("\"changes\":", "\"$field\":true,\"changes\":")) == error("INVALID_REQUEST")
+        }
+        assert !std.sys.Fs.exists("/new.epub")?
+    }
+}

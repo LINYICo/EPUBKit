@@ -1,7 +1,7 @@
 namespace epubkit
 
 test "multiple paragraph corrections and CSS edits use original offsets and fail together" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let opf = LEGACY.replace("</manifest>", "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/></manifest>")
         let a = legacy(opf)?
         let html = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>词</p><p>文</body></html>"
@@ -49,7 +49,7 @@ test "metadata migrations preserve identifier spelling and distinguish publicati
 }
 
 test "compatibility flags require matching headers and intact payloads" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = zip.Archive.new()
         a.put("mimetype", "application/epub+zip", .Stored)?
         a.put(CONTAINER, OCF, .Deflated)?
@@ -84,7 +84,7 @@ test "compatibility flags require matching headers and intact payloads" {
 }
 
 test "one guarded preview combines ordered metadata and paragraph repairs" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let opf = LEGACY.replace("</metadata>", "<dc:creator>Person</dc:creator></metadata>")
         let a = legacy(opf)?
         let html = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>字</body></html>"

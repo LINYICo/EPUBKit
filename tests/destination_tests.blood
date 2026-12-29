@@ -1,7 +1,7 @@
 namespace epubkit
 
 test "destination checks bind the replay and never reserve a path" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY)?
         let bytes = a.to_bytes()
         std.sys.Fs.write("/source.epub", bytes)?
@@ -49,7 +49,7 @@ test "destination checks refuse path aliases and dangling symlinks" {
 }
 
 test "in-memory staging preserves competing destinations and discards rejected candidates" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY)?
         let bytes = a.to_bytes()
         std.sys.Fs.write("/source.epub", bytes)?
@@ -86,7 +86,7 @@ test "in-memory staging preserves competing destinations and discards rejected c
 }
 
 test "destination checks require both digests before touching the filesystem" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let raw = r#"{"operation":"destination.check","source":"/missing.epub","destination":"/new.epub","changes":{}}"#
         assert dispatch(raw) == error("CANDIDATE_DIGEST_REQUIRED")
         let digest = fingerprint("candidate")
@@ -98,7 +98,7 @@ test "destination checks require both digests before touching the filesystem" {
 }
 
 test "prepare stamps edited EPUB 3 metadata once and replay binds the exact result" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let stamp = "2026-03-01T10:11:12Z"
         let old = "<meta property='dcterms:modified'>2025-01-01T00:00:00Z</meta>"
         let refined = "<meta property='dcterms:modified' refines='#uid'>2001-01-01T00:00:00Z</meta>"
@@ -139,7 +139,7 @@ test "prepare stamps edited EPUB 3 metadata once and replay binds the exact resu
 }
 
 test "candidate preparation rejects missing guards and untrusted validation claims" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let raw = r#"{"operation":"candidate.prepare","source":"/missing","destination":"/new.epub","changes":{}}"#
         assert dispatch(raw) == error("SOURCE_DIGEST_REQUIRED")
         let hash = fingerprint("source")

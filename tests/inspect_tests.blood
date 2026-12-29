@@ -78,7 +78,7 @@ test "reject ambiguous XML and unsafe references" {
 }
 
 test "dispatch preserves archives and checks unlisted payloads" {
-    provide { std.sys.MemFs, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         let bytes = sample(OCF, OPF)?
         std.sys.Fs.write("/test.epub", bytes)?
         assert dispatch(r#"{"operation":"book.inspect","source":"/test.epub"}"#).contains("OPS/book.opf")

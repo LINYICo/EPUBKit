@@ -48,7 +48,7 @@ test "DOCTYPE normalization and entity conversion bind to the declaration and XM
 }
 
 test "guarded OPF edits target spine attributes and empty tours only" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let opf = LEGACY.replace("2.0", "3.0").replace("idref=\"p\"", "idref=\"p\" linear='no' properties='vendor'").replace("</package>", "<tours>\n</tours></package>")
         let bytes = legacy(opf)?.to_bytes()
         std.sys.Fs.write("/book", bytes)?
@@ -98,7 +98,7 @@ test "empty attribute values and whole attribute removals keep distinct byte bou
 }
 
 test "grouped table edits preserve layout and reject unrelated attributes and injected CSS" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY.replace("2.0", "3.0"))?
         let html = NOTES.replace("<body>", "<head><title>Test</title></head><body><table cellspacing='0'><tr><td width=\"35%\">A</td></tr></table>")
         a.put("OPS/p.xhtml", html, .Deflated)?
@@ -130,7 +130,7 @@ test "grouped table edits preserve layout and reject unrelated attributes and in
 }
 
 test "grouped repairs require bounded nonempty edits and a source guard" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let group = RepairGroup { path: "OPS/p.xhtml", repair_sha256: fingerprint("a"), edits: [] }
         let plan = ChangeSet { repair_groups: [group] }
         let payload = std.json.encode(plan)

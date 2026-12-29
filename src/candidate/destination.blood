@@ -26,12 +26,16 @@ priv fn valid_destination(path: str) -> bool {
     true
 }
 
-priv fn check_destination(path: str) needs { std.sys.Fs } fails { Fault } {
+priv fn check_parents(path: str) needs { std.sys.Fs } fails { Fault } {
     for i in 1..path.len() {
         if path.byte(i) != 47 { continue }
         let parent = std.sys.Fs.stat(path[..i].clone()) ?? fail fault("DESTINATION_PARENT")
         if !(parent.kind is .Dir) { fail fault("DESTINATION_PARENT") }
     }
+}
+
+priv fn check_destination(path: str) needs { std.sys.Fs } fails { Fault } {
+    check_parents(path)?
     let exists = std.sys.Fs.exists(path) ?? fail fault("DESTINATION_UNAVAILABLE")
     if exists { fail fault("DESTINATION_EXISTS") }
 }

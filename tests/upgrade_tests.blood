@@ -44,7 +44,7 @@ test "stale upgrade inputs, malformed dates and conflicting covers stop the tria
 }
 
 test "upgrade never overwrites existing entries or writes files" {
-    provide { std.sys.MemFs, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         let a = legacy(LEGACY)?
         a.put("OPS/epubkit-nav.xhtml", "keep", .Stored)?
         let source = a.to_bytes()

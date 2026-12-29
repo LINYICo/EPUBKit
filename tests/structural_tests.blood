@@ -1,7 +1,7 @@
 namespace epubkit
 
 test "NCX repair targets the unique primary UID value and escapes the OPF identifier" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let opf = LEGACY.replace(">test<", ">A &amp; B's<")
         let a = legacy(opf)?
         let ncx = "\u{feff}<ncx xmlns='http://www.daisy.org/z3986/2005/ncx/'><head><meta name='dtb:uid' content='旧&amp;值'/></head><navMap/></ncx>"
@@ -77,7 +77,7 @@ test "paired paragraph tag changes preserve attributes and text in an EPUB 3 tri
 }
 
 test "replaying a combined NCX and XHTML preview removes only the reviewed findings" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY.replace("2.0", "3.0"))?
         let ncx = "<ncx xmlns='http://www.daisy.org/z3986/2005/ncx/'><head><meta name='dtb:uid' content='old'/></head><navMap/></ncx>"
         let html = NOTES.replace("</body>", "<p><div/></p><li/></body>")
@@ -139,7 +139,7 @@ test "NCX order repair accepts agent-selected numbering and preserves labels and
 }
 
 test "agent values bind to exact text and attribute tokens in one guarded transaction" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY.replace("2.0", "3.0"))?
         let html = "\u{feff}<html xmlns='http://www.w3.org/1999/xhtml'><head><title></title></head><body><p id='n' title='旧'>甲&amp;乙</p><img alt='' src='cover.jpg'/></body></html>"
         a.put("OPS/p.xhtml", html, .Deflated)?

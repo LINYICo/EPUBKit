@@ -1,0 +1,86 @@
+namespace epubkit
+
+@derive(std.Json)
+priv struct SaveReport {
+    priv ok: bool = true
+    @std.Json(omit_empty)
+    priv error: Option<ErrorDetail> = .None
+    priv written: bool = false
+    priv validated: bool = false
+    priv validator: str = ""
+    priv candidate_sha256: str
+    priv source_sha256: str
+    priv destination: str
+    priv stage: str
+    priv staged: bool = true
+    priv reused: bool
+    priv directory_synced: bool = false
+    priv output_verified: bool = false
+}
+
+priv fn publish_candidate(request: Request, op: Operation, artifact: PreparedCandidate) -> str needs { std.sys.Fs, std.sys.Process } fails { Fault } {
+    let paths = publication_paths(request)?
+    if artifact.sha256 != paths.digest { fail fault("STALE_CANDIDATE") }
+    let parent = std.sys.Fs.stat(paths.parent) ?? fail fault("DESTINATION_PARENT")
+    let original = std.sys.Fs.stat(paths.source) ?? fail fault("STALE_SOURCE")
+    let reused = std.sys.Fs.exists(paths.stage) ?? fail fault("STAGE_IO")
+    let recover = request.operation == "candidate.recover"
+    if recover && !reused { fail fault("STAGE_CHANGED") }
+    if reused {
+        let named = std.sys.Fs.stat(paths.stage) ?? fail fault("STAGE_CHANGED")
+        if !(named.kind is .File) || same_file(named, original) { fail fault("STAGE_CHANGED") }
+    }
+    let fd = if reused {
+        std.sys.Fs.open(paths.stage, .ReadWriteNoFollow) ?? fail fault("STAGE_CHANGED")
+    } else {
+        std.sys.Fs.open_mode_os(std.path.OsPath.from_str(paths.stage), .ReadWriteCreateNew, 384) ?? fail fault("STAGE_IO")
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .ExclusiveNonBlocking) ?? fail fault("STAGE_BUSY")
+    let identity = std.sys.Fs.stat_fd(fd) ?? fail fault("STAGE_IO")
+    errdefer {
+        if !reused { let _ = remove_owned(paths, identity) }
+    }
+    if !reused {
+        std.sys.Fs.write_all(fd, artifact.bytes.view_of()) ?? fail fault("STAGE_IO")
+    } else if recover {
+        if same_file(identity, original) { fail fault("STAGE_CHANGED") }
+        recover_prefix(paths, fd, artifact)?
+    }
+    std.sys.Fs.sync(fd, .Stable) ?? fail fault("STAGE_IO")
+    let snapshot = stage_snapshot(paths, fd)?
+    let report = SaveReport { source_sha256: paths.source_hash.clone(), candidate_sha256: paths.digest.clone(), destination: paths.destination.clone(), stage: paths.stage.clone(), reused }
+    if request.operation == "candidate.stage" || recover {
+        if !sync_parent(paths) { fail fault("STAGE_IO") }
+        report.directory_synced = true
+        return std.json.encode(report)
+    }
+    validate_epub(paths.stage)?
+    let _ = asset_inputs(op)?
+    let source = std.sys.Fs.read_regular_bounded_nofollow(paths.source, FILE_LIMIT) ?? fail fault("STALE_SOURCE")
+    if fingerprint(source.view_of()) != paths.source_hash { fail fault("STALE_SOURCE") }
+    let current = std.sys.Fs.stat(paths.source) ?? fail fault("STALE_SOURCE")
+    if !same_file(original, current) { fail fault("STALE_SOURCE") }
+    if snapshot != stage_snapshot(paths, fd)? { fail fault("STAGE_CHANGED") }
+    check_destination(paths.destination)?
+    let final_parent = std.sys.Fs.stat(paths.parent) ?? fail fault("DESTINATION_PARENT")
+    if !same_file(parent, final_parent) { fail fault("DESTINATION_PARENT") }
+    std.sys.Fs.link_os(std.path.OsPath.from_str(paths.stage), std.path.OsPath.from_str(paths.destination)) ?? fail fault("PUBLISH_FAILED")
+    report.written = true
+    report.validator = CHECKER_VERSION
+    report.output_verified = published_file(paths, identity)
+    report.validated = report.output_verified
+    report.staged = !remove_owned(paths, identity)
+    report.directory_synced = sync_parent(paths)
+    report.ok = report.output_verified && !report.staged && report.directory_synced
+    if !report.ok {
+        let code = if !report.output_verified { "OUTPUT_UNVERIFIED" } else if report.staged { "STAGE_CLEANUP" } else { "DIRECTORY_SYNC" }
+        report.error = .Some(ErrorDetail { code: move code, recovery: "inspect_stage" })
+    }
+    std.json.encode(report)
+}
+
+priv fn published_file(paths: PublicationPaths, identity: std.sys.Stat) -> bool needs { std.sys.Fs } {
+    let output = std.sys.Fs.stat(paths.destination) ?? return false
+    same_file(output, identity) && observed_file(paths.destination, paths.digest) == "matching"
+}

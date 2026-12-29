@@ -1,7 +1,7 @@
 namespace epubkit
 
 test "upgrade replay verifies the generated package and navigation with both guards" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY)?
         let bytes = a.to_bytes()
         std.sys.Fs.write("/book", bytes)?
@@ -26,7 +26,7 @@ test "upgrade replay verifies the generated package and navigation with both gua
 }
 
 test "metadata replay reports unrelated issues and refuses unavailable trials" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         for version in ["2.0", "3.0"] {
             let opf = LEGACY.replace("2.0", version)
             let a = legacy(opf)?
@@ -64,7 +64,7 @@ test "metadata replay reports unrelated issues and refuses unavailable trials" {
 }
 
 test "candidate checks reject ambiguous or unguarded requests before reading the book" {
-    provide { std.sys.Random.Live, std.sys.MemFs } {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let hash = fingerprint("candidate")
         assert dispatch("{\"operation\":\"changes.preview\",\"candidate_sha256\":\"$hash\"}") == error("SOURCE_DIGEST_REQUIRED")
         for operation in ["tools", "container.probe", "book.inspect", "repair.preview", "content.search", "resource.read"] {

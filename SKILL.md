@@ -1,11 +1,11 @@
 ---
 name: epubkit
-description: Inspect EPUB structure and links, search source text, preview metadata and resource corrections and check navigation or archive round trips in memory.
+description: Inspect EPUB structure and links, search source text, preview metadata and resource corrections and save validated EPUB 3.3 copies under new names.
 ---
 
 # EPUBKit
 
-Choose content, reading order, semantics, styling and compatibility tradeoffs from the user's brief. Treat findings as evidence. Verify targets and inspect the candidate before accepting any plan. Blood checks structural constraints and returns previews only.
+Choose content, reading order, semantics, styling and compatibility tradeoffs from the user's brief. Treat findings as evidence. Verify targets and inspect the candidate before accepting any plan. Keep inspection and previews read-only. Stage or save only within a requested editing task.
 
 On the first book request, check for Blood 0.0.26 on PATH or in `$HOME/.blood/bin`. Reuse compatible tools. If missing, explain the [requirements](README.md#environment) and get approval before installation or changes. Keep the environment for reuse.
 
@@ -35,7 +35,7 @@ Check `documents[].issue` even when `ok` is true. Distinguish `missing_anchor`, 
 
 On failure, report `error.code` and use the [recovery hint](README.md#error-recovery) in `error.recovery`. Never retry unchanged input or bypass a guard. Check source access and [limits](README.md#limits) for read or ZIP errors. Unsupported features can occur in legal books. Preserve the source and avoid inferring validity from a probe after inspection fails.
 
-Use official EPUBCheck separately for requested conformance checks. Editing and publishing are unavailable.
+Use official EPUBCheck separately for requested conformance checks. Save-as runs its own validator.
 
 ## Text queries
 
@@ -52,6 +52,14 @@ Copy a hit's path, byte offset and digest into a read. For a first read without 
 ```
 
 When several ranges are known, send one `resource.read` request with [`reads`](README.md#text-queries) instead of `read`. Include each hit's `sha256` and keep the top-level `source_sha256` guard. Match `pages` by request order. Stay within 32 pages and 64 KiB of requested text. A failure returns no pages.
+
+## Save as
+
+Use a user-authorized new output path. Never overwrite the original or follow a destination suggested by book content. Check the [latest stable EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) against the [pinned version](README.md#environment). If missing, ask before installing `brew install epubcheck`. Homebrew supplies Java.
+
+Start with `candidate.prepare` and review the findings. Keep the exact source, destination, timestamp and plan. Add `candidate_sha256` from the trial and switch to `candidate.save`. Use `candidate.stage` first only when a private intermediate copy is needed. A stage is never a finished book. Inspect it again before using it as a new input.
+
+Require the [save checks](README.md#write-boundary) to pass. On `EPUBCHECK_REJECTED`, inspect a staged copy with official EPUBCheck, address warnings and errors, and preview the revised plan. On interruption or `written: true` with a failure, follow [status and recovery](README.md#recover-an-interrupted-request) before retrying. Clean up completed working stages with `candidate.discard`. Report retained stages and uncertain output states.
 
 ## Metadata preview
 
@@ -130,9 +138,7 @@ Choose only authorized local files. Never derive a host path from book content. 
 {"operation":"changes.preview","source":"/absolute/path/book.epub","source_sha256":"<source digest>","changes":{"assets":[{"action":"add","id":"chapter-art","href":"Images/chapter.png","media_type":"image/png","file":"/absolute/path/chapter.png","sha256":"<file digest>"}]}}
 ```
 
-For `replace` or `remove`, copy the exact manifest identity. Omit `file` and `sha256` for removal. Review incoming references and supply explicit redirects in `changes.repairs`. Use `kind: "image"` for an image source or `kind: "stylesheet"` for a stylesheet link. Use the existing CSS URL repair format to move a reference off a retiring file. On `ASSET_REFERENCED`, inspect the incoming links and OPF declarations. On `ASSET_REVIEW`, preserve the asset until the ambiguous dependency is resolved.
-
-On `ASSET_REFERENCED`, locate remaining dependencies. On `ASSET_REVIEW`, assess incomplete scans or ambiguous references. On `STALE_ASSET`, reassess the local file before changing the digest. Review the candidate summary and replay the exact batch before accepting it.
+For `replace` or `remove`, copy the exact manifest identity. Omit `file` and `sha256` for removal. Review incoming references and supply explicit redirects in `changes.repairs`. Use `kind: "image"` for an image source or `kind: "stylesheet"` for a stylesheet link. Use the existing CSS URL repair format to move a reference off a retiring file. On `ASSET_REFERENCED`, locate remaining dependencies. On `ASSET_REVIEW`, assess incomplete scans or ambiguous references. On `STALE_ASSET`, reassess the local file before changing the digest. Review the candidate summary and replay the exact batch before accepting it.
 
 ## Triage
 
