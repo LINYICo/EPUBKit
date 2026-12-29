@@ -121,6 +121,12 @@ priv fn validate_uid(edits: Vec<Repair>, source: Book, original: Content) -> Opt
     .None
 }
 
+priv fn validate_close(edit: Repair, site: Mismatch) -> Option<str> {
+    if !site.can_close || edit.kind != "close" { return .Some("XHTML_REVIEW") }
+    if edit.offset != site.offset || edit.after != "</${site.expected}>" { return .Some("RESOURCE_MISMATCH") }
+    .None
+}
+
 priv fn validate_mismatch(edit: Repair, mismatch: Mismatch) -> Option<str> {
     if !mismatch.open_paragraphs.is_empty() { return .Some("NESTED_PARAGRAPH_REVIEW") }
     if mismatch.offset != edit.offset { return .Some("RESOURCE_MISMATCH") }
@@ -170,8 +176,11 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         let issue = scan(data, .Html, mut book, mut original)
         if edits[0].kind == "close" {
             let mismatch = original.doc.mismatch ?? return .Some("XHTML_REVIEW")
-            if issue != .Some("INVALID_XML") || !mismatch.can_close || edits.len() != 1 || !original.doc.additional_mismatches.is_empty() { return .Some("XHTML_REVIEW") }
-            if edits[0].offset != mismatch.offset || edits[0].after != "</${mismatch.expected}>" { return .Some("RESOURCE_MISMATCH") }
+            if issue != .Some("INVALID_XML") || edits.len() != original.doc.additional_mismatches.len() + 1 { return .Some("XHTML_REVIEW") }
+            if validate_close(edits[0], mismatch) is .Some(code) { return .Some(move code) }
+            for i in 0..original.doc.additional_mismatches.len() {
+                if validate_close(edits[i+1], original.doc.additional_mismatches[i]) is .Some(code) { return .Some(move code) }
+            }
         } else if values {
             if issue.is_some() || original.doc.nested_paragraph.is_some() { return .Some("XHTML_REVIEW") }
             if original.matched != edits.len() { return .Some("RESOURCE_MISMATCH") }

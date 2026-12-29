@@ -195,3 +195,18 @@ test "HTTPS completion cannot change the hostname or hide an unlisted archive en
         assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit])) == error("EXISTING_TARGET")
     }
 }
+
+test "grouped close fixes must cover every independent mismatch" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = NOTES.replace("<body>", "<body><p>字<em>x</p><div><p>y</div>")
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let source = a.to_bytes()
+        let first = html_edit(html, "close", html.find("</p>")?, "", "</em>")
+        let last = html_edit(html, "close", html.find("</div>")?, "", "</p>")
+        assert inspect_bytes(source.view_of(), .Repairs([first.clone()])) == error("XHTML_REVIEW")
+        let result = std.json.decode<RepairBatch>(inspect_bytes(source.view_of(), .Repairs([first, last])))?
+        let expected = html.replace("</p>", "</em></p>").replace("</div>", "</p></div>")
+        assert result.results.len() == 2 && result.results[1].proposed_sha256 == fingerprint(expected)
+    }
+}

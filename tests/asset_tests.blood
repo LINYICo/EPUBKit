@@ -269,3 +269,48 @@ test "rename a linked document and its encoded stylesheet with NCX fragments" {
         assert dispatch(asset_request(hash, plan)) == error("INVALID_RENAME")
     }
 }
+
+test "moving documents and styles rebases outgoing and incoming relative paths" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id='css' href='main.css' media-type='text/css'/></manifest>")
+        let a = legacy(opf)?
+        a.put("OPS/main.css", "p{background:url(cover.jpg)}", .Deflated)?
+        a.put("OPS/p.xhtml", NOTES.replace("<body>", "<head><link rel='stylesheet' href='main.css'/></head><body>"), .Deflated)?
+        let source = a.to_bytes()
+        std.sys.Fs.write("/book", source)?
+        let hash = fingerprint(source.view_of())
+        let plan = ChangeSet { renames: [Rename { path: "OPS/p.xhtml", name: "page.xhtml", directory: .Some("Text") }, Rename { path: "OPS/main.css", name: "main.css", directory: .Some("OPS/Styles") }] }
+        let result = std.json.decode<ChangeReport>(dispatch(asset_request(hash, plan)))?
+        assert result.repack_trial.is_some() && result.renames.len() == 2
+        assert relative_href("Text/page.xhtml", "OPS/New Cover.jpg") == "../OPS/New%20Cover.jpg"
+        plan.renames[0].directory = .Some("../Text")
+        assert dispatch(asset_request(hash, plan)) == error("INVALID_RENAME")
+        plan.renames[0].directory = .Some("META-INF")
+        assert dispatch(asset_request(hash, plan)) == error("UNSUPPORTED_RESOURCE")
+    }
+}
+
+test "font edits retarget only font face sources and validate destination bytes" {
+    provide { std.sys.Random.Live } {
+        let items = "<item id='one' href='a.ttf' media-type='font/ttf'/><item id='two' href='b.ttf' media-type='font/ttf'/><item id='style' href='s.css' media-type='text/css'/>"
+        let a = legacy(LEGACY.replace("</manifest>", "$items</manifest>"))?
+        let font = std.bytes.Bytes.new()
+        for x in [65536u32, 65536u32, 0u32, 0x68656164u32, 0u32, 28u32, 4u32, 0u32] { font.push_u32_be(x) }
+        a.put("OPS/a.ttf", font.view_of(), .Stored)?
+        a.put("OPS/b.ttf", font.view_of(), .Stored)?
+        for css in ["@font-face{font-family:book;src:url('a.ttf')}", "p{background:url(a.ttf)}"] {
+            a.put("OPS/s.css", css, .Stored)?
+            let edit = Repair { path: "OPS/s.css", kind: "font", before: "a.ttf", after: "b.ttf", offset: css.find("a.ttf")?, repair_sha256: fingerprint(css) }
+            let response = inspect_bytes(a.to_bytes().view_of(), .Repairs([edit.clone()]))
+            if css.starts_with("@") {
+                assert response.contains(fingerprint(css.replace("a.ttf", "b.ttf")))
+                edit.after = "cover.jpg"
+                assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit.clone()])) == error("ASSET_FORMAT")
+                edit.after = "b.ttf"
+                a.put("OPS/b.ttf", "bad", .Stored)?
+                assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit])) == error("ASSET_FORMAT")
+                a.put("OPS/b.ttf", font.view_of(), .Stored)?
+            } else { assert response == error("RESOURCE_MISMATCH") }
+        }
+    }
+}

@@ -16,6 +16,7 @@ priv enum SiteKind {
     Stylesheet
     DropStylesheet
     TableStyle
+    Font
     Declaration
     Entity
     Doctype
@@ -40,6 +41,7 @@ priv fn site_kind(name: str) -> Option<SiteKind> {
         "image" => .Some(.Image)
         "stylesheet" => .Some(.Stylesheet)
         "drop-stylesheet" => .Some(.DropStylesheet)
+        "font" => .Some(.Font)
         "declaration" => .Some(.Declaration)
         "entity" => .Some(.Entity)
         "doctype" => .Some(.Doctype)
@@ -74,6 +76,17 @@ priv fn plain_block(value: str) -> bool {
 }
 
 priv fn validate_value(kind: SiteKind, edit: Repair, item: Item, source: Book, index: Index) -> Option<str> {
+    if kind == .Font {
+        if item.media_type != "text/css" || !simple_asset_name(edit.after, true) { return .Some("CSS_REVIEW") }
+        let old = resolve(edit.path, edit.before) ?? return .Some("UNSUPPORTED_HREF")
+        let path = resolve(edit.path, edit.after) ?? return .Some("UNSUPPORTED_HREF")
+        let first = index.paths.get(old) ?? return .Some("MISSING_RESOURCE")
+        let second = index.paths.get(path) ?? return .Some("MISSING_RESOURCE")
+        if first == second || index.retiring.contains(path) { return .Some("CSS_REVIEW") }
+        let rules = media_rules(source.manifest[first].media_type)
+        if rules.image || rules.format.is_empty() || rules.format != media_rules(source.manifest[second].media_type).format { return .Some("ASSET_FORMAT") }
+        return .None
+    }
     if kind == .Declaration {
         if item.media_type != "text/css" { return .Some("INVALID_REQUEST") }
         if !simple_declaration(edit.before) || !simple_declaration(edit.after) { return .Some("CSS_REVIEW") }
@@ -151,7 +164,7 @@ priv fn append_value(mut out: std.bytes.Bytes, edit: Repair, kind: SiteKind, mut
     let start = out.len()
     let site = start
     match kind {
-        .Block | .Declaration | .Entity | .Doctype | .Container => out.push_str(edit.after)
+        .Font | .Block | .Declaration | .Entity | .Doctype | .Container => out.push_str(edit.after)
         .DropStylesheet => ()
         .TableStyle => out.push_str("style=\"${edit.after}\"")
         .AttrClass | .AttrTitle | .AttrAlt => {

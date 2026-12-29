@@ -163,15 +163,21 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                     }
                     if !mismatch.open_paragraphs.is_empty() { mismatch.open_paragraphs.push(frame.offset) }
                 }
+                let recover = mismatch.can_close
                 if content.doc.mismatch.is_none() {
                     content.doc.mismatch = .Some(move mismatch)
                 } else {
                     if content.doc.additional_mismatches.len() >= 31 { return .Some("INVALID_XML") }
                     content.doc.additional_mismatches.push(move mismatch)
                 }
-                if root != "html" || frame.role != "body" || frame.name != "body" || name != "p" { return .Some("INVALID_XML") }
-                stack.push(move frame)
-                continue
+                if recover {
+                    while bindings.len() > frame.bindings { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
+                    frame = stack.pop() ?? return .Some("INVALID_XML")
+                } else {
+                    if root != "html" || frame.role != "body" || frame.name != "body" || name != "p" { return .Some("INVALID_XML") }
+                    stack.push(move frame)
+                    continue
+                }
             }
             if epub3_html && frame.role == "title" && stack.len() == 2 && stack[1].role == "head" && !title_text {
                 review(mut book.reviews, "EMPTY_TITLE", "RSC-005", content.doc.path, .Some(frame.offset))
@@ -197,6 +203,9 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             if frame.wraps_block && content.doc.paragraph_pairs.len() < 16 {
                 content.doc.paragraph_pairs.push(ParagraphPair { opening: frame.offset + 1, closing: start + token.start + 2 })
             }
+            if frame.toc && frame.role == "ol" && frame.level == 1 && !stack.is_empty() && stack[stack.len()-1].role == "nav" {
+                content.toc_lists.push(Span { start: frame.value_start, end: start + token.start })
+            }
             if frame.style {
                 if css_links(content.style_text, mut content.doc, true, [], content.check_removal) is .Some(code) { return .Some(move code) }
                 if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
@@ -219,7 +228,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         while attrs.next(buf) is .Some(attr) {
             let key = std.text.from_utf8_slice(attr.qualified(buf)) ?? return .Some("INVALID_XML")
             if content.check_removal && (key == "srcset" || key == "data" || key == "imagesrcset" || key.starts_with("on")) { return .Some("ASSET_REVIEW") }
-            if content.record_hrefs && key == "href" {
+            if content.record_hrefs && (key == "href" || key == "refines" || key == "src" || key == "xlink:href") {
                 content.doc.links.push(Link { kind: "package", href: attr.value(buf), value_span: .Some(Span { start: start + attr.value_start, end: start + attr.value_end }) })
             }
             if !content.retired.is_empty() {

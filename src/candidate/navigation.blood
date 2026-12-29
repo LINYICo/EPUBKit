@@ -24,33 +24,7 @@ priv fn navigation_trial(book: Book, mut trial: NavigationTrial, mut out: std.by
         if doc.links.is_empty() { return .Some("EMPTY_TOC") }
         out.clear()
         out.push_str(r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc">"#)
-        let level: u64 = 0
-        for link in doc.links {
-            if link.kind != "toc" || link.label.trim().is_empty() { return .Some("INVALID_TOC_ENTRY") }
-            if link.status != "resolved" || link.href.starts_with("#") { return .Some("UNRESOLVED_TOC_TARGET") }
-            if link.level == 0 || link.level > level + 1 || link.level > 29 { return .Some("TOC_DEPTH") }
-            if link.level > level {
-                out.push_str("<ol>")
-            } else {
-                out.push_str("</li>")
-                while level > link.level {
-                    out.push_str("</ol></li>")
-                    level -= 1
-                }
-            }
-            level = link.level
-            if level > trial.depth { trial.depth = level }
-            out.push_str("<li><a href=\"")
-            xml.escape_attr(mut out, link.href)
-            out.push_str("\">")
-            xml.escape_text(mut out, link.label)
-            out.push_str("</a>")
-            if out.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
-        }
-        while level > 0 {
-            out.push_str("</li></ol>")
-            level -= 1
-        }
+        if render_toc(doc.links, mut trial, mut out) is .Some(code) { return .Some(move code) }
         out.push_str("</nav></body></html>")
         if out.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
         let scratch = Book {}
@@ -68,4 +42,36 @@ priv fn navigation_trial(book: Book, mut trial: NavigationTrial, mut out: std.by
         return .None
     }
     .Some("MISSING_NCX")
+}
+
+priv fn render_toc(links: Vec<Link>, mut trial: NavigationTrial, mut out: std.bytes.Bytes, inner: bool = false) -> Option<str> {
+    let level: u64 = 0
+    for link in links {
+        if link.kind != "toc" || link.label.trim().is_empty() { return .Some("INVALID_TOC_ENTRY") }
+        if link.status != "resolved" || link.href.starts_with("#") { return .Some("UNRESOLVED_TOC_TARGET") }
+        if link.level == 0 || link.level > level + 1 || link.level > 29 { return .Some("TOC_DEPTH") }
+        if link.level > level {
+            if !inner || level != 0 { out.push_str("<ol>") }
+        } else {
+            out.push_str("</li>")
+            while level > link.level {
+                out.push_str("</ol></li>")
+                level -= 1
+            }
+        }
+        level = link.level
+        if level > trial.depth { trial.depth = level }
+        out.push_str("<li><a href=\"")
+        xml.escape_attr(mut out, link.href)
+        out.push_str("\">")
+        xml.escape_text(mut out, link.label)
+        out.push_str("</a>")
+        if out.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
+    }
+    while level > 0 {
+        out.push_str("</li>")
+        if !inner || level != 1 { out.push_str("</ol>") }
+        level -= 1
+    }
+    .None
 }

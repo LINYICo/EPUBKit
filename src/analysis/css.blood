@@ -54,6 +54,7 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
     let n = data.len()
     let i: u64 = 0
     let importing = false
+    let face = false
     let depth: u64 = 0
     let parens: u64 = 0
     let boundary: u64 = 0
@@ -75,10 +76,12 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
             if parens == 0 {
                 if c == 123 {
                     if depth != 0 { return .Some("CSS_REVIEW") }
+                    let header = std.text.from_utf8_lossy(data[boundary..i]).trim()
+                    face = header == "@font-face"
                     depth = 1
                     boundary = i + 1
                 } else if c == 59 || c == 125 {
-                    if depth == 1 && matched < sites.len() && declaration_at(data, boundary, i, sites[matched]) { matched += 1 }
+                    if depth == 1 && matched < sites.len() && sites[matched].kind == .Declaration && declaration_at(data, boundary, i, sites[matched]) { matched += 1 }
                     boundary = i + 1
                     if c == 125 {
                         if depth == 0 { return .Some("CSS_REVIEW") }
@@ -143,6 +146,15 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
             if embedded {
                 doc.links.push(Link { kind: "style", href: move href })
             } else {
+                if face && depth == 1 && matched < sites.len() && sites[matched].kind == .Font {
+                    let site = sites[matched]
+                    if site.start == offset && site.length == href.len() {
+                        let head = std.text.from_utf8_lossy(data[boundary..offset]).trim()
+                        let colon = head.find(":") ?? return .Some("CSS_REVIEW")
+                        if head[..colon].trim() != "src" { return .Some("CSS_REVIEW") }
+                        matched += 1
+                    }
+                }
                 doc.links.push(Link { kind: "url", value_span: .Some(Span { start: offset, end: offset + href.len() }), href: move href, offset: .Some(offset) })
             }
         }

@@ -67,16 +67,27 @@ priv struct EntryWork {
     priv remaining: u64 = CONTENT_BUDGET
 }
 
-priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork, renames: Vec<Rename> = []) needs { std.sys.Random } fails { Fault } {
+priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork, renames: Vec<Rename> = [], toc: Option<TocEdit> = .None) needs { std.sys.Random } fails { Fault } {
     let limits = archive_limits()
     let mime = archive.find("mimetype") ?? fail fault("MISSING_MIMETYPE")
     let scratch = zip.DecodeScratch.new()
     let plain: Vec<u8> = []
     let groups: Vec<Vec<Repair>> = []
+    let fonts: Vec<u64> = []
     let slots: Vec<u64> = []
     if !repairs.is_empty() {
         slots = Vec.filled<u64>(archive.entries().len(), repairs.len())
         for edit in repairs {
+            if edit.kind == "font" {
+                let target = resolve(edit.path, edit.after) ?? fail fault("UNSUPPORTED_HREF")
+                let replaced = for change in work.changes {
+                    if change.path == target { break true }
+                } else { false }
+                if !replaced {
+                    let font = resources.paths.get(target) ?? fail fault("MISSING_RESOURCE")
+                    fonts.push(resources.entries[font])
+                }
+            }
             if edit.kind == "href" { guard_href(edit, archive, book, resources, mut work)? }
             let number = resources.paths.get(edit.path) ?? fail fault("RESOURCE_NOT_FOUND")
             let entry = resources.entries[number]
@@ -96,6 +107,14 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
         plain.clear()
         let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
+        if fonts.contains(index) {
+            let item = book.manifest[resources.item_by_entry[index]]
+            if !asset_format(media_rules(item.media_type), plain.view_of()) { fail fault("ASSET_FORMAT") }
+        }
+        if toc is .Some(plan) && archive.entries()[index].path == plan.path {
+            replace_toc(plan, plain.view_of(), mut work)?
+            continue
+        }
         if work.mode is .Analyze(scan_mode) {
             let number = resources.item_by_entry[index]
             if number == book.manifest.len() { continue }

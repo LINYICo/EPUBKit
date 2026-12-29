@@ -30,8 +30,12 @@ priv fn guard_href(edit: Repair, archive: zip.Archive, book: Book, index: Index,
         if archive.find(local).is_some() || index.paths.contains(local) { fail fault("EXISTING_TARGET") }
         return
     }
+    guard_local_href(edit.path, href, book, index, mut work)?
+}
+
+priv fn guard_local_href(source: str, href: str, book: Book, index: Index, mut work: EntryWork) fails { Fault } {
     let hash = href.find("#") ?? href.len()
-    let target = if hash == 0 { edit.path.clone() } else { resolve(edit.path, href[..hash]) ?? fail fault("UNSUPPORTED_HREF") }
+    let target = if hash == 0 { source.clone() } else { resolve(source, href[..hash]) ?? fail fault("UNSUPPORTED_HREF") }
     let number = index.paths.get(target) ?? fail fault("MISSING_RESOURCE")
     if index.retiring.contains(target) || number >= book.manifest.len() { fail fault("MISSING_RESOURCE") }
     if book.manifest[number].media_type != "application/xhtml+xml" { fail fault("UNSUPPORTED_RESOURCE") }

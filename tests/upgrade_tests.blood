@@ -71,3 +71,32 @@ test "Strict XHTML declaration is local and mismatched tags report byte offsets"
     let .Some(m) = content.doc.mismatch else { assert false; return }
     assert m.offset == broken.find("</p>")? && m.expected == "aside" && m.found == "p"
 }
+
+test "replace the EPUB navigation list with guarded labels depth and fragments" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/></manifest>")
+        let a = legacy(opf)?
+        let html = NOTES.replace("<body>", "<body><nav epub:type='toc'><h1>Contents</h1><ol class='list'><li><a href='p.xhtml'>Old</a></li></ol></nav>")
+        a.put("OPS/nav.xhtml", html, .Deflated)?
+        let source = a.to_bytes()
+        std.sys.Fs.write("/book", source)?
+        let hash = fingerprint(source.view_of())
+        let toc = TocEdit { path: "OPS/nav.xhtml", repair_sha256: fingerprint(html), entries: [TocEntry { level: 1, label: "A & B", href: "p.xhtml" }, TocEntry { level: 2, label: "Notes", href: "p.xhtml#n" }] }
+        let result = std.json.decode<ChangeReport>(dispatch(asset_request(hash, ChangeSet { toc: .Some(toc.clone()) })))?
+        assert result.repack_trial.is_some() && result.toc.is_some()
+        toc.entries[1].level = 3
+        assert dispatch(asset_request(hash, ChangeSet { toc: .Some(toc.clone()) })) == error("TOC_DEPTH")
+        toc.entries[1].level = 2
+        toc.entries[1].href = "p.xhtml#missing"
+        assert dispatch(asset_request(hash, ChangeSet { toc: .Some(toc.clone()) })) == error("MISSING_ANCHOR")
+        toc.entries[1].href = "p.xhtml#n"
+        let protected = html.replace("<li>", "<li id='retain'>")
+        a.put("OPS/nav.xhtml", protected, .Deflated)?
+        let changed = a.to_bytes()
+        std.sys.Fs.write("/book", changed)?
+        let next = fingerprint(changed.view_of())
+        assert dispatch(asset_request(next, ChangeSet { toc: .Some(toc.clone()) })) == error("STALE_RESOURCE")
+        toc.repair_sha256 = fingerprint(protected)
+        assert dispatch(asset_request(next, ChangeSet { toc: .Some(toc) })) == error("NAVIGATION_INVALID")
+    }
+}

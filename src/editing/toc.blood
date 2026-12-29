@@ -1,0 +1,61 @@
+namespace epubkit
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct TocEntry {
+    priv label: str
+    priv href: str
+    priv level: u64
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct TocEdit {
+    priv path: str
+    priv repair_sha256: str
+    priv entries: Vec<TocEntry>
+}
+
+priv fn plan_toc(plan: TocEdit, book: Book, index: Index, mut work: EntryWork) fails { Fault } {
+    if book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
+    let number = index.paths.get(plan.path) ?? fail fault("RESOURCE_NOT_FOUND")
+    let item = book.manifest[number]
+    if item.media_type != "application/xhtml+xml" || !has_token(item.properties, "nav") { fail fault("NAVIGATION_INVALID") }
+    if plan.entries.is_empty() { fail fault("EMPTY_TOC") }
+    for entry in plan.entries {
+        if entry.href.starts_with("#") || entry.href.trim() != entry.href || !valid_xml_value(entry.href, true) || !valid_xml_value(entry.label, false) { fail fault("INVALID_TOC_ENTRY") }
+        guard_local_href(plan.path, entry.href, book, index, mut work)?
+    }
+}
+
+priv fn replace_toc(plan: TocEdit, data: [u8], mut work: EntryWork) fails { Fault } {
+    if data.len() > XML_LIMIT { fail fault("CONTENT_LIMIT") }
+    if fingerprint(data) != plan.repair_sha256 { fail fault("STALE_RESOURCE") }
+    let book = Book {}
+    let original = Content { nav: true }
+    if scan(data, .Html, mut book, mut original).is_some() || original.toc_lists.len() != 1 { fail fault("NAVIGATION_INVALID") }
+    let span = original.toc_lists[0]
+    if span.start >= span.end { fail fault("NAVIGATION_INVALID") }
+    let links: Vec<Link> = []
+    for entry in plan.entries {
+        links.push(Link { kind: "toc", label: entry.label.clone(), href: entry.href.clone(), level: entry.level, status: "resolved" })
+    }
+    let trial = NavigationTrial {}
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(data[..span.start])
+    if render_toc(links, mut trial, mut out, true) is .Some(code) { fail fault(code) }
+    out.push_bytes(data[span.end..])
+    if out.len() > XML_LIMIT { fail fault("CONTENT_LIMIT") }
+    if std.bytes.eq(data, out.view_of()) { fail fault("NO_CHANGE") }
+    let check = Content { nav: true }
+    if scan(out.view_of(), .Html, mut book, mut check).is_some() || check.ids.len() != original.ids.len() { fail fault("NAVIGATION_INVALID") }
+    let n: u64 = 0
+    for link in check.doc.links {
+        if link.kind != "toc" { continue }
+        if n >= links.len() || link.href != links[n].href || link.label != links[n].label || link.level != links[n].level { fail fault("NAVIGATION_MISMATCH") }
+        n += 1
+    }
+    if n != links.len() { fail fault("NAVIGATION_MISMATCH") }
+    if verify_targets(plan.path, check.ids, mut work.targets) is .Some(code) { fail fault(code) }
+    work.changes.push(Replacement { path: plan.path.clone(), data: move out })
+}

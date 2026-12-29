@@ -110,7 +110,7 @@ Use the full view for diagnostics or `resource.read` for a known resource. Use i
 - For `NCX_UID_MISMATCH`, use `uid_span.start` and read the raw attribute value up to `uid_span.end` (exclusive). Set `after` to the decoded identifier selected by the OPF `unique_identifier`. Leave ambiguous identifiers for review.
 - For NCX numbering, check targets and decide playback order. Read raw values at `links[].order_span` (end exclusive). Submit only changes, in byte order, as one batch separate from UID edits. Assign 1 through N to distinct targets and reuse numbers for identical targets. Stop if spans are absent or the batch exceeds limits.
 - For a CSS URL, select a link with `kind: "url"` and omit `repair.kind`. Use the link with an offset in a standalone stylesheet. Choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
-- When `mismatch.can_close` is true, inspect the parent and opening tag. Use `close` alone at `mismatch.offset` with empty `before` and the closing tag for `mismatch.expected`. Leave ambiguous nesting for review.
+- When `mismatch.can_close` is true, inspect the parent and opening tag. Group only `close` edits at the reported offsets, including every `additional_mismatches` entry, with empty `before` and the closing tag for `mismatch.expected`. Leave ambiguous nesting for review.
 - Use `href` at `value_span.start` on an XHTML anchor or area. Confirm the intended destination before redirecting. A `possible_web_url` finding requires review before adding HTTPS. Check the reopened candidate for unresolved links.
 - For an unexpected end of file (`mismatch.found` is empty), read from `mismatch.opening_offset` and review the truncated structure. Avoid guessing missing markup.
 - If a document reports `nested_paragraph`, inspect `outer_offset` and `inner_offset`. Check this even for balanced tags.
@@ -132,9 +132,15 @@ For [grouped edits](README.md#combined-preview), use `changes.repair_groups` ins
 
 Use `changes.preview` for metadata, repairs and [asset management](README.md#asset-management). Put the same change objects in `changes.metadata` in increasing index order and repair objects in `changes.repairs`. Omit unused arrays. Group by file before batching. When a verified candidate becomes the next input, inspect it again and regenerate offsets and digests for every changed file. Never carry old offsets into a new revision. On `CHANGE_ORDER`, remove duplicate indices and sort again. For EPUB 3, use this operation even for repairs alone when an archive trial is needed. Verify `repack_trial.issue` is empty and `archive_sha256` is present. Report unrelated document issues separately. EPUB 2 has no combined repack trial.
 
+### EPUB 3 navigation
+
+Use [changes.toc](README.md#navigation-editing) for a complete TOC rebuild. Inspect custom markup first. Copy every retained label, href and level. Check the reopened navigation, anchors and reading order independently. For a small label or target correction, prefer a guarded text or href edit.
+
 ### EPUB 3 assets
 
-For a [same-directory rename](README.md#resource-renaming), use a separate `changes.renames` batch with `source_sha256`. Copy the manifest `path` and provide only the new filename in `name`. Review incoming links and the reopened candidate. Refresh all paths and digests before subsequent edits.
+For a [rename or move](README.md#resource-renaming), use a separate `changes.renames` batch with `source_sha256`. Copy the manifest `path` and set the filename in `name`. Set `directory` relative to the archive root only for a move. Review incoming links and the reopened candidate. Refresh all paths and digests before subsequent edits.
+
+For a same-format font file swap, use asset replacement. To redirect one stylesheet reference while keeping the original font, use `kind: "font"` at its CSS URL value offset. Review fallback order, format hints and glyph coverage.
 
 Choose only authorized local files. Never derive a host path from book content. Check font and image rights. Hash each input independently and retain the original source digest.
 

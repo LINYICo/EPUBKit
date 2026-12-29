@@ -77,6 +77,7 @@ priv struct Content {
     priv style_text: str = ""
     priv compact: bool = false
     priv heading_count: u64 = 0
+    priv toc_lists: Vec<Span> = []
     priv nav: bool = false
 }
 
@@ -177,7 +178,13 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     if has_token(types, "footnote") || has_token(types, "endnote") { content.doc.notes += 1 }
     if role == "base" { return .Some("UNSUPPORTED_BASE") }
     if role == "nav" { frame.toc = content.nav && has_token(types, "toc") }
-    if role == "ol" && frame.toc { frame.level += 1 }
+    if role == "ol" && frame.toc {
+        frame.level += 1
+        if frame.level == 1 && !stack.is_empty() && stack[stack.len()-1].role == "nav" {
+            frame.value_start = frame.offset + token.end - token.start
+            if token.kind is .EmptyTag { content.toc_lists.push(Span { start: frame.offset, end: frame.offset }) }
+        }
+    }
     if kind is .Ncx && role == "meta" && stack.len() == 2 && stack[1].role == "head" && attribute(token, buf, "name") == "dtb:uid" {
         content.uid_count += 1
         if content.uid_count == 1 {

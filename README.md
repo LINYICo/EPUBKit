@@ -209,7 +209,8 @@ The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, z
 
 | Kind | Exact original range | Replacement |
 |---|---|---|
-| `close` | Empty `before` at a mismatch with `can_close: true` | Insert exactly the expected closing tag before its parent closes. Use a single edit for that document. The result must parse. |
+| `close` | Empty `before` at a mismatch with `can_close: true` | Insert exactly the expected closing tag before its parent closes. Group all independent closings in offset order. Every reported mismatch must be closable. The result must parse. |
+| `font` | Exact URL value in a simple top-level `@font-face` source descriptor | Redirect to a local font of the same format, preserving quotes and fallback sources. The destination must pass header checks. |
 | `href` | Full raw value of an existing XHTML `a` or `area` href | Point to a local XHTML document or a unique fragment. A bare `www.` address without a matching archive entry can also receive the exact `https://` prefix. No network request is made. |
 | `attr-class`, `attr-title`, `attr-alt` | Whole unprefixed attribute including quotes, excluding leading whitespace. For insertion use empty `before` just after the opening tag name. | Plain value, escaped on output. Empty `after` removes the attribute. Only images accept `attr-alt`. Use `alt` to set an existing alt value to an empty string. |
 | `container` | Local tag name in both opening and closing tags, excluding the namespace prefix | Choose `div`, `section`, `article`, `aside` or `blockquote` for both. Attributes, namespace and descendants remain intact. |
@@ -256,15 +257,25 @@ Use `changes.package_edits` on EPUB 3 with `source_sha256`. Each object uses the
 | `drop-properties` | Whole spine itemref properties attribute including quotes | Empty string. Check every token before removing the attribute. |
 | `empty-tours` | Entire attribute-free OPF tours element with no children and only whitespace | Empty string |
 
-### Resource renaming
+### Navigation editing
 
-For EPUB 3, send a standalone batch of 1–32 entries in `changes.renames` with the top-level `source_sha256`. Use the decoded manifest path and a new filename in the same directory. Keep the extension. Use ASCII letters, digits, dots, underscores and hyphens. Leading dots, existing targets and duplicate paths are rejected.
+Send a standalone `changes.toc` object for an EPUB 3 manifest item marked `nav`. Supply `source_sha256` and the navigation resource digest. Provide the complete ordered list within the 16 KiB request limit. Hrefs resolve from the navigation document. Levels start at 1 and can increase by one up to 29.
 
 ```json
-{"renames":[{"path":"OPS/Text/part one.xhtml","name":"part-one.xhtml"},{"path":"OPS/Styles/part one.css","name":"part-one.css"}]}
+{"toc":{"path":"OPS/nav.xhtml","repair_sha256":"<resource digest>","entries":[{"level":1,"label":"Chapter","href":"Text/one.xhtml"},{"level":2,"label":"Notes","href":"Text/one.xhtml#notes"}]}}
 ```
 
-The tool updates package hrefs and indexed XHTML, NCX, SVG and stylesheet links while preserving fragments and manifest IDs. The candidate is scanned for references to retired paths. Ambiguous references, including affected inline CSS without a source span, require review. Include `changes.modified` when preparing a candidate. Reinspect before the next batch.
+This replaces the contents of the single top-level TOC list. It keeps the list wrapper, headings, landmarks and other navigation sections. Review the old list for custom markup before rebuilding. Discarding IDs, skipping levels and targeting missing or ambiguous fragments fail the preview. The spine and legacy NCX remain unchanged.
+
+### Resource renaming
+
+For EPUB 3, send a standalone batch of 1–32 entries in `changes.renames` with the top-level `source_sha256`. Use the decoded manifest path and a filename. Omit `directory` to stay in place, supply an archive-root-relative directory to move, or use an empty string for the archive root. Keep the extension. Use ASCII letters, digits, dots, underscores and hyphens. Leading dots, existing targets and duplicate paths are rejected.
+
+```json
+{"renames":[{"path":"OPS/Text/part one.xhtml","name":"part-one.xhtml","directory":"Text"},{"path":"OPS/Styles/part one.css","name":"part-one.css"}]}
+```
+
+Moving a document rebases its outgoing links. The tool updates package hrefs and indexed XHTML, NCX, SVG and stylesheet links while preserving fragments and manifest IDs. The candidate is scanned for references to retired paths. Ambiguous references, including affected inline CSS without a source span, require review. Include `changes.modified` when preparing a candidate. Reinspect before the next batch.
 
 ### Asset management
 

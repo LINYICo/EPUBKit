@@ -5,6 +5,8 @@ namespace epubkit
 priv struct Rename {
     priv path: str
     priv name: str
+    @std.Json(omit_empty)
+    priv directory: Option<str> = .None
 }
 
 priv fn leaf_start(path: str) -> u64 {
@@ -14,6 +16,10 @@ priv fn leaf_start(path: str) -> u64 {
 }
 
 priv fn renamed_path(edit: Rename) -> str {
+    if edit.directory is .Some(dir) {
+        if dir.is_empty() { return edit.name.clone() }
+        return "$dir/${edit.name}"
+    }
     let parent = edit.path[..leaf_start(edit.path)]
     "${parent}${edit.name}"
 }
@@ -23,7 +29,9 @@ priv fn check_renames(archive: zip.Archive, index: Index, edits: Vec<Rename>) fa
     let targets: Vec<str> = []
     for edit in edits {
         if !index.paths.contains(edit.path) { fail fault("RESOURCE_NOT_FOUND") }
+        if edit.directory is .Some(dir) && !dir.is_empty() && (!simple_asset_name(dir, true) || !safe_name(dir)) { fail fault("INVALID_RENAME") }
         let target = renamed_path(edit)
+        if target.starts_with("META-INF/") || edit.path.starts_with("META-INF/") { fail fault("UNSUPPORTED_RESOURCE") }
         if !simple_asset_name(edit.name, true) || edit.name.contains("/") || edit.name.starts_with(".") || !safe_name(target) { fail fault("INVALID_RENAME") }
         let leaf = edit.path[leaf_start(edit.path)..].clone()
         let parts = leaf.split(".")
@@ -36,26 +44,51 @@ priv fn check_renames(archive: zip.Archive, index: Index, edits: Vec<Rename>) fa
     }
 }
 
+priv fn relocated(path: str, edits: Vec<Rename>) -> str {
+    for edit in edits {
+        if edit.path == path { return renamed_path(edit) }
+    }
+    path.clone()
+}
+
+priv fn relative_href(source: str, target: str) -> str {
+    let a = source.split("/")
+    let b = target.split("/")
+    let i: u64 = 0
+    while i + 1 < a.len() && i + 1 < b.len() && a[i] == b[i] { i += 1 }
+    let result = ""
+    for j in i+1..a.len() { result.push("../") }
+    for j in i..b.len() {
+        if j != i { result.push("/") }
+        std.url.encode_component(mut result, b[j])
+    }
+    result
+}
+
 priv fn rewrite_links(path: str, data: [u8], links: Vec<Link>, edits: Vec<Rename>) -> Option<std.bytes.Bytes> fails { Fault } {
     let out = std.bytes.Bytes.new()
     let cursor: u64 = 0
+    let source = relocated(path, edits)
+    let moved = path[..leaf_start(path)] != source[..leaf_start(source)]
     for link in links {
         let href = link.href
         if href.starts_with("#") || external_link(href) { continue }
         let end = href.find("#") ?? href.len()
         let target = resolve(path, href[..end]) ?? fail fault("ASSET_REVIEW")
-        for edit in edits {
-            if target != edit.path { continue }
-            let span = link.value_span ?? fail fault("ASSET_REVIEW")
-            if span.start < cursor || span.end > data.len() || span.end < span.start || !std.bytes.eq(data[span.start..span.end], href) { fail fault("ASSET_REVIEW") }
-            out.push_bytes(data[cursor..span.start + leaf_start(href[..end])])
-            out.push_str(edit.name)
-            cursor = span.start + end
-            break
-        }
+        let destination = relocated(target, edits)
+        if !moved && destination == target { continue }
+        let span = link.value_span ?? fail fault("ASSET_REVIEW")
+        if span.start < cursor || span.end > data.len() || span.end < span.start || !std.bytes.eq(data[span.start..span.end], href) { fail fault("ASSET_REVIEW") }
+        let replacement = relative_href(source, destination)
+        if resolve(source, replacement) != .Some(destination.clone()) { fail fault("ASSET_REVIEW") }
+        out.push_bytes(data[cursor..span.start])
+        out.push_str(replacement)
+        if out.len() > XML_LIMIT { fail fault("CONTENT_LIMIT") }
+        cursor = span.start + end
     }
     if cursor == 0 { return .None }
     out.push_bytes(data[cursor..])
+    if out.len() > XML_LIMIT { fail fault("CONTENT_LIMIT") }
     .Some(move out)
 }
 
