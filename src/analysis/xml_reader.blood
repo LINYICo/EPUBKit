@@ -35,6 +35,7 @@ priv struct Frame {
     priv protected_value: bool = false
     priv block: bool = false
     priv date_meta: bool = false
+    priv split_paragraph: bool = false
     priv rename: bool = false
     priv empty_tours: bool = false
     priv wraps_block: bool = false
@@ -175,6 +176,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                     frame = stack.pop() ?? return .Some("INVALID_XML")
                 } else {
                     if root != "html" || frame.role != "body" || frame.name != "body" || name != "p" { return .Some("INVALID_XML") }
+                    if kind is .Html { match_site(mut content, .ParagraphEnd, start + token.start, start + token.end) }
                     stack.push(move frame)
                     continue
                 }
@@ -184,6 +186,9 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             }
             if frame.empty_tours && std.text.from_utf8_lossy(data[frame.value_start..start+token.start]).trim().is_empty() {
                 match_site(mut content, .EmptyTours, frame.offset, start + token.end)
+            }
+            if frame.split_paragraph {
+                match_site(mut content, .ParagraphEnd, start + token.start, start + token.end)
             }
             if frame.rename {
                 let previous = content.matched
@@ -273,7 +278,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         }
         if content.matched < content.sites.len() {
             if kind is .Package { package_sites(token, buf, start, stack, mut frame, mut content) }
-            if kind is .Html { html_sites(token, buf, start, stack, mut frame, mut content) }
+            if kind is .Html { html_sites(token, buf, start, mut stack, mut frame, mut content) }
         }
         if epub3_html {
             if depth == 2 && stack[1].role == "head" && role == "title" {

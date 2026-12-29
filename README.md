@@ -2,11 +2,17 @@
 
 Agent-first EPUB inspection, editing and validated save-as in Blood. [SKILL.md](SKILL.md) describes the request protocol.
 
+## Use the skill
+
+Extract `epubkit.zip` into a skill directory supported by your agent. Keep the entire `epubkit/` folder together. Ask the agent to inspect a local EPUB before requesting edits. Specify a new output path when saving.
+
 ## Environment
 
 Use [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) on Apple Silicon macOS 15 or newer with Xcode Command Line Tools. The compiler is pre-alpha. The [package](package.blood) pins the toolchain and grants filesystem, standard stream, randomness and process capabilities. Only the save path runs a child process. Randomness seeds the hash tables for untrusted IDs and paths.
 
 The [lock file](package.lock) pins the official [zip](https://github.com/anomalyco/blood/tree/v0.0.26/pkg/zip) and [xml](https://github.com/anomalyco/blood/tree/v0.0.26/pkg/xml) packages. Blood manages its build cache. No Python environment or background service is required.
+
+On first use, run the tools discovery request from the extracted folder with `blood --frozen run --offline`. Reuse the pinned compiler and cached packages. If Blood reports an uncached dependency, ask before fetching. With approval, use `blood pkg fetch` in the extracted folder, verify that `package.lock` is unchanged and repeat the frozen offline check. Stop on a changed lock or toolchain mismatch. The ZIP contains no compiler, dependency cache or validator.
 
 Saving requires the Homebrew installation of [EPUBCheck 5.4.0](https://github.com/w3c/epubcheck/releases/tag/v5.4.0) at `/opt/homebrew/bin/epubcheck`. Check the [latest stable release](https://github.com/w3c/epubcheck/releases/latest) before publication. A release change requires reviewing the pinned validator version. No network lookup runs inside EPUBKit.
 
@@ -209,6 +215,8 @@ The [repair request](SKILL.md#resource-repair-preview) uses a resource digest, z
 
 | Kind | Exact original range | Replacement |
 |---|---|---|
+| `paragraph-end` | Empty range at a direct child paragraph or block inside a paragraph, or an exact stray `</p>` under the body or at the split paragraph’s former end | Insert or remove only `</p>`. Group all dependent boundaries in byte order. The result must parse without nested paragraphs. |
+| `image-style` | Whole percentage width attribute on an image with no existing inline style | Preserve the integer percentage as CSS, e.g. `width="100%"` becomes `style="width:100%"`. |
 | `close` | Empty `before` at a mismatch with `can_close: true` | Insert exactly the expected closing tag before its parent closes. Group all independent closings in offset order. Every reported mismatch must be closable. The result must parse. |
 | `font` | Exact URL value in a simple top-level `@font-face` source descriptor | Redirect to a local font of the same format, preserving quotes and fallback sources. The destination must pass header checks. |
 | `href` | Full raw value of an existing XHTML `a` or `area` href | Point to a local XHTML document or a unique fragment. A bare `www.` address without a matching archive entry can also receive the exact `https://` prefix. No network request is made. |
@@ -316,7 +324,7 @@ Blood discovers nested sources in one `epubkit` namespace. Keep `package.blood` 
 | [src/analysis](src/analysis) | XML, CSS, binary headers, link resolution and review findings |
 | [src/editing](src/editing) | Guarded edit plans, value checks, structural sites and assets |
 | [src/candidate](src/candidate) | Migration, navigation, repacking, staging, validation and safe save-as |
-| [tests](tests) | Synthetic fixtures and native regression tests |
+| `tests/` (source checkout) | Synthetic fixtures and native regression tests |
 
 ## Write boundary
 
@@ -341,4 +349,6 @@ Send `candidate.status` with the original `source`, `destination`, `source_sha25
 
 ## Verification
 
-Run `blood --frozen test --engine native`, `blood --frozen check` and `blood --frozen lint`. Automated tests use synthetic data. Follow the local two-book regression rotation in AGENTS.md. Exercise the process separately with a JSON request over stdin.
+From the development checkout, run `blood --frozen test --engine native`, `blood --frozen check` and `blood --frozen lint`. Automated tests use synthetic data. Follow the local two-book regression rotation in AGENTS.md. Exercise the process separately with a JSON request over stdin.
+
+Build the local skill archive from a reviewed commit with `git archive --format=zip --prefix=epubkit/ -o epubkit.zip HEAD -- LICENSE README.md SKILL.md package.blood package.lock src`. Verify the extracted files against the commit and repeat discovery from the extracted directory. Tests and contributor instructions stay in the checkout.

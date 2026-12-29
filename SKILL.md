@@ -7,9 +7,9 @@ description: Inspect EPUB structure and links, search source text, preview metad
 
 Choose content, reading order, semantics, styling and compatibility tradeoffs from the user's brief. Treat findings as evidence. Verify targets and inspect the candidate before accepting any plan. Keep inspection and previews read-only. Stage or save only within a requested editing task.
 
-On the first book request, check for Blood 0.0.26 on PATH or in `$HOME/.blood/bin`. Reuse compatible tools. If missing, explain the [requirements](README.md#environment) and get approval before installation or changes. Keep the environment for reuse.
+On the first book request, check for Blood 0.0.26 on PATH or in `$HOME/.blood/bin`. Reuse compatible tools. If missing, explain the [requirements](README.md#environment) and get approval before installation or changes. Start with the tools request using `blood --frozen run --offline`. If official packages are missing, ask before fetching the locked dependencies. Follow [first-use recovery](README.md#environment) and verify the lock file before retrying. Keep the environment for reuse. Check EPUBCheck only when the task needs validation or saving.
 
-From this directory, send one UTF-8 JSON object to the standard input of `blood --frozen run`. Close stdin. Use JSON encoding for paths and keep user data out of shell commands. Use the process status for execution failures and the response's `ok` field for operation results. The input limit is 128 KiB.
+From this directory, send one UTF-8 JSON object to the standard input of `blood --frozen run --offline`. Close stdin. Use JSON encoding for paths and keep user data out of shell commands. Use the process status for execution failures and the response's `ok` field for operation results. The input limit is 128 KiB.
 
 - Discover operations with `{"operation":"tools"}`.
 - For a general health check use `{"operation":"book.inspect","source":"/absolute/path/book.epub","view":"summary"}`. This checks every ZIP payload and summarizes document issues and unresolved links. Use `document_issue_counts` and `link_issue_counts` when present. Report any navigation trial issue separately.
@@ -114,7 +114,7 @@ Use the full view for diagnostics or `resource.read` for a known resource. Use i
 - Use `href` at `value_span.start` on an XHTML anchor or area. Confirm the intended destination before redirecting. A `possible_web_url` finding requires review before adding HTTPS. Check the reopened candidate for unresolved links.
 - For an unexpected end of file (`mismatch.found` is empty), read from `mismatch.opening_offset` and review the truncated structure. Avoid guessing missing markup.
 - If a document reports `nested_paragraph`, inspect `outer_offset` and `inner_offset`. Check this even for balanced tags.
-- If a mismatch includes `open_paragraphs` or a preview returns `NESTED_PARAGRAPH_REVIEW`, inspect the opening byte offsets with `resource.read`. Report the ambiguity and leave that document unchanged. Do not guess closing positions.
+- If a mismatch includes `open_paragraphs` or a preview returns `NESTED_PARAGRAPH_REVIEW`, inspect the opening byte offsets with `resource.read`. When the boundaries are clear, use a separate `paragraph-end` group to insert `</p>` before a child paragraph or container and remove any redundant closing tag. Reinspect the result. Leave ambiguous nesting unchanged.
 - For a single missing XHTML end tag, insert `</p>` before `</body>` when the expected tag is `p`. Remove a stray `</p>` when the expected tag is `body`. Use an empty string on the missing side.
 - On `STALE_RESOURCE` or `RESOURCE_MISMATCH`, inspect again. On `PREVIEW_INVALID`, report that the proposed edits failed verification. Show the proposed change and state that no file was written.
 
@@ -122,7 +122,7 @@ For multiple repairs, send `repairs` instead of `repair` with 1–32 objects of 
 
 ## Structural edits
 
-Use [typed repairs](README.md#repair-preview) for XHTML attributes, paired container names, declarations, text entities and stylesheet links. For `LEGACY_TABLE_ATTRIBUTE`, use `table-style` only when the proposed inline CSS preserves the intended layout. Leave existing inline styles for review. Preserve prefixes, IDs and child content. Inspect every occurrence of a repeated validator message. Use existing titles or verified chapter labels when filling empty titles.
+For percentage widths on images without inline styles, use `image-style` and preserve the original percentage. Use [typed repairs](README.md#repair-preview) for XHTML attributes, paired container names, declarations, text entities and stylesheet links. For `LEGACY_TABLE_ATTRIBUTE`, use `table-style` only when the proposed inline CSS preserves the intended layout. Leave existing inline styles for review. Preserve prefixes, IDs and child content. Inspect every occurrence of a repeated validator message. Use existing titles or verified chapter labels when filling empty titles.
 
 Read the exact `opf` path with `resource.read` for [package edits](README.md#package-structure). Decide reading order and stylesheet use explicitly. Check reachability before changing `linear`. Preserve mixed property lists and populated tours for review.
 

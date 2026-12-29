@@ -4,6 +4,7 @@ namespace epubkit
 priv enum SiteKind {
     Href
     Close
+    ParagraphEnd
     Text
     Title
     Alt
@@ -16,6 +17,7 @@ priv enum SiteKind {
     Stylesheet
     DropStylesheet
     TableStyle
+    ImageStyle
     Font
     Declaration
     Entity
@@ -28,6 +30,7 @@ priv enum SiteKind {
 priv fn site_kind(name: str) -> Option<SiteKind> {
     match name {
         "href" => .Some(.Href)
+        "paragraph-end" => .Some(.ParagraphEnd)
         "close" => .Some(.Close)
         "text" => .Some(.Text)
         "title" => .Some(.Title)
@@ -36,6 +39,7 @@ priv fn site_kind(name: str) -> Option<SiteKind> {
         "attr-title" => .Some(.AttrTitle)
         "attr-alt" => .Some(.AttrAlt)
         "container" => .Some(.Container)
+        "image-style" => .Some(.ImageStyle)
         "table-style" => .Some(.TableStyle)
         "block" => .Some(.Block)
         "image" => .Some(.Image)
@@ -93,11 +97,16 @@ priv fn validate_value(kind: SiteKind, edit: Repair, item: Item, source: Book, i
         return .None
     }
     if item.media_type != "application/xhtml+xml" { return .Some("INVALID_REQUEST") }
+    if kind == .ParagraphEnd {
+        if (edit.before.is_empty() && edit.after == "</p>") || (edit.before == "</p>" && edit.after.is_empty()) { return .None }
+        return .Some("XHTML_REVIEW")
+    }
     if kind == .Close {
         if !edit.before.is_empty() { return .Some("XHTML_REVIEW") }
         return .None
     }
-    if kind == .TableStyle {
+    if kind == .TableStyle || kind == .ImageStyle {
+        if kind == .ImageStyle && !edit.before.starts_with("width=") { return .Some("XHTML_REVIEW") }
         if !table_style(edit.before, edit.after) { return .Some("XHTML_REVIEW") }
         return .None
     }
@@ -166,7 +175,7 @@ priv fn append_value(mut out: std.bytes.Bytes, edit: Repair, kind: SiteKind, mut
     match kind {
         .Font | .Block | .Declaration | .Entity | .Doctype | .Container => out.push_str(edit.after)
         .DropStylesheet => ()
-        .TableStyle => out.push_str("style=\"${edit.after}\"")
+        .ImageStyle | .TableStyle => out.push_str("style=\"${edit.after}\"")
         .AttrClass | .AttrTitle | .AttrAlt => {
             if !edit.after.is_empty() {
                 if edit.before.is_empty() {
@@ -179,7 +188,7 @@ priv fn append_value(mut out: std.bytes.Bytes, edit: Repair, kind: SiteKind, mut
                 out.push_str("\"")
             }
         }
-        .Close => { out.push_str(edit.after); return .None }
+        .Close | .ParagraphEnd => { out.push_str(edit.after); return .None }
         .Href | .Title | .Alt | .Image | .Stylesheet => xml.escape_attr(mut out, edit.after)
         .Text => xml.escape_text(mut out, edit.after)
         .Linear | .DropProperties | .EmptyTours => return .Some("INVALID_REQUEST")

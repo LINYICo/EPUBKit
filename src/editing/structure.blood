@@ -40,12 +40,17 @@ priv fn table_style(before: str, after: str) -> bool {
     width > 0 && width <= 100 && digits == "$width" && after == "width:$width%"
 }
 
-priv fn html_sites(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>, mut frame: Frame, mut content: Content) {
+priv fn html_sites(token: xml.Token, buf: [u8], start: u64, mut stack: Vec<Frame>, mut frame: Frame, mut content: Content) {
     let role = frame.role
     let depth = stack.len()
     frame.value_start = start + token.end
     frame.protected_value = role.is_empty() || role == "script" || role == "style" || (depth > 0 && stack[depth-1].protected_value)
     if frame.protected_value { return }
+    if depth > 0 && stack[depth-1].role == "p" && stack[depth-1].name == "p" && (role == "p" || container_name(role)) {
+        let previous = content.matched
+        match_site(mut content, .ParagraphEnd, frame.offset, frame.offset)
+        if previous != content.matched { stack[depth-1].split_paragraph = true }
+    }
     frame.block = depth > 0 && block_parent(stack[depth-1].role) && block_name(role) && token.attr_count == 0 && frame.name == role
     if role == "link" && depth == 2 && stack[1].role == "head" && token.kind is .EmptyTag && attribute(token, buf, "rel") == "stylesheet" && token.attr_qualified(buf, "href").is_some() {
         let allowed: u64 = if token.attr_qualified(buf, "type").is_some() { 3 } else { 2 }
@@ -68,10 +73,10 @@ priv fn html_sites(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>, m
         if !attr.prefix(buf).is_empty() { continue }
         if content.matched >= content.sites.len() { return }
         let kind = content.sites[content.matched].kind
-        if kind == .TableStyle {
-            let field = table_field(role)
+        if kind == .TableStyle || (kind == .ImageStyle && role == "img") {
+            let field = if kind == .ImageStyle { "width" } else { table_field(role) }
             if !field.is_empty() && (attr.named(buf, "style") || (attr.named(buf, field) && token.attr_qualified(buf, "style").is_none())) {
-                match_site(mut content, .TableStyle, start + attr.name_start, start + attr.value_end + 1)
+                match_site(mut content, kind, start + attr.name_start, start + attr.value_end + 1)
             }
         }
         let name = attribute_site(kind, role)

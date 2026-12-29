@@ -174,7 +174,13 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         } else if validate_uid(edits, source, original) is .Some(code) { return .Some(move code) }
     } else if item.media_type == "application/xhtml+xml" {
         let issue = scan(data, .Html, mut book, mut original)
-        if edits[0].kind == "close" {
+        if edits[0].kind == "paragraph-end" {
+            if !(issue == .Some("INVALID_XML") && original.doc.mismatch.is_some()) && !(issue.is_none() && original.doc.nested_paragraph.is_some()) { return .Some("XHTML_REVIEW") }
+            if original.matched != edits.len() { return .Some("RESOURCE_MISMATCH") }
+            for edit in edits {
+                if edit.kind != "paragraph-end" { return .Some("XHTML_REVIEW") }
+            }
+        } else if edits[0].kind == "close" {
             let mismatch = original.doc.mismatch ?? return .Some("XHTML_REVIEW")
             if issue != .Some("INVALID_XML") || edits.len() != original.doc.additional_mismatches.len() + 1 { return .Some("XHTML_REVIEW") }
             if validate_close(edits[0], mismatch) is .Some(code) { return .Some(move code) }
@@ -231,6 +237,7 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
             let number = index.paths.get(item.path) ?? return .Some("RESOURCE_NOT_FOUND")
             if work.targeted[number] && record_targets(number, check.ids, mut index) is .Some(code) { return .Some(move code) }
         }
+        if edits[0].kind == "paragraph-end" && !check.doc.paragraph_pairs.is_empty() { return .Some("XHTML_REVIEW") }
         if check.doc.nested_paragraph.is_some() { return .Some("NESTED_PARAGRAPH_REVIEW") }
     }
     work.completed += edits.len()

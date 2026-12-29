@@ -228,3 +228,55 @@ test "repeated link targets share an index but identical IDs remain document sco
         assert inspect_bytes(a.to_bytes().view_of(), .Repairs(edits)) == error("MISSING_ANCHOR")
     }
 }
+
+test "paragraph boundaries support balanced nesting without accepting unrelated closing tags" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = NOTES.replace("<body>", "<body><p>字<p>two</p></p><p>end</p>")
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        let split = html_edit(html, "paragraph-end", html.find("<p>two")?, "", "</p>")
+        let remove = html_edit(html, "paragraph-end", html.find("</p><p>end")?, "</p>", "")
+        let report = std.json.decode<RepairBatch>(inspect_bytes(bytes.view_of(), .Repairs([split.clone(), remove.clone()])))?
+        let expected = html.replace("字<p>", "字</p><p>").replace("</p></p>", "</p>")
+        assert report.results.len() == 2 && report.results[0].proposed_sha256 == fingerprint(expected)
+        assert inspect_bytes(bytes.view_of(), .Repairs([split.clone()])) == error("PREVIEW_INVALID")
+        remove.offset = html.find("</p></p>")?
+        assert inspect_bytes(bytes.view_of(), .Repairs([split.clone(), remove])) == error("RESOURCE_MISMATCH")
+        split.after = "</p><script/>"
+        assert inspect_bytes(bytes.view_of(), .Repairs([split])) == error("XHTML_REVIEW")
+    }
+}
+
+test "paragraph boundaries can pair a stray close with a missing close before a block" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = NOTES.replace("</body>", "</p><p>text<div>next</div></body>")
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        let first = html_edit(html, "paragraph-end", html.find("</p>")?, "</p>", "")
+        let last = html_edit(html, "paragraph-end", html.find("<div>")?, "", "</p>")
+        let result = std.json.decode<RepairBatch>(inspect_bytes(bytes.view_of(), .Repairs([first, last.clone()])))?
+        assert result.results.len() == 2
+        last.offset -= 1
+        assert inspect_bytes(bytes.view_of(), .Repairs([last])) == error("RESOURCE_MISMATCH")
+    }
+}
+
+test "image percentage widths preserve existing inline styles and reject other attributes" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        for attrs in ["width='100%'", "style='color:red' width='100%'", "width='100%' style='color:red'"] {
+            let html = NOTES.replace("<body>", "<body><img $attrs/>")
+            a.put("OPS/p.xhtml", html, .Deflated)?
+            let edit = html_edit(html, "image-style", html.find("width=")?, "width='100%'", "width:100%")
+            let bytes = a.to_bytes()
+            let response = inspect_bytes(bytes.view_of(), .Repairs([edit.clone()]))
+            if attrs.starts_with("width") && !attrs.contains("style") {
+                assert response.contains(fingerprint(html.replace(attrs, "style=\"width:100%\"")))
+                edit.after = "width:90%"
+                assert inspect_bytes(bytes.view_of(), .Repairs([edit])) == error("XHTML_REVIEW")
+            } else { assert response == error("RESOURCE_MISMATCH") }
+        }
+    }
+}
