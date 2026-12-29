@@ -7,7 +7,7 @@ description: Inspect EPUB structure and links, search source text, preview metad
 
 Choose content, reading order, semantics, styling and compatibility tradeoffs from the user's brief. Treat findings as evidence. Verify targets and inspect the candidate before accepting any plan. Blood checks structural constraints and returns previews only.
 
-On the first book request, check for Blood 0.0.25 on PATH or in `$HOME/.blood/bin`. Reuse compatible tools. If missing, explain the [requirements](README.md#environment) and get approval before installation or changes. Keep the environment for reuse.
+On the first book request, check for Blood 0.0.26 on PATH or in `$HOME/.blood/bin`. Reuse compatible tools. If missing, explain the [requirements](README.md#environment) and get approval before installation or changes. Keep the environment for reuse.
 
 From this directory, send one UTF-8 JSON object to the standard input of `blood --frozen run`. Close stdin. Use JSON encoding for paths and keep user data out of shell commands. Use the process status for execution failures and the response's `ok` field for operation results. The input limit is 16 KiB.
 
@@ -124,7 +124,7 @@ Choose only authorized local files. Never derive a host path from book content. 
 {"operation":"changes.preview","source":"/absolute/path/book.epub","source_sha256":"<source digest>","changes":{"assets":[{"action":"add","id":"chapter-art","href":"Images/chapter.png","media_type":"image/png","file":"/absolute/path/chapter.png","sha256":"<file digest>"}]}}
 ```
 
-For `replace` or `remove`, copy the exact manifest identity. Omit `file` and `sha256` for removal. Review incoming references and supply explicit redirects in `changes.repairs`. Use `kind: "image"` for an image source or `kind: "stylesheet"` for a stylesheet link. Use the existing CSS URL repair format to move a reference off a retiring file. Never infer permission to delete from `no_direct_reference`.
+For `replace` or `remove`, copy the exact manifest identity. Omit `file` and `sha256` for removal. Review incoming references and supply explicit redirects in `changes.repairs`. Use `kind: "image"` for an image source or `kind: "stylesheet"` for a stylesheet link. Use the existing CSS URL repair format to move a reference off a retiring file. On `ASSET_REFERENCED`, inspect the incoming links and OPF declarations. On `ASSET_REVIEW`, preserve the asset until the ambiguous dependency is resolved.
 
 On `ASSET_REFERENCED`, locate remaining dependencies. On `ASSET_REVIEW`, assess incomplete scans or ambiguous references. On `STALE_ASSET`, reassess the local file before changing the digest. Review the candidate summary and replay the exact batch before accepting it.
 

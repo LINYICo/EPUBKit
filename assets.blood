@@ -56,17 +56,29 @@ priv fn asset_inputs(op: Operation) -> Vec<Replacement> needs { std.sys.Fs } fai
     inputs
 }
 
-priv fn asset_reference(opf: str, key: str, value: str, retired: Vec<Item>) -> bool {
-    let path: Option<str> = .None
-    if key == "href" || key == "src" || key == "xlink:href" {
-        let end = value.find("#") ?? value.len()
-        path = resolve(opf, value[..end])
+priv fn package_dependency(opf: str, key: str, value: str, retired: Vec<Item>) -> Option<str> {
+    let target: Option<str> = .None
+    let id = ""
+    match key {
+        "idref" | "fallback" | "fallback-style" | "media-overlay" | "toc" | "handler" | "unique-identifier" => id = value.trim().clone()
+        "href" | "src" | "xlink:href" | "refines" => {
+            let uri = value.trim()
+            if external_link(uri) { return .None }
+            let end = uri.find("#") ?? uri.len()
+            if end > 0 {
+                target = resolve(opf, uri[..end])
+                if target.is_none() { return .Some("ASSET_REVIEW") }
+            }
+            if end < uri.len() && (end == 0 || (target is .Some(file) && file == opf)) {
+                std.url.decode_segment(uri[end+1..], mut id) ?? return .Some("ASSET_REVIEW")
+            }
+        }
+        _ => return .None
     }
     for item in retired {
-        if value == item.id || value == "#${item.id}" { return true }
-        if path is .Some(target) && target == item.path { return true }
+        if id == item.id || (target is .Some(path) && path == item.path) { return .Some("ASSET_REFERENCED") }
     }
-    false
+    .None
 }
 
 priv fn simple_asset_name(value: str, path: bool) -> bool {
@@ -110,7 +122,7 @@ priv fn plan_assets(archive: zip.Archive, layout: Content, mut index: Index, mut
             if asset.action == "remove" {
                 let mime = item.media_type
                 if mime != "image/jpeg" && mime != "image/png" && mime != "text/css" && mime != "font/ttf" && mime != "font/otf" && mime != "font/woff" && mime != "font/woff2" && mime != "application/x-font-ttf" { fail fault("UNSUPPORTED_RESOURCE") }
-                if index.linked[number] || item.id == book.legacy_cover_id || !item.properties.is_empty() { fail fault("ASSET_REFERENCED") }
+                if index.linked[number] || book.cover_declarations.contains(item.id) || !item.properties.is_empty() { fail fault("ASSET_REFERENCED") }
                 index.retiring.push(path.clone())
                 plan.retired.push(item.clone())
             }

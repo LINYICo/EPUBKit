@@ -4,9 +4,9 @@ Read-only EPUB inspection for agents, written in Blood. [SKILL.md](SKILL.md) des
 
 ## Environment
 
-Use [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) on Apple Silicon macOS 15 or newer with Xcode Command Line Tools. The compiler is pre-alpha. The [package](package.blood) pins the toolchain and grants filesystem, standard stream and randomness capabilities. Randomness seeds the hash tables for untrusted IDs and paths.
+Use [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) on Apple Silicon macOS 15 or newer with Xcode Command Line Tools. The compiler is pre-alpha. The [package](package.blood) pins the toolchain and grants filesystem, standard stream and randomness capabilities. Randomness seeds the hash tables for untrusted IDs and paths.
 
-The [lock file](package.lock) pins the official [zip](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/zip) and [xml](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/xml) packages. Blood manages its build cache. No Python environment or background service is required.
+The [lock file](package.lock) pins the official [zip](https://github.com/anomalyco/blood/tree/v0.0.26/pkg/zip) and [xml](https://github.com/anomalyco/blood/tree/v0.0.26/pkg/xml) packages. Blood manages its build cache. No Python environment or background service is required.
 
 ## Scope
 
@@ -57,6 +57,7 @@ Inspection can omit both fields. Asset operations, typed edits, cover merges and
 - `covers` lists resources declared by the manifest's `cover-image` property or the legacy cover ID. Dimensions come from supported image headers. Zero means unavailable. Image pixels are never decoded.
 - `documents` follows archive order. Join by path to recover spine order. XHTML headings, note counts, links and nested table of contents entries share one scan. NCX entries retain their label, target and level. Stylesheets, inline styles and SVG references share the same target checks.
 - In full reports, `manifest[].binary` records uncompressed bytes and the detected header format for JPEG, PNG, GIF, WebP, TTF, OTF, WOFF and WOFF2. Images include pixel dimensions when available. Fonts include the declared table count and, for readable TTF or OTF `maxp` tables, the glyph count. Check `issue` for `INVALID_HEADER` or `MEDIA_TYPE_MISMATCH`. These checks cannot verify rendering, character coverage, licensing or complete file integrity.
+- XHTML links include `area[href]`, `input[src]`, `track[src]` and `video[poster]`. A video with both `src` and `poster` produces two independent links. Use each link’s `kind` and byte span to identify its source.
 - Each `manifest[].incoming[]` points to `documents[document].links[link]` in the same full report. Both indices start at zero. Repeated links and broken fragments retain their own sites when the resource path resolves. The list excludes external URLs and package roles such as spine and cover declarations.
 - `no_direct_reference` lists manifest paths without a detected incoming link or recognized package role. Scripted references, escaped CSS, unsupported SVG attributes and indirect relationships can be missed. This list cannot establish that a resource is unused.
 
@@ -226,7 +227,7 @@ New IDs start with an ASCII letter or underscore. Use ASCII letters, digits, und
 
 Asset files share the 16 MiB edit budget. The tool reads bounded regular files without following a final symlink. Each replay checks the file digests again. Use each asset path once. Redirect references from other files in the same batch. Asset changes always return a reopened candidate summary on success.
 
-Removal rejects protected entries, detected dependencies, incomplete document scans and unresolved links. Unrelated `possible_web_url` findings remain visible. A web-looking target that resolves to the removed path blocks removal. Static checks cannot establish the absence of all dynamic or unsupported references. Review the book before authorizing any deletion.
+Removal rejects protected entries, detected dependencies, incomplete document scans and unresolved links. OPF checks distinguish ID references and URI targets from ordinary text such as `xml:lang`. Ambiguous SVG targets, unrecognized XHTML source attributes and unsupported NCX targets block removal for review. Unrelated `possible_web_url` findings remain visible. A web-looking target that resolves to the removed path blocks removal. Static checks cannot establish the absence of all dynamic or unsupported references. Review the book before authorizing any deletion.
 
 ### Limits
 

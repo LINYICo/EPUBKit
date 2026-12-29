@@ -3,7 +3,7 @@ namespace epubkit
 priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compact: bool) needs { std.sys.Random } fails { Fault } {
     if !compact {
         let item = book.manifest[number]
-        let cover = has_token(item.properties, "cover-image") || item.id == book.legacy_cover_id
+        let cover = has_token(item.properties, "cover-image") || book.cover_declarations.contains(item.id)
         let expected = binary_kind(item.media_type)
         if expected.is_empty() {
             if cover { book.covers.push(Cover { path: item.path.clone() }) }
@@ -32,6 +32,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
             if scan(data, root, mut book, mut content) is .Some(code) { issue = move code }
         }
     }
+    if ncx && index.check_removal && content.other_ncx_targets { issue = "ASSET_REVIEW" }
     let count = record_count(content)
     if count > index.records { issue = "CONTENT_LIMIT" }
     if !issue.is_empty() {
@@ -64,7 +65,7 @@ priv struct Resolution {
 
 priv fn link_status(source: str, href: str, mut index: Index, archive: zip.Archive, mut reviews: Vec<Review>) -> Resolution {
     if href.is_empty() || href.len() > 4096 { return Resolution { status: "unsupported" } }
-    if href.starts_with("//") || ascii_prefix(href, "https:") || ascii_prefix(href, "http:") || ascii_prefix(href, "mailto:") { return Resolution { status: "external" } }
+    if external_link(href) { return Resolution { status: "external" } }
     let hash = href.find("#") ?? href.len()
     let path = if hash == 0 { source.clone() } else { resolve(source, href[..hash]) ?? return Resolution { status: "unsupported" } }
     let target = index.paths.get(path) ?? {

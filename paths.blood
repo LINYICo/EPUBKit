@@ -8,6 +8,10 @@ priv fn ascii_prefix(data: [u8], word: str) -> bool {
     true
 }
 
+priv fn external_link(href: str) -> bool {
+    href.starts_with("//") || ascii_prefix(href, "https:") || ascii_prefix(href, "http:") || ascii_prefix(href, "mailto:")
+}
+
 priv fn safe_name(path: str) -> bool {
     if path.is_empty() || path.len() > 4096 || path.contains("\\") || path.contains(":") { return false }
     for c in path.chars() {

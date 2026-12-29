@@ -184,3 +184,66 @@ test "CSS references must move with a retiring font and opaque references stop r
         }
     }
 }
+
+priv fn retirement_package() -> str {
+    LEGACY.replace("2.0", "3.0").replace(r#"<meta name="cover" content="art"/>"#, "").replace(r#"id="art""#, r#"id="en""#)
+}
+
+priv fn retire_image(a: zip.Archive) -> str needs { std.sys.Random, std.sys.Fs } fails { std.sys.IoError } {
+    let source = a.to_bytes()
+    std.sys.Fs.write("/book", source)?
+    let plan = ChangeSet { assets: [Asset { action: "remove", id: "en", href: "cover.jpg", media_type: "image/jpeg" }] }
+    dispatch(asset_request(fingerprint(source.view_of()), plan))
+}
+
+test "XHTML references protect assets through the same links reported to the agent" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(retirement_package())?
+        for element in ["<input type='image' src='cover.jpg'/>", "<area href='cover.jpg'/>", "<video poster='cover.jpg'/>", "<track src='cover.jpg'/>"] {
+            let html = NOTES.replace("<body>", "<body>$element")
+            a.put("OPS/p.xhtml", html, .Stored)?
+            let b = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+            assert b.manifest[0].incoming.len() == 1 && b.no_direct_reference.is_empty()
+            let link = b.documents[1].links[0]
+            assert link.status == "resolved"
+            let .Some(span) = link.value_span else { assert false; return }
+            assert html[span.start..span.end] == "cover.jpg"
+            assert retire_image(a)? == error("ASSET_REFERENCED")
+        }
+        for element in ["<img srcset='cover.jpg 2x'/>", "<x xmlns='urn:unknown' src='cover.jpg'/>", "<custom href='cover.jpg'/>", "<svg xmlns='http://www.w3.org/2000/svg' xmlns:x='http://www.w3.org/1999/xlink'><image href='other.jpg' x:href='cover.jpg'/></svg>"] {
+            a.put("OPS/p.xhtml", NOTES.replace("<body>", "<body>$element"), .Stored)?
+            assert retire_image(a)? == error("ASSET_REVIEW")
+        }
+    }
+}
+
+test "OPF ID references exclude language values and retain encoded refinements" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let opf = retirement_package().replace("<package ", "<package xml:lang='en' ")
+        let a = legacy(opf)?
+        let result = std.json.decode<ChangeReport>(retire_image(a)?)?
+        assert result.repack_trial.is_some() && !result.written
+        for ref in ["<meta name='cover' content='en'/><meta name='cover' content='other'/>", "<meta refines='#%65n' property='x'>X</meta>", "<link href='./cover%2Ejpg' rel='record'/>", "<link href='#en' rel='record'/>"] {
+            a.put("OPS/book.opf", opf.replace("</metadata>", "$ref</metadata>"), .Stored)?
+            assert retire_image(a)? == error("ASSET_REFERENCED")
+        }
+    }
+}
+
+test "video poster and playback source retain separate incoming sites" {
+    provide { std.sys.Random.Live, std.sys.MemFs } {
+        let a = legacy(retirement_package())?
+        let html = NOTES.replace("<body>", "<body><video src='https://example.org/v.mp4' poster='./cover%2Ejpg'/>")
+        a.put("OPS/p.xhtml", html, .Stored)?
+        let b = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+        let links = b.documents[1].links
+        assert links.len() == 2 && links[0].kind == "video" && links[0].status == "external"
+        assert links[1].kind == "poster" && links[1].status == "resolved"
+        assert b.manifest[0].incoming[0].link == 1
+        assert retire_image(a)? == error("ASSET_REFERENCED")
+        a.put("OPS/p.xhtml", NOTES, .Stored)?
+        let ncx = r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap><navPoint><content src="p.xhtml"/></navPoint></navMap><pageList><pageTarget><content src="cover.jpg"/></pageTarget></pageList></ncx>"#
+        a.put("OPS/toc.ncx", ncx, .Stored)?
+        assert retire_image(a)? == error("ASSET_REVIEW")
+    }
+}

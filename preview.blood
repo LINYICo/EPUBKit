@@ -130,7 +130,7 @@ priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Chan
     let verified = Book { opf: book.opf.clone() }
     let context = Content { retired: assets.retired.clone() }
     if scan(proposed.view_of(), .Package, mut verified, mut context) is .Some(code) {
-        if code == "ASSET_REFERENCED" { fail fault(code) }
+        if code == "ASSET_REFERENCED" || code == "ASSET_REVIEW" { fail fault(code) }
         fail fault("PREVIEW_INVALID")
     }
     if verified.metadata.len() != book.metadata.len() { fail fault("PREVIEW_INVALID") }

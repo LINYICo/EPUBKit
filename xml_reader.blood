@@ -188,8 +188,10 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         let attrs = token.attrs(buf)
         while attrs.next(buf) is .Some(attr) {
             let key = std.text.from_utf8_slice(attr.qualified(buf)) ?? return .Some("INVALID_XML")
-            if content.check_removal && (key == "srcset" || key == "poster" || key == "data" || key == "imagesrcset" || key.starts_with("on")) { return .Some("ASSET_REVIEW") }
-            if !content.retired.is_empty() && asset_reference(book.opf, key, attr.value(buf), content.retired) { return .Some("ASSET_REFERENCED") }
+            if content.check_removal && (key == "srcset" || key == "data" || key == "imagesrcset" || key.starts_with("on")) { return .Some("ASSET_REVIEW") }
+            if !content.retired.is_empty() {
+                if package_dependency(book.opf, key, attr.value(buf), content.retired) is .Some(code) { return .Some(move code) }
+            }
             if !content.watch_id.is_empty() && key != "properties" && attr.value(buf).contains(content.watch_id) { return .Some("COVER_REFERENCE") }
             if key == "xml:base" { return .Some("UNSUPPORTED_BASE") }
             if key == "xmlns" || key.starts_with("xmlns:") {

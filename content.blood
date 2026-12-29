@@ -100,19 +100,45 @@ priv fn svg_links(token: xml.Token, buf: [u8], bindings: Vec<Binding>, mut doc: 
     let xlink: Option<Link> = .None
     let attrs = token.attrs(buf)
     while attrs.next(buf) is .Some(attr) {
-        if check_removal && !linked && attr.named(buf, "href") { return .Some("ASSET_REVIEW") }
+        if check_removal && (attr.named(buf, "src") || attr.named(buf, "poster") || (!linked && attr.named(buf, "href"))) { return .Some("ASSET_REVIEW") }
         if linked && attr.named(buf, "href") {
             let prefix = std.text.from_utf8_lossy(attr.prefix(buf))
             let local = std.text.from_utf8_lossy(token.local(buf))
             let link = Link { kind: "svg-$local", href: attr.value(buf), value_span: .Some(Span { start: base + attr.value_start, end: base + attr.value_end }) }
             if prefix.is_empty() { direct = .Some(move link) }
             else if namespace_kind(bindings, prefix) == .Some("xlink") { xlink = .Some(move link) }
+            else if check_removal { return .Some("ASSET_REVIEW") }
         } else if attr.prefix(buf).len() == 0 && (attr.named(buf, "fill") || attr.named(buf, "stroke") || attr.named(buf, "filter") || attr.named(buf, "mask") || attr.named(buf, "clip-path")) {
             if css_links(attr.value(buf), mut doc, true, [], check_removal) is .Some(code) { return .Some(move code) }
         }
     }
+    if check_removal && direct is .Some(a) && xlink is .Some(b) && a.href != b.href { return .Some("ASSET_REVIEW") }
     let target = if direct.is_some() { move direct } else { move xlink }
     if target is .Some(link) && !ascii_prefix(link.href, "data:") { doc.links.push(move link) }
+    .None
+}
+
+priv fn media_links(token: xml.Token, buf: [u8], types: str, mut frame: Frame, mut content: Content) -> Option<str> {
+    let role = frame.role
+    let field = match role {
+        "a" | "area" | "link" => "href"
+        "img" | "audio" | "video" | "source" | "script" | "input" | "track" => "src"
+        _ => ""
+    }
+    if !field.is_empty() || content.check_removal {
+        let base = frame.offset - token.start
+        let attrs = token.attrs(buf)
+        while attrs.next(buf) is .Some(attr) {
+            let poster = role == "video" && attr.named(buf, "poster")
+            if !attr.prefix(buf).is_empty() || !(poster || (!field.is_empty() && attr.named(buf, field))) {
+                if content.check_removal && (attr.named(buf, "href") || attr.named(buf, "src") || attr.named(buf, "poster")) { return .Some("ASSET_REVIEW") }
+                continue
+            }
+            let link_kind = if poster { "poster" } else if role == "a" && frame.toc { "toc" } else if role == "a" && has_token(types, "noteref") { "noteref" } else { role.clone() }
+            if role == "a" && !content.compact { frame.label = content.doc.links.len() }
+            content.doc.links.push(Link { kind: move link_kind, href: attr.value(buf), level: frame.level, value_span: .Some(Span { start: base + attr.value_start, end: base + attr.value_end }) })
+        }
+    }
     .None
 }
 
@@ -198,14 +224,8 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
             content.doc.headings.push("")
         }
     }
-    if role == "a" || role == "link" || role == "img" || role == "audio" || role == "video" || role == "source" || role == "script" {
-        let attr = if role == "a" || role == "link" { "href" } else { "src" }
-        if token.attr_qualified(buf, attr) is .Some(value) {
-            let base = frame.offset - token.start
-            let link_kind = if role == "a" && frame.toc { "toc" } else if role == "a" && has_token(types, "noteref") { "noteref" } else { role.clone() }
-            if role == "a" && !content.compact { frame.label = content.doc.links.len() }
-            content.doc.links.push(Link { kind: move link_kind, href: value.value(buf), level: frame.level, value_span: .Some(Span { start: base + value.value_start, end: base + value.value_end }) })
-        }
+    if kind is .Html || (kind is .Ncx && (role == "audio" || role == "img")) {
+        if media_links(token, buf, types, mut frame, mut content) is .Some(code) { return .Some(move code) }
     }
     if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
     .None
