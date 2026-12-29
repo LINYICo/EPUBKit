@@ -247,3 +247,25 @@ test "video poster and playback source retain separate incoming sites" {
         assert retire_image(a)? == error("ASSET_REVIEW")
     }
 }
+
+test "rename a linked document and its encoded stylesheet with NCX fragments" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id='css' href='a%20b.css' media-type='text/css'/></manifest>")
+        let a = legacy(opf)?
+        a.put("OPS/a b.css", "p{background:url(cover.jpg)}", .Deflated)?
+        a.put("OPS/p.xhtml", NOTES.replace("<body>", "<head><link rel='stylesheet' href='a%20b.css'/></head><body>"), .Deflated)?
+        let source = a.to_bytes()
+        std.sys.Fs.write("/book", source)?
+        let hash = fingerprint(source.view_of())
+        let plan = ChangeSet { renames: [Rename { path: "OPS/p.xhtml", name: "page.xhtml" }, Rename { path: "OPS/a b.css", name: "style.css" }, Rename { path: "OPS/cover.jpg", name: "art.jpg" }] }
+        let result = std.json.decode<ChangeReport>(dispatch(asset_request(hash, plan)))?
+        let .Some(trial) = result.repack_trial else { assert false; return }
+        assert trial.issue.is_empty() && trial.candidate_summary.is_some() && result.renames.len() == 3
+        plan.renames[0].name = "../page.xhtml"
+        assert dispatch(asset_request(hash, plan)) == error("INVALID_RENAME")
+        plan.renames[0].name = "p.xhtml"
+        assert dispatch(asset_request(hash, plan)) == error("EXISTING_TARGET")
+        plan.renames[0].name = "p.css"
+        assert dispatch(asset_request(hash, plan)) == error("INVALID_RENAME")
+    }
+}

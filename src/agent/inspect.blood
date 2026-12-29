@@ -66,7 +66,7 @@ priv struct EntryWork {
     priv remaining: u64 = CONTENT_BUDGET
 }
 
-priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork) needs { std.sys.Random } fails { Fault } {
+priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork, renames: Vec<Rename> = []) needs { std.sys.Random } fails { Fault } {
     let limits = archive_limits()
     let mime = archive.find("mimetype") ?? fail fault("MISSING_MIMETYPE")
     let scratch = zip.DecodeScratch.new()
@@ -98,6 +98,19 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
             let number = resources.item_by_entry[index]
             if number == book.manifest.len() { continue }
             analyze(number, plain.view_of(), mut resources, mut book, !(scan_mode is .Full))?
+        } else if !renames.is_empty() {
+            let number = resources.item_by_entry[index]
+            if number == book.manifest.len() { continue }
+            let count = book.documents.len()
+            analyze(number, plain.view_of(), mut resources, mut book, true)?
+            let path = book.manifest[number].path
+            if count == book.documents.len() {
+                rename_entry(path, plain.view_of(), [], renames, mut work)?
+            } else {
+                let doc = book.documents[count]
+                if !doc.issue.is_empty() { fail fault("ASSET_REVIEW") }
+                rename_entry(path, plain.view_of(), doc.links, renames, mut work)?
+            }
         } else if !slots.is_empty() && slots[index] < groups.len() {
             let edits = groups.replace(slots[index], []) ?? fail fault("INVALID_REQUEST")
             let number = resources.item_by_entry[index]

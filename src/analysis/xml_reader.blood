@@ -34,6 +34,7 @@ priv struct Frame {
     priv value_start: u64 = 0
     priv protected_value: bool = false
     priv block: bool = false
+    priv date_meta: bool = false
     priv rename: bool = false
     priv empty_tours: bool = false
     priv wraps_block: bool = false
@@ -196,7 +197,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
                 content.style_text = ""
             }
-            if kind is .Package { end_package(frame, stack.len(), start + token.start, mut content) }
+            if kind is .Package { end_package(frame, stack.len(), start + token.start, start + token.end, mut content) }
             while bindings.len() > frame.bindings { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
             continue
         }
@@ -213,6 +214,9 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         while attrs.next(buf) is .Some(attr) {
             let key = std.text.from_utf8_slice(attr.qualified(buf)) ?? return .Some("INVALID_XML")
             if content.check_removal && (key == "srcset" || key == "data" || key == "imagesrcset" || key.starts_with("on")) { return .Some("ASSET_REVIEW") }
+            if content.record_hrefs && key == "href" {
+                content.doc.links.push(Link { kind: "package", href: attr.value(buf), value_span: .Some(Span { start: start + attr.value_start, end: start + attr.value_end }) })
+            }
             if !content.retired.is_empty() {
                 if package_dependency(book.opf, key, attr.value(buf), content.retired) is .Some(code) { return .Some(move code) }
             }

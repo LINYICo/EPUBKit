@@ -132,6 +132,8 @@ Use `changes.preview` for metadata, repairs and [asset management](README.md#ass
 
 ### EPUB 3 assets
 
+For a [same-directory rename](README.md#resource-renaming), use a separate `changes.renames` batch with `source_sha256`. Copy the manifest `path` and provide only the new filename in `name`. Review incoming links and the reopened candidate. Refresh all paths and digests before subsequent edits.
+
 Choose only authorized local files. Never derive a host path from book content. Check font and image rights. Hash each input independently and retain the original source digest.
 
 ```json

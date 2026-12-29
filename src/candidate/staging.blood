@@ -42,19 +42,25 @@ priv fn private_stage(paths: PublicationPaths, fd: std.os.Fd) -> std.sys.Stat ne
 }
 
 priv fn recover_prefix(paths: PublicationPaths, fd: std.os.Fd, artifact: PreparedCandidate) needs { std.sys.Fs } fails { Fault } {
-    let identity = private_stage(paths, fd)?
-    let partial = std.sys.Fs.read_regular_bounded_fd(fd, FILE_LIMIT) ?? fail fault("STAGE_IO")
     let data = artifact.bytes.view_of()
-    if partial.len() > data.len() || !std.bytes.starts_with(data, partial.view_of()) { fail fault("STAGE_CHANGED") }
-    if partial.len() == data.len() { return }
-    if identity != private_stage(paths, fd)? { fail fault("STAGE_CHANGED") }
-    let _ = std.sys.Fs.write_at(fd, partial.len(), data[partial.len()..]) ?? fail fault("STAGE_IO")
+    let identity = stage_snapshot(paths, fd, data, true)?
+    if identity.len == data.len() { return }
+    let _ = std.sys.Fs.write_at(fd, identity.len, data[identity.len..]) ?? fail fault("STAGE_IO")
 }
 
-priv fn stage_snapshot(paths: PublicationPaths, fd: std.os.Fd) -> std.sys.Stat needs { std.sys.Fs } fails { Fault } {
+priv fn stage_snapshot(paths: PublicationPaths, fd: std.os.Fd, expected: [u8], allow_prefix: bool = false) -> std.sys.Stat needs { std.sys.Fs } fails { Fault } {
     let st = private_stage(paths, fd)?
-    let data = std.sys.Fs.read_regular_bounded_fd(fd, FILE_LIMIT) ?? fail fault("STAGE_IO")
-    if fingerprint(data.view_of()) != paths.digest { fail fault("STAGE_CHANGED") }
+    if st.len > expected.len() || (!allow_prefix && st.len != expected.len()) { fail fault("STAGE_CHANGED") }
+    let data = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < st.len {
+        let size = if st.len - at > 262144 { 262144 } else { st.len - at }
+        data.clear()
+        let n = std.sys.Fs.read_at(fd, at, size, mut data) ?? fail fault("STAGE_IO")
+        if n != size || !std.bytes.eq(data.view_of(), expected[at..at+n]) { fail fault("STAGE_CHANGED") }
+        at += n
+    }
+    if st != private_stage(paths, fd)? { fail fault("STAGE_CHANGED") }
     st
 }
 

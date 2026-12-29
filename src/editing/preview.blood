@@ -40,6 +40,8 @@ priv struct ChangeSet {
     @std.Json(omit_empty)
     priv repair_groups: Vec<RepairGroup> = []
     @std.Json(omit_empty)
+    priv renames: Vec<Rename> = []
+    @std.Json(omit_empty)
     priv assets: Vec<Asset> = []
     @std.Json(omit_empty)
     priv package_edits: Vec<Repair> = []
@@ -53,6 +55,8 @@ priv struct ChangeReport {
     priv proposed_opf_sha256: str
     priv metadata: Vec<Change>
     priv repack_trial: Option<RepackTrial> = .None
+    @std.Json(omit_empty)
+    priv renames: Vec<Rename> = []
     @std.Json(omit_empty)
     priv assets: Vec<Asset> = []
     @std.Json(omit_empty)
@@ -89,7 +93,7 @@ priv fn checked_span(book: Book, spans: Vec<Span>, data: [u8], change: Change) -
     span
 }
 
-priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Change>, assets: AssetPlan, package_edits: Vec<Repair>, modified: Option<str>) -> std.bytes.Bytes fails { Fault } {
+priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Change>, assets: AssetPlan, package_edits: Vec<Repair>, modified: Option<str>, renames: Vec<Rename> = []) -> std.bytes.Bytes fails { Fault } {
     if !book.duplicate_cover_id.is_empty() { fail fault("DUPLICATE_RESOURCE") }
     let proposed = std.bytes.Bytes.new()
     let cursor: u64 = 0
@@ -154,7 +158,7 @@ priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Chan
     proposed.push_bytes(data[cursor..])
     if proposed.len() > XML_LIMIT { fail fault("PACKAGE_LIMIT") }
     let verified = Book { opf: book.opf.clone() }
-    let context = Content { retired: assets.retired.clone() }
+    let context = Content { record_hrefs: !renames.is_empty(), retired: assets.retired.clone() }
     if scan(proposed.view_of(), .Package, mut verified, mut context) is .Some(code) {
         if code == "ASSET_REFERENCED" || code == "ASSET_REVIEW" { fail fault(code) }
         fail fault("PREVIEW_INVALID")
@@ -168,6 +172,10 @@ priv fn propose_package(book: Book, layout: Content, data: [u8], edits: Vec<Chan
     for change in edits {
         if verified.metadata[change.index].value != change.after { fail fault("PREVIEW_INVALID") }
     }
+    if !renames.is_empty() {
+        let rewritten = rewrite_links(book.opf, proposed.view_of(), context.doc.links, renames)?
+        return rewritten ?? fail fault("INVALID_RENAME")
+    }
     proposed
 }
 
@@ -179,18 +187,23 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
     if !(stage is .Preview) && book.version != "3.0" { fail fault("NO_REPACK_TRIAL") }
     let digest = book.opf_sha256.clone()
     let work = EntryWork { mode: if book.version == "3.0" { .Stage } else { .Verify } }
+    if !changes.renames.is_empty() {
+        if book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
+        check_renames(archive, resources, changes.renames)?
+        resources.check_removal = true
+    }
     let plan = plan_assets(archive, publication.context, mut resources, mut book, repairs, assets, move inputs, mut work)?
-    if changes.modified.is_some() || !edits.is_empty() || !changes.package_edits.is_empty() || !plan.removals.is_empty() || !plan.additions.is_empty() {
-        let proposed = propose_package(book, publication.context, publication.package_bytes.view_of(), edits, plan, changes.package_edits, changes.modified)?
+    if !changes.renames.is_empty() || changes.modified.is_some() || !edits.is_empty() || !changes.package_edits.is_empty() || !plan.removals.is_empty() || !plan.additions.is_empty() {
+        let proposed = propose_package(book, publication.context, publication.package_bytes.view_of(), edits, plan, changes.package_edits, changes.modified, changes.renames)?
         digest = fingerprint(proposed.view_of())
         if work.mode is .Stage { work.changes.push(Replacement { path: book.opf.clone(), data: move proposed }) }
     }
-    process_entries(archive, publication, mut resources, mut book, repairs, mut work)?
-    let result = ChangeReport { package_edits: changes.package_edits.clone(), assets: assets.clone(), opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: edits.clone(), repairs: move work.batch.results }
+    process_entries(archive, publication, mut resources, mut book, repairs, mut work, changes.renames)?
+    let result = ChangeReport { renames: changes.renames.clone(), package_edits: changes.package_edits.clone(), assets: assets.clone(), opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: edits.clone(), repairs: move work.batch.results }
     if work.mode is .Stage {
         let trial = RepackTrial {}
-        if repack_trial(mut archive, work.changes, mut trial, mut stage, !assets.is_empty()) is .Some(code) {
-            if !(stage is .Preview) || !changes.package_edits.is_empty() || !assets.is_empty() { fail fault(code) }
+        if repack_trial(mut archive, work.changes, mut trial, mut stage, !changes.renames.is_empty() || !assets.is_empty()) is .Some(code) {
+            if !changes.renames.is_empty() || !(stage is .Preview) || !changes.package_edits.is_empty() || !assets.is_empty() { fail fault(code) }
             trial.issue = move code
         }
         result.repack_trial = .Some(move trial)

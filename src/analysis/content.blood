@@ -65,6 +65,7 @@ priv struct Content {
     priv other_ncx_targets: bool = false
     priv inline_svg: bool = false
     priv orders: Vec<NcxOrder> = []
+    priv record_hrefs: bool = false
     priv asset_layout: bool = false
     priv manifest_spans: Vec<Span> = []
     priv check_removal: bool = false

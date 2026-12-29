@@ -39,7 +39,8 @@ priv fn collect(token: xml.Token, buf: [u8], parent: str, role: str, mut book: B
     .None
 }
 
-priv fn end_package(frame: Frame, depth: u64, at: u64, mut content: Content) {
+priv fn end_package(frame: Frame, depth: u64, at: u64, end: u64, mut content: Content) {
+    if frame.date_meta { content.layout.patches.push(Patch { start: at, end, replacement: "</meta>" }) }
     if depth == 1 && frame.role == "manifest" && content.asset_layout { content.layout.manifest_end = at }
     if depth == 1 && frame.role == "metadata" {
         content.layout.metadata_count += 1
@@ -124,9 +125,9 @@ priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
             if content.package_mode is .Migrate {
                 let dc = if ns == "dc" && book.version == "2.0" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
                 if property == "identifier-type" { content.layout.has_identifier_type = true }
-                migration_fields(token, buf, bindings, start, dc, book, mut content.layout)
+                migration_fields(token, buf, bindings, start, dc, book, mut frame, mut content.layout)
             }
-            if ns == "dc" || property == "dcterms:modified" {
+            if ns == "dc" || property == "dcterms:modified" || property == "schema:dateModified" || property == "dcterms:created" {
                 if book.metadata.len() >= 4096 { return .Some("METADATA_LIMIT") }
                 frame.field = book.metadata.len()
                 if property == "dcterms:modified" && token.attr_qualified(buf, "refines").is_none() {
@@ -134,7 +135,7 @@ priv fn begin_package(token: xml.Token, buf: [u8], start: u64, stack: Vec<Frame>
                     content.layout.modified_field = .Some(frame.field)
                 }
                 if content.package_mode is .Edit { content.spans.push(Span { start: start + token.end, end: 0 }) }
-                let field = if ns == "dc" { std.text.from_utf8_lossy(token.local(buf)) } else { "dcterms:modified" }
+                let field = if ns == "dc" { std.text.from_utf8_lossy(token.local(buf)) } else { property.clone() }
                 book.metadata.push(Field { name: move field, id: attribute(token, buf, "id") })
             }
             if role == "meta" && attribute(token, buf, "name") == "cover" {

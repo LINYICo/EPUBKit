@@ -48,7 +48,7 @@ priv fn publish_candidate(request: Request, op: Operation, artifact: PreparedCan
         recover_prefix(paths, fd, artifact)?
     }
     std.sys.Fs.sync(fd, .Stable) ?? fail fault("STAGE_IO")
-    let snapshot = stage_snapshot(paths, fd)?
+    let snapshot = stage_snapshot(paths, fd, artifact.bytes.view_of())?
     let report = SaveReport { source_sha256: paths.source_hash.clone(), candidate_sha256: paths.digest.clone(), destination: paths.destination.clone(), stage: paths.stage.clone(), reused }
     if request.operation == "candidate.stage" || recover {
         if !sync_parent(paths) { fail fault("STAGE_IO") }
@@ -61,7 +61,7 @@ priv fn publish_candidate(request: Request, op: Operation, artifact: PreparedCan
     if fingerprint(source.view_of()) != paths.source_hash { fail fault("STALE_SOURCE") }
     let current = std.sys.Fs.stat(paths.source) ?? fail fault("STALE_SOURCE")
     if !same_file(original, current) { fail fault("STALE_SOURCE") }
-    if snapshot != stage_snapshot(paths, fd)? { fail fault("STAGE_CHANGED") }
+    if snapshot != stage_snapshot(paths, fd, artifact.bytes.view_of())? { fail fault("STAGE_CHANGED") }
     check_destination(paths.destination)?
     let final_parent = std.sys.Fs.stat(paths.parent) ?? fail fault("DESTINATION_PARENT")
     if !same_file(parent, final_parent) { fail fault("DESTINATION_PARENT") }

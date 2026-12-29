@@ -14,7 +14,7 @@ priv struct Patch {
     priv duplicate: bool = false
 }
 
-priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, start: u64, field: str, book: Book, mut layout: Layout) {
+priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, start: u64, field: str, book: Book, mut frame: Frame, mut layout: Layout) {
     let attrs = token.attrs(buf)
     let number = book.metadata.len()
     let id = attribute(token, buf, "id")
@@ -29,7 +29,15 @@ priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, st
         if field.is_empty() || layout.refinements.len() > XML_LIMIT { continue }
         let role = attr.named(buf, "role")
         let scheme = identifier && attr.named(buf, "scheme")
-        let publication = field == "date" && attr.named(buf, "event") && attr.value(buf) == "publication"
+        let event = if field == "date" && attr.named(buf, "event") { attr.value(buf) } else { "" }
+        if token.kind is .StartTag && token.attr_count == 1 && (event == "modification" || event == "creation") {
+            let property = if event == "creation" { "dcterms:created" } else { "schema:dateModified" }
+            layout.patches.push(Patch { start: start + token.start, end: start + token.end, replacement: "<meta xmlns=\"http://www.idpf.org/2007/opf\" property=\"$property\">" })
+            frame.date_meta = true
+            layout.migrated += 1
+            continue
+        }
+        let publication = event == "publication"
         let sort_name = (person || ((field == "publisher" || field == "title") && id.is_empty())) && attr.named(buf, "file-as")
         if !scheme && !publication && !sort_name && !(person && role) { continue }
         let value = attr.value(buf)

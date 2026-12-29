@@ -146,8 +146,9 @@ priv fn route(request: Request) -> Route fails { Fault } {
             validate_modified(value)?
         }
         if !plan.repair_groups.is_empty() && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-        let count = plan.metadata.len() + plan.repair_groups.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len()
-        if (!plan.assets.is_empty() || !plan.package_edits.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+        let count = plan.metadata.len() + plan.repair_groups.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len() + plan.renames.len()
+        if !plan.renames.is_empty() && count != plan.renames.len() { fail fault("INVALID_RENAME") }
+        if (!plan.renames.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
         if count == 0 || count > 32 { fail fault("CHANGE_COUNT") }
         for edit in plan.metadata {
             if edit.before.is_some() == edit.before_sha256.is_some() { fail fault("INVALID_REQUEST") }

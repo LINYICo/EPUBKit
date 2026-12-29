@@ -44,8 +44,8 @@ test "metadata migrations preserve identifier spelling and distinguish publicati
     assert xml.contains("refines=\"#uid\" property=\"identifier-type\">UUID</meta>")
     assert xml.contains("property=\"identifier-type\">ISBN</meta>") && xml.contains(">978-1</dc:identifier>")
     assert xml.contains("property=\"file-as\">A &amp; B</meta>")
-    assert !xml.contains("x:event=\"publication\"") && xml.contains("x:event=\"modification\"")
-    assert ctx.layout.migrated == 4
+    assert !xml.contains("x:event=\"publication\"") && xml.contains("schema:dateModified\">2002</meta>")
+    assert ctx.layout.migrated == 5
 }
 
 test "compatibility flags require matching headers and intact payloads" {

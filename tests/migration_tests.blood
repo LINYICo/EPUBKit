@@ -158,3 +158,13 @@ test "upgrade preserves title sort keys and declares only embedded SVG on XHTML 
         }
     }
 }
+
+test "historical dates remain distinct from the current revision" {
+    provide { std.sys.Random.Live } {
+        let fields = r#"<dc:date x:event="creation">2000</dc:date><dc:date x:event="modification">2002</dc:date><dc:date x:event="unknown">2003</dc:date>"#
+        let opf = LEGACY.replace("<metadata ", "<metadata xmlns:x=\"http://www.idpf.org/2007/opf\" ").replace("</metadata>", "$fields</metadata>")
+        let source = legacy(opf)?.to_bytes()
+        let result = std.json.decode<UpgradePreview>(inspect_bytes(source.view_of(), .Upgrade(plan_for(source.view_of())?)))?
+        assert result.migrated_attributes == 2 && result.remaining_attributes == 1
+    }
+}
