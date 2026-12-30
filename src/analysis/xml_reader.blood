@@ -79,8 +79,7 @@ priv enum XmlKind {
 priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) -> Option<str> {
     std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
     let reader = xml.Scanner.with_options(xml.Options { max_attributes: 128, max_token_bytes: 262144 })
-    let start: u64 = if std.bytes.starts_with(data, "\u{feff}") { 3 } else { 0 }
-    reader.push(data[start..])
+    reader.push(data)
     reader.finish()
     let stack: Vec<Frame> = []
     let bindings: Vec<Binding> = []
@@ -105,9 +104,9 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         let buf = reader.buffer()
         if token.kind is .Declaration {
             if !seen && !declared && known_declaration(root, token.content(buf)) {
-                if kind is .Html { match_site(mut content, .Doctype, start + token.start, start + token.end) }
+                if kind is .Html { match_site(mut content, .Doctype, token.start, token.end) }
                 if epub3_html && std.text.from_utf8_lossy(token.content(buf)).contains("PUBLIC") {
-                    review(mut book.reviews, "LEGACY_HTML_DOCTYPE", "HTM-004", content.doc.path, .Some(start + token.start))
+                    review(mut book.reviews, "LEGACY_HTML_DOCTYPE", "HTM-004", content.doc.path, .Some(token.start))
                 }
                 declared = true
                 continue
@@ -116,7 +115,12 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         }
         if token.kind is .Text || token.kind is .Cdata {
             if stack.is_empty() {
-                if token.kind is .Cdata || !xml.decode(token.content(buf)).trim().is_empty() { return .Some("INVALID_XML") }
+                if token.kind is .Cdata { return .Some("INVALID_XML") }
+                let raw = token.content(buf)
+                let skip: u64 = if token.start == 0 && std.bytes.starts_with(raw, "\u{feff}") { 3 } else { 0 }
+                for byte in raw[skip..] {
+                    if byte != 32 && byte != 9 && byte != 10 && byte != 13 { return .Some("INVALID_XML") }
+                }
             } else {
                 let top = stack[stack.len()-1]
                 if epub3_html && stack.len() == 3 && top.role == "title" && stack[1].role == "head" {
@@ -128,15 +132,15 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                     let raw = token.content(buf)
                     let at = std.bytes.find(raw, 0, raw.len(), "&nbsp;")
                     if at < raw.len() {
-                        review(mut book.reviews, "NAMED_NBSP", "RSC-016", content.doc.path, .Some(start + token.start + at))
+                        review(mut book.reviews, "NAMED_NBSP", "RSC-016", content.doc.path, .Some(token.start + at))
                         check_nbsp = false
                     }
                 }
                 if token.kind is .Text && !top.protected_value && content.matched < content.sites.len() {
-                    match_site(mut content, .Text, start + token.start, start + token.end)
+                    match_site(mut content, .Text, token.start, token.end)
                     while content.matched < content.sites.len() {
                         let site = content.sites[content.matched]
-                        if site.kind != .Entity || site.start < start + token.start || site.start >= start + token.end || site.length > start + token.end - site.start { break }
+                        if site.kind != .Entity || site.start < token.start || site.start >= token.end || site.length > token.end - site.start { break }
                         content.matched += 1
                     }
                 }
@@ -152,7 +156,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         if token.kind is .EndTag {
             let frame = stack.pop() ?? return .Some("INVALID_XML")
             if frame.name != name {
-                let mismatch = Mismatch { offset: start + token.start, opening_offset: frame.offset, expected: frame.name.clone(), found: name.clone() }
+                let mismatch = Mismatch { offset: token.start, opening_offset: frame.offset, expected: frame.name.clone(), found: name.clone() }
                 if kind is .Html && !stack.is_empty() && frame.name == frame.role && stack[stack.len()-1].name == name {
                     let parent = stack[stack.len()-1].role
                     let inline = frame.role == "span" || frame.role == "em" || frame.role == "strong" || frame.role == "a"
@@ -176,7 +180,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                     frame = stack.pop() ?? return .Some("INVALID_XML")
                 } else {
                     if root != "html" || frame.role != "body" || frame.name != "body" || name != "p" { return .Some("INVALID_XML") }
-                    if kind is .Html { match_site(mut content, .ParagraphEnd, start + token.start, start + token.end) }
+                    if kind is .Html { match_site(mut content, .ParagraphEnd, token.start, token.end) }
                     stack.push(move frame)
                     continue
                 }
@@ -184,39 +188,39 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             if epub3_html && frame.role == "title" && stack.len() == 2 && stack[1].role == "head" && !title_text {
                 review(mut book.reviews, "EMPTY_TITLE", "RSC-005", content.doc.path, .Some(frame.offset))
             }
-            if frame.empty_tours && std.text.from_utf8_lossy(data[frame.value_start..start+token.start]).trim().is_empty() {
-                match_site(mut content, .EmptyTours, frame.offset, start + token.end)
+            if frame.empty_tours && std.text.from_utf8_lossy(data[frame.value_start..token.start]).trim().is_empty() {
+                match_site(mut content, .EmptyTours, frame.offset, token.end)
             }
             if frame.split_paragraph {
-                match_site(mut content, .ParagraphEnd, start + token.start, start + token.end)
+                match_site(mut content, .ParagraphEnd, token.start, token.end)
             }
             if frame.rename {
                 let previous = content.matched
-                let end = start + token.start + 2 + frame.name.len()
+                let end = token.start + 2 + frame.name.len()
                 match_site(mut content, .Container, end - frame.role.len(), end)
                 if previous == content.matched { return .Some("XHTML_REVIEW") }
             }
             if content.matched < content.sites.len() && !frame.protected_value {
-                if frame.block { match_site(mut content, .Block, frame.offset, start + token.end) }
+                if frame.block { match_site(mut content, .Block, frame.offset, token.end) }
                 if block_parent(frame.role) && namespace_kind(bindings, "") == .Some("main") {
-                    match_site(mut content, .Block, start + token.start, start + token.start)
+                    match_site(mut content, .Block, token.start, token.start)
                 }
             }
-            if frame.role == "title" && !frame.protected_value && frame.value_start == start + token.start {
+            if frame.role == "title" && !frame.protected_value && frame.value_start == token.start {
                 match_site(mut content, .Text, frame.value_start, frame.value_start)
             }
             if frame.wraps_block && content.doc.paragraph_pairs.len() < 16 {
-                content.doc.paragraph_pairs.push(ParagraphPair { opening: frame.offset + 1, closing: start + token.start + 2 })
+                content.doc.paragraph_pairs.push(ParagraphPair { opening: frame.offset + 1, closing: token.start + 2 })
             }
             if frame.toc && frame.role == "ol" && frame.level == 1 && !stack.is_empty() && stack[stack.len()-1].role == "nav" {
-                content.toc_lists.push(Span { start: frame.value_start, end: start + token.start })
+                content.toc_lists.push(Span { start: frame.value_start, end: token.start })
             }
             if frame.style {
                 if css_links(content.style_text, mut content.doc, true, [], content.check_removal) is .Some(code) { return .Some(move code) }
                 if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
                 content.style_text = ""
             }
-            if kind is .Package { end_package(frame, stack.len(), start + token.start, start + token.end, mut content) }
+            if kind is .Package { end_package(frame, stack.len(), token.start, token.end, mut content) }
             while bindings.len() > frame.bindings { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
             continue
         }
@@ -225,7 +229,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         if kind is .Html && content.matched < content.sites.len() && !stack.is_empty() {
             let parent = stack[stack.len()-1]
             if !parent.protected_value && block_parent(parent.role) && namespace_kind(bindings, "") == .Some("main") {
-                match_site(mut content, .Block, start + token.start, start + token.start)
+                match_site(mut content, .Block, token.start, token.start)
             }
         }
         let base = bindings.len()
@@ -234,7 +238,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             let key = std.text.from_utf8_slice(attr.qualified(buf)) ?? return .Some("INVALID_XML")
             if content.check_removal && (key == "srcset" || key == "data" || key == "imagesrcset" || key.starts_with("on")) { return .Some("ASSET_REVIEW") }
             if content.record_hrefs && (key == "href" || key == "refines" || key == "src" || key == "xlink:href") {
-                content.doc.links.push(Link { kind: "package", href: attr.value(buf), value_span: .Some(Span { start: start + attr.value_start, end: start + attr.value_end }) })
+                content.doc.links.push(Link { kind: "package", href: attr.value(buf), value_span: .Some(Span { start: attr.value_start, end: attr.value_end }) })
             }
             if !content.retired.is_empty() {
                 if package_dependency(book.opf, key, attr.value(buf), content.retired) is .Some(code) { return .Some(move code) }
@@ -266,7 +270,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             if seen || role != root { return .Some("INVALID_ROOT") }
             seen = true
         }
-        let frame = Frame { name: move name, role: role.clone(), bindings: base, offset: start + token.start }
+        let frame = Frame { name: move name, role: role.clone(), bindings: base, offset: token.start }
         if depth > 0 {
             let outer = stack[depth-1]
             frame.point = outer.point
@@ -277,8 +281,8 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             frame.field = outer.field
         }
         if content.matched < content.sites.len() {
-            if kind is .Package { package_sites(token, buf, start, stack, mut frame, mut content) }
-            if kind is .Html { html_sites(token, buf, start, mut stack, mut frame, mut content) }
+            if kind is .Package { package_sites(token, buf, stack, mut frame, mut content) }
+            if kind is .Html { html_sites(token, buf, mut stack, mut frame, mut content) }
         }
         if epub3_html {
             if depth == 2 && stack[1].role == "head" && role == "title" {
@@ -288,13 +292,13 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             }
             let field = table_field(role)
             if !field.is_empty() && token.attr_qualified(buf, field) is .Some(attr) {
-                review(mut book.reviews, "LEGACY_TABLE_ATTRIBUTE", "RSC-005", content.doc.path, .Some(start + attr.name_start))
+                review(mut book.reviews, "LEGACY_TABLE_ATTRIBUTE", "RSC-005", content.doc.path, .Some(attr.name_start))
             }
         }
         if kind is .Html { review_html(mut stack, frame, content.doc.path, mut book.reviews) }
         let issue: Option<str> = match kind {
             .Html | .Svg | .Ncx => begin_content(token, buf, stack, bindings, kind, ns, mut frame, mut content)
-            .Package => begin_package(token, buf, start, stack, bindings, ns, mut frame, mut sections, mut book, mut content)
+            .Package => begin_package(token, buf, stack, bindings, ns, mut frame, mut sections, mut book, mut content)
             .Container => if depth == 2 && stack[1].role == "rootfiles" { collect(token, buf, "rootfiles", role, mut book) } else { .None }
         }
         if issue.is_some() { return move issue }

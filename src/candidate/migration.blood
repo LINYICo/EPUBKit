@@ -14,7 +14,7 @@ priv struct Patch {
     priv duplicate: bool = false
 }
 
-priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, start: u64, field: str, book: Book, mut frame: Frame, mut layout: Layout) {
+priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, field: str, book: Book, mut frame: Frame, mut layout: Layout) {
     let attrs = token.attrs(buf)
     let number = book.metadata.len()
     let id = attribute(token, buf, "id")
@@ -32,7 +32,7 @@ priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, st
         let event = if field == "date" && attr.named(buf, "event") { attr.value(buf) } else { "" }
         if token.kind is .StartTag && token.attr_count == 1 && (event == "modification" || event == "creation") {
             let property = if event == "creation" { "dcterms:created" } else { "schema:dateModified" }
-            layout.patches.push(Patch { start: start + token.start, end: start + token.end, replacement: "<meta xmlns=\"http://www.idpf.org/2007/opf\" property=\"$property\">" })
+            layout.patches.push(Patch { start: token.start, end: token.end, replacement: "<meta xmlns=\"http://www.idpf.org/2007/opf\" property=\"$property\">" })
             frame.date_meta = true
             layout.migrated += 1
             continue
@@ -44,11 +44,11 @@ priv fn migration_fields(token: xml.Token, buf: [u8], bindings: Vec<Binding>, st
         if value.trim().is_empty() { continue }
         if role && value != "aut" && value != "trl" && value != "own" && value != "bkp" { continue }
         if !publication && id.is_empty() && !generated {
-            let at = start + token.name_end
+            let at = token.name_end
             layout.patches.push(Patch { start: at, end: at, replacement: " id=\"$target\"" })
             generated = true
         }
-        layout.patches.push(Patch { start: start + attr.name_start, end: start + attr.value_end + 1 })
+        layout.patches.push(Patch { start: attr.name_start, end: attr.value_end + 1 })
         layout.migrated += 1
         if publication { continue }
         if scheme { layout.identifier_types += 1 }

@@ -9,7 +9,9 @@ Choose content, reading order, semantics, styling and compatibility tradeoffs fr
 
 On the first book request, check for Blood 0.0.28 on PATH or in `$HOME/.blood/bin`. Reuse compatible tools. If missing, explain the [requirements](README.md#environment) and get approval before installation or changes. Start with the tools request using `blood --frozen run --offline`. If official packages are missing, ask before fetching the locked dependencies. Follow [first-use recovery](README.md#environment) and verify the lock file before retrying. Keep the environment for reuse. Check EPUBCheck only when the task needs validation or saving.
 
-From this directory, send one UTF-8 JSON object to the standard input of `blood --frozen run --offline`. Close stdin. Use JSON encoding for paths and keep user data out of shell commands. Use the process status for execution failures and the response's `ok` field for operation results. The input limit is 128 KiB.
+From this directory, send one UTF-8 JSON object to the standard input of `blood --frozen run --offline`. Close stdin. Use JSON encoding for paths and keep user data out of shell commands. The input limit is 128 KiB including whitespace.
+
+Require a zero exit status and one complete JSON response. Read its `ok` field for the operation result. A failed output write returns status 1, including a broken pipe. If a write operation loses its response, check the destination and candidate status before retrying. The file may already exist.
 
 - Discover operations with `{"operation":"tools"}`.
 - For a general health check use `{"operation":"book.inspect","source":"/absolute/path/book.epub","view":"summary"}`. This checks every ZIP payload and summarizes document issues and unresolved links. Use `document_issue_counts` and `link_issue_counts` when present. Report any navigation trial issue separately.

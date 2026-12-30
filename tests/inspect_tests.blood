@@ -22,6 +22,20 @@ priv fn sample(ocf: str, opf: str) -> Vec<u8> fails { zip.Error } {
     a.to_bytes()
 }
 
+test "ZIP directory records cannot extend into the end record" {
+    provide { std.sys.Random.Live } {
+        let data = sample(OCF, OPF)?
+        let directory = std.bytes.load_u32_le(data.view_of(), data.len() - 6).to_u64()
+        assert std.bytes.load_u32_le(data.view_of(), directory) == 0x02014b50
+        for field in [28u64, 30u64, 32u64] {
+            let broken = std.bytes.Bytes.new()
+            broken.push_bytes(data.view_of())
+            broken.put_u16_le(directory + field, 65535)
+            assert inspect_bytes(broken.view_of()) == error("ZIP_REJECTED")
+        }
+    }
+}
+
 test "inspect nested OPF and scoped prefixes" {
     provide { std.sys.Random.Live } {
         let bytes = sample(OCF, OPF)?
@@ -43,6 +57,29 @@ test "local href resolution stays inside the archive" {
 priv fn checked(ocf: str, opf: str) -> str needs { std.sys.Random } fails { zip.Error } {
     let bytes = sample(ocf, opf)?
     inspect_bytes(bytes.view_of())
+}
+
+test "XML declarations follow at most one BOM and keep original byte offsets" {
+    let declaration = "<?xml version='1.0' encoding='UTF-8'?>"
+    for prefix in [declaration, "\u{feff}$declaration", "\u{feff} \r\n", "<?xml-stylesheet href='a.css'?>"] {
+        let book = Book {}
+        let content = Content {}
+        let html = "$prefix$NOTES".replace("</aside>", "<a href='章.xhtml'>章</a></aside>")
+        assert scan(html, .Html, mut book, mut content).is_none()
+        assert content.doc.links.len() == 1
+        let .Some(span) = content.doc.links[0].value_span else { assert false; return }
+        assert span.start == html.find("章.xhtml")?
+        assert html[span.start..span.end] == "章.xhtml"
+    }
+}
+
+test "reserved XML targets and non-whitespace outside the root are rejected" {
+    provide { std.sys.Random.Live } {
+        for prefix in ["<?XML version='1.0'?>", "<?xml?>", " <?xml version='1.0'?>", "\u{feff}\u{feff}", "&#32;", "\u{c}"] {
+            assert checked("$prefix$OCF", OPF)? == error("INVALID_XML")
+        }
+        assert checked(OCF, "$OPF<?xml version='1.0'?>")? == error("INVALID_XML")
+    }
 }
 
 test "package versions and reading order" {

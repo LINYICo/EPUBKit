@@ -6,7 +6,8 @@ priv fn respond() -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Random, std.
     dispatch(raw)
 }
 
-pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Random, std.sys.Process } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Random, std.sys.Process } {
     let response = respond()
-    std.sys.Stdio.write_out("$response\n")?
+    std.sys.Stdio.write_out_no_sigpipe("$response\n") ?? return 1
+    0
 }

@@ -304,12 +304,15 @@ Removal rejects protected entries, detected dependencies, incomplete document sc
 ### Limits
 
 - One UTF-8 JSON request up to 128 KiB including whitespace.
+- Each completed request returns one newline-terminated JSON response. Operation errors set `ok` to `false`. A reported stdout write failure exits with status 1. Always check for a complete response before interpreting the result.
 
 - ZIP input up to 128 MiB, 10,000 entries, 64 MiB per expanded entry and 512 MiB expanded in total.
 - One rendition with a UTF-8 container and OPF, each up to 4 MiB. Up to 64 nested elements, 128 attributes per tag, 128 active namespace bindings and 256 KiB per XML token.
 - OPF versions `2.0` and `3.0`, up to 10,000 manifest items and 10,000 spine references. Paths and hrefs up to 4,096 bytes.
 - Up to 4,096 metadata fields. XHTML, NCX, SVG and CSS analysis uses up to 4 MiB per file and 16 MiB total in archive order. IDs, links and headings share a budget of 30,000 records per file and 100,000 per book. Exceeding a content budget reports `CONTENT_LIMIT` for the affected file.
 - Unsupported cases include mimetype data descriptors, DTDs other than a simple HTML doctype or the recognized XHTML 1.0 Strict, XHTML 1.1 and NCX 2005-1 public declarations, `xml:base`, remote resources and manifest URLs with queries or fragments.
+
+XML offsets count bytes from the beginning of each original resource, including any leading UTF-8 BOM. An XML declaration must start at byte zero or immediately after that BOM. The reader rejects reserved `xml` processing instruction targets elsewhere and accepts only XML whitespace in text outside the root element.
 
 The XML reader checks selected structure and references. It does not validate all XML rules, verify note semantics, assess rendering or establish EPUB conformance. Use official [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) separately for conformance checks.
 

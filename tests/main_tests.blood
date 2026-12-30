@@ -1,5 +1,34 @@
 namespace epubkit
 
+test "stdin accepts exactly 128 KiB and returns one JSON line" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        let request = r#"{"operation":"tools"}"#
+        std.sys.Stdio.Capture.feed_text(request)
+        std.sys.Stdio.Capture.feed(Vec.filled<u8>(131072 - request.len(), 32))
+        assert main() == 0
+        let expected = dispatch(request)
+        assert std.sys.Stdio.Capture.stdout_text()? == "$expected\n"
+        assert std.sys.Stdio.Capture.stderr_bytes().is_empty()
+    }
+}
+
+test "stdin probes one excess byte and rejects invalid UTF-8 before dispatch" {
+    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        std.sys.Stdio.Capture.feed(Vec.filled<u8>(131073, 32))
+        std.sys.Stdio.Capture.feed([255])
+        assert respond() == error("INPUT_LIMIT_OR_IO")
+        assert std.sys.Stdio.Capture.stdin_left() == 1
+        assert respond() == error("INVALID_UTF8")
+    }
+}
+
+test "an undelivered JSON response fails for closed pipes and full output" {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        provide { std.sys.Stdio.BrokenPipe } { assert main() == 1 }
+        provide { std.sys.Stdio.Full } { assert main() == 1 }
+    }
+}
+
 test "discovery needs no file" {
     provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         assert dispatch(r#"{"operation":"tools"}"#).contains("container.probe")
