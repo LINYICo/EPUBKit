@@ -3,6 +3,6 @@ Package {
     version: "0.1.0"
     entry: "epubkit.main"
     caps: [.Fs, .Stdio, .Random, .Process]
-    toolchain: "0.0.26"
+    toolchain: "0.0.28"
     deps: [Dep { name: "zip", source: .Blood }, Dep { name: "xml", source: .Blood }]
 }

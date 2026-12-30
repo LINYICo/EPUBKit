@@ -8,9 +8,9 @@ Extract `epubkit.zip` into a skill directory supported by your agent. Keep the e
 
 ## Environment
 
-Use [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) on Apple Silicon macOS 15 or newer with Xcode Command Line Tools. The compiler is pre-alpha. The [package](package.blood) pins the toolchain and grants filesystem, standard stream, randomness and process capabilities. Only the save path runs a child process. Randomness seeds the hash tables for untrusted IDs and paths.
+Use [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) on Apple Silicon macOS 15 or newer with Xcode Command Line Tools. The compiler is pre-alpha. The [package](package.blood) pins the toolchain and grants filesystem, standard stream, randomness and process capabilities. Only the save path runs a child process. Randomness seeds the hash tables for untrusted IDs and paths.
 
-The [lock file](package.lock) pins the official [zip](https://github.com/anomalyco/blood/tree/v0.0.26/pkg/zip) and [xml](https://github.com/anomalyco/blood/tree/v0.0.26/pkg/xml) packages. Blood manages its build cache. No Python environment or background service is required.
+The [lock file](package.lock) pins the official [zip](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/zip) and [xml](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/xml) packages. Blood manages its build cache. No Python environment or background service is required.
 
 On first use, run the tools discovery request from the extracted folder with `blood --frozen run --offline`. Reuse the pinned compiler and cached packages. If Blood reports an uncached dependency, ask before fetching. With approval, use `blood pkg fetch` in the extracted folder, verify that `package.lock` is unchanged and repeat the frozen offline check. Stop on a changed lock or toolchain mismatch. The ZIP contains no compiler, dependency cache or validator.
 
