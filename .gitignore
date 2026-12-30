@@ -10,3 +10,5 @@
 .DS_Store
 *.epub
 /epubkit.zip
+/.agents/skills/blood
+/.agents/docs/blood/
