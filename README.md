@@ -1,6 +1,6 @@
 # EPUBKit
 
-EPUBKit lets AI agents safely inspect, repair and validate EPUB books — preview changes in memory, then save a validated EPUB 3.3 copy without touching the original.
+EPUBKit is a safe editing layer for AI agents working with EPUB books. It helps agents understand a book before changing it, verify each step before committing, and leave the original untouched.
 
 ## Feature
 
