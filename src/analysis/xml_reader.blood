@@ -119,14 +119,19 @@ priv struct TextScan {
     priv title_text: bool = false
 }
 
+priv fn xml_whitespace(data: [u8]) -> bool {
+    for byte in data {
+        if byte != 32 && byte != 9 && byte != 10 && byte != 13 { return false }
+    }
+    true
+}
+
 priv fn scan_text(token: xml.Token, buf: [u8], stack: Vec<Frame>, mut state: TextScan, mut book: Book, mut content: Content) -> Option<str> {
     let raw = token.content(buf)
     if stack.is_empty() {
         if token.kind is .Cdata { return .Some("INVALID_XML") }
         let skip: u64 = if token.start == 0 && std.bytes.starts_with(raw, "\u{feff}") { 3 } else { 0 }
-        for byte in raw[skip..] {
-            if byte != 32 && byte != 9 && byte != 10 && byte != 13 { return .Some("INVALID_XML") }
-        }
+        if !xml_whitespace(raw[skip..]) { return .Some("INVALID_XML") }
         return .None
     }
     let top = stack[stack.len()-1]
@@ -234,7 +239,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 if record_count(content) > DOCUMENT_RECORD_LIMIT { return .Some("CONTENT_LIMIT") }
                 content.style_text = ""
             }
-            if kind is .Package { end_package(frame, stack.len(), token.start, token.end, mut content) }
+            if kind is .Package { end_package(frame, stack.len(), token.start, token.end, data, mut content) }
             bindings.truncate(frame.bindings)
             continue
         }
@@ -258,7 +263,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             seen = true
         }
         let frame = Frame { name: move name, role: role.clone(), bindings: base, offset: token.start }
-        if role == "title" { frame.value_start = token.end }
+        if kind is .Html && role == "title" { frame.value_start = token.end }
         if depth > 0 {
             let outer = stack[depth-1]
             frame.point = outer.point

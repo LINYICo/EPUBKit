@@ -84,6 +84,9 @@ priv fn read_metadata_field(token: xml.Token, buf: [u8], bindings: Vec<Binding>,
         }
         if content.package_mode is .Edit { content.spans.push(Span { start: token.end, end: 0 }) }
         let field = if ns == "dc" { std.text.from_utf8_lossy(token.local(buf)) } else { property.clone() }
+        if content.layout.pending_publisher == .Some(frame.field) && ns == "dc" && field == "publisher" && token.attr_count == 0 {
+            frame.value_start = token.end
+        }
         book.metadata.push(Field { name: move field, id: attribute(token, buf, "id") })
     }
     if role == "meta" && attribute(token, buf, "name") == "cover" {
@@ -97,7 +100,11 @@ priv fn read_metadata_field(token: xml.Token, buf: [u8], bindings: Vec<Binding>,
     .None
 }
 
-priv fn end_package(frame: Frame, depth: u64, at: u64, end: u64, mut content: Content) {
+priv fn end_package(frame: Frame, depth: u64, at: u64, end: u64, data: [u8], mut content: Content) {
+    if depth == 2 && frame.value_start > 0 && content.layout.pending_publisher == .Some(frame.field) && xml_whitespace(data[frame.value_start..at]) {
+        content.layout.patches.push(Patch { start: frame.offset, end })
+        content.layout.pending_publisher = .None
+    }
     if frame.date_meta { content.layout.patches.push(Patch { start: at, end, replacement: "</meta>" }) }
     if depth == 1 && frame.role == "manifest" && content.asset_layout { content.layout.manifest_end = at }
     if depth == 1 && frame.role == "metadata" {

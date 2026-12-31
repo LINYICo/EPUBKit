@@ -167,3 +167,25 @@ test "grouped upgrades preserve source navigation and replay one guarded candida
         assert std.sys.Fs.read("/book")? == bytes
     }
 }
+
+test "empty publisher removal requires an explicit matching metadata index and bare whitespace" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        for field in ["<dc:publisher> \n</dc:publisher>", "<dc:publisher>Press</dc:publisher>", "<dc:publisher id='p'> </dc:publisher>", "<dc:publisher><!--note--></dc:publisher>", "<dc:subject> </dc:subject>"] {
+            let a = legacy(LEGACY.replace("</metadata>", "$field</metadata>"))?
+            let bytes = a.to_bytes()
+            let plan = plan_for(bytes.view_of())?
+            let original = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())))?
+            plan.drop_empty_publisher = .Some(3)
+            let json = std.json.encode(plan)
+            let raw = "{\"operation\":\"upgrade.preview\",\"source\":\"/book\",\"upgrade\":$json}"
+            assert dispatch(raw) == error("SOURCE_DIGEST_REQUIRED")
+            let output = inspect_bytes(bytes.view_of(), .Upgrade(plan.clone()))
+            if field.contains("\n") {
+                let revised = std.json.decode<UpgradePreview>(output)?
+                assert revised.proposed_opf_sha256 != original.proposed_opf_sha256 && revised.repack_trial.candidate_summary.is_some()
+                plan.drop_empty_publisher = .Some(1)
+                assert inspect_bytes(bytes.view_of(), .Upgrade(plan)) == error("PACKAGE_REVIEW")
+            } else { assert output == error("PACKAGE_REVIEW") }
+        }
+    }
+}

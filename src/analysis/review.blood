@@ -66,6 +66,7 @@ priv fn review_ncx(mut content: Content, mut book: Book, data: [u8]) needs { std
     review_orders(content, mut book.reviews)?
     if content.compact || !order_sites_known(content, data) { return }
     for record in content.orders {
+        content.doc.links[record.point].order_value = std.text.from_utf8_lossy(data[record.start..record.end])
         content.doc.links[record.point].order_span = .Some(Span { start: record.start, end: record.end })
     }
     content.doc.repair_sha256 = fingerprint(data)

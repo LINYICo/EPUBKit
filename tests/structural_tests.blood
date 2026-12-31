@@ -190,3 +190,27 @@ test "text changes cannot target active content, comments or foreign namespaces"
         }
     }
 }
+
+test "one guarded NCX batch checks identity and order against original byte spans" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY.replace(">test<", ">A &amp; B<"))?
+        let ncx = "<ncx xmlns='http://www.daisy.org/z3986/2005/ncx/'><head><meta name='dtb:uid' content='旧'/></head><navMap><navPoint playOrder='1'><content src='p.xhtml'/></navPoint><navPoint playOrder='02'><content src='p.xhtml'/></navPoint></navMap></ncx>"
+        a.put("OPS/toc.ncx", ncx, .Stored)?
+        let bytes = a.to_bytes()
+        let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        let d = b.documents[0]
+        let .Some(uid) = d.uid_span else { assert false; return }
+        let .Some(order) = d.links[1].order_span else { assert false; return }
+        assert d.links[1].order_value == "02"
+        let first = Repair { path: d.path.clone(), repair_sha256: d.repair_sha256.clone(), offset: uid.start, before: "旧", after: "A & B" }
+        let second = Repair { path: d.path.clone(), repair_sha256: d.repair_sha256.clone(), offset: order.start, before: d.links[1].order_value.clone(), after: "1" }
+        let result = std.json.decode<RepairBatch>(inspect_bytes(bytes.view_of(), .Repairs([first.clone(), second.clone()])))?
+        let expected = ncx.replace("旧", "A &amp; B").replace("02", "1")
+        assert result.results.len() == 2 && result.results[1].proposed_sha256 == fingerprint(expected)
+        first.after = "wrong"
+        assert inspect_bytes(bytes.view_of(), .Repairs([first.clone(), second.clone()])) == error("NCX_REVIEW")
+        first.after = "A & B"
+        second.after = "3"
+        assert inspect_bytes(bytes.view_of(), .Repairs([first, second])) == error("NCX_REVIEW")
+    }
+}

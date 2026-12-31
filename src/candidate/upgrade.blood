@@ -12,10 +12,13 @@ priv struct Upgrade {
     @std.Json(omit_empty)
     priv merge_cover_id: Option<str> = .None
     @std.Json(omit_empty)
+    priv drop_empty_publisher: Option<u64> = .None
+    @std.Json(omit_empty)
     priv repair_groups: Vec<RepairGroup> = []
 }
 
 priv struct Layout {
+    priv pending_publisher: Option<u64> = .None
     priv version: Span = Span { start: 0, end: 0 }
     priv modified_field: Option<u64> = .None
     priv duplicate_modified: bool = false
@@ -104,14 +107,15 @@ priv fn upgrade_preview(book: Book, move counts: Findings, layout: Layout, data:
     if scan(out.view_of(), .Package, mut verified, mut context) is .Some(code) { fail fault(code) }
     let expected = book.manifest.len() + (if merge { 0u64 } else { 1u64 })
     if context.layout.legacy_attributes + layout.migrated != layout.legacy_attributes { fail fault("PREVIEW_INVALID") }
-    if verified.version != "3.0" || verified.manifest.len() != expected || verified.spine.len() != book.spine.len() || verified.metadata.len() != book.metadata.len() + 1 { fail fault("PREVIEW_INVALID") }
+    let fields = book.metadata.len() + (if plan.drop_empty_publisher.is_some() { 0u64 } else { 1u64 })
+    if verified.version != "3.0" || verified.manifest.len() != expected || verified.spine.len() != book.spine.len() || verified.metadata.len() != fields { fail fault("PREVIEW_INVALID") }
     let added = verified.manifest[expected - 1]
-    if added.path != path || added.properties != "nav" || verified.metadata[book.metadata.len()].value != plan.modified { fail fault("PREVIEW_INVALID") }
+    if added.path != path || added.properties != "nav" || verified.metadata[fields-1].value != plan.modified { fail fault("PREVIEW_INVALID") }
     let repack = RepackTrial {}
     let digest = fingerprint(out.view_of())
     changes.push(Replacement { path: book.opf.clone(), data: move out })
     changes.push(Replacement { path: path.clone(), data: move nav, action: .Add(.Regular) })
-    let mode: RepackMode = if plan.repair_groups.is_empty() { .Standard } else { .Inspect }
+    let mode: RepackMode = if plan.repair_groups.is_empty() && plan.drop_empty_publisher.is_none() { .Standard } else { .Inspect }
     if repack_trial(mut archive, changes, mut repack, mut stage, mode) is .Some(code) { fail fault(code) }
     UpgradePreview {
         request: plan.clone()

@@ -25,13 +25,17 @@ To review an upgrade and selected repairs together, set `source_sha256` and add 
 
 | Resource | Accepted edits |
 | --- | --- |
-| XHTML | `doctype`, `text`, `entity`, `stylesheet`, `drop-stylesheet`, `image` |
-| Standalone CSS | `font` or untyped URL repairs |
-| Primary NCX | Untyped UID correction or a complete set of necessary play-order corrections in one group |
+| XHTML | `doctype`, `text`, `entity`, `stylesheet`, `drop-stylesheet`, `image`, `table-style`, `image-style` |
+| Standalone CSS | `font`, `drop-missing-font` or untyped URL repairs |
+| Primary NCX | Untyped [UID and play-order corrections](repairs.md#ncx), separately or together in one group |
 
 For a declaration, use the full report’s `legacy_doctype_span.start`, exact `legacy_doctype` and document `repair_sha256`. Set `after` to `<!DOCTYPE html>`. Include a title only when its wording is supported by the book. Leave ambiguous entries unchanged.
 
 A nonempty group list returns `repack_trial.candidate_summary` on the first preview. Compare it with the original findings. An invalid edit rejects the whole plan. Keep every group unchanged for [replay and save](save.md#candidate-verification).
+
+## Empty publisher
+
+If the original `dc:publisher` contains only XML whitespace, inspect the OPF before proposing removal. Set `upgrade.drop_empty_publisher` to its zero-based index in `metadata` and supply `source_sha256`. The OPF digest must match. Only a paired, attribute-free publisher with no child markup qualifies. A different field, nonblank content, comments or a stale index stop the preview. Omit the option to preserve the field.
 
 ## Metadata mapping
 

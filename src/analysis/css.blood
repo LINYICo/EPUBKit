@@ -96,6 +96,24 @@ priv fn css_keyword(data: [u8], word: str) -> bool {
     found && i == data.len()
 }
 
+priv fn single_font_url(rule: str) -> Option<str> {
+    if !rule.starts_with("@font-face") || !rule.ends_with("}") { return .None }
+    let body = rule[10..rule.len()-1].trim()
+    if !body.starts_with("{") { return .None }
+    let fields = body[1..].trim()
+    if !fields.starts_with("font-family:") { return .None }
+    let end = fields.find(";") ?? return .None
+    let family = fields[12..end].trim()
+    if !simple_asset_name(family, false) { return .None }
+    let src = fields[end+1..].trim()
+    if !src.starts_with("src:") { return .None }
+    let value = src[4..].trim()
+    if !value.starts_with("url(") { return .None }
+    let (next, offset, href) = css_url(value, 0) ?? return .None
+    if value[next..].trim() != ";" || !simple_asset_name(href, true) { return .None }
+    .Some(move href)
+}
+
 priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: Vec<ValueSite> = [], check_removal: bool = false) -> Option<str> {
     std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
     let n = data.len()
@@ -103,6 +121,7 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
     let importing = false
     let guarded = !sites.is_empty()
     let face = false
+    let face_start: u64 = 0
     let descriptor = false
     let source = false
     let depth: u64 = 0
@@ -117,6 +136,7 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
         if check_removal && (data[i] == 92 || (std.text.ascii_lower(data[i]) == 105 && ascii_prefix(data[i..], "image-set("))) { return .Some("ASSET_REVIEW") }
         if guarded || !embedded {
             let c = data[i]
+            if depth == 0 && c == 64 { face_start = i }
             if guarded && c == 92 { return .Some("CSS_REVIEW") }
             if c == 40 { parens += 1 }
             if c == 41 {
@@ -139,6 +159,10 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
                     if depth == 1 && matched < sites.len() && sites[matched].kind == .Declaration && declaration_at(data, boundary, i, sites[matched]) { matched += 1 }
                     boundary = i + 1
                     if c == 125 {
+                        if face && matched < sites.len() && sites[matched].kind == .DropMissingFont {
+                            let site = sites[matched]
+                            if site.start == face_start && site.length == i + 1 - face_start { matched += 1 }
+                        }
                         if depth > 0 { depth -= 1 } else if guarded { return .Some("CSS_REVIEW") }
                         face = false
                     }

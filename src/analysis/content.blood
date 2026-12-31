@@ -23,6 +23,8 @@ priv struct Link {
     @std.Json(omit_empty)
     priv font_source: Option<bool> = .None
     @std.Json(omit_empty)
+    priv order_value: str = ""
+    @std.Json(omit_empty)
     priv order_span: Option<Span> = .None
     @std.Json(omit_empty)
     priv offset: Option<u64> = .None

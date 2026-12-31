@@ -104,9 +104,9 @@ priv fn validate_pairs(edits: Vec<Repair>, pairs: Vec<ParagraphPair>) -> Option<
     .None
 }
 
-priv fn validate_order_sites(edits: Vec<Repair>, original: Content, data: [u8]) -> bool {
+priv fn validate_order_sites(edits: Vec<Repair>, first: u64, original: Content, data: [u8]) -> bool {
     if !order_sites_known(original, data) { return false }
-    let i: u64 = 0
+    let i = first
     for record in original.orders {
         if i == edits.len() { break }
         let edit = edits[i]
@@ -118,11 +118,10 @@ priv fn validate_order_sites(edits: Vec<Repair>, original: Content, data: [u8]) 
     i == edits.len()
 }
 
-priv fn validate_uid(edits: Vec<Repair>, source: Book, original: Content) -> Option<str> {
-    if edits.len() != 1 || original.uid_count != 1 { return .Some("NCX_REVIEW") }
+priv fn validate_uid(edit: Repair, source: Book, original: Content) -> Option<str> {
+    if original.uid_count != 1 { return .Some("NCX_REVIEW") }
     let .Some(span) = original.doc.uid_span else { return .Some("NCX_REVIEW") }
     let .Some(id) = primary_identifier(source) else { return .Some("IDENTIFIER_REVIEW") }
-    let edit = edits[0]
     if edit.after != id || original.ncx_uid.trim() == id { return .Some("NCX_REVIEW") }
     if edit.offset != span.start || edit.before.len() != span.end - span.start { return .Some("RESOURCE_MISMATCH") }
     .None
@@ -186,6 +185,7 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     let css = item.media_type == "text/css"
     let ncx = item.media_type == "application/x-dtbncx+xml"
     let book = Book {}
+    let uid = false
     let ordering = false
     if css {
         if css_links(data, mut original.doc, false, original.sites) is .Some(code) {
@@ -194,12 +194,14 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         }
     } else if ncx {
         if item.id != source.ncx_id || scan(data, .Ncx, mut book, mut original).is_some() { return .Some("NCX_REVIEW") }
-        ordering = original.doc.uid_span.is_none()
-        if original.doc.uid_span is .Some(span) { ordering = edits[0].offset != span.start }
+        if original.doc.uid_span is .Some(span) { uid = edits[0].offset == span.start }
+        if uid && validate_uid(edits[0], source, original) is .Some(code) { return .Some(move code) }
+        let first: u64 = if uid { 1 } else { 0 }
+        ordering = first < edits.len()
         if ordering {
             original.doc.path = item.path.clone()
-            if !validate_order_sites(edits, original, data) { return .Some("NCX_REVIEW") }
-        } else if validate_uid(edits, source, original) is .Some(code) { return .Some(move code) }
+            if !validate_order_sites(edits, first, original, data) { return .Some("NCX_REVIEW") }
+        }
     } else if item.media_type == "application/xhtml+xml" {
         let issue = scan(data, .Html, mut book, mut original)
         if validate_xhtml_repairs(edits, original, issue) is .Some(code) { return .Some(move code) }
@@ -242,7 +244,8 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
             }
             review_orders(check, mut findings) ?? return .Some("INDEX_FAILED")
             if !findings.is_empty() || check.orders.len() != original.orders.len() { return .Some("NCX_REVIEW") }
-        } else if check.uid_count != 1 || check.ncx_uid != edits[0].after { return .Some("PREVIEW_INVALID") }
+        }
+        if uid && (check.uid_count != 1 || check.ncx_uid != edits[0].after) { return .Some("PREVIEW_INVALID") }
     } else {
         if scan(out.view_of(), .Html, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
         if values && check.matched != check.sites.len() { return .Some("PREVIEW_INVALID") }
@@ -283,9 +286,14 @@ priv fn schedule_repairs(archive: zip.Archive, book: Book, resources: Index, rep
         if work.mode is .Analyze(.Upgrade) {
             match edit.kind {
                 "" => if media != "text/css" && media != "application/x-dtbncx+xml" { fail fault("INVALID_REQUEST") }
-                "doctype" | "text" | "entity" | "stylesheet" | "drop-stylesheet" | "image" | "font" => ()
+                "doctype" | "text" | "entity" | "stylesheet" | "drop-stylesheet" | "image" | "font" | "table-style" | "image-style" | "drop-missing-font" => ()
                 _ => fail fault("INVALID_REQUEST")
             }
+        }
+        if edit.kind == "drop-missing-font" {
+            let href = single_font_url(edit.before) ?? fail fault("CSS_REVIEW")
+            let path = resolve(edit.path, href) ?? fail fault("UNSUPPORTED_HREF")
+            if resources.paths.contains(path) || archive.find(path).is_some() { fail fault("EXISTING_TARGET") }
         }
         if edit.kind == "font" || (edit.kind.is_empty() && media == "text/css") {
             let target = resolve(edit.path, edit.after) ?? fail fault("UNSUPPORTED_HREF")

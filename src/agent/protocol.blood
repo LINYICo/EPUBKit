@@ -194,7 +194,7 @@ priv fn route(request: Request) -> Route fails { Fault } {
         return .Process(.Metadata(change.clone()))
     }
     if request.upgrade is .Some(plan) {
-        if (plan.merge_cover_id.is_some() || !plan.repair_groups.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+        if (plan.merge_cover_id.is_some() || plan.drop_empty_publisher.is_some() || !plan.repair_groups.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
         return .Process(.Upgrade(plan.clone()))
     }
     if request.repair is .Some(edit) {

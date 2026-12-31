@@ -85,11 +85,13 @@ priv fn read_package(archive: zip.Archive, mut book: Book, op: Operation) -> Pub
             context.sites.push(ValueSite { kind: site_kind(edit.kind) ?? fail fault("PACKAGE_REVIEW"), start: edit.offset, length: edit.before.len() })
         }
     }
+    if op is .Upgrade(plan) { context.layout.pending_publisher = plan.drop_empty_publisher }
     if scan(package_bytes.view_of(), .Package, mut book, mut context) is .Some(code) { fail fault(code) }
     book.opf_sha256 = fingerprint(package_bytes.view_of())
     if op is .Upgrade(plan) {
         if book.version != "2.0" { fail fault("EPUB2_REQUIRED") }
         if plan.opf_sha256 != book.opf_sha256 { fail fault("STALE_PACKAGE") }
+        if context.layout.pending_publisher.is_some() { fail fault("PACKAGE_REVIEW") }
     }
     Publication { container, package_index, package_bytes: move package_bytes, context: move context }
 }

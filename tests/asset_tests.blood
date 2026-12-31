@@ -335,3 +335,23 @@ test "missing font redirects require a font target with a valid header" {
         assert result.proposed_sha256 == fingerprint(css.replace("missing.ttf", "b.ttf"))
     }
 }
+
+test "font removal requires one absent source and preserves adjacent CSS" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY.replace("</manifest>", "<item id='s' href='s.css' media-type='text/css'/></manifest>"))?
+        let rule = "@font-face { font-family: book; src: url('lost.ttf'); }"
+        let css = "/*字体*/$rule\np{font-family:book,serif}"
+        a.put("OPS/s.css", css, .Stored)?
+        let repair = Repair { path: "OPS/s.css", kind: "drop-missing-font", repair_sha256: fingerprint(css), offset: css.find(rule)?, before: rule.clone(), after: "" }
+        let result = std.json.decode<RepairPreview>(inspect_bytes(a.to_bytes().view_of(), .Repairs([repair.clone()])))?
+        assert result.proposed_sha256 == fingerprint(css.replace(rule, ""))
+        repair.offset += 1
+        assert inspect_bytes(a.to_bytes().view_of(), .Repairs([repair.clone()])) == error("RESOURCE_MISMATCH")
+        repair.offset -= 1
+        a.put("OPS/lost.ttf", "unlisted", .Stored)?
+        assert inspect_bytes(a.to_bytes().view_of(), .Repairs([repair])) == error("EXISTING_TARGET")
+        for extra in [",local('Book')", ",url(other.ttf)", ";font-weight:bold", ";src:url(other.ttf)"] {
+            assert single_font_url(rule.replace(");", ")$extra;")).is_none()
+        }
+    }
+}
