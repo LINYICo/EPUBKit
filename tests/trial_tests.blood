@@ -171,3 +171,22 @@ test "failed trials expose no candidate and reviewed bytes cannot be restaged" {
         assert next.archive_sha256.is_empty()
     }
 }
+
+test "reopened package must match the reviewed replacement bytes" {
+    let source = sample(OCF, OPF)?
+    let archive = zip.Archive.from_bytes(source.view_of())?
+    let reopened = zip.Archive.from_bytes(source.view_of())?
+    let data = std.bytes.Bytes.new()
+    data.push_str("different proposal")
+    let changes: Vec<Replacement> = [Replacement { path: "OPS/book.opf", data: move data }]
+    let slots = Vec.filled<u64>(archive.entries().len(), changes.len())
+    let index = archive.find("OPS/book.opf") ?? { assert false; return }
+    slots[index] = 0
+    let _ = verify_repacked_entries(archive, reopened, changes, slots, archive_limits()) catch {
+        Fault { code } => {
+            assert code == "REPACK_PACKAGE"
+            return
+        }
+    }
+    assert false
+}

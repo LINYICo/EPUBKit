@@ -37,4 +37,6 @@ For two EPUB 2 cover IDs naming the same image with identical href and media typ
 
 ## Review
 
-Compare `legacy_attributes`, `migrated_attributes` and `remaining_attributes`. Report unresolved links, preserved entry count, cover status and any merged ID. These counts describe the source. Check the [reopened candidate](save.md#candidate-verification) separately.
+Compare `legacy_attributes`, `migrated_attributes` and `remaining_attributes`. Report unresolved links, preserved entry count, cover status and any merged ID.
+
+Top-level `unresolved_links` and [`link_issue_counts`](inspection.md#inspection-views) describe the source. Compare them with `repack_trial.candidate_summary` on [replay](save.md#candidate-verification). Recheck locations in the relevant version before proposing a change. Leave unsupported schemes and missing font references for review.

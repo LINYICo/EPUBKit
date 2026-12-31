@@ -111,27 +111,7 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
     let digest = fingerprint(bytes.view_of())
     if stage is .Replay(expected) && digest != expected { return .Some("STALE_CANDIDATE") }
     let reopened = zip.Archive.from_bytes_with(bytes.view_of(), limits) ?? return .Some("REPACK_REJECTED")
-    if reopened.entries().len() != archive.entries().len() { return .Some("REPACK_COUNT") }
-    let unchanged: u64 = 0
-    let scratch = zip.DecodeScratch.new()
-    let restored: Vec<u8> = []
-    for i in 0..archive.entries().len() {
-        let expected = archive.entries()[i]
-        let actual = reopened.entries()[i]
-        if expected.path != actual.path || expected.method != actual.method || expected.crc32 != actual.crc32 || expected.uncompressed_size != actual.uncompressed_size {
-            return .Some("REPACK_ENTRY")
-        }
-        if slots[i] < changes.len() {
-            let target = changes[slots[i]]
-            if target.path != actual.path { return .Some("REPACK_ENTRY") }
-            restored.clear()
-            let _ = reopened.bytes_at_into(i, limits, mut scratch, mut restored) ?? return .Some("REPACK_PACKAGE")
-            if !std.bytes.eq(restored.view_of(), target.data.view_of()) { return .Some("REPACK_PACKAGE") }
-        } else {
-            if !std.bytes.eq(expected.raw_compressed.view_of(), actual.raw_compressed.view_of()) { return .Some("REPACK_PAYLOAD") }
-            unchanged += 1
-        }
-    }
+    let unchanged = verify_repacked_entries(archive, reopened, changes, slots, limits) catch { Fault { code } => return .Some(move code) }
     if !(stage is .Preview) || assets {
         let summary = candidate_summary(reopened, retiring, changes, slots) catch { Fault { code } => return .Some(move code) }
         trial.candidate_summary = .Some(move summary)
@@ -143,4 +123,29 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
     }
     trial.archive_sha256 = move digest
     .None
+}
+
+priv fn verify_repacked_entries(archive: zip.Archive, reopened: zip.Archive, changes: Vec<Replacement>, slots: Vec<u64>, limits: zip.Options) -> u64 fails { Fault } {
+    if reopened.entries().len() != archive.entries().len() { fail fault("REPACK_COUNT") }
+    let unchanged: u64 = 0
+    let scratch = zip.DecodeScratch.new()
+    let restored: Vec<u8> = []
+    for i in 0..archive.entries().len() {
+        let expected = archive.entries()[i]
+        let actual = reopened.entries()[i]
+        if expected.path != actual.path || expected.method != actual.method || expected.crc32 != actual.crc32 || expected.uncompressed_size != actual.uncompressed_size {
+            fail fault("REPACK_ENTRY")
+        }
+        if slots[i] < changes.len() {
+            let target = changes[slots[i]]
+            if target.path != actual.path { fail fault("REPACK_ENTRY") }
+            restored.clear()
+            let _ = reopened.bytes_at_into(i, limits, mut scratch, mut restored) ?? fail fault("REPACK_PACKAGE")
+            if !std.bytes.eq(restored.view_of(), target.data.view_of()) { fail fault("REPACK_PACKAGE") }
+        } else {
+            if !std.bytes.eq(expected.raw_compressed.view_of(), actual.raw_compressed.view_of()) { fail fault("REPACK_PAYLOAD") }
+            unchanged += 1
+        }
+    }
+    unchanged
 }

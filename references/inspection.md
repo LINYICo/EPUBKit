@@ -18,7 +18,9 @@ Select a `view` on `book.inspect`. The selection affects the work performed and 
 | `summary` | Full inspection including payload CRCs and bounded document analysis | Counts, navigation trial and package fingerprint |
 | `full` (default) | Same checks as summary | Original detailed report, including link targets and document diagnostics |
 
-In a summary, `all_entries_verified` covers ZIP sizes and CRCs only. Check `document_issue_counts`, `link_issue_counts` and `navigation_trial.issue` separately. Each nonempty count list groups issues by code in first-seen order. Use the full view for headings, ordinary link labels and cover dimensions.
+In a summary, `all_entries_verified` covers ZIP sizes and CRCs only. Check `document_issue_counts`, `link_issue_counts` and `navigation_trial.issue` separately.
+
+Each count list groups issues by `code` in first-seen order. Each group reports `count` and the first affected resource as `first_path`. Link groups also report `first_kind` and, when the original value span is known, `first_offset` in UTF-8 bytes. Embedded styles can lack an offset. Use these fields to locate evidence. Read the full view for all occurrences and confirm spans against the guarded resource before editing.
 
 ## Source identity
 

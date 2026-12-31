@@ -44,6 +44,14 @@ Blood discovers nested sources in one `epubkit` namespace. Keep `package.blood` 
 | [src/candidate](src/candidate) | Migration, navigation, repacking, staging, validation and safe save-as |
 | `tests/` (source checkout) | Synthetic fixtures and native regression tests |
 
+## Compare inspection performance
+
+Build the baseline and revision with the same pinned toolchain outside the checkout. Use the current regression pair and identical `book.inspect` requests with `fingerprint_source` enabled. Measure `summary` and `full` separately.
+
+Warm up both binaries once per case. Alternate their order for nine measured runs each. Time process start through stdout completion. Verify the source SHA-256 before and after each run outside the timed interval. Compare medians on the same host. Keep measurements local.
+
+Compare report fields and issue totals. For upgrades, reuse the same modification time and guards and compare candidate archive digests. Investigate unexpected differences before interpreting timings.
+
 ## Package the skill
 
 Run from a reviewed commit with a clean working tree. Extract to a temporary directory, compare the files with the commit and repeat discovery from the extracted folder.

@@ -100,3 +100,31 @@ test "replace the EPUB navigation list with guarded labels depth and fragments" 
         assert dispatch(asset_request(next, ChangeSet { toc: .Some(toc) })) == error("NAVIGATION_INVALID")
     }
 }
+
+test "upgrade and replay locate the first unresolved font URL without disclosing its value" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let opf = LEGACY.replace("</manifest>", r#"<item id="css" href="style.css" media-type="text/css"/><item id="font" href="font.otf" media-type="font/otf"/></manifest>"#)
+        let a = legacy(opf)?
+        let css = r#"/*字体*/ @font-face {src:local("Regular"),url('font.otf') format('opentype'),url( "missing.woff" )} p{background:url(other.png)}"#
+        a.put("OPS/style.css", css, .Deflated)?
+        a.put("OPS/font.otf", "font", .Stored)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/book", bytes)?
+        let source = fingerprint(bytes.view_of())
+        let plan = std.json.encode(plan_for(bytes.view_of())?)
+        let raw = "{\"operation\":\"upgrade.preview\",\"source\":\"/book\",\"source_sha256\":\"$source\",\"upgrade\":$plan}"
+        let response = dispatch(raw)
+        assert !response.contains("missing.woff")
+        let preview = std.json.decode<UpgradePreview>(response)?
+        assert preview.unresolved_links == 2 && preview.link_issue_counts.len() == 1
+        let issue = preview.link_issue_counts[0]
+        assert issue.code == "not_in_manifest" && issue.count == 2
+        assert issue.first_kind == "url" && issue.first_path == "OPS/style.css"
+        assert issue.first_offset == .Some(css.find("missing.woff")?)
+        let digest = preview.repack_trial.archive_sha256
+        let checked = std.json.decode<UpgradePreview>(dispatch(raw.replace("\"upgrade\":", "\"candidate_sha256\":\"$digest\",\"upgrade\":")))?
+        let .Some(summary) = checked.repack_trial.candidate_summary else { assert false; return }
+        assert std.json.encode(summary.link_issue_counts) == std.json.encode(preview.link_issue_counts)
+        assert std.sys.Fs.read("/book")? == bytes
+    }
+}

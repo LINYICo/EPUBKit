@@ -134,10 +134,28 @@ test "balanced XHTML paragraph nesting keeps anchor evidence and blocks structur
         assert d.links[0].status == "resolved"
         let summary = std.json.decode<Summary>(inspect_bytes(bytes.view_of(), .Summary))?
         assert summary.document_issues == 1 && summary.document_issue_counts[0].code == d.issue
+        assert summary.document_issue_counts[0].first_path == d.path && summary.document_issue_counts[0].first_offset.is_none()
         let edit = Repair { path: d.path.clone(), repair_sha256: fingerprint(html), offset: nested.inner_offset, before: "", after: "</p>" }
         assert inspect_bytes(bytes.view_of(), .Repairs([edit])) == error("NESTED_PARAGRAPH_REVIEW")
         a.put("OPS/p.xhtml", html.replace("<p><a", "<p xmlns=\"urn:foreign\"><a"), .Stored)?
         let foreign = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
         assert foreign.documents[1].nested_paragraph.is_none()
+    }
+}
+
+test "cross chapter fragments and embedded styles retain separate evidence" {
+    provide { std.sys.Random.Live } {
+        let html = NOTES.replace("</body>", r##"<a href="notes.xhtml#missing">章</a><a href="notes.xhtml#%6E">注</a><style>p{background:url(absent.png)}</style></body>"##)
+        let a = legacy(LEGACY.replace("</manifest>", r#"<item id="next" href="notes.xhtml" media-type="application/xhtml+xml"/></manifest>"#))?
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        a.put("OPS/notes.xhtml", NOTES, .Stored)?
+        let bytes = a.to_bytes()
+        let summary = std.json.decode<Summary>(inspect_bytes(bytes.view_of(), .Summary))?
+        assert summary.unresolved_links == 2 && summary.link_issue_counts.len() == 2
+        let anchor = summary.link_issue_counts[0]
+        assert anchor.code == "missing_anchor" && anchor.first_kind == "a"
+        assert anchor.first_path == "OPS/p.xhtml" && anchor.first_offset == .Some(html.find("notes.xhtml")?)
+        let style = summary.link_issue_counts[1]
+        assert style.code == "not_in_manifest" && style.first_kind == "style" && style.first_offset.is_none()
     }
 }

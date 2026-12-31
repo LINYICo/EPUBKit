@@ -29,7 +29,7 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut st
                 if navigation_trial(book, mut trial, mut nav) is .Some(code) { trial.issue = move code }
                 if op is .Upgrade(plan) {
                     book.documents = []
-                    return .Upgrade(upgrade_preview(book, counts, publication.context.layout, publication.package_bytes.view_of(), trial, move nav, plan, mut archive, mut stage)?)
+                    return .Upgrade(upgrade_preview(book, move counts, publication.context.layout, publication.package_bytes.view_of(), trial, move nav, plan, mut archive, mut stage)?)
                 }
                 book.navigation_trial = .Some(move trial)
             }

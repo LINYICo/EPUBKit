@@ -29,6 +29,11 @@ priv struct Summary {
 priv struct IssueCount {
     priv code: str
     priv count: u64 = 1
+    priv first_path: str
+    @std.Json(omit_empty)
+    priv first_kind: str = ""
+    @std.Json(omit_empty)
+    priv first_offset: Option<u64> = .None
 }
 
 priv struct Findings {
@@ -38,14 +43,15 @@ priv struct Findings {
     priv links: Vec<IssueCount> = []
 }
 
-priv fn count_issue(mut counts: Vec<IssueCount>, code: str) {
+priv fn count_issue(mut counts: Vec<IssueCount>, code: str, path: str, kind: str = "", span: Option<Span> = .None) {
     for i in 0..counts.len() {
         if counts[i].code == code {
             counts[i].count += 1
             return
         }
     }
-    counts.push(IssueCount { code: code.clone() })
+    let offset: Option<u64> = if span is .Some(site) { .Some(site.start) } else { .None }
+    counts.push(IssueCount { code: code.clone(), first_path: path.clone(), first_kind: kind.clone(), first_offset: offset })
 }
 
 priv fn summary_report(book: Book, move counts: Findings) -> Summary {

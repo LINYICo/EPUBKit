@@ -13,28 +13,86 @@ priv struct Sections {
     priv spine: bool = false
 }
 
-priv fn collect(token: xml.Token, buf: [u8], parent: str, role: str, mut book: Book) -> Option<str> {
-    if parent == "rootfiles" && role == "rootfile" {
-        if !book.opf.is_empty() { return .Some("MULTIPLE_RENDITIONS") }
-        if attribute(token, buf, "media-type") != "application/oebps-package+xml" { return .Some("INVALID_ROOTFILE") }
-        book.opf = attribute(token, buf, "full-path")
-        if book.opf.is_empty() { return .Some("INVALID_ROOTFILE") }
+priv fn read_rootfile(token: xml.Token, buf: [u8], mut book: Book) -> Option<str> {
+    if !book.opf.is_empty() { return .Some("MULTIPLE_RENDITIONS") }
+    if attribute(token, buf, "media-type") != "application/oebps-package+xml" { return .Some("INVALID_ROOTFILE") }
+    book.opf = attribute(token, buf, "full-path")
+    if book.opf.is_empty() { return .Some("INVALID_ROOTFILE") }
+    .None
+}
+
+priv fn read_itemref(token: xml.Token, buf: [u8], mut book: Book) -> Option<str> {
+    if book.spine.len() >= 10000 { return .Some("SPINE_LIMIT") }
+    let idref = attribute(token, buf, "idref")
+    let linear = attribute(token, buf, "linear")
+    if idref.trim().is_empty() || (linear != "" && linear != "yes" && linear != "no") { return .Some("INVALID_ITEMREF") }
+    book.spine.push(Reference { idref: move idref, linear: linear != "no" })
+    .None
+}
+
+priv fn read_manifest_item(token: xml.Token, buf: [u8], mut book: Book, mut content: Content) -> Option<str> {
+    if book.manifest.len() >= 10000 { return .Some("MANIFEST_LIMIT") }
+    let id = attribute(token, buf, "id")
+    let href = attribute(token, buf, "href")
+    let media = attribute(token, buf, "media-type")
+    if id.trim().is_empty() || media.trim().is_empty() || href.is_empty() { return .Some("INVALID_ITEM") }
+    let .Some(path) = resolve(book.opf, href) else { return .Some("UNSUPPORTED_HREF") }
+    book.manifest.push(Item { id: move id, href: move href, path: move path, media_type: move media, properties: attribute(token, buf, "properties") })
+    if content.asset_layout {
+        let end = if token.kind is .EmptyTag && (token.attr_count == 3 || (token.attr_count == 4 && attribute(token, buf, "xmlns") == "http://www.idpf.org/2007/opf")) { token.end } else { 0 }
+        content.manifest_spans.push(Span { start: token.start, end })
     }
-    if parent == "manifest" && role == "item" {
-        if book.manifest.len() >= 10000 { return .Some("MANIFEST_LIMIT") }
-        let id = attribute(token, buf, "id")
-        let href = attribute(token, buf, "href")
-        let media = attribute(token, buf, "media-type")
-        if id.trim().is_empty() || media.trim().is_empty() || href.is_empty() { return .Some("INVALID_ITEM") }
-        let .Some(path) = resolve(book.opf, href) else { return .Some("UNSUPPORTED_HREF") }
-        book.manifest.push(Item { id: move id, href: move href, path: move path, media_type: move media, properties: attribute(token, buf, "properties") })
+    if !(content.package_mode is .Migrate) { return .None }
+    let slot = book.manifest.len() - 1
+    let entry = book.manifest[slot]
+    if entry.media_type == "application/xhtml+xml" && !has_token(entry.properties, "svg") {
+        let at = token.name_end
+        let value = " properties=\"svg\""
+        if token.attr_qualified(buf, "properties") is .Some(attr) {
+            at = attr.value_end
+            value = " svg"
+        }
+        content.layout.patches.push(Patch { start: at, end: at, svg_item: .Some(slot), replacement: move value })
     }
-    if parent == "spine" && role == "itemref" {
-        if book.spine.len() >= 10000 { return .Some("SPINE_LIMIT") }
-        let idref = attribute(token, buf, "idref")
-        let linear = attribute(token, buf, "linear")
-        if idref.trim().is_empty() || (linear != "" && linear != "yes" && linear != "no") { return .Some("INVALID_ITEMREF") }
-        book.spine.push(Reference { idref: move idref, linear: linear != "no" })
+    if entry.id == book.legacy_cover_id && token.attr_qualified(buf, "properties").is_none() {
+        content.layout.cover = token.name_end
+        content.layout.patches.push(Patch { start: token.name_end, end: token.name_end, replacement: " properties=\"cover-image\"" })
+    }
+    if book.cover_declarations.len() == 2 && entry.id == book.cover_declarations[0] && token.kind is .EmptyTag && token.attr_count == 3 {
+        content.layout.patches.push(Patch { start: token.start, end: token.end, duplicate: true })
+    }
+    .None
+}
+
+priv fn read_metadata_field(token: xml.Token, buf: [u8], bindings: Vec<Binding>, ns: str, mut frame: Frame, mut book: Book, mut content: Content) -> Option<str> {
+    let role = frame.role
+    let property = if role == "meta" { attribute(token, buf, "property").trim().clone() } else { "" }
+    if book.version == "2.0" && !property.is_empty() {
+        review(mut book.reviews, "EPUB2_META_PROPERTY", "RSC-005", book.opf, .Some(token.start))
+    }
+    if content.package_mode is .Migrate {
+        let dc = if ns == "dc" && book.version == "2.0" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
+        if property == "identifier-type" { content.layout.has_identifier_type = true }
+        migration_fields(token, buf, bindings, dc, book, mut frame, mut content.layout)
+    }
+    if ns == "dc" || property == "dcterms:modified" || property == "schema:dateModified" || property == "dcterms:created" {
+        if book.metadata.len() >= 4096 { return .Some("METADATA_LIMIT") }
+        frame.field = book.metadata.len()
+        if property == "dcterms:modified" && token.attr_qualified(buf, "refines").is_none() {
+            if content.layout.modified_field.is_some() { content.layout.duplicate_modified = true }
+            content.layout.modified_field = .Some(frame.field)
+        }
+        if content.package_mode is .Edit { content.spans.push(Span { start: token.end, end: 0 }) }
+        let field = if ns == "dc" { std.text.from_utf8_lossy(token.local(buf)) } else { property.clone() }
+        book.metadata.push(Field { name: move field, id: attribute(token, buf, "id") })
+    }
+    if role == "meta" && attribute(token, buf, "name") == "cover" {
+        if content.package_mode is .Migrate && book.cover_declarations.is_empty() && token.kind is .EmptyTag && token.attr_count == 2 {
+            content.layout.patches.push(Patch { start: token.start, end: token.end, duplicate: true })
+        }
+        if book.cover_declarations.len() >= 2 { return .Some("COVER_REVIEW") }
+        book.legacy_cover_id = attribute(token, buf, "content")
+        book.cover_declarations.push(book.legacy_cover_id.clone())
     }
     .None
 }
@@ -89,64 +147,10 @@ priv fn begin_package(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
             sections.spine = true
         }
     }
-    if depth == 2 {
-        let parent = stack[1].role
-        if parent == "manifest" || parent == "spine" {
-            if collect(token, buf, parent, role, mut book) is .Some(code) { return .Some(move code) }
-        }
-        if content.asset_layout && parent == "manifest" && role == "item" {
-            let end = if token.kind is .EmptyTag && (token.attr_count == 3 || (token.attr_count == 4 && attribute(token, buf, "xmlns") == "http://www.idpf.org/2007/opf")) { token.end } else { 0 }
-            content.manifest_spans.push(Span { start: token.start, end })
-        }
-        if content.package_mode is .Migrate && parent == "manifest" && role == "item" {
-            let item = book.manifest[book.manifest.len()-1]
-            if item.media_type == "application/xhtml+xml" && !has_token(item.properties, "svg") {
-                let at = token.name_end
-                let value = " properties=\"svg\""
-                if token.attr_qualified(buf, "properties") is .Some(attr) {
-                    at = attr.value_end
-                    value = " svg"
-                }
-                content.layout.patches.push(Patch { start: at, end: at, svg_item: .Some(book.manifest.len()-1), replacement: move value })
-            }
-            if item.id == book.legacy_cover_id && token.attr_qualified(buf, "properties").is_none() {
-                content.layout.cover = token.name_end
-                content.layout.patches.push(Patch { start: token.name_end, end: token.name_end, replacement: " properties=\"cover-image\"" })
-            }
-            if book.cover_declarations.len() == 2 && item.id == book.cover_declarations[0] && token.kind is .EmptyTag && token.attr_count == 3 {
-                content.layout.patches.push(Patch { start: token.start, end: token.end, duplicate: true })
-            }
-        }
-        if parent == "metadata" {
-            let property = if role == "meta" { attribute(token, buf, "property").trim().clone() } else { "" }
-            if book.version == "2.0" && !property.is_empty() {
-                review(mut book.reviews, "EPUB2_META_PROPERTY", "RSC-005", book.opf, .Some(token.start))
-            }
-            if content.package_mode is .Migrate {
-                let dc = if ns == "dc" && book.version == "2.0" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
-                if property == "identifier-type" { content.layout.has_identifier_type = true }
-                migration_fields(token, buf, bindings, dc, book, mut frame, mut content.layout)
-            }
-            if ns == "dc" || property == "dcterms:modified" || property == "schema:dateModified" || property == "dcterms:created" {
-                if book.metadata.len() >= 4096 { return .Some("METADATA_LIMIT") }
-                frame.field = book.metadata.len()
-                if property == "dcterms:modified" && token.attr_qualified(buf, "refines").is_none() {
-                    if content.layout.modified_field.is_some() { content.layout.duplicate_modified = true }
-                    content.layout.modified_field = .Some(frame.field)
-                }
-                if content.package_mode is .Edit { content.spans.push(Span { start: token.end, end: 0 }) }
-                let field = if ns == "dc" { std.text.from_utf8_lossy(token.local(buf)) } else { property.clone() }
-                book.metadata.push(Field { name: move field, id: attribute(token, buf, "id") })
-            }
-            if role == "meta" && attribute(token, buf, "name") == "cover" {
-                if content.package_mode is .Migrate && book.cover_declarations.is_empty() && token.kind is .EmptyTag && token.attr_count == 2 {
-                    content.layout.patches.push(Patch { start: token.start, end: token.end, duplicate: true })
-                }
-                if book.cover_declarations.len() >= 2 { return .Some("COVER_REVIEW") }
-                book.legacy_cover_id = attribute(token, buf, "content")
-                book.cover_declarations.push(book.legacy_cover_id.clone())
-            }
-        }
-    }
+    if depth != 2 { return .None }
+    let parent = stack[1].role
+    if parent == "manifest" && role == "item" { return read_manifest_item(token, buf, mut book, mut content) }
+    if parent == "spine" && role == "itemref" { return read_itemref(token, buf, mut book) }
+    if parent == "metadata" { return read_metadata_field(token, buf, bindings, ns, mut frame, mut book, mut content) }
     .None
 }

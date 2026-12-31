@@ -102,7 +102,7 @@ priv fn check_links(archive: zip.Archive, mut book: Book, move index: Index, com
         let source = book.documents[d].path
         if compact && !book.documents[d].issue.is_empty() {
             counts.issues += 1
-            count_issue(mut counts.documents, book.documents[d].issue)
+            count_issue(mut counts.documents, book.documents[d].issue, source)
         }
         let origin = if edges.is_empty() { edges.len() } else { index.paths.get(source) ?? edges.len() }
         for i in 0..book.documents[d].links.len() {
@@ -119,7 +119,8 @@ priv fn check_links(archive: zip.Archive, mut book: Book, move index: Index, com
             let status = move result.status
             if compact && status != "resolved" && status != "external" {
                 counts.unresolved += 1
-                count_issue(mut counts.links, status)
+                let link = book.documents[d].links[i]
+                count_issue(mut counts.links, status, source, link.kind, link.value_span)
             }
             book.documents[d].links[i].status = move status
         }

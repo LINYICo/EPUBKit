@@ -47,6 +47,8 @@ priv struct UpgradePreview {
     priv remaining_attributes: u64
     priv merged_cover_id: str
     priv unresolved_links: u64
+    @std.Json(omit_empty)
+    priv link_issue_counts: Vec<IssueCount> = []
     priv proposed_opf_sha256: str
     priv repack_trial: RepackTrial
 }
@@ -57,7 +59,7 @@ priv fn validate_modified(value: str) fails { Fault } {
     if std.time.format_rfc3339(stamp) != value { fail fault("INVALID_MODIFIED") }
 }
 
-priv fn upgrade_preview(book: Book, counts: Findings, layout: Layout, data: [u8], trial: NavigationTrial, move nav: std.bytes.Bytes, plan: Upgrade, mut archive: zip.Archive, mut stage: CandidateStage) -> UpgradePreview needs { std.sys.Random } fails { Fault } {
+priv fn upgrade_preview(book: Book, move counts: Findings, layout: Layout, data: [u8], trial: NavigationTrial, move nav: std.bytes.Bytes, plan: Upgrade, mut archive: zip.Archive, mut stage: CandidateStage) -> UpgradePreview needs { std.sys.Random } fails { Fault } {
     if !trial.issue.is_empty() { fail fault(trial.issue) }
     if trial.xhtml_sha256 != plan.navigation_sha256 { fail fault("STALE_NAVIGATION") }
     validate_modified(plan.modified)?
@@ -117,6 +119,7 @@ priv fn upgrade_preview(book: Book, counts: Findings, layout: Layout, data: [u8]
         remaining_attributes: context.layout.legacy_attributes
         merged_cover_id: book.duplicate_cover_id.clone()
         unresolved_links: counts.unresolved
+        link_issue_counts: move counts.links
         proposed_opf_sha256: move digest
         repack_trial: move repack
     }

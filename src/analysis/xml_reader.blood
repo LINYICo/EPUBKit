@@ -279,7 +279,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         let issue: Option<str> = match kind {
             .Html | .Svg | .Ncx => begin_content(token, buf, stack, bindings, kind, ns, mut frame, mut content)
             .Package => begin_package(token, buf, stack, bindings, ns, mut frame, mut sections, mut book, mut content)
-            .Container => if depth == 2 && stack[1].role == "rootfiles" { collect(token, buf, "rootfiles", role, mut book) } else { .None }
+            .Container => if depth == 2 && stack[1].role == "rootfiles" && role == "rootfile" { read_rootfile(token, buf, mut book) } else { .None }
         }
         if issue.is_some() { return move issue }
         if token.kind is .EmptyTag {
