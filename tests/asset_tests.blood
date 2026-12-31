@@ -355,3 +355,24 @@ test "font removal requires one absent source and preserves adjacent CSS" {
         }
     }
 }
+
+test "whole stylesheet edits require actual fonts for font sources" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let font = sample_ttf()
+        let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id='face' href='a.ttf' media-type='font/ttf'/></manifest>")
+        for action in ["add", "replace"] {
+            let a = legacy(if action == "add" { opf } else { opf.replace("</manifest>", "<item id='sheet' href='s.css' media-type='text/css'/></manifest>") })?
+            if action == "replace" { a.put("OPS/s.css", "p{}", .Stored)? }
+            for target in ["p.xhtml", "broken", "a.ttf"] {
+                if target == "broken" { a.put("OPS/a.ttf", "broken", .Stored)? } else { a.put("OPS/a.ttf", font.view_of(), .Stored)? }
+                let bytes = a.to_bytes()
+                std.sys.Fs.write("/book", bytes)?
+                let css = "@font-face{font-family:A;src:url(FILE)}".replace("FILE", target.replace("broken", "a.ttf"))
+                std.sys.Fs.write("/sheet", std.bytes.of_str(css))?
+                let sheet = Asset { action: action.clone(), id: "sheet", href: "s.css", media_type: "text/css", file: .Some("/sheet"), sha256: .Some(fingerprint(css)) }
+                let result = dispatch(asset_request(fingerprint(bytes.view_of()), ChangeSet { assets: [sheet] }))
+                if target == "a.ttf" { assert std.json.decode<ChangeReport>(result)?.repack_trial.is_some() } else { assert result == error("ASSET_FORMAT") }
+            }
+        }
+    }
+}

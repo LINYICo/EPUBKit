@@ -50,7 +50,7 @@ priv fn replace_toc(plan: TocEdit, data: [u8], mut index: Index, mut work: Entry
     if out.len() > XML_LIMIT || out.len() > work.remaining { fail fault("CONTENT_LIMIT") }
     if std.bytes.eq(data, out.view_of()) { fail fault("NO_CHANGE") }
     let check = Content { nav: true }
-    if scan(out.view_of(), .Html, mut book, mut check).is_some() || check.ids.len() != original.ids.len() { fail fault("NAVIGATION_INVALID") }
+    if scan(out.view_of(), .Html, mut book, mut check).is_some() || check.ids != original.ids { fail fault("NAVIGATION_INVALID") }
     let n: u64 = 0
     for link in check.doc.links {
         if link.kind != "toc" { continue }

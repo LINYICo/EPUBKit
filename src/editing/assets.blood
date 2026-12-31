@@ -19,6 +19,33 @@ priv struct AssetPlan {
     priv additions: std.bytes.Bytes = std.bytes.Bytes.new()
 }
 
+priv fn verify_stylesheets(archive: zip.Archive, book: Book, resources: Index, stylesheets: Vec<u64>) fails { Fault } {
+    let checked = Vec.filled<bool>(book.manifest.len(), false)
+    let scratch = zip.DecodeScratch.new()
+    let data: Vec<u8> = []
+    for index in stylesheets {
+        if index >= book.documents.len() { fail fault("CSS_REVIEW") }
+        let doc = book.documents[index]
+        if !doc.issue.is_empty() { fail fault("CSS_REVIEW") }
+        for link in doc.links {
+            if link.status != "resolved" { fail fault("CSS_REVIEW") }
+            if link.font_source != .Some(true) { continue }
+            let path = resolve(doc.path, link.href) ?? fail fault("CSS_REVIEW")
+            let target = resources.paths.get(path) ?? fail fault("CSS_REVIEW")
+            if checked[target] { continue }
+            data.clear()
+            let _ = archive.bytes_at_into(resources.entries[target], archive_limits(), mut scratch, mut data) ?? fail fault("CORRUPT_ENTRY")
+            verify_font(book.manifest[target].media_type, data.view_of())?
+            checked[target] = true
+        }
+    }
+}
+
+priv fn verify_font(media: str, data: [u8]) fails { Fault } {
+    let rules = media_rules(media)
+    if !font_media(rules) || !asset_format(rules, data) { fail fault("ASSET_FORMAT") }
+}
+
 priv fn asset_format(rules: MediaRules, data: [u8]) -> bool {
     if rules.access is .Inspect { return false }
     if rules.payload is .Stylesheet {

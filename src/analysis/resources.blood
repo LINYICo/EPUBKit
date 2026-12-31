@@ -107,7 +107,8 @@ priv fn anchor_status(href: str, hash: u64, target: u64, index: Index) -> str {
     if unique { "resolved" } else { "ambiguous_anchor" }
 }
 
-priv fn check_links(archive: zip.Archive, mut book: Book, move index: Index, compact: bool) -> Findings {
+priv fn check_links(archive: zip.Archive, mut book: Book, mut index: Index, mode: ScanMode) -> Findings {
+    let compact = !(mode is .Full)
     let counts = Findings {}
     let edges: Vec<Vec<u64>> = []
     if !index.nonlinear.is_empty() { edges = Vec.filled<Vec<u64>>(book.manifest.len(), []) }
@@ -120,7 +121,7 @@ priv fn check_links(archive: zip.Archive, mut book: Book, move index: Index, com
         let origin = if edges.is_empty() { edges.len() } else { index.paths.get(source) ?? edges.len() }
         for i in 0..book.documents[d].links.len() {
             let result = link_status(source, book.documents[d].links[i].href, mut index, archive, mut book.reviews, book.documents[d].links[i].value_span)
-            if !compact { book.documents[d].links[i].archive_present = result.archive_present }
+            if !compact || mode is .Documents { book.documents[d].links[i].archive_present = result.archive_present }
             if origin < edges.len() && result.status == "resolved" && result.target is .Some(target) {
                 let kind = book.documents[d].links[i].kind
                 if kind == "a" || kind == "area" || kind == "noteref" || kind == "svg-a" || (kind == "toc" && book.manifest[origin].media_type == "application/xhtml+xml") {

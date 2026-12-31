@@ -111,7 +111,7 @@ Send a `changes.toc` object for an EPUB 3 manifest item marked `nav`. Supply `so
 }
 ```
 
-This replaces the contents of the single top-level TOC list. It keeps the list wrapper, headings, landmarks and other navigation sections. Review the old list for custom markup before rebuilding. Discarding IDs, skipping levels and targeting missing or ambiguous fragments fail the preview. The spine and legacy NCX remain unchanged.
+This replaces the contents of the single top-level TOC list. It keeps the list wrapper, headings, landmarks and other navigation sections. Review the old list for custom markup before rebuilding. Discarding `id` or `xml:id` anchors, skipping levels and targeting missing or ambiguous fragments fail the preview. The spine and legacy NCX remain unchanged.
 
 ## Resource renaming
 
@@ -172,7 +172,7 @@ Choose authorized local files and check image and font rights. Hash each input i
 }
 ```
 
-New IDs start with an ASCII letter or underscore. Use ASCII letters, digits, underscores, dots and hyphens, with slash-separated directories for new paths. Supported types are `image/jpeg`, `image/png`, `text/css`, `font/ttf`, `font/otf`, `font/woff` and `font/woff2`. Existing `application/x-font-ttf` entries also support replacement and removal. Header checks do not certify decoding or font validity. Changed CSS must parse within the scanner limits and its detected links must resolve locally.
+New IDs start with an ASCII letter or underscore. Use ASCII letters, digits, underscores, dots and hyphens, with slash-separated directories for new paths. Supported types are `image/jpeg`, `image/png`, `text/css`, `font/ttf`, `font/otf`, `font/woff` and `font/woff2`. Existing `application/x-font-ttf` entries also support replacement and removal. Header checks do not certify decoding or font validity. Changed CSS must parse within the scanner limits and its detected links must resolve locally. For each recognized `@font-face` source, the declared font type must match the target file header.
 
 Asset files share the 16 MiB edit budget. The tool reads bounded regular files without following a final symlink. Each replay checks the file digests again. Use each asset path once. Redirect references from other files in the same batch. Asset changes always return a reopened candidate summary on success.
 

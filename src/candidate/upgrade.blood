@@ -115,8 +115,7 @@ priv fn upgrade_preview(book: Book, move counts: Findings, layout: Layout, data:
     let digest = fingerprint(out.view_of())
     changes.push(Replacement { path: book.opf.clone(), data: move out })
     changes.push(Replacement { path: path.clone(), data: move nav, action: .Add(.Regular) })
-    let mode: RepackMode = if plan.repair_groups.is_empty() && plan.drop_empty_publisher.is_none() { .Standard } else { .Inspect }
-    if repack_trial(mut archive, changes, mut repack, mut stage, mode) is .Some(code) { fail fault(code) }
+    if repack_trial(mut archive, changes, mut repack, mut stage) is .Some(code) { fail fault(code) }
     UpgradePreview {
         request: plan.clone()
         navigation: move path

@@ -36,7 +36,7 @@ Use the user's brief to decide content, semantics, reading order, layout and com
 
 ## Inspect before editing
 
-Use `summary` for a health check, `package` for metadata or the [full example](README.md#usage) for link targets, diagnostics and edit offsets. Each view checks the header. Report `opf` and declared `version`. A value of `3.0` cannot identify the EPUB 3 revision.
+Use `summary` for a health check, `package` for metadata and `documents` for detailed findings by path or issue. Use [full](README.md#usage) for the manifest and incoming links. Each view checks the header. Report `opf` and declared `version`. A value of `3.0` cannot identify the EPUB 3 revision.
 
 - Check [findings](references/inspection.md#review-findings), document issues, unresolved links and trial errors even on success. Disclose `normalized_zip_flags` when true. Distinguish unchecked targets from missing ones.
 - Preserve unsupported resources. A missing direct reference alone cannot justify deletion. Check package roles, incoming links, rights and [analysis limits](references/limits.md#limits).

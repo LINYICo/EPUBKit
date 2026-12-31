@@ -64,9 +64,13 @@ test "NCX order reuse and gaps are distinct from equal targets with the same ord
         let same = ncx.replace("p.xhtml#n", "p.xhtml").replace("999999999", "3")
         let zero = same.replace("playOrder=\"1\"", "playOrder=\"0\"")
         a.put("OPS/toc.ncx", zero, .Stored)?
-        assert std.json.decode<Summary>(inspect_bytes(a.to_bytes().view_of(), .Summary))?.reviews[0].code == "NCX_PLAY_ORDER_GAP"
+        let gaps = std.json.decode<Summary>(inspect_bytes(a.to_bytes().view_of(), .Summary))?.reviews
+        assert gaps[0].code == "NCX_PLAY_ORDER_ZERO" && gaps[1].code == "NCX_PLAY_ORDER_GAP"
         let with_page = same.replace("</ncx>", "<pageList><pageTarget playOrder=\"2\"/></pageList></ncx>")
-        for clean in [zero.replace("playOrder=\"3\"", "playOrder=\"1\""), with_page, same.replace("playOrder=\"3\"", ""), same.replace("playOrder=\"3\"", "playOrder=\"2\"")] {
+        a.put("OPS/toc.ncx", zero.replace("playOrder=\"3\"", "playOrder=\"1\""), .Stored)?
+        let zeros = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?.reviews
+        assert zeros.len() == 1 && zeros[0].code == "NCX_PLAY_ORDER_ZERO"
+        for clean in [with_page, same.replace("playOrder=\"3\"", ""), same.replace("playOrder=\"3\"", "playOrder=\"2\"")] {
             a.put("OPS/toc.ncx", clean, .Stored)?
             assert std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?.reviews.is_empty()
         }

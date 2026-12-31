@@ -92,6 +92,16 @@ priv fn rewrite_links(path: str, data: [u8], links: Vec<Link>, edits: Vec<Rename
     .Some(move out)
 }
 
+priv fn analyze_rename(number: u64, data: [u8], edits: Vec<Rename>, mut resources: Index, mut book: Book, mut work: EntryWork) needs { std.sys.Random } fails { Fault } {
+    let count = book.documents.len()
+    analyze(number, data, mut resources, mut book, true)?
+    let path = book.manifest[number].path
+    if count == book.documents.len() { return rename_entry(path, data, [], edits, mut work)? }
+    let doc = book.documents[count]
+    if !doc.issue.is_empty() { fail fault("ASSET_REVIEW") }
+    rename_entry(path, data, doc.links, edits, mut work)?
+}
+
 priv fn rename_entry(path: str, data: [u8], links: Vec<Link>, edits: Vec<Rename>, mut work: EntryWork) fails { Fault } {
     let rewritten = rewrite_links(path, data, links, edits)?
     let size = if rewritten is .Some(bytes) { bytes.len() } else { data.len() }

@@ -145,6 +145,7 @@ priv fn review_orders(content: Content, mut findings: Vec<Review>) needs { std.s
     let highest: u64 = 0
     let distinct: u64 = 0
     for record in content.orders {
+        if record.order == 0 { review(mut findings, "NCX_PLAY_ORDER_ZERO", "RSC-005", path, .Some(record.offset)) }
         if record.order > highest { highest = record.order }
         let first = by_order.get(record.order) ?? std.u64.MAX
         if first == std.u64.MAX {

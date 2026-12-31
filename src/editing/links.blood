@@ -49,6 +49,15 @@ priv fn guard_local_href(source: str, href: str, book: Book, index: Index, mut w
     work.targets.push(LinkGuard { number, fragment: move fragment })
 }
 
+priv fn scan_target(number: u64, data: [u8], mut resources: Index) fails { Fault } {
+    if data.len() > XML_LIMIT || data.len() > resources.remaining { fail fault("CONTENT_LIMIT") }
+    resources.remaining -= data.len()
+    let context = Content { compact: true }
+    let temporary = Book {}
+    if scan(data, .Html, mut temporary, mut context).is_some() { fail fault("XHTML_REVIEW") }
+    if record_targets(number, context.ids, mut resources) is .Some(code) { fail fault(code) }
+}
+
 priv fn record_targets(number: u64, ids: Vec<str>, mut index: Index) -> Option<str> {
     if ids.len() > index.records { return .Some("CONTENT_LIMIT") }
     index.records -= ids.len()

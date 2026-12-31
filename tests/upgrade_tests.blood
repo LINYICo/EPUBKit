@@ -76,7 +76,7 @@ test "replace the EPUB navigation list with guarded labels depth and fragments" 
     provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/></manifest>")
         let a = legacy(opf)?
-        let html = NOTES.replace("<body>", "<body><nav epub:type='toc'><h1>Contents</h1><ol class='list'><li><a href='p.xhtml'>Old</a></li></ol></nav>")
+        let html = NOTES.replace("<body>", "<body><nav epub:type='toc' xml:id='nav'><h1>Contents</h1><ol class='list'><li><a href='p.xhtml'>Old</a></li></ol></nav>")
         a.put("OPS/nav.xhtml", html, .Deflated)?
         let source = a.to_bytes()
         std.sys.Fs.write("/book", source)?
@@ -90,14 +90,16 @@ test "replace the EPUB navigation list with guarded labels depth and fragments" 
         toc.entries[1].href = "p.xhtml#missing"
         assert dispatch(asset_request(hash, ChangeSet { toc: .Some(toc.clone()) })) == error("MISSING_ANCHOR")
         toc.entries[1].href = "p.xhtml#n"
-        let protected = html.replace("<li>", "<li id='retain'>")
-        a.put("OPS/nav.xhtml", protected, .Deflated)?
-        let changed = a.to_bytes()
-        std.sys.Fs.write("/book", changed)?
-        let next = fingerprint(changed.view_of())
-        assert dispatch(asset_request(next, ChangeSet { toc: .Some(toc.clone()) })) == error("STALE_RESOURCE")
-        toc.repair_sha256 = fingerprint(protected)
-        assert dispatch(asset_request(next, ChangeSet { toc: .Some(toc) })) == error("NAVIGATION_INVALID")
+        for key in ["id", "xml:id"] {
+            let protected = html.replace("<li>", "<li $key='retain'>")
+            a.put("OPS/nav.xhtml", protected, .Deflated)?
+            let changed = a.to_bytes()
+            std.sys.Fs.write("/book", changed)?
+            let next = fingerprint(changed.view_of())
+            assert dispatch(asset_request(next, ChangeSet { toc: .Some(toc.clone()) })) == error("STALE_RESOURCE")
+            toc.repair_sha256 = fingerprint(protected)
+            assert dispatch(asset_request(next, ChangeSet { toc: .Some(toc.clone()) })) == error("NAVIGATION_INVALID")
+        }
     }
 }
 

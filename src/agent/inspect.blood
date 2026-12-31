@@ -1,7 +1,8 @@
 namespace epubkit
 
-priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut stage: CandidateStage, move inputs: Vec<Replacement> = [], details: bool = true) -> Outcome needs { std.sys.Random } fails { Fault } {
+priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut stage: CandidateStage, move inputs: Vec<Replacement> = [], details: bool = true, navigation_title: Option<str> = .None) -> Outcome needs { std.sys.Random } fails { Fault } {
     let publication = read_package(archive, mut book, op)?
+    if navigation_title.is_some() && book.version != "2.0" { fail fault("INVALID_REQUEST") }
     let resources = build_index(archive, mut book)?
     match op {
         .Read(request) => {
@@ -20,24 +21,32 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut st
             .Repairs(move work.batch)
         }
         .Changes(plan) => .Changes(preview_changes(mut archive, publication, mut resources, mut book, plan, mut stage, move inputs, details)?)
-        .Inspect | .Upgrade(_) | .Summary => {
-            let mode: ScanMode = if op is .Inspect { .Full } else { .Summary }
+        .Inspect | .Documents(_) | .Upgrade(_) | .Summary => {
+            let mode: ScanMode = if op is .Inspect { .Full } else if op is .Documents(_) { .Documents } else { .Summary }
             let repairs: Vec<Repair> = []
             if op is .Upgrade(plan) && !plan.repair_groups.is_empty() {
                 mode = .Upgrade
                 repairs = expand_groups(plan.repair_groups.clone())?
             }
             let work = EntryWork { mode: .Analyze(mode), details: false }
-            let counts = analyze_entries(archive, publication, move resources, mut book, mut work, repairs)?
+            process_entries(archive, publication, mut resources, mut book, repairs, mut work)?
+            let counts = check_links(archive, mut book, mut resources, mode)
             if book.version == "2.0" {
                 let trial = NavigationTrial {}
                 let nav = std.bytes.Bytes.new()
-                if navigation_trial(book, mut trial, mut nav) is .Some(code) { trial.issue = move code }
+                if navigation_trial(book, mut trial, mut nav, navigation_title) is .Some(code) { trial.issue = move code }
                 if op is .Upgrade(plan) {
                     book.documents = []
                     return .Upgrade(upgrade_preview(book, move counts, publication.context.layout, publication.package_bytes.view_of(), trial, move nav, plan, move work.changes, mut archive, mut stage)?)
                 }
                 book.navigation_trial = .Some(move trial)
+            }
+            if op is .Documents(filter) {
+                let report = DocumentReport { summary: summary_report(book, move counts) }
+                for doc in move book.documents {
+                    if matches_document(doc, filter) { report.documents.push(move doc) }
+                }
+                return .Documents(move report)
             }
             if op is .Summary { .Summary(summary_report(book, move counts)) } else { .Full(move book) }
         }
@@ -45,17 +54,12 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut st
     }
 }
 
-priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, mut work: EntryWork, repairs: Vec<Repair>, verified: Vec<Replacement> = [], positions: Vec<u64> = []) -> Findings needs { std.sys.Random } fails { Fault } {
-    process_entries(archive, publication, mut resources, mut book, repairs, mut work, [], .None, verified, positions)?
-    check_links(archive, mut book, move resources, !(work.mode is .Analyze(.Full)))
-}
-
 @derive(Copy)
 priv enum ScanMode {
     Full
+    Documents
     Summary
     Upgrade
-    Candidate
 }
 
 @derive(Copy)
@@ -76,7 +80,7 @@ priv struct EntryWork {
     priv remaining: u64 = CONTENT_BUDGET
 }
 
-priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork, renames: Vec<Rename> = [], toc: Option<TocEdit> = .None, verified: Vec<Replacement> = [], positions: Vec<u64> = []) needs { std.sys.Random } fails { Fault } {
+priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork, renames: Vec<Rename> = [], toc: Option<TocEdit> = .None) needs { std.sys.Random } fails { Fault } {
     let limits = archive_limits()
     let mime = archive.find("mimetype") ?? fail fault("MISSING_MIMETYPE")
     let scratch = zip.DecodeScratch.new()
@@ -84,57 +88,30 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
     let schedule = schedule_repairs(archive, book, resources, repairs, mut work)?
     for index in 0..archive.entries().len() {
         if index == publication.container || index == publication.package_index { continue }
-        if work.mode is .Analyze(.Candidate) {
-            let number = resources.item_by_entry[index]
-            if number == book.manifest.len() || !text_resource(book.manifest[number], book.opf) { continue }
-            if !positions.is_empty() && positions[index] < verified.len() {
-                analyze(number, verified[positions[index]].data.view_of(), mut resources, mut book, true)?
-                continue
-            }
-        }
+        let number = resources.item_by_entry[index]
         plain.clear()
         let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
         if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
         if !schedule.fonts.is_empty() && schedule.fonts[index] {
-            let item = book.manifest[resources.item_by_entry[index]]
-            if !asset_format(media_rules(item.media_type), plain.view_of()) { fail fault("ASSET_FORMAT") }
+            verify_font(book.manifest[number].media_type, plain.view_of())?
         }
         if toc is .Some(plan) && archive.entries()[index].path == plan.path {
             replace_toc(plan, plain.view_of(), mut resources, mut work)?
             continue
         }
         if work.mode is .Analyze(scan_mode) {
-            let number = resources.item_by_entry[index]
             if number == book.manifest.len() { continue }
-            analyze(number, plain.view_of(), mut resources, mut book, !(scan_mode is .Full))?
+            analyze(number, plain.view_of(), mut resources, mut book, !(scan_mode is .Full || scan_mode is .Documents))?
             if !(scan_mode is .Upgrade) { continue }
         }
         if !renames.is_empty() {
-            let number = resources.item_by_entry[index]
             if number == book.manifest.len() { continue }
-            let count = book.documents.len()
-            analyze(number, plain.view_of(), mut resources, mut book, true)?
-            let path = book.manifest[number].path
-            if count == book.documents.len() {
-                rename_entry(path, plain.view_of(), [], renames, mut work)?
-            } else {
-                let doc = book.documents[count]
-                if !doc.issue.is_empty() { fail fault("ASSET_REVIEW") }
-                rename_entry(path, plain.view_of(), doc.links, renames, mut work)?
-            }
+            analyze_rename(number, plain.view_of(), renames, mut resources, mut book, mut work)?
         } else if !schedule.slots.is_empty() && schedule.slots[index] < schedule.groups.len() {
             let edits = schedule.groups.replace(schedule.slots[index], []) ?? fail fault("INVALID_REQUEST")
-            let number = resources.item_by_entry[index]
             if repair_group(move edits, book, book.manifest[number], plain.view_of(), mut resources, mut work) is .Some(code) { fail fault(code) }
-        } else if !work.targeted.is_empty() {
-            let number = resources.item_by_entry[index]
-            if number >= work.targeted.len() || !work.targeted[number] { continue }
-            if plain.len() > XML_LIMIT || plain.len() > resources.remaining { fail fault("CONTENT_LIMIT") }
-            resources.remaining -= plain.len()
-            let context = Content { compact: true }
-            let temporary = Book {}
-            if scan(plain.view_of(), .Html, mut temporary, mut context).is_some() { fail fault("XHTML_REVIEW") }
-            if record_targets(number, context.ids, mut resources) is .Some(code) { fail fault(code) }
+        } else if number < work.targeted.len() && work.targeted[number] {
+            scan_target(number, plain.view_of(), mut resources)?
         }
     }
     verify_targets(resources, work.targets)?

@@ -16,7 +16,14 @@ Select a `view` on `book.inspect`. The selection affects the work performed and 
 | --- | --- | --- |
 | `package` | ZIP directory, header, container, OPF, manifest paths and spine | Metadata, field digests and counts with `all_entries_verified: false` |
 | `summary` | Full inspection including payload CRCs and bounded document analysis | Counts, navigation trial and package fingerprint |
+| `documents` | Whole-book checks and link resolution | Nested `summary` and matching `documents` with edit offsets |
 | `full` (default) | Same checks as summary | Original detailed report, including link targets and document diagnostics |
+
+For `documents`, supply `filter.paths` (1–32 exact archive paths), `filter.issue` (document issue or link status), or both. Both conditions must match when combined. Results keep archive order and include every link in each selected document. No match returns an empty list. Filtering reduces response size. It still checks the entire book.
+
+```json
+{"operation":"book.inspect","source":"/absolute/path/book.epub","view":"documents","filter":{"issue":"not_in_manifest"}}
+```
 
 In a summary, `all_entries_verified` covers ZIP sizes and CRCs only. Check `document_issue_counts`, `link_issue_counts` and `navigation_trial.issue` separately.
 
@@ -44,7 +51,7 @@ An archive can pass inspection with document issues. Check each `issue` before u
 
 For mismatched tags, `mismatch.opening_offset` locates the opening tag and `mismatch.offset` locates the unexpected closing tag. Offsets count bytes from the start of the uncompressed document, including any UTF-8 BOM. When the XML scanner reaches EOF with an open XHTML element, `found` is empty and `offset` equals the resource size. Use `opening_offset` to read the surrounding source.
 
-The first XHTML paragraph directly nested inside another is reported in `nested_paragraph` with `outer_offset` and `inner_offset`. Well-formed XML can still trigger `NESTED_PARAGRAPH_REVIEW`. Links and anchors remain available when parsing completes. External links are never fetched.
+The first XHTML paragraph directly nested inside another is reported in `nested_paragraph` with `outer_offset` and `inner_offset`. Well-formed XML can still trigger `NESTED_PARAGRAPH_REVIEW`. Links and anchors remain available when parsing completes. Identical `id` and `xml:id` values on one element count as one anchor. External links are never fetched.
 
 For local targets outside the manifest, `links[].archive_present` distinguishes an existing ZIP entry from a missing file. The field is absent for manifest targets, external URLs and unsupported paths. Preserve unlisted entries until their purpose is known.
 
@@ -78,6 +85,7 @@ Inspection returns `reviews` when it detects a pattern worth checking. Each code
 | `DUPLICATE_COVER_RESOURCE` | Two recognized legacy cover declarations reference the same image | OPF-074 |
 | `MISSING_ARCHIVE_TARGET` | A resolved local path is absent from both the manifest and the ZIP | RSC-007 |
 | `NCX_UID_MISMATCH` | The first `dtb:uid` in the spine NCX differs from the OPF identifier selected by `unique-identifier` | NCX-001 |
+| `NCX_PLAY_ORDER_ZERO` | A navPoint uses zero. Review the intended playback order before editing. | RSC-005 |
 | `NCX_PLAY_ORDER_CONFLICT` | Numeric `playOrder` values differ from the first value for the same XML-decoded navPoint target | RSC-005 |
 | `NCX_PLAY_ORDER_REUSED` | A navPoint reuses a sequence number for a different target | RSC-005 |
 | `NCX_PLAY_ORDER_GAP` | The observed sequence skips a number, accounting for a start at zero or one | RSC-005 |

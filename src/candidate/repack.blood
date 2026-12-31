@@ -43,7 +43,7 @@ priv struct Replacement {
 
 priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec<Replacement>, slots: Vec<u64>) -> Summary needs { std.sys.Random } fails { Fault } {
     let book = Book {}
-    let publication = read_package(archive, mut book, .Summary)?
+    let _ = read_package(archive, mut book, .Summary)?
     if book.version != "3.0" { fail fault("CANDIDATE_VERSION") }
     let resources = build_index(archive, mut book)?
     if !retiring.is_empty() {
@@ -53,8 +53,23 @@ priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec
             if has_token(item.properties, "scripted") || item.media_type == "application/javascript" || item.media_type == "text/javascript" || item.media_type == "application/smil+xml" { fail fault("ASSET_REVIEW") }
         }
     }
-    let work = EntryWork { mode: .Analyze(.Candidate) }
-    let counts = analyze_entries(archive, publication, move resources, mut book, mut work, [], changes, slots)?
+    let stylesheets: Vec<u64> = []
+    let scratch = zip.DecodeScratch.new()
+    let data: Vec<u8> = []
+    for index in 0..slots.len() {
+        let number = resources.item_by_entry[index]
+        if number == book.manifest.len() || !text_resource(book.manifest[number], book.opf) { continue }
+        if slots[index] < changes.len() {
+            let change = changes[slots[index]]
+            if change.action is .Add(.Stylesheet) || change.action is .Replace(.Stylesheet) { stylesheets.push(book.documents.len()) }
+            analyze(number, change.data.view_of(), mut resources, mut book, true)?
+        } else {
+            data.clear()
+            let _ = archive.bytes_at_into(index, archive_limits(), mut scratch, mut data) ?? fail fault("CORRUPT_ENTRY")
+            analyze(number, data.view_of(), mut resources, mut book, true)?
+        }
+    }
+    let counts = check_links(archive, mut book, mut resources, .Summary)
     if !retiring.is_empty() {
         for finding in book.reviews {
             if finding.code == "ASSET_REFERENCED" { fail fault("ASSET_REFERENCED") }
@@ -64,27 +79,11 @@ priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec
             if issue.code != "possible_web_url" { fail fault("ASSET_REVIEW") }
         }
     }
-    for change in changes {
-        if !(change.action is .Add(.Stylesheet) || change.action is .Replace(.Stylesheet)) { continue }
-        for doc in book.documents {
-            if doc.path != change.path { continue }
-            if !doc.issue.is_empty() { fail fault("CSS_REVIEW") }
-            for link in doc.links {
-                if link.status != "resolved" { fail fault("CSS_REVIEW") }
-            }
-        }
-    }
+    if !stylesheets.is_empty() { verify_stylesheets(archive, book, resources, stylesheets)? }
     summary_report(book, move counts)
 }
 
-@derive(Copy)
-priv enum RepackMode {
-    Standard
-    Inspect
-    Assets
-}
-
-priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut trial: RepackTrial, mut stage: CandidateStage, mode: RepackMode = .Standard) -> Option<str> needs { std.sys.Random } {
+priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut trial: RepackTrial, mut stage: CandidateStage, allow_removal: bool = false) -> Option<str> needs { std.sys.Random } {
     if stage is .Reviewed(_) { return .Some("INVALID_REQUEST") }
     let limits = archive_limits()
     if archive.find("META-INF/signatures.xml").is_some() { return .Some("SIGNED_PACKAGE") }
@@ -92,7 +91,7 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
     let retiring: Vec<str> = []
     for change in changes {
         if !(change.action is .Remove) { continue }
-        if !(mode is .Assets) || change.path == "mimetype" || change.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
+        if !allow_removal || change.path == "mimetype" || change.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
         if !archive.remove(change.path) { return .Some("MISSING_RESOURCE") }
         retiring.push(change.path.clone())
     }
@@ -120,10 +119,8 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
     if stage is .Replay(expected) && digest != expected { return .Some("STALE_CANDIDATE") }
     let reopened = zip.Archive.from_bytes_with(bytes.view_of(), limits) ?? return .Some("REPACK_REJECTED")
     let unchanged = verify_repacked_entries(archive, reopened, changes, slots, limits) catch { Fault { code } => return .Some(move code) }
-    if !(stage is .Preview) || !(mode is .Standard) {
-        let summary = candidate_summary(reopened, retiring, changes, slots) catch { Fault { code } => return .Some(move code) }
-        trial.candidate_summary = .Some(move summary)
-    }
+    let summary = candidate_summary(reopened, retiring, changes, slots) catch { Fault { code } => return .Some(move code) }
+    trial.candidate_summary = .Some(move summary)
     trial.unchanged_entries = unchanged
     trial.archive_bytes = bytes.len()
     if !(stage is .Preview) {

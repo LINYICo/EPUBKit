@@ -1,6 +1,39 @@
 namespace epubkit
 
 @derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct DocumentFilter {
+    priv paths: Vec<str> = []
+    priv issue: Option<str> = .None
+}
+
+priv fn validate_filter(filter: DocumentFilter) fails { Fault } {
+    if filter.paths.len() > 32 || (filter.paths.is_empty() && filter.issue.is_none()) { fail fault("INVALID_REQUEST") }
+    for path in filter.paths {
+        if !safe_name(path) { fail fault("INVALID_PATH") }
+    }
+    if filter.issue is .Some(code) && (code.trim().is_empty() || code.len() > 64) { fail fault("INVALID_REQUEST") }
+}
+
+@derive(std.Json)
+priv struct DocumentReport {
+    priv ok: bool = true
+    priv view: str = "documents"
+    priv summary: Summary
+    priv documents: Vec<Document> = []
+}
+
+priv fn matches_document(doc: Document, filter: DocumentFilter) -> bool {
+    if !filter.paths.is_empty() && !filter.paths.contains(doc.path) { return false }
+    let code = filter.issue ?? return true
+    if doc.issue == code { return true }
+    for link in doc.links {
+        if link.status == code { return true }
+    }
+    false
+}
+
+@derive(std.Json)
 priv struct Summary {
     priv ok: bool = true
     priv view: str

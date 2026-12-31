@@ -174,3 +174,19 @@ test "font sources are scoped to direct URLs in standalone top level descriptors
     assert css_links(css, mut embedded, true).is_none()
     assert embedded.links[0].font_source.is_none() && embedded.links[0].value_span.is_none()
 }
+
+test "document filters preserve cross-document anchors and whole-book counts" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let raw = r#"{"operation":"book.inspect","source":"/book","view":"documents","filter":{"paths":["OPS/toc.xhtml"],"issue":"not_in_manifest"}}"#
+        for ids in ["xml:id='n'", "id='n' xml:id='n'", "id='other' xml:id='n'"] {
+            std.sys.Fs.write("/book", rich_bytes(NOTES.replace("id=\"n\"", ids), "p{}")?)?
+            let report = std.json.decode<DocumentReport>(dispatch(raw))?
+            assert report.summary.documents == 3 && report.summary.document_issues == 0
+            assert report.documents.len() == 1 && report.documents[0].links[1].status == "resolved"
+            assert std.json.decode<DocumentReport>(dispatch(raw.replace("toc.xhtml", "notes.xhtml")))?.documents.is_empty()
+        }
+        assert dispatch(raw.replace("documents", "summary")) == error("INVALID_REQUEST")
+        assert dispatch(raw.replace("OPS/", "../")) == error("INVALID_PATH")
+        assert dispatch(raw.replace("not_in_manifest", "")) == error("INVALID_REQUEST")
+    }
+}

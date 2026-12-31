@@ -8,12 +8,21 @@ test "upgrade replay verifies the generated package and navigation with both gua
         let source = fingerprint(bytes.view_of())
         let plan = std.json.encode(plan_for(bytes.view_of())?)
         let raw = "{\"operation\":\"upgrade.preview\",\"source\":\"/book\",\"source_sha256\":\"$source\",\"upgrade\":$plan}"
+        let inspect = r#"{"operation":"book.inspect","source":"/book","view":"summary","navigation_title":"目录 & <A>"}"#
+        let .Some(trial) = std.json.decode<Summary>(dispatch(inspect))?.navigation_trial else { assert false; return }
+        let custom = raw.replace(r#""upgrade":"#, r#""navigation_title":"目录 & <A>","upgrade":"#)
+        assert dispatch(custom) == error("STALE_NAVIGATION")
+        let updated = custom.replace(plan_for(bytes.view_of())?.navigation_sha256, trial.xhtml_sha256)
+        assert std.json.decode<UpgradePreview>(dispatch(updated))?.repack_trial.candidate_summary.is_some()
+        assert dispatch(inspect.replace("目录 & <A>", " ")) == error("INVALID_VALUE")
+        assert dispatch(inspect.replace("summary", "package")) == error("INVALID_REQUEST")
         let initial = std.json.decode<UpgradePreview>(dispatch(raw))?
-        assert initial.repack_trial.candidate_summary.is_none()
+        assert initial.repack_trial.candidate_summary.is_some()
         let digest = initial.repack_trial.archive_sha256
         let replay = raw.replace("\"upgrade\":", "\"candidate_sha256\":\"$digest\",\"upgrade\":")
         let checked = std.json.decode<UpgradePreview>(dispatch(replay))?
         let .Some(summary) = checked.repack_trial.candidate_summary else { assert false; return }
+        assert std.json.encode(initial.repack_trial) == std.json.encode(checked.repack_trial)
         assert !checked.written && !checked.validated && checked.repack_trial.archive_sha256 == digest
         assert summary.version == "3.0" && summary.opf_sha256 == initial.proposed_opf_sha256
         assert summary.all_entries_verified && summary.resources == 4 && summary.documents == 3
