@@ -73,12 +73,38 @@ priv fn css_url(data: [u8], at: u64) -> Option<(u64, u64, str)> {
     .Some((i, offset, move href))
 }
 
+priv fn css_comment_end(data: [u8], start: u64) -> u64 {
+    let i = start + 2
+    while i + 1 < data.len() && !(data[i] == 42 && data[i+1] == 47) { i += 1 }
+    i + 2
+}
+
+priv fn css_keyword(data: [u8], word: str) -> bool {
+    let found = false
+    let i: u64 = 0
+    while i < data.len() {
+        if css_space(data[i]) {
+            i += 1
+        } else if data[i] == 47 && i + 1 < data.len() && data[i+1] == 42 {
+            i = css_comment_end(data, i)
+        } else {
+            if found || !ascii_prefix(data[i..], word) { return false }
+            found = true
+            i += word.len()
+        }
+    }
+    found && i == data.len()
+}
+
 priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: Vec<ValueSite> = [], check_removal: bool = false) -> Option<str> {
     std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
     let n = data.len()
     let i: u64 = 0
     let importing = false
+    let guarded = !sites.is_empty()
     let face = false
+    let descriptor = false
+    let source = false
     let depth: u64 = 0
     let parens: u64 = 0
     let boundary: u64 = 0
@@ -89,27 +115,32 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
             continue
         }
         if check_removal && (data[i] == 92 || (std.text.ascii_lower(data[i]) == 105 && ascii_prefix(data[i..], "image-set("))) { return .Some("ASSET_REVIEW") }
-        if !sites.is_empty() {
+        if guarded || !embedded {
             let c = data[i]
-            if c == 92 { return .Some("CSS_REVIEW") }
+            if guarded && c == 92 { return .Some("CSS_REVIEW") }
             if c == 40 { parens += 1 }
             if c == 41 {
-                if parens == 0 { return .Some("CSS_REVIEW") }
-                parens -= 1
+                if parens > 0 { parens -= 1 } else if guarded { return .Some("CSS_REVIEW") }
             }
             if parens == 0 {
                 if c == 123 {
-                    if depth != 0 { return .Some("CSS_REVIEW") }
-                    let header = std.text.from_utf8_lossy(data[boundary..i]).trim()
-                    face = header == "@font-face"
-                    depth = 1
+                    if guarded && depth != 0 { return .Some("CSS_REVIEW") }
+                    face = depth == 0 && css_keyword(data[boundary..i], "@font-face")
+                    descriptor = face
+                    source = false
+                    depth += 1
                     boundary = i + 1
+                } else if c == 58 && descriptor {
+                    descriptor = false
+                    source = css_keyword(data[boundary..i], "src")
                 } else if c == 59 || c == 125 {
+                    descriptor = face && c == 59
+                    source = false
                     if depth == 1 && matched < sites.len() && sites[matched].kind == .Declaration && declaration_at(data, boundary, i, sites[matched]) { matched += 1 }
                     boundary = i + 1
                     if c == 125 {
-                        if depth == 0 { return .Some("CSS_REVIEW") }
-                        depth = 0
+                        if depth > 0 { depth -= 1 } else if guarded { return .Some("CSS_REVIEW") }
+                        face = false
                     }
                 }
             }
@@ -136,9 +167,7 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
             continue
         }
         if data[i] == 47 && i + 1 < n && data[i+1] == 42 {
-            i += 2
-            while i + 1 < n && !(data[i] == 42 && data[i+1] == 47) { i += 1 }
-            i += 2
+            i = css_comment_end(data, i)
             continue
         }
         importing = false
@@ -153,20 +182,19 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
             if embedded {
                 doc.links.push(Link { kind: "style", href: move href })
             } else {
+                let font_source = source && parens == 0
                 if face && depth == 1 && matched < sites.len() && sites[matched].kind == .Font {
                     let site = sites[matched]
                     if site.start == offset && site.length == href.len() {
-                        let head = std.text.from_utf8_lossy(data[boundary..offset]).trim()
-                        let colon = head.find(":") ?? return .Some("CSS_REVIEW")
-                        if head[..colon].trim() != "src" { return .Some("CSS_REVIEW") }
+                        if !font_source { return .Some("CSS_REVIEW") }
                         matched += 1
                     }
                 }
-                doc.links.push(Link { kind: "url", value_span: .Some(Span { start: offset, end: offset + href.len() }), href: move href, offset: .Some(offset) })
+                doc.links.push(Link { kind: "url", font_source: if font_source { .Some(true) } else { .None }, value_span: .Some(Span { start: offset, end: offset + href.len() }), href: move href, offset: .Some(offset) })
             }
         }
     }
-    if depth != 0 || parens != 0 { return .Some("CSS_REVIEW") }
+    if guarded && (depth != 0 || parens != 0) { return .Some("CSS_REVIEW") }
     if matched != sites.len() { return .Some("RESOURCE_MISMATCH") }
     .None
 }

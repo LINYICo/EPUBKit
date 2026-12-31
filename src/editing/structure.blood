@@ -100,10 +100,6 @@ priv fn html_sites(token: xml.Token, buf: [u8], mut stack: Vec<Frame>, mut frame
         if previous != content.matched { stack[depth-1].split_paragraph = true }
     }
     frame.block = depth > 0 && block_parent(stack[depth-1].role) && block_name(role) && token.attr_count == 0 && frame.name == role
-    if role == "link" && depth == 2 && stack[1].role == "head" && token.kind is .EmptyTag && attribute(token, buf, "rel") == "stylesheet" && token.attr_qualified(buf, "href").is_some() {
-        let allowed: u64 = if token.attr_qualified(buf, "type").is_some() { 3 } else { 2 }
-        if token.attr_count == allowed { match_site(mut content, .DropStylesheet, frame.offset, frame.value_start) }
-    }
     let end = token.name_end
     if container_name(role) && !(token.kind is .EmptyTag) {
         let previous = content.matched

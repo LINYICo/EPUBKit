@@ -46,6 +46,18 @@ For mismatched tags, `mismatch.opening_offset` locates the opening tag and `mism
 
 The first XHTML paragraph directly nested inside another is reported in `nested_paragraph` with `outer_offset` and `inner_offset`. Well-formed XML can still trigger `NESTED_PARAGRAPH_REVIEW`. Links and anchors remain available when parsing completes. External links are never fetched.
 
+## Repair evidence
+
+The full view exposes optional byte positions in EPUB 2 and EPUB 3 XHTML. Each span uses an exclusive end. Pair it with the document’s `repair_sha256` and confirm the bytes with `resource.read`.
+
+| Field | Evidence |
+| --- | --- |
+| `legacy_doctype_span` | Complete recognized XHTML 1.0 Strict or XHTML 1.1 public declaration |
+| `empty_title_offset` | Insertion point inside the first directly paired empty head title. Whitespace, comments and self-closing tags are excluded. |
+| `links[].stylesheet_span` | Complete self-closing stylesheet link in the head with only `href`, `rel` and optional `type`. Check the link status separately. |
+
+These positions identify syntax only. Preserve valid EPUB 2 declarations until an upgrade is intended. Check for a replacement stylesheet before considering removal. Use a verified heading or navigation label for a title.
+
 ## Review findings
 
 Inspection returns `reviews` when it detects a pattern worth checking. Each code has a count, the first affected archive path and, when available, the zero-based opening tag byte offset. The package view covers OPF findings only. Full and summary views include document and link findings. Candidate summaries reflect the rebuilt archive.
@@ -84,6 +96,8 @@ The NCX comparison uses literal navPoint targets. Gap checks require numeric ord
 The XML scan handles inline SVG and manifest resources declared as `image/svg+xml`. An unprefixed `href` takes precedence over an XLink attribute bound to the XLink namespace. Fragment checks use IDs from the target document. Presentation attributes include `fill`, `stroke`, `filter`, `mask` and `clip-path`. CSS and SVG data URLs are skipped. The tool never loads imports or external URLs from the network.
 
 When present, `value_span` covers the raw UTF-8 bytes from `start` through `end` exclusive, excluding quotes. XML attribute values may contain entities that differ from the decoded `href`. XHTML, SVG, NCX and standalone CSS can expose spans. Embedded CSS does not. Standalone stylesheet `url` records carry offsets for URL repair previews. Locate declaration offsets with `content.search` or `resource.read`. XML decoding can change byte positions in embedded styles. Unsupported CSS URL syntax can leave the containing document unchecked. Inspect its issue before interpreting missing references.
+
+For standalone stylesheets, `kind: "url"` with `font_source: true` marks a direct URL in a top-level `@font-face` source descriptor. The scanner accepts surrounding comments and ASCII case variations. It omits the flag for embedded styles, nested rules and URLs inside other functions. Check the target, font format, fallback order, glyph coverage and rights before proposing a [font edit](repairs.md#typed-edits).
 
 ## Text queries
 

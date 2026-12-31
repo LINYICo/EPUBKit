@@ -298,11 +298,11 @@ test "font edits retarget only font face sources and validate destination bytes"
         for x in [65536u32, 65536u32, 0u32, 0x68656164u32, 0u32, 28u32, 4u32, 0u32] { font.push_u32_be(x) }
         a.put("OPS/a.ttf", font.view_of(), .Stored)?
         a.put("OPS/b.ttf", font.view_of(), .Stored)?
-        for css in ["@font-face{font-family:book;src:url('a.ttf')}", "p{background:url(a.ttf)}"] {
+        for css in ["@font-face{font-family:book;src:url('a.ttf')}", "/*字体*/ @FONT-FACE { /*fallback*/ SRC:local('Book'),url('a.ttf') format('truetype') }", "p{background:url(a.ttf)}"] {
             a.put("OPS/s.css", css, .Stored)?
             let edit = Repair { path: "OPS/s.css", kind: "font", before: "a.ttf", after: "b.ttf", offset: css.find("a.ttf")?, repair_sha256: fingerprint(css) }
             let response = inspect_bytes(a.to_bytes().view_of(), .Repairs([edit.clone()]))
-            if css.starts_with("@") {
+            if !css.starts_with("p") {
                 assert response.contains(fingerprint(css.replace("a.ttf", "b.ttf")))
                 edit.after = "cover.jpg"
                 assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit.clone()])) == error("ASSET_FORMAT")

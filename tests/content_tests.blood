@@ -159,3 +159,18 @@ test "cross chapter fragments and embedded styles retain separate evidence" {
         assert style.code == "not_in_manifest" && style.first_kind == "style" && style.first_offset.is_none()
     }
 }
+
+test "font sources are scoped to direct URLs in standalone top level descriptors" {
+    let css = r#"/*字体*/ @FONT-FACE/**/{SRC:local("Book"),url(a.ttf),url("b.ttf");other:url(c.ttf)}p{src:url(d.ttf)}@media print{@font-face{src:url(e.ttf)}}@font-face{src:var(--f,url(f.ttf))}"#
+    let doc = Document {}
+    assert css_links(css, mut doc).is_none()
+    assert doc.links.len() == 6
+    for i in 0..doc.links.len() {
+        let link = doc.links[i]
+        assert link.kind == "url" && link.offset == .Some(css.find(link.href)?)
+        assert (link.font_source == .Some(true)) == (i < 2)
+    }
+    let embedded = Document {}
+    assert css_links(css, mut embedded, true).is_none()
+    assert embedded.links[0].font_source.is_none() && embedded.links[0].value_span.is_none()
+}

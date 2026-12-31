@@ -17,6 +17,10 @@ priv struct Link {
     @std.Json(omit_empty)
     priv value_span: Option<Span> = .None
     @std.Json(omit_empty)
+    priv stylesheet_span: Option<Span> = .None
+    @std.Json(omit_empty)
+    priv font_source: Option<bool> = .None
+    @std.Json(omit_empty)
     priv order_span: Option<Span> = .None
     @std.Json(omit_empty)
     priv offset: Option<u64> = .None
@@ -45,6 +49,10 @@ priv struct Document {
     priv additional_mismatches: Vec<Mismatch> = []
     @std.Json(omit_empty)
     priv repair_sha256: str = ""
+    @std.Json(omit_empty)
+    priv legacy_doctype_span: Option<Span> = .None
+    @std.Json(omit_empty)
+    priv empty_title_offset: Option<u64> = .None
     @std.Json(omit_empty)
     priv paragraph_pairs: Vec<ParagraphPair> = []
     @std.Json(omit_empty)
@@ -120,7 +128,7 @@ priv fn svg_links(token: xml.Token, buf: [u8], bindings: Vec<Binding>, mut doc: 
     .None
 }
 
-priv fn media_links(token: xml.Token, buf: [u8], types: str, mut frame: Frame, mut content: Content) -> Option<str> {
+priv fn media_links(token: xml.Token, buf: [u8], types: str, stack: Vec<Frame>, mut frame: Frame, mut content: Content) -> Option<str> {
     let role = frame.role
     let field = match role {
         "a" | "area" | "link" => "href"
@@ -137,7 +145,15 @@ priv fn media_links(token: xml.Token, buf: [u8], types: str, mut frame: Frame, m
             }
             let link_kind = if poster { "poster" } else if role == "a" && frame.toc { "toc" } else if role == "a" && has_token(types, "noteref") { "noteref" } else { role.clone() }
             if role == "a" && !content.compact { frame.label = content.doc.links.len() }
-            content.doc.links.push(Link { kind: move link_kind, href: attr.value(buf), level: frame.level, value_span: .Some(Span { start: attr.value_start, end: attr.value_end }) })
+            let stylesheet: Option<Span> = .None
+            if role == "link" && stack.len() == 2 && stack[1].role == "head" && token.kind is .EmptyTag && attribute(token, buf, "rel") == "stylesheet" {
+                let allowed: u64 = if token.attr_qualified(buf, "type").is_some() { 3 } else { 2 }
+                if token.attr_count == allowed {
+                    match_site(mut content, .DropStylesheet, token.start, token.end)
+                    if !content.compact { stylesheet = .Some(Span { start: token.start, end: token.end }) }
+                }
+            }
+            content.doc.links.push(Link { stylesheet_span: stylesheet, kind: move link_kind, href: attr.value(buf), level: frame.level, value_span: .Some(Span { start: attr.value_start, end: attr.value_end }) })
         }
     }
     .None
@@ -229,7 +245,7 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
         }
     }
     if kind is .Html || (kind is .Ncx && (role == "audio" || role == "img")) {
-        if media_links(token, buf, types, mut frame, mut content) is .Some(code) { return .Some(move code) }
+        if media_links(token, buf, types, stack, mut frame, mut content) is .Some(code) { return .Some(move code) }
     }
     if record_count(content) > DOCUMENT_RECORD_LIMIT { return .Some("CONTENT_LIMIT") }
     .None

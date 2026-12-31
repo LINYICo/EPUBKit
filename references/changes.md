@@ -35,6 +35,8 @@ Use `changes.repair_groups` in place of `changes.repairs`. Each group shares one
 
 Use at most 256 groups, 1–128 edits per group and 1,024 edits total within 128 KiB. Split only at independent document boundaries. Reinspect each new input before continuing.
 
+For repeated XHTML changes, collect [repair evidence](inspection.md#repair-evidence) from the full report. Batch the original byte ranges with `resource.read`, setting each page’s `sha256` to the document digest. Use `offset = start` and `limit = end - start`. Verify each response covers the complete span before copying its text into `before`. For an empty paired title, inspect the surrounding markup and use an empty `before`. A stale resource invalidates the entire preview.
+
 ```json
 {
   "operation": "changes.preview",

@@ -177,8 +177,9 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         if token.kind is .Declaration {
             if !seen && !declared && known_declaration(root, token.content(buf)) {
                 if kind is .Html { match_site(mut content, .Doctype, token.start, token.end) }
-                if state.epub3_html && std.text.from_utf8_lossy(token.content(buf)).contains("PUBLIC") {
-                    review(mut book.reviews, "LEGACY_HTML_DOCTYPE", "HTM-004", content.doc.path, .Some(token.start))
+                if kind is .Html && std.text.from_utf8_lossy(token.content(buf)).contains("PUBLIC") {
+                    if !content.compact { content.doc.legacy_doctype_span = .Some(Span { start: token.start, end: token.end }) }
+                    if state.epub3_html { review(mut book.reviews, "LEGACY_HTML_DOCTYPE", "HTM-004", content.doc.path, .Some(token.start)) }
                 }
                 declared = true
                 continue
@@ -212,8 +213,11 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                     continue
                 }
             }
-            if state.epub3_html && frame.role == "title" && stack.len() == 2 && stack[1].role == "head" && !state.title_text {
-                review(mut book.reviews, "EMPTY_TITLE", "RSC-005", content.doc.path, .Some(frame.offset))
+            if kind is .Html && frame.role == "title" && stack.len() == 2 && stack[1].role == "head" {
+                if !content.compact && frame.value_start == token.start && content.doc.empty_title_offset.is_none() {
+                    content.doc.empty_title_offset = .Some(token.start)
+                }
+                if state.epub3_html && !state.title_text { review(mut book.reviews, "EMPTY_TITLE", "RSC-005", content.doc.path, .Some(frame.offset)) }
             }
             if closing_sites(frame, token, data, bindings, mut content) is .Some(code) { return .Some(move code) }
             if frame.wraps_block && content.doc.paragraph_pairs.len() < 16 {
@@ -251,6 +255,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             seen = true
         }
         let frame = Frame { name: move name, role: role.clone(), bindings: base, offset: token.start }
+        if role == "title" { frame.value_start = token.end }
         if depth > 0 {
             let outer = stack[depth-1]
             frame.point = outer.point

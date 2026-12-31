@@ -1,5 +1,13 @@
 namespace epubkit
 
+priv fn has_repair_sites(doc: Document) -> bool {
+    if doc.uid_span.is_some() || doc.legacy_doctype_span.is_some() || doc.empty_title_offset.is_some() || !doc.paragraph_pairs.is_empty() { return true }
+    for link in doc.links {
+        if link.stylesheet_span.is_some() { return true }
+    }
+    false
+}
+
 priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compact: bool) needs { std.sys.Random } fails { Fault } {
     if !compact {
         let item = book.manifest[number]
@@ -49,7 +57,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
     index.records -= count
     if index_document_ids(number, content.ids, mut index) { content.doc.issue = "DUPLICATE_ANCHOR" }
     index.scanned[number] = !css
-    if !compact && content.doc.repair_sha256.is_empty() && (css || content.doc.uid_span.is_some() || !content.doc.paragraph_pairs.is_empty()) { content.doc.repair_sha256 = fingerprint(data) }
+    if !compact && content.doc.repair_sha256.is_empty() && (css || has_repair_sites(content.doc)) { content.doc.repair_sha256 = fingerprint(data) }
     book.documents.push(move content.doc)
 }
 

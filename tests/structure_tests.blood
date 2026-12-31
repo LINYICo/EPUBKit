@@ -280,3 +280,44 @@ test "image percentage widths preserve existing inline styles and reject other a
         }
     }
 }
+
+test "full inspection binds legacy declarations paired titles and simple stylesheet tags to original bytes" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let dtd = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">"#
+        let link = "<link href='lost.css' rel='stylesheet'/>"
+        let html = "\u{feff}$dtd<html xmlns='http://www.w3.org/1999/xhtml'><head><!--章--><title></title>$link</head><body/></html>"
+        a.put("OPS/p.xhtml", html, .Stored)?
+        let bytes = a.to_bytes()
+        let book = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        let doc = book.documents[1]
+        assert doc.repair_sha256 == fingerprint(html)
+        let .Some(declaration) = doc.legacy_doctype_span else { assert false; return }
+        let .Some(sheet) = doc.links[0].stylesheet_span else { assert false; return }
+        let .Some(title) = doc.empty_title_offset else { assert false; return }
+        assert declaration.start == 3 && html[declaration.start..declaration.end] == dtd
+        assert title == html.find("</title>")? && html[sheet.start..sheet.end] == link
+        let edits: Vec<Repair> = [
+            html_edit(html, "doctype", declaration.start, dtd, "<!DOCTYPE html>")
+            html_edit(html, "text", title, "", "A & B")
+            html_edit(html, "drop-stylesheet", sheet.start, link, "")
+        ]
+        let output = std.json.decode<RepairBatch>(inspect_bytes(bytes.view_of(), .Repairs(move edits)))?
+        let expected = html.replace(dtd, "<!DOCTYPE html>").replace("</title>", "A &amp; B</title>").replace(link, "")
+        assert output.results.len() == 3 && output.results[0].proposed_sha256 == fingerprint(expected)
+    }
+}
+
+test "inspection omits ambiguous stylesheet and title edit positions" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        for title in ["<title/>", "<title> </title>", "<title><!--x--></title>"] {
+            let html = "<!DOCTYPE html><html xmlns='http://www.w3.org/1999/xhtml'><head>$title<link rel='stylesheet' href='a.css' media='print'/></head><body/></html>"
+            a.put("OPS/p.xhtml", html, .Stored)?
+            let book = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+            let doc = book.documents[1]
+            assert doc.empty_title_offset.is_none() && doc.legacy_doctype_span.is_none()
+            assert doc.links[0].stylesheet_span.is_none() && doc.links[0].value_span.is_some()
+        }
+    }
+}
