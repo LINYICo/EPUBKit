@@ -1,6 +1,6 @@
 # EPUBKit
 
-Let AI safely edit and repair your EPUB books—every change is previewed, verified, and saved to a fresh copy.
+EPUBKit gives your agent tools to inspect, edit, and create EPUBs on macOS. Describe the change in your own words. The agent plans the work, and EPUBKit checks the source, writes EPUB 3.3, and validates the output with EPUBCheck.
 
 ## Feature
 
