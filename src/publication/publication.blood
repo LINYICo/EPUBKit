@@ -64,9 +64,16 @@ priv struct Publication {
     priv context: Content
 }
 
-priv fn read_package(archive: zip.Archive, mut book: Book, op: Operation) -> Publication fails { Fault } {
+priv fn read_container(archive: zip.Archive, mut book: Book, mut context: Content) -> u64 fails { Fault } {
     let .Some(container) = archive.find(CONTAINER) else { fail fault("MISSING_CONTAINER") }
     let xml_limits = zip.Options { max_inflate_bytes: XML_LIMIT }
+    let descriptor = archive.bytes_at(container, xml_limits) ?? fail fault("CONTAINER_READ_FAILED")
+    if scan(descriptor.view_of(), .Container, mut book, mut context) is .Some(code) { fail fault(code) }
+    if !safe_name(book.opf) || book.opf == CONTAINER || book.opf == "mimetype" { fail fault("INVALID_ROOTFILE") }
+    container
+}
+
+priv fn read_package(archive: zip.Archive, mut book: Book, op: Operation) -> Publication fails { Fault } {
     let mode: PackageMode = match op {
         .Upgrade(_) => .Migrate
         .Metadata(_) => .Edit
@@ -75,11 +82,9 @@ priv fn read_package(archive: zip.Archive, mut book: Book, op: Operation) -> Pub
     }
     let context = Content { package_mode: mode }
     if op is .Changes(plan) { context.asset_layout = !plan.assets.is_empty() }
-    let descriptor = archive.bytes_at(container, xml_limits) ?? fail fault("CONTAINER_READ_FAILED")
-    if scan(descriptor.view_of(), .Container, mut book, mut context) is .Some(code) { fail fault(code) }
-    if !safe_name(book.opf) || book.opf == CONTAINER || book.opf == "mimetype" { fail fault("INVALID_ROOTFILE") }
+    let container = read_container(archive, mut book, mut context)?
     let .Some(package_index) = archive.find(book.opf) else { fail fault("MISSING_PACKAGE") }
-    let package_bytes = archive.bytes_at(package_index, xml_limits) ?? fail fault("PACKAGE_READ_FAILED")
+    let package_bytes = archive.bytes_at(package_index, zip.Options { max_inflate_bytes: XML_LIMIT }) ?? fail fault("PACKAGE_READ_FAILED")
     if op is .Changes(plan) {
         for edit in plan.package_edits {
             context.sites.push(ValueSite { kind: site_kind(edit.kind) ?? fail fault("PACKAGE_REVIEW"), start: edit.offset, length: edit.before.len() })

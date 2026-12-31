@@ -41,9 +41,18 @@ priv struct Replacement {
     priv action: EntryAction = .Replace(.Regular)
 }
 
-priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec<Replacement>, slots: Vec<u64>) -> Summary needs { std.sys.Random } fails { Fault } {
-    let book = Book {}
-    let _ = read_package(archive, mut book, .Summary)?
+priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec<Replacement>, slots: Vec<u64>, move book: Book) -> Summary needs { std.sys.Random } fails { Fault } {
+    if book.opf.is_empty() {
+        let _ = read_package(archive, mut book, .Summary)?
+    } else {
+        let root = Book {}
+        let context = Content {}
+        let _ = read_container(archive, mut root, mut context)?
+        if root.opf != book.opf { fail fault("REPACK_PACKAGE") }
+        let entry = archive.find(book.opf) ?? fail fault("MISSING_PACKAGE")
+        let slot = slots[entry]
+        if slot >= changes.len() || fingerprint(changes[slot].data.view_of()) != book.opf_sha256 { fail fault("REPACK_PACKAGE") }
+    }
     if book.version != "3.0" { fail fault("CANDIDATE_VERSION") }
     let resources = build_index(archive, mut book)?
     if !retiring.is_empty() {
@@ -83,7 +92,7 @@ priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec
     summary_report(book, move counts)
 }
 
-priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut trial: RepackTrial, mut stage: CandidateStage, allow_removal: bool = false) -> Option<str> needs { std.sys.Random } {
+priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut trial: RepackTrial, mut stage: CandidateStage, allow_removal: bool = false, move parsed: Book = Book {}) -> Option<str> needs { std.sys.Random } {
     if stage is .Reviewed(_) { return .Some("INVALID_REQUEST") }
     let limits = archive_limits()
     if archive.find("META-INF/signatures.xml").is_some() { return .Some("SIGNED_PACKAGE") }
@@ -119,7 +128,7 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
     if stage is .Replay(expected) && digest != expected { return .Some("STALE_CANDIDATE") }
     let reopened = zip.Archive.from_bytes_with(bytes.view_of(), limits) ?? return .Some("REPACK_REJECTED")
     let unchanged = verify_repacked_entries(archive, reopened, changes, slots, limits) catch { Fault { code } => return .Some(move code) }
-    let summary = candidate_summary(reopened, retiring, changes, slots) catch { Fault { code } => return .Some(move code) }
+    let summary = candidate_summary(reopened, retiring, changes, slots, move parsed) catch { Fault { code } => return .Some(move code) }
     trial.candidate_summary = .Some(move summary)
     trial.unchanged_entries = unchanged
     trial.archive_bytes = bytes.len()

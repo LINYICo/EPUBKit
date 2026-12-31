@@ -97,7 +97,8 @@ priv fn analyze_rename(number: u64, data: [u8], edits: Vec<Rename>, mut resource
     analyze(number, data, mut resources, mut book, true)?
     let path = book.manifest[number].path
     if count == book.documents.len() { return rename_entry(path, data, [], edits, mut work)? }
-    let doc = book.documents[count]
+    let doc = book.documents.pop() ?? fail fault("ASSET_REVIEW")
+    if !resources.anchors.is_empty() { resources.anchors.clear() }
     if !doc.issue.is_empty() { fail fault("ASSET_REVIEW") }
     rename_entry(path, data, doc.links, edits, mut work)?
 }

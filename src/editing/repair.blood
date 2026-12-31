@@ -255,9 +255,6 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         if scan(out.view_of(), .Ncx, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
         if ordering {
             let findings: Vec<Review> = []
-            for record in check.orders {
-                if record.order == 0 { return .Some("NCX_REVIEW") }
-            }
             review_orders(check, mut findings) ?? return .Some("INDEX_FAILED")
             if !findings.is_empty() || check.orders.len() != original.orders.len() { return .Some("NCX_REVIEW") }
         }

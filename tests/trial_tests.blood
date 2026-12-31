@@ -190,3 +190,37 @@ test "reopened package must match the reviewed replacement bytes" {
     }
     assert false
 }
+
+test "repack reuses only the parsed root matching the verified replacement" {
+    provide { std.sys.Random.Live } {
+        let source = sample(OCF, OPF)?
+        let proposed = OPF.replace("linear=\"no\"", "linear=\"yes\"")
+        let reference = sample(OCF, proposed)?
+        let expected = inspect_bytes(reference.view_of(), .Summary)
+        for scenario in ["match", "stale", "wrong-root", "unchanged"] {
+            let archive = zip.Archive.from_bytes(source.view_of())?
+            let parsed = Book { opf: if scenario == "wrong-root" { "OPS/other.opf" } else { "OPS/book.opf" } }
+            let context = Content {}
+            let xml = if scenario == "stale" { OPF } else { proposed }
+            assert scan(xml, .Package, mut parsed, mut context).is_none()
+            parsed.opf_sha256 = fingerprint(xml)
+            let changes: Vec<Replacement> = []
+            if scenario != "unchanged" {
+                let data = std.bytes.Bytes.new()
+                data.push_str(proposed)
+                changes.push(Replacement { path: "OPS/book.opf", data: move data })
+            }
+            let stage: CandidateStage = .Prepare
+            let trial = RepackTrial {}
+            let issue = repack_trial(mut archive, changes, mut trial, mut stage, false, move parsed)
+            if scenario == "match" {
+                assert issue.is_none() && stage is .Reviewed(_)
+                let .Some(summary) = trial.candidate_summary else { assert false; return }
+                assert std.json.encode(summary) == expected
+            } else {
+                assert issue == .Some("REPACK_PACKAGE") && stage is .Prepare
+                assert trial.candidate_summary.is_none() && trial.archive_sha256.is_empty()
+            }
+        }
+    }
+}

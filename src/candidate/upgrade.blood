@@ -113,9 +113,10 @@ priv fn upgrade_preview(book: Book, move counts: Findings, layout: Layout, data:
     if added.path != path || added.properties != "nav" || verified.metadata[fields-1].value != plan.modified { fail fault("PREVIEW_INVALID") }
     let repack = RepackTrial {}
     let digest = fingerprint(out.view_of())
+    verified.opf_sha256 = digest.clone()
     changes.push(Replacement { path: book.opf.clone(), data: move out })
     changes.push(Replacement { path: path.clone(), data: move nav, action: .Add(.Regular) })
-    if repack_trial(mut archive, changes, mut repack, mut stage) is .Some(code) { fail fault(code) }
+    if repack_trial(mut archive, changes, mut repack, mut stage, false, move verified) is .Some(code) { fail fault(code) }
     UpgradePreview {
         request: plan.clone()
         navigation: move path

@@ -44,6 +44,10 @@ Blood discovers nested sources in one `epubkit` namespace. Keep `package.blood` 
 | [src/candidate](src/candidate) | Migration, navigation, repacking, staging, validation and safe save-as |
 | `tests/` (source checkout) | Synthetic fixtures and native regression tests |
 
+## Candidate checks
+
+Reuse a parsed OPF only after verifying the reopened archive entries, the container root path and the replacement digest. A rename rewrites hrefs after the initial parse, so read the final OPF again. During a rename, release each source document and its anchors after checking it. Resolve cross-document links against the complete candidate index.
+
 ## Compare inspection performance
 
 Build the baseline and revision with the same pinned toolchain outside the checkout. Use the current regression pair and identical `book.inspect` requests with `fingerprint_source` enabled. Measure `summary` and `full` separately.
