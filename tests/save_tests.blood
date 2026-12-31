@@ -115,3 +115,21 @@ test "status compares bounded blocks including an empty file and a changed final
         assert observed_file("/absent", digest) == "absent"
     }
 }
+
+test "candidate writes require an existing source even with a complete plan and digests" {
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        let bytes = legacy(LEGACY)?.to_bytes()
+        let plan = plan_for(bytes.view_of())?
+        let trial = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())))?
+        let digest = trial.repack_trial.archive_sha256
+        let source = fingerprint(bytes.view_of())
+        let payload = std.json.encode(plan)
+        for op in ["candidate.stage", "candidate.recover", "candidate.save"] {
+            let fields = "\"operation\":\"$op\",\"destination\":\"/new.epub\",\"source_sha256\":\"$source\",\"candidate_sha256\":\"$digest\",\"upgrade\":$payload"
+            assert dispatch("{$fields}") == error("SOURCE_REQUIRED")
+            let missing = "{\"source\":\"/missing.epub\",$fields}"
+            assert dispatch(missing) == error("READ_FAILED_OR_TOO_LARGE")
+            assert !std.sys.Fs.exists("/new.epub")?
+        }
+    }
+}

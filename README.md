@@ -62,4 +62,4 @@ Use the offline check above to exercise stdin. The source checkout includes cont
 
 ## License
 
-[MIT](LICENSE) © 2026 LINYICo
+MIT

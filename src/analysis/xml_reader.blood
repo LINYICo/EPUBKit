@@ -1,18 +1,5 @@
 namespace epubkit
 
-@derive(Copy)
-priv struct ValueSite {
-    priv kind: SiteKind
-    priv start: u64
-    priv length: u64
-}
-
-priv fn match_site(mut content: Content, kind: SiteKind, start: u64, end: u64) {
-    if content.matched >= content.sites.len() { return }
-    let site = content.sites[content.matched]
-    if site.kind == kind && site.start == start && site.length == end - start { content.matched += 1 }
-}
-
 priv fn block_parent(role: str) -> bool {
     role == "body" || container_name(role)
 }
@@ -76,6 +63,54 @@ priv enum XmlKind {
     Ncx
 }
 
+priv fn scan_attributes(token: xml.Token, buf: [u8], expected: str, opf: str, mut bindings: Vec<Binding>, mut content: Content) -> Option<str> {
+    let attrs = token.attrs(buf)
+    while attrs.next(buf) is .Some(attr) {
+        let key = std.text.from_utf8_slice(attr.qualified(buf)) ?? return .Some("INVALID_XML")
+        if content.check_removal && (key == "srcset" || key == "data" || key == "imagesrcset" || key.starts_with("on")) { return .Some("ASSET_REVIEW") }
+        if content.record_hrefs && (key == "href" || key == "refines" || key == "src" || key == "xlink:href") {
+            content.doc.links.push(Link { kind: "package", href: attr.value(buf), value_span: .Some(Span { start: attr.value_start, end: attr.value_end }) })
+        }
+        if !content.retired.is_empty() {
+            if package_dependency(opf, key, attr.value(buf), content.retired) is .Some(code) { return .Some(move code) }
+        }
+        if !content.watch_id.is_empty() && key != "properties" && attr.value(buf).contains(content.watch_id) { return .Some("COVER_REFERENCE") }
+        if key == "xml:base" { return .Some("UNSUPPORTED_BASE") }
+        if key == "xmlns" || key.starts_with("xmlns:") {
+            if bindings.len() >= 128 { return .Some("NAMESPACE_LIMIT") }
+            let prefix = if key == "xmlns" { "" } else { key[6..].clone() }
+            let uri = attr.value(buf)
+            let binding_kind = if uri == expected { "main" } else {
+                match uri {
+                    "http://www.w3.org/2000/svg" => "svg"
+                    "http://www.w3.org/1999/xlink" => "xlink"
+                    "http://purl.org/dc/elements/1.1/" => "dc"
+                    "http://www.idpf.org/2007/ops" => "ops"
+                    _ => ""
+                }
+            }
+            bindings.push(Binding { prefix: move prefix, kind: move binding_kind, bound: !uri.is_empty() })
+        }
+    }
+    .None
+}
+
+priv fn describe_mismatch(frame: Frame, stack: Vec<Frame>, kind: XmlKind, name: str, offset: u64) -> Mismatch {
+    let mismatch = Mismatch { offset, opening_offset: frame.offset, expected: frame.name.clone(), found: name.clone() }
+    if kind is .Html && !stack.is_empty() && frame.name == frame.role && stack[stack.len()-1].name == name {
+        let parent = stack[stack.len()-1].role
+        let inline = frame.role == "span" || frame.role == "em" || frame.role == "strong" || frame.role == "a"
+        mismatch.can_close = (block_parent(parent) && (container_name(frame.role) || block_name(frame.role))) || (inline && block_name(parent))
+    }
+    if kind is .Html && frame.role == "p" && name == "body" {
+        for parent in stack {
+            if parent.role == "p" { mismatch.open_paragraphs.push(parent.offset) }
+        }
+        if !mismatch.open_paragraphs.is_empty() { mismatch.open_paragraphs.push(frame.offset) }
+    }
+    move mismatch
+}
+
 priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) -> Option<str> {
     std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
     let reader = xml.Scanner.with_options(xml.Options { max_attributes: 128, max_token_bytes: 262144 })
@@ -114,38 +149,30 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             return .Some("UNSUPPORTED_DECLARATION")
         }
         if token.kind is .Text || token.kind is .Cdata {
+            let raw = token.content(buf)
             if stack.is_empty() {
                 if token.kind is .Cdata { return .Some("INVALID_XML") }
-                let raw = token.content(buf)
                 let skip: u64 = if token.start == 0 && std.bytes.starts_with(raw, "\u{feff}") { 3 } else { 0 }
                 for byte in raw[skip..] {
                     if byte != 32 && byte != 9 && byte != 10 && byte != 13 { return .Some("INVALID_XML") }
                 }
             } else {
                 let top = stack[stack.len()-1]
-                if epub3_html && stack.len() == 3 && top.role == "title" && stack[1].role == "head" {
-                    let raw = token.content(buf)
-                    let text = if token.kind is .Cdata { std.text.from_utf8_lossy(raw) } else { xml.decode(raw) }
-                    if !text.trim().is_empty() && (token.kind is .Cdata || text.trim() != "&nbsp;") { title_text = true }
-                }
+                let title = epub3_html && !title_text && stack.len() == 3 && top.role == "title" && stack[1].role == "head"
                 if check_nbsp && token.kind is .Text {
-                    let raw = token.content(buf)
                     let at = std.bytes.find(raw, 0, raw.len(), "&nbsp;")
                     if at < raw.len() {
                         review(mut book.reviews, "NAMED_NBSP", "RSC-016", content.doc.path, .Some(token.start + at))
                         check_nbsp = false
                     }
                 }
-                if token.kind is .Text && !top.protected_value && content.matched < content.sites.len() {
-                    match_site(mut content, .Text, token.start, token.end)
-                    while content.matched < content.sites.len() {
-                        let site = content.sites[content.matched]
-                        if site.kind != .Entity || site.start < token.start || site.start >= token.end || site.length > token.end - site.start { break }
-                        content.matched += 1
+                if token.kind is .Text && !top.protected_value && content.matched < content.sites.len() { text_sites(token, mut content) }
+                if title || top.style || top.field != std.u64.MAX || top.heading != std.u64.MAX || top.label != std.u64.MAX {
+                    let text = if token.kind is .Cdata { std.text.from_utf8_lossy(raw) } else { xml.decode(raw) }
+                    if title {
+                        let value = text.trim()
+                        title_text = !value.is_empty() && (token.kind is .Cdata || value != "&nbsp;")
                     }
-                }
-                if top.style || top.field != std.u64.MAX || top.heading != std.u64.MAX || top.label != std.u64.MAX {
-                    let text = if token.kind is .Cdata { std.text.from_utf8_lossy(token.content(buf)) } else { xml.decode(token.content(buf)) }
                     if top.style { content.style_text.push(text) } else { record_text(top, text, mut book, mut content) }
                 }
             }
@@ -156,18 +183,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         if token.kind is .EndTag {
             let frame = stack.pop() ?? return .Some("INVALID_XML")
             if frame.name != name {
-                let mismatch = Mismatch { offset: token.start, opening_offset: frame.offset, expected: frame.name.clone(), found: name.clone() }
-                if kind is .Html && !stack.is_empty() && frame.name == frame.role && stack[stack.len()-1].name == name {
-                    let parent = stack[stack.len()-1].role
-                    let inline = frame.role == "span" || frame.role == "em" || frame.role == "strong" || frame.role == "a"
-                    mismatch.can_close = (block_parent(parent) && (container_name(frame.role) || block_name(frame.role))) || (inline && block_name(parent))
-                }
-                if kind is .Html && frame.role == "p" && name == "body" {
-                    for parent in stack {
-                        if parent.role == "p" { mismatch.open_paragraphs.push(parent.offset) }
-                    }
-                    if !mismatch.open_paragraphs.is_empty() { mismatch.open_paragraphs.push(frame.offset) }
-                }
+                let mismatch = describe_mismatch(frame, stack, kind, name, token.start)
                 let recover = mismatch.can_close
                 if content.doc.mismatch.is_none() {
                     content.doc.mismatch = .Some(move mismatch)
@@ -176,11 +192,11 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                     content.doc.additional_mismatches.push(move mismatch)
                 }
                 if recover {
-                    while bindings.len() > frame.bindings { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
+                    bindings.truncate(frame.bindings)
                     frame = stack.pop() ?? return .Some("INVALID_XML")
                 } else {
-                    if root != "html" || frame.role != "body" || frame.name != "body" || name != "p" { return .Some("INVALID_XML") }
-                    if kind is .Html { match_site(mut content, .ParagraphEnd, token.start, token.end) }
+                    if !(kind is .Html) || frame.role != "body" || frame.name != "body" || name != "p" { return .Some("INVALID_XML") }
+                    match_site(mut content, .ParagraphEnd, token.start, token.end)
                     stack.push(move frame)
                     continue
                 }
@@ -188,27 +204,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             if epub3_html && frame.role == "title" && stack.len() == 2 && stack[1].role == "head" && !title_text {
                 review(mut book.reviews, "EMPTY_TITLE", "RSC-005", content.doc.path, .Some(frame.offset))
             }
-            if frame.empty_tours && std.text.from_utf8_lossy(data[frame.value_start..token.start]).trim().is_empty() {
-                match_site(mut content, .EmptyTours, frame.offset, token.end)
-            }
-            if frame.split_paragraph {
-                match_site(mut content, .ParagraphEnd, token.start, token.end)
-            }
-            if frame.rename {
-                let previous = content.matched
-                let end = token.start + 2 + frame.name.len()
-                match_site(mut content, .Container, end - frame.role.len(), end)
-                if previous == content.matched { return .Some("XHTML_REVIEW") }
-            }
-            if content.matched < content.sites.len() && !frame.protected_value {
-                if frame.block { match_site(mut content, .Block, frame.offset, token.end) }
-                if block_parent(frame.role) && namespace_kind(bindings, "") == .Some("main") {
-                    match_site(mut content, .Block, token.start, token.start)
-                }
-            }
-            if frame.role == "title" && !frame.protected_value && frame.value_start == token.start {
-                match_site(mut content, .Text, frame.value_start, frame.value_start)
-            }
+            if closing_sites(frame, token, data, bindings, mut content) is .Some(code) { return .Some(move code) }
             if frame.wraps_block && content.doc.paragraph_pairs.len() < 16 {
                 content.doc.paragraph_pairs.push(ParagraphPair { opening: frame.offset + 1, closing: token.start + 2 })
             }
@@ -221,7 +217,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 content.style_text = ""
             }
             if kind is .Package { end_package(frame, stack.len(), token.start, token.end, mut content) }
-            while bindings.len() > frame.bindings { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
+            bindings.truncate(frame.bindings)
             continue
         }
         if !stack.is_empty() && stack[stack.len()-1].style { return .Some("UNSUPPORTED_STYLE") }
@@ -233,34 +229,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             }
         }
         let base = bindings.len()
-        let attrs = token.attrs(buf)
-        while attrs.next(buf) is .Some(attr) {
-            let key = std.text.from_utf8_slice(attr.qualified(buf)) ?? return .Some("INVALID_XML")
-            if content.check_removal && (key == "srcset" || key == "data" || key == "imagesrcset" || key.starts_with("on")) { return .Some("ASSET_REVIEW") }
-            if content.record_hrefs && (key == "href" || key == "refines" || key == "src" || key == "xlink:href") {
-                content.doc.links.push(Link { kind: "package", href: attr.value(buf), value_span: .Some(Span { start: attr.value_start, end: attr.value_end }) })
-            }
-            if !content.retired.is_empty() {
-                if package_dependency(book.opf, key, attr.value(buf), content.retired) is .Some(code) { return .Some(move code) }
-            }
-            if !content.watch_id.is_empty() && key != "properties" && attr.value(buf).contains(content.watch_id) { return .Some("COVER_REFERENCE") }
-            if key == "xml:base" { return .Some("UNSUPPORTED_BASE") }
-            if key == "xmlns" || key.starts_with("xmlns:") {
-                if bindings.len() >= 128 { return .Some("NAMESPACE_LIMIT") }
-                let prefix = if key == "xmlns" { "" } else { key[6..].clone() }
-                let uri = attr.value(buf)
-                let binding_kind = if uri == expected { "main" } else {
-                    match uri {
-                        "http://www.w3.org/2000/svg" => "svg"
-                        "http://www.w3.org/1999/xlink" => "xlink"
-                        "http://purl.org/dc/elements/1.1/" => "dc"
-                        "http://www.idpf.org/2007/ops" => "ops"
-                        _ => ""
-                    }
-                }
-                bindings.push(Binding { prefix: move prefix, kind: move binding_kind, bound: !uri.is_empty() })
-            }
-        }
+        if scan_attributes(token, buf, expected, book.opf, mut bindings, mut content) is .Some(code) { return .Some(move code) }
         let prefix = std.text.from_utf8_slice(token.prefix(buf)) ?? return .Some("INVALID_XML")
         let .Some(ns) = namespace_kind(bindings, prefix) else { return .Some("UNBOUND_PREFIX") }
         let role = if ns == "main" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
@@ -303,7 +272,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         }
         if issue.is_some() { return move issue }
         if token.kind is .EmptyTag {
-            while bindings.len() > base { let _ = bindings.pop() ?? return .Some("INVALID_XML") }
+            bindings.truncate(base)
         } else {
             stack.push(move frame)
         }

@@ -89,10 +89,9 @@ priv fn valid_digest(value: str) -> bool {
     true
 }
 
-priv fn operation_name(request: Request) -> str fails { Fault } {
+priv fn operation_name(request: Request, manage: bool) -> str fails { Fault } {
     let prepare = request.operation == "candidate.prepare"
     let write = staging_operation(request.operation)
-    let manage = request.operation == "candidate.status" || request.operation == "candidate.discard"
     if request.operation != "destination.check" && !prepare && !write && !manage {
         if request.destination.is_some() { fail fault("INVALID_REQUEST") }
         return request.operation.clone()
@@ -103,7 +102,7 @@ priv fn operation_name(request: Request) -> str fails { Fault } {
         if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
     } else if request.candidate_sha256.is_none() { fail fault("CANDIDATE_DIGEST_REQUIRED") }
     if !valid_destination(path) { fail fault("INVALID_DESTINATION") }
-    if manage { return "manage" }
+    if manage { return request.operation.clone() }
     if write && request.change.is_some() { fail fault("INVALID_REQUEST") }
     if request.upgrade.is_some() { return "upgrade.preview" }
     if request.changes.is_some() { return "changes.preview" }
@@ -118,15 +117,39 @@ priv fn require_value_guard(edits: Vec<Repair>, request: Request) fails { Fault 
     }
 }
 
+priv fn checked_changes(plan: ChangeSet, request: Request) -> ChangeSet fails { Fault } {
+    if request.destination.is_some() && request.operation != "destination.check" && plan.modified.is_none() { fail fault("INVALID_MODIFIED") }
+    if plan.modified is .Some(value) {
+        if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+        validate_modified(value)?
+    }
+    if !plan.repair_groups.is_empty() && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+    let count = plan.metadata.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len() + plan.renames.len()
+    if plan.toc.is_some() {
+        if !plan.assets.is_empty() { fail fault("INVALID_REQUEST") }
+        if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+        count += 1
+    }
+    if !plan.renames.is_empty() && (count != plan.renames.len() || !plan.repair_groups.is_empty()) { fail fault("INVALID_RENAME") }
+    if (!plan.renames.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+    if (count == 0 && plan.repair_groups.is_empty()) || count > 32 || plan.repair_groups.len() > 256 { fail fault("CHANGE_COUNT") }
+    for edit in plan.metadata {
+        if edit.before.is_some() == edit.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
+    }
+    require_value_guard(plan.repairs, request)?
+    expand_groups(plan.clone())?
+}
+
 priv fn route(request: Request) -> Route fails { Fault } {
-    let name = operation_name(request)?
+    let manage = request.operation == "candidate.status" || request.operation == "candidate.discard"
+    let name = operation_name(request, manage)?
     if (request.view.is_some() || request.fingerprint_source.is_some()) && name != "book.inspect" { fail fault("INVALID_REQUEST") }
     if request.source_sha256 is .Some(expected) {
         if name == "tools" || name == "container.probe" { fail fault("INVALID_REQUEST") }
         if !valid_digest(expected) { fail fault("INVALID_SOURCE_DIGEST") }
     }
     if request.candidate_sha256 is .Some(expected) {
-        if name != "manage" && name != "metadata.preview" && name != "changes.preview" && name != "upgrade.preview" { fail fault("INVALID_REQUEST") }
+        if !manage && name != "metadata.preview" && name != "changes.preview" && name != "upgrade.preview" { fail fault("INVALID_REQUEST") }
         if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
         if !valid_digest(expected) { fail fault("INVALID_CANDIDATE_DIGEST") }
     }
@@ -138,29 +161,8 @@ priv fn route(request: Request) -> Route fails { Fault } {
     if (name == "resource.read") != (request.read.is_some() || request.reads.is_some()) { fail fault("INVALID_REQUEST") }
     if (name == "content.search") != request.search.is_some() { fail fault("INVALID_REQUEST") }
     if (name == "changes.preview") != request.changes.is_some() { fail fault("INVALID_REQUEST") }
-    if name == "manage" { return .Manage }
-    if request.changes is .Some(plan) {
-        if request.destination.is_some() && request.operation != "destination.check" && plan.modified.is_none() { fail fault("INVALID_MODIFIED") }
-        if plan.modified is .Some(value) {
-            if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-            validate_modified(value)?
-        }
-        if !plan.repair_groups.is_empty() && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-        let count = plan.metadata.len() + plan.repair_groups.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len() + plan.renames.len()
-        if plan.toc.is_some() {
-            if !plan.assets.is_empty() { fail fault("INVALID_REQUEST") }
-            if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-            count += 1
-        }
-        if !plan.renames.is_empty() && count != plan.renames.len() { fail fault("INVALID_RENAME") }
-        if (!plan.renames.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-        if count == 0 || count - plan.repair_groups.len() > 32 || plan.repair_groups.len() > 256 { fail fault("CHANGE_COUNT") }
-        for edit in plan.metadata {
-            if edit.before.is_some() == edit.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
-        }
-        require_value_guard(plan.repairs, request)?
-        return .Process(.Changes(expand_groups(plan.clone())?))
-    }
+    if manage { return .Manage }
+    if request.changes is .Some(plan) { return .Process(.Changes(checked_changes(plan, request)?)) }
     if request.read is .Some(page) {
         validate_page(page)?
         return .Process(.Read(page.clone()))

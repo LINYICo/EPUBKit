@@ -1,5 +1,53 @@
 namespace epubkit
 
+@derive(Copy)
+priv struct ValueSite {
+    priv kind: SiteKind
+    priv start: u64
+    priv length: u64
+}
+
+priv fn match_site(mut content: Content, kind: SiteKind, start: u64, end: u64) {
+    if content.matched >= content.sites.len() { return }
+    let site = content.sites[content.matched]
+    if site.kind == kind && site.start == start && site.length == end - start { content.matched += 1 }
+}
+
+priv fn text_sites(token: xml.Token, mut content: Content) {
+    match_site(mut content, .Text, token.start, token.end)
+    while content.matched < content.sites.len() {
+        let site = content.sites[content.matched]
+        if site.kind != .Entity || site.start < token.start || site.start >= token.end || site.length > token.end - site.start { break }
+        content.matched += 1
+    }
+}
+
+priv fn closing_sites(frame: Frame, token: xml.Token, data: [u8], bindings: Vec<Binding>, mut content: Content) -> Option<str> {
+    if content.matched >= content.sites.len() && !frame.rename { return .None }
+    if frame.empty_tours && std.text.from_utf8_lossy(data[frame.value_start..token.start]).trim().is_empty() {
+        match_site(mut content, .EmptyTours, frame.offset, token.end)
+    }
+    if frame.split_paragraph {
+        match_site(mut content, .ParagraphEnd, token.start, token.end)
+    }
+    if frame.rename {
+        let previous = content.matched
+        let end = token.start + 2 + frame.name.len()
+        match_site(mut content, .Container, end - frame.role.len(), end)
+        if previous == content.matched { return .Some("XHTML_REVIEW") }
+    }
+    if content.matched < content.sites.len() && !frame.protected_value {
+        if frame.block { match_site(mut content, .Block, frame.offset, token.end) }
+        if block_parent(frame.role) && namespace_kind(bindings, "") == .Some("main") {
+            match_site(mut content, .Block, token.start, token.start)
+        }
+    }
+    if frame.role == "title" && !frame.protected_value && frame.value_start == token.start {
+        match_site(mut content, .Text, frame.value_start, frame.value_start)
+    }
+    .None
+}
+
 priv fn package_sites(token: xml.Token, buf: [u8], stack: Vec<Frame>, mut frame: Frame, mut content: Content) {
     let role = frame.role
     let depth = stack.len()
