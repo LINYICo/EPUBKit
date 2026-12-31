@@ -88,7 +88,7 @@ priv fn validate_value(kind: SiteKind, edit: Repair, item: Item, source: Book, i
         let second = index.paths.get(path) ?? return .Some("MISSING_RESOURCE")
         if first == second || index.retiring.contains(path) { return .Some("CSS_REVIEW") }
         let rules = media_rules(source.manifest[first].media_type)
-        if rules.image || rules.format.is_empty() || rules.format != media_rules(source.manifest[second].media_type).format { return .Some("ASSET_FORMAT") }
+        if !font_media(rules) || rules.format != media_rules(source.manifest[second].media_type).format { return .Some("ASSET_FORMAT") }
         return .None
     }
     if kind == .Declaration {

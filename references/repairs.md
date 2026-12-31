@@ -64,7 +64,7 @@ For a block insertion, use an empty `before` at a child start tag or at the pare
 
 ## Links and styles
 
-- For a CSS URL, select a link with `kind: "url"` and omit `repair.kind`. Use the link with an offset in a standalone stylesheet. Choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
+- For a CSS URL, select a link with `kind: "url"` and omit `repair.kind`. Use the link with an offset in a standalone stylesheet. Choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. A recognized font source requires a supported font target with a matching file header. When retiring a font, preserve its format. Do not fetch or silently rewrite `possible_web_url` links.
 
 - Use `href` at `value_span.start` on an XHTML anchor or area. Confirm the intended destination before redirecting. A `possible_web_url` finding requires review before adding HTTPS. Check the reopened candidate for unresolved links.
 

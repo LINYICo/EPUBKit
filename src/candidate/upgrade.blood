@@ -11,6 +11,8 @@ priv struct Upgrade {
     priv modified: str
     @std.Json(omit_empty)
     priv merge_cover_id: Option<str> = .None
+    @std.Json(omit_empty)
+    priv repair_groups: Vec<RepairGroup> = []
 }
 
 priv struct Layout {
@@ -59,7 +61,7 @@ priv fn validate_modified(value: str) fails { Fault } {
     if std.time.format_rfc3339(stamp) != value { fail fault("INVALID_MODIFIED") }
 }
 
-priv fn upgrade_preview(book: Book, move counts: Findings, layout: Layout, data: [u8], trial: NavigationTrial, move nav: std.bytes.Bytes, plan: Upgrade, mut archive: zip.Archive, mut stage: CandidateStage) -> UpgradePreview needs { std.sys.Random } fails { Fault } {
+priv fn upgrade_preview(book: Book, move counts: Findings, layout: Layout, data: [u8], trial: NavigationTrial, move nav: std.bytes.Bytes, plan: Upgrade, move changes: Vec<Replacement>, mut archive: zip.Archive, mut stage: CandidateStage) -> UpgradePreview needs { std.sys.Random } fails { Fault } {
     if !trial.issue.is_empty() { fail fault(trial.issue) }
     if trial.xhtml_sha256 != plan.navigation_sha256 { fail fault("STALE_NAVIGATION") }
     validate_modified(plan.modified)?
@@ -107,8 +109,10 @@ priv fn upgrade_preview(book: Book, move counts: Findings, layout: Layout, data:
     if added.path != path || added.properties != "nav" || verified.metadata[book.metadata.len()].value != plan.modified { fail fault("PREVIEW_INVALID") }
     let repack = RepackTrial {}
     let digest = fingerprint(out.view_of())
-    let changes: Vec<Replacement> = [Replacement { path: book.opf.clone(), data: move out }, Replacement { path: path.clone(), data: move nav, action: .Add(.Regular) }]
-    if repack_trial(mut archive, changes, mut repack, mut stage) is .Some(code) { fail fault(code) }
+    changes.push(Replacement { path: book.opf.clone(), data: move out })
+    changes.push(Replacement { path: path.clone(), data: move nav, action: .Add(.Regular) })
+    let mode: RepackMode = if plan.repair_groups.is_empty() { .Standard } else { .Inspect }
+    if repack_trial(mut archive, changes, mut repack, mut stage, mode) is .Some(code) { fail fault(code) }
     UpgradePreview {
         request: plan.clone()
         navigation: move path

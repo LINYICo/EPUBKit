@@ -75,18 +75,21 @@ priv fn index_document_ids(number: u64, ids: Vec<str>, mut index: Index) -> bool
 priv struct Resolution {
     priv status: str
     priv target: Option<u64> = .None
+    priv archive_present: Option<bool> = .None
 }
 
-priv fn link_status(source: str, href: str, mut index: Index, archive: zip.Archive, mut reviews: Vec<Review>) -> Resolution {
+priv fn link_status(source: str, href: str, mut index: Index, archive: zip.Archive, mut reviews: Vec<Review>, span: Option<Span> = .None) -> Resolution {
     if href.is_empty() || href.len() > 4096 { return Resolution { status: "unsupported" } }
     if external_link(href) { return Resolution { status: "external" } }
     let hash = href.find("#") ?? href.len()
     let path = if hash == 0 { source.clone() } else { resolve(source, href[..hash]) ?? return Resolution { status: "unsupported" } }
     let target = index.paths.get(path) ?? {
-        if index.retiring.contains(path) { review(mut reviews, "ASSET_REFERENCED", "RSC-007", source) }
-        if archive.find(path).is_none() { review(mut reviews, "MISSING_ARCHIVE_TARGET", "RSC-007", source) }
-        if ascii_prefix(href, "www.") { return Resolution { status: "possible_web_url" } }
-        return Resolution { status: "not_in_manifest" }
+        let offset: Option<u64> = if span is .Some(site) { .Some(site.start) } else { .None }
+        let present = archive.find(path).is_some()
+        if index.retiring.contains(path) { review(mut reviews, "ASSET_REFERENCED", "RSC-007", source, offset) }
+        if !present { review(mut reviews, "MISSING_ARCHIVE_TARGET", "RSC-007", source, offset) }
+        let status = if ascii_prefix(href, "www.") { "possible_web_url" } else { "not_in_manifest" }
+        return Resolution { status: move status, archive_present: .Some(present) }
     }
     index.linked[target] = true
     let status = anchor_status(href, hash, target, index)
@@ -114,7 +117,8 @@ priv fn check_links(archive: zip.Archive, mut book: Book, move index: Index, com
         }
         let origin = if edges.is_empty() { edges.len() } else { index.paths.get(source) ?? edges.len() }
         for i in 0..book.documents[d].links.len() {
-            let result = link_status(source, book.documents[d].links[i].href, mut index, archive, mut book.reviews)
+            let result = link_status(source, book.documents[d].links[i].href, mut index, archive, mut book.reviews, book.documents[d].links[i].value_span)
+            if !compact { book.documents[d].links[i].archive_present = result.archive_present }
             if origin < edges.len() && result.status == "resolved" && result.target is .Some(target) {
                 let kind = book.documents[d].links[i].kind
                 if kind == "a" || kind == "area" || kind == "noteref" || kind == "svg-a" || (kind == "toc" && book.manifest[origin].media_type == "application/xhtml+xml") {

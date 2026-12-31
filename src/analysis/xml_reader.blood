@@ -178,7 +178,10 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             if !seen && !declared && known_declaration(root, token.content(buf)) {
                 if kind is .Html { match_site(mut content, .Doctype, token.start, token.end) }
                 if kind is .Html && std.text.from_utf8_lossy(token.content(buf)).contains("PUBLIC") {
-                    if !content.compact { content.doc.legacy_doctype_span = .Some(Span { start: token.start, end: token.end }) }
+                    if !content.compact {
+                        content.doc.legacy_doctype = std.text.from_utf8_lossy(data[token.start..token.end])
+                        content.doc.legacy_doctype_span = .Some(Span { start: token.start, end: token.end })
+                    }
                     if state.epub3_html { review(mut book.reviews, "LEGACY_HTML_DOCTYPE", "HTM-004", content.doc.path, .Some(token.start)) }
                 }
                 declared = true

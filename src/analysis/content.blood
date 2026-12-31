@@ -15,6 +15,8 @@ priv struct Link {
     priv level: u64 = 0
     priv status: str = "unchecked"
     @std.Json(omit_empty)
+    priv archive_present: Option<bool> = .None
+    @std.Json(omit_empty)
     priv value_span: Option<Span> = .None
     @std.Json(omit_empty)
     priv stylesheet_span: Option<Span> = .None
@@ -49,6 +51,8 @@ priv struct Document {
     priv additional_mismatches: Vec<Mismatch> = []
     @std.Json(omit_empty)
     priv repair_sha256: str = ""
+    @std.Json(omit_empty)
+    priv legacy_doctype: str = ""
     @std.Json(omit_empty)
     priv legacy_doctype_span: Option<Span> = .None
     @std.Json(omit_empty)

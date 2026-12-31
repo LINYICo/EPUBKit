@@ -128,3 +128,42 @@ test "upgrade and replay locate the first unresolved font URL without disclosing
         assert std.sys.Fs.read("/book")? == bytes
     }
 }
+
+test "grouped upgrades preserve source navigation and replay one guarded candidate" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let a = legacy(LEGACY)?
+        let dtd = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">"#
+        let body = NOTES.replace("<body>", "<head><title></title></head><body>")
+        let html = "$dtd$body"
+        a.put("OPS/p.xhtml", html, .Deflated)?
+        let bytes = a.to_bytes()
+        std.sys.Fs.write("/book", bytes)?
+        let source = fingerprint(bytes.view_of())
+        let full = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
+        let doc = full.documents[1]
+        assert doc.legacy_doctype == dtd
+        let .Some(span) = doc.legacy_doctype_span else { assert false; return }
+        let .Some(title) = doc.empty_title_offset else { assert false; return }
+        let plan = plan_for(bytes.view_of())?
+        let original = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())))?
+        plan.repair_groups.push(RepairGroup { path: doc.path.clone(), repair_sha256: doc.repair_sha256.clone(), edits: [
+            RangeEdit { kind: "doctype", offset: span.start, before: doc.legacy_doctype.clone(), after: "<!DOCTYPE html>" }
+            RangeEdit { kind: "text", offset: title, before: "", after: "A & B" }
+        ] })
+        let json = std.json.encode(plan)
+        let raw = "{\"operation\":\"upgrade.preview\",\"source\":\"/book\",\"source_sha256\":\"$source\",\"upgrade\":$json}"
+        let result = std.json.decode<UpgradePreview>(dispatch(raw))?
+        let .Some(summary) = result.repack_trial.candidate_summary else { assert false; return }
+        assert summary.reviews.is_empty() && summary.unresolved_links == 0 && summary.document_issues == 0
+        assert result.proposed_opf_sha256 == original.proposed_opf_sha256
+        let digest = result.repack_trial.archive_sha256
+        assert !result.written && !result.validated && digest != original.repack_trial.archive_sha256
+        let replay = raw.replace("\"upgrade\":", "\"candidate_sha256\":\"$digest\",\"upgrade\":")
+        assert dispatch(replay) == dispatch(raw)
+        assert dispatch(replay.replace("A & B", "B")) == error("STALE_CANDIDATE")
+        assert dispatch(raw.replace(doc.repair_sha256, fingerprint("stale"))) == error("STALE_RESOURCE")
+        assert dispatch(raw.replace("\"source_sha256\":\"$source\",", "")) == error("SOURCE_DIGEST_REQUIRED")
+        assert dispatch(raw.replace("\"kind\":\"text\"", "\"kind\":\"href\"")) == error("INVALID_REQUEST")
+        assert std.sys.Fs.read("/book")? == bytes
+    }
+}

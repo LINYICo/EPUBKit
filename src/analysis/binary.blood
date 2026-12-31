@@ -67,6 +67,10 @@ priv struct MediaRules {
     priv payload: PayloadKind = .Regular
 }
 
+priv fn font_media(rules: MediaRules) -> bool {
+    !rules.image && !rules.format.is_empty()
+}
+
 priv fn media_rules(mime: str) -> MediaRules {
     match mime {
         "image/jpeg" => MediaRules { format: "jpeg", image: true, access: .Editable }

@@ -25,7 +25,7 @@ Use the user's brief to decide content, semantics, reading order, layout and com
 | `metadata.preview` | Change [one plain-text field](references/changes.md#metadata-preview). |
 | `repair.preview` | Check [resource repairs](references/repairs.md) without repacking. |
 | `changes.preview` | Combine [edits](references/changes.md#combined-preview), rebuild a [TOC](references/changes.md#navigation-editing) or manage [assets](references/changes.md#asset-management). |
-| `upgrade.preview` | Preview an [EPUB 2 upgrade](references/upgrade.md). |
+| `upgrade.preview` | Preview an [EPUB 2 upgrade](references/upgrade.md) with optional [grouped repairs](references/upgrade.md#grouped-repairs). |
 | `candidate.prepare` | Review a [candidate summary](references/save.md#candidate-preparation) and proposed destination in memory. |
 | `destination.check` | [Replay the exact plan](references/save.md#destination-check) and check an unused path. |
 | `candidate.stage` | Retain a private, unvalidated working copy on explicit request. |

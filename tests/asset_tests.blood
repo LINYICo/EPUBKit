@@ -1,5 +1,11 @@
 namespace epubkit
 
+priv fn sample_ttf() -> std.bytes.Bytes {
+    let font = std.bytes.Bytes.new()
+    for x in [65536u32, 65536u32, 0u32, 0x68656164u32, 0u32, 28u32, 4u32, 0u32] { font.push_u32_be(x) }
+    move font
+}
+
 priv fn asset_request(hash: str, plan: ChangeSet) -> str {
     let json = std.json.encode(plan)
     "{\"operation\":\"changes.preview\",\"source\":\"/book\",\"source_sha256\":\"$hash\",\"changes\":$json}"
@@ -93,8 +99,7 @@ test "cover replacement and linked image stylesheet and font additions share one
         let hash = fingerprint(source.view_of())
         let png = std.bytes.Bytes.new()
         for x in [0x89504e47u32, 0x0d0a1a0au32, 13u32, 0x49484452u32, 100u32, 200u32] { png.push_u32_be(x) }
-        let font = std.bytes.Bytes.new()
-        for x in [65536u32, 65536u32, 0u32, 0x68656164u32, 0u32, 28u32, 4u32, 0u32] { font.push_u32_be(x) }
+        let font = sample_ttf()
         let css = "@font-face{font-family:book;src:url(book.ttf)}"
         std.sys.Fs.write("/image", std.bytes.Bytes.into_vec(png.clone()))?
         std.sys.Fs.write("/font", std.bytes.Bytes.into_vec(font.clone()))?
@@ -163,7 +168,7 @@ test "CSS references must move with a retiring font and opaque references stop r
         let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "$items</manifest>")
         let a = legacy(opf)?
         a.put("OPS/a.ttf", "original", .Stored)?
-        a.put("OPS/b.ttf", "alternate", .Stored)?
+        a.put("OPS/b.ttf", sample_ttf().view_of(), .Stored)?
         let css = "@font-face{src:url(a.ttf)}"
         a.put("OPS/s.css", css, .Stored)?
         let bytes = a.to_bytes()
@@ -294,8 +299,7 @@ test "font edits retarget only font face sources and validate destination bytes"
     provide { std.sys.Random.Live } {
         let items = "<item id='one' href='a.ttf' media-type='font/ttf'/><item id='two' href='b.ttf' media-type='font/ttf'/><item id='style' href='s.css' media-type='text/css'/>"
         let a = legacy(LEGACY.replace("</manifest>", "$items</manifest>"))?
-        let font = std.bytes.Bytes.new()
-        for x in [65536u32, 65536u32, 0u32, 0x68656164u32, 0u32, 28u32, 4u32, 0u32] { font.push_u32_be(x) }
+        let font = sample_ttf()
         a.put("OPS/a.ttf", font.view_of(), .Stored)?
         a.put("OPS/b.ttf", font.view_of(), .Stored)?
         for css in ["@font-face{font-family:book;src:url('a.ttf')}", "/*字体*/ @FONT-FACE { /*fallback*/ SRC:local('Book'),url('a.ttf') format('truetype') }", "p{background:url(a.ttf)}"] {
@@ -312,5 +316,22 @@ test "font edits retarget only font face sources and validate destination bytes"
                 a.put("OPS/b.ttf", font.view_of(), .Stored)?
             } else { assert response == error("RESOURCE_MISMATCH") }
         }
+    }
+}
+
+test "missing font redirects require a font target with a valid header" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("</manifest>", "<item id='s' href='s.css' media-type='text/css'/><item id='f' href='b.ttf' media-type='font/ttf'/></manifest>")
+        let a = legacy(opf)?
+        let css = "@font-face{src:url(missing.ttf)}"
+        a.put("OPS/s.css", css, .Stored)?
+        a.put("OPS/b.ttf", "bad", .Stored)?
+        let edit = Repair { path: "OPS/s.css", repair_sha256: fingerprint(css), offset: css.find("missing.ttf")?, before: "missing.ttf", after: "cover.jpg" }
+        assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit.clone()])) == error("ASSET_FORMAT")
+        edit.after = "b.ttf"
+        assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit.clone()])) == error("ASSET_FORMAT")
+        a.put("OPS/b.ttf", sample_ttf().view_of(), .Stored)?
+        let result = std.json.decode<RepairPreview>(inspect_bytes(a.to_bytes().view_of(), .Repairs([edit])))?
+        assert result.proposed_sha256 == fingerprint(css.replace("missing.ttf", "b.ttf"))
     }
 }

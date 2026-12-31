@@ -49,8 +49,8 @@ test "quoted imports remain distinct from editable standalone URL tokens" {
     let css = r#"/* @import 'hidden' */ @ImPoRt "theme.css" print; @imported "ignore"; p{content:"url(hidden)";mask:url(icon.svg)}"#
     assert css_links(css, mut doc).is_none() && doc.links.len() == 2
     assert doc.links[0].kind == "import" && doc.links[0].href == "theme.css" && doc.links[0].offset.is_none()
-    assert !css_target(doc, css.find("theme.css")?, "theme.css")
-    assert css_target(doc, css.find("icon.svg")?, "icon.svg")
+    assert css_link_index(doc, css.find("theme.css")?, "theme.css").is_none()
+    assert css_link_index(doc, css.find("icon.svg")?, "icon.svg").is_some()
     assert css_links("@import 'broken", mut doc) == .Some("UNSUPPORTED_CSS_URL")
 }
 
@@ -65,5 +65,19 @@ test "invalid SVG and unsupported style syntax cannot confirm fragment targets" 
         a.put("OPS/map.svg", r#"<svg xmlns="http://www.w3.org/2000/svg" id="shape"><style>path{fill:url(</style></svg>"#, .Stored)?
         let broken = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
         assert broken.documents[2].issue == "UNSUPPORTED_CSS_URL" && broken.documents[1].links[0].status == "unchecked"
+    }
+}
+
+test "unlisted references distinguish retained ZIP entries from absent files" {
+    provide { std.sys.Random.Live } {
+        let a = legacy(LEGACY)?
+        let html = NOTES.replace("</body>", "<img src='extra.png'/><img src='absent.png'/><img src='cover.jpg'/></body>")
+        a.put("OPS/p.xhtml", html, .Stored)?
+        a.put("OPS/extra.png", "opaque", .Stored)?
+        let b = std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?
+        let links = b.documents[1].links
+        assert links[0].archive_present == .Some(true) && links[1].archive_present == .Some(false)
+        assert links[2].archive_present.is_none()
+        assert b.reviews.len() == 1 && b.reviews[0].first_offset == .Some(html.find("absent.png")?)
     }
 }

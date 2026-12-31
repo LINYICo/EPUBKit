@@ -22,7 +22,7 @@ Preparation returns `replayed: false`. Review `repack_trial.candidate_summary`, 
 
 ## Candidate verification
 
-To verify a reviewed trial in memory, repeat `upgrade.preview` for EPUB 2 or `metadata.preview` or `changes.preview` for EPUB 3. Use `changes.preview` for repairs that need a ZIP. Keep every input fixed, including timestamps. Add the archive digest as `candidate_sha256` alongside `source_sha256`. Both require 64 lowercase hexadecimal characters.
+To verify a reviewed trial in memory, repeat `upgrade.preview` for EPUB 2 or `metadata.preview` or `changes.preview` for EPUB 3. For repairs that need a ZIP, use `upgrade.repair_groups` on EPUB 2 or `changes.preview` on EPUB 3. Keep every input fixed, including timestamps. Add the archive digest as `candidate_sha256` alongside `source_sha256`. Both require 64 lowercase hexadecimal characters.
 
 A matching replay returns the reopened candidate summary. Asset batches also include it on the first preview. A match confirms bytes only. Approval and validation remain separate.
 

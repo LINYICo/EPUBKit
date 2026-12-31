@@ -29,21 +29,20 @@ priv struct RepairGroup {
     priv edits: Vec<RangeEdit>
 }
 
-priv fn expand_groups(move plan: ChangeSet) -> ChangeSet fails { Fault } {
-    if plan.repair_groups.is_empty() { return move plan }
-    if !plan.repairs.is_empty() { fail fault("INVALID_REQUEST") }
-    let groups = std.mem.take(mut plan.repair_groups)
+priv fn expand_groups(move groups: Vec<RepairGroup>) -> Vec<Repair> fails { Fault } {
+    if groups.len() > 256 { fail fault("CHANGE_COUNT") }
+    let repairs: Vec<Repair> = []
     let paths: Vec<str> = []
     for group in move groups {
-        if group.edits.is_empty() || group.edits.len() > 128 || group.edits.len() + plan.repairs.len() > 1024 { fail fault("REPAIR_COUNT") }
+        if group.edits.is_empty() || group.edits.len() > 128 || group.edits.len() + repairs.len() > 1024 { fail fault("REPAIR_COUNT") }
         if !safe_name(group.path) || !valid_digest(group.repair_sha256) { fail fault("INVALID_REQUEST") }
         if paths.contains(group.path) { fail fault("DUPLICATE_RESOURCE") }
         for edit in move group.edits {
-            plan.repairs.push(Repair { path: group.path.clone(), repair_sha256: group.repair_sha256.clone(), kind: move edit.kind, offset: edit.offset, before: move edit.before, after: move edit.after })
+            repairs.push(Repair { path: group.path.clone(), repair_sha256: group.repair_sha256.clone(), kind: move edit.kind, offset: edit.offset, before: move edit.before, after: move edit.after })
         }
         paths.push(move group.path)
     }
-    move plan
+    move repairs
 }
 
 @derive(std.Json)
@@ -61,22 +60,30 @@ priv struct RepairBatch {
     priv results: Vec<RepairPreview> = []
 }
 
-priv fn css_target(doc: Document, offset: u64, href: str) -> bool {
-    for link in doc.links {
-        if link.offset == .Some(offset) && link.href == href { return true }
+priv fn css_link_index(doc: Document, offset: u64, href: str) -> Option<u64> {
+    for i in 0..doc.links.len() {
+        if doc.links[i].offset == .Some(offset) && doc.links[i].href == href { return .Some(i) }
     }
-    false
+    .None
 }
 
-priv fn validate_css_edit(edit: Repair, doc: Document, index: Index) -> Option<str> {
-    if edit.before.is_empty() || !css_target(doc, edit.offset, edit.before) { return .Some("RESOURCE_MISMATCH") }
+priv fn validate_css_edit(edit: Repair, doc: Document, index: Index, source: Book) -> Option<str> {
+    if edit.before.is_empty() { return .Some("RESOURCE_MISMATCH") }
+    let link = css_link_index(doc, edit.offset, edit.before) ?? return .Some("RESOURCE_MISMATCH")
     let old = resolve(edit.path, edit.before) ?? return .Some("UNSUPPORTED_HREF")
     if index.paths.contains(old) && !index.retiring.contains(old) { return .Some("EXISTING_TARGET") }
     for c in edit.after.chars() {
         if c <= 32 || c == 34 || c == 39 || c == 40 || c == 41 || c == 92 { return .Some("UNSUPPORTED_HREF") }
     }
     let target = resolve(edit.path, edit.after) ?? return .Some("UNSUPPORTED_HREF")
-    if !index.paths.contains(target) || index.retiring.contains(target) || target == edit.path { return .Some("MISSING_RESOURCE") }
+    let number = index.paths.get(target) ?? return .Some("MISSING_RESOURCE")
+    if index.retiring.contains(target) || target == edit.path { return .Some("MISSING_RESOURCE") }
+    if doc.links[link].font_source == .Some(true) {
+        let rules = media_rules(source.manifest[number].media_type)
+        if !font_media(rules) { return .Some("ASSET_FORMAT") }
+        let previous = index.paths.get(old) ?? source.manifest.len()
+        if previous < source.manifest.len() && media_rules(source.manifest[previous].media_type).format != rules.format { return .Some("ASSET_FORMAT") }
+    }
     .None
 }
 
@@ -205,7 +212,7 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         let edit = edits[i]
         if edit.offset > data.len() || !std.bytes.starts_with(data[edit.offset..], edit.before) { return .Some("RESOURCE_MISMATCH") }
         if css && !values {
-            if validate_css_edit(edit, original.doc, index) is .Some(code) { return .Some(move code) }
+            if validate_css_edit(edit, original.doc, index, source) is .Some(code) { return .Some(move code) }
         }
         out.push_bytes(data[at..edit.offset])
         if css && !values { offsets.push(out.len()) }
@@ -219,11 +226,12 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         at = edit.offset + edit.before.len()
     }
     out.push_bytes(data[at..])
-    if out.len() > XML_LIMIT || (work.mode is .Stage && out.len() > work.remaining) { return .Some("CONTENT_LIMIT") }
+    let retain = work.mode is .Stage || work.mode is .Analyze(.Upgrade)
+    if out.len() > XML_LIMIT || (retain && out.len() > work.remaining) { return .Some("CONTENT_LIMIT") }
     if css {
         if css_links(out.view_of(), mut check.doc, false, check.sites).is_some() { return .Some("PREVIEW_INVALID") }
         for i in 0..offsets.len() {
-            if !css_target(check.doc, offsets[i], edits[i].after) { return .Some("PREVIEW_INVALID") }
+            if css_link_index(check.doc, offsets[i], edits[i].after).is_none() { return .Some("PREVIEW_INVALID") }
         }
     } else if ncx {
         if scan(out.view_of(), .Ncx, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
@@ -247,7 +255,7 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     }
     work.completed += edits.len()
     let digest = if work.details { fingerprint(out.view_of()) } else { "" }
-    if work.mode is .Stage {
+    if retain {
         work.remaining -= out.len()
         work.changes.push(Replacement { path: item.path.clone(), data: move out })
     }
@@ -269,21 +277,31 @@ priv fn schedule_repairs(archive: zip.Archive, book: Book, resources: Index, rep
     if repairs.is_empty() { return schedule }
     schedule.slots = Vec.filled<u64>(archive.entries().len(), repairs.len())
     for edit in repairs {
-        if edit.kind == "font" {
+        let number = resources.paths.get(edit.path) ?? fail fault("RESOURCE_NOT_FOUND")
+        if number >= resources.entries.len() { fail fault("RESOURCE_NOT_FOUND") }
+        let media = book.manifest[number].media_type
+        if work.mode is .Analyze(.Upgrade) {
+            match edit.kind {
+                "" => if media != "text/css" && media != "application/x-dtbncx+xml" { fail fault("INVALID_REQUEST") }
+                "doctype" | "text" | "entity" | "stylesheet" | "drop-stylesheet" | "image" | "font" => ()
+                _ => fail fault("INVALID_REQUEST")
+            }
+        }
+        if edit.kind == "font" || (edit.kind.is_empty() && media == "text/css") {
             let target = resolve(edit.path, edit.after) ?? fail fault("UNSUPPORTED_HREF")
-            let replaced = for change in work.changes {
-                if change.path == target { break true }
-            } else { false }
-            if !replaced {
-                let font = resources.paths.get(target) ?? fail fault("MISSING_RESOURCE")
-                if font >= resources.entries.len() { fail fault("MISSING_RESOURCE") }
-                if schedule.fonts.is_empty() { schedule.fonts = Vec.filled<bool>(archive.entries().len(), false) }
-                schedule.fonts[resources.entries[font]] = true
+            let font = resources.paths.get(target) ?? book.manifest.len()
+            if font < book.manifest.len() && font_media(media_rules(book.manifest[font].media_type)) {
+                let replaced = for change in work.changes {
+                    if change.path == target { break true }
+                } else { false }
+                if !replaced {
+                    if font >= resources.entries.len() { fail fault("MISSING_RESOURCE") }
+                    if schedule.fonts.is_empty() { schedule.fonts = Vec.filled<bool>(archive.entries().len(), false) }
+                    schedule.fonts[resources.entries[font]] = true
+                }
             }
         }
         if edit.kind == "href" { guard_href(edit, archive, book, resources, mut work)? }
-        let number = resources.paths.get(edit.path) ?? fail fault("RESOURCE_NOT_FOUND")
-        if number >= resources.entries.len() { fail fault("RESOURCE_NOT_FOUND") }
         let entry = resources.entries[number]
         if schedule.slots[entry] == repairs.len() {
             schedule.slots[entry] = schedule.groups.len()

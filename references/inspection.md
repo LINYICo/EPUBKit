@@ -46,13 +46,15 @@ For mismatched tags, `mismatch.opening_offset` locates the opening tag and `mism
 
 The first XHTML paragraph directly nested inside another is reported in `nested_paragraph` with `outer_offset` and `inner_offset`. Well-formed XML can still trigger `NESTED_PARAGRAPH_REVIEW`. Links and anchors remain available when parsing completes. External links are never fetched.
 
+For local targets outside the manifest, `links[].archive_present` distinguishes an existing ZIP entry from a missing file. The field is absent for manifest targets, external URLs and unsupported paths. Preserve unlisted entries until their purpose is known.
+
 ## Repair evidence
 
-The full view exposes optional byte positions in EPUB 2 and EPUB 3 XHTML. Each span uses an exclusive end. Pair it with the document’s `repair_sha256` and confirm the bytes with `resource.read`.
+The full view exposes optional byte positions in EPUB 2 and EPUB 3 XHTML. Each span uses an exclusive end. Pair it with the document’s `repair_sha256`. Use `resource.read` when the report lacks the exact original bytes.
 
 | Field | Evidence |
 | --- | --- |
-| `legacy_doctype_span` | Complete recognized XHTML 1.0 Strict or XHTML 1.1 public declaration |
+| `legacy_doctype_span` and `legacy_doctype` | Byte range and exact source text of a recognized XHTML 1.0 Strict or XHTML 1.1 public declaration |
 | `empty_title_offset` | Insertion point inside the first directly paired empty head title. Whitespace, comments and self-closing tags are excluded. |
 | `links[].stylesheet_span` | Complete self-closing stylesheet link in the head with only `href`, `rel` and optional `type`. Check the link status separately. |
 

@@ -22,14 +22,20 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut st
         .Changes(plan) => .Changes(preview_changes(mut archive, publication, mut resources, mut book, plan, mut stage, move inputs, details)?)
         .Inspect | .Upgrade(_) | .Summary => {
             let mode: ScanMode = if op is .Inspect { .Full } else { .Summary }
-            let counts = analyze_entries(archive, publication, move resources, mut book, mode)?
+            let repairs: Vec<Repair> = []
+            if op is .Upgrade(plan) && !plan.repair_groups.is_empty() {
+                mode = .Upgrade
+                repairs = expand_groups(plan.repair_groups.clone())?
+            }
+            let work = EntryWork { mode: .Analyze(mode), details: false }
+            let counts = analyze_entries(archive, publication, move resources, mut book, mut work, repairs)?
             if book.version == "2.0" {
                 let trial = NavigationTrial {}
                 let nav = std.bytes.Bytes.new()
                 if navigation_trial(book, mut trial, mut nav) is .Some(code) { trial.issue = move code }
                 if op is .Upgrade(plan) {
                     book.documents = []
-                    return .Upgrade(upgrade_preview(book, move counts, publication.context.layout, publication.package_bytes.view_of(), trial, move nav, plan, mut archive, mut stage)?)
+                    return .Upgrade(upgrade_preview(book, move counts, publication.context.layout, publication.package_bytes.view_of(), trial, move nav, plan, move work.changes, mut archive, mut stage)?)
                 }
                 book.navigation_trial = .Some(move trial)
             }
@@ -39,16 +45,16 @@ priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut st
     }
 }
 
-priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, mode: ScanMode, verified: Vec<Replacement> = [], positions: Vec<u64> = []) -> Findings needs { std.sys.Random } fails { Fault } {
-    let work = EntryWork { mode: .Analyze(mode) }
-    process_entries(archive, publication, mut resources, mut book, [], mut work, [], .None, verified, positions)?
-    check_links(archive, mut book, move resources, !(mode is .Full))
+priv fn analyze_entries(archive: zip.Archive, publication: Publication, move resources: Index, mut book: Book, mut work: EntryWork, repairs: Vec<Repair>, verified: Vec<Replacement> = [], positions: Vec<u64> = []) -> Findings needs { std.sys.Random } fails { Fault } {
+    process_entries(archive, publication, mut resources, mut book, repairs, mut work, [], .None, verified, positions)?
+    check_links(archive, mut book, move resources, !(work.mode is .Analyze(.Full)))
 }
 
 @derive(Copy)
 priv enum ScanMode {
     Full
     Summary
+    Upgrade
     Candidate
 }
 
@@ -101,7 +107,9 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
             let number = resources.item_by_entry[index]
             if number == book.manifest.len() { continue }
             analyze(number, plain.view_of(), mut resources, mut book, !(scan_mode is .Full))?
-        } else if !renames.is_empty() {
+            if !(scan_mode is .Upgrade) { continue }
+        }
+        if !renames.is_empty() {
             let number = resources.item_by_entry[index]
             if number == book.manifest.len() { continue }
             let count = book.documents.len()

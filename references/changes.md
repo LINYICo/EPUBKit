@@ -35,7 +35,7 @@ Use `changes.repair_groups` in place of `changes.repairs`. Each group shares one
 
 Use at most 256 groups, 1–128 edits per group and 1,024 edits total within 128 KiB. Split only at independent document boundaries. Reinspect each new input before continuing.
 
-For repeated XHTML changes, collect [repair evidence](inspection.md#repair-evidence) from the full report. Batch the original byte ranges with `resource.read`, setting each page’s `sha256` to the document digest. Use `offset = start` and `limit = end - start`. Verify each response covers the complete span before copying its text into `before`. For an empty paired title, inspect the surrounding markup and use an empty `before`. A stale resource invalidates the entire preview.
+For repeated XHTML changes, collect [repair evidence](inspection.md#repair-evidence) from the full report. Use `legacy_doctype` directly for a declaration. For other edits, batch the original byte ranges with `resource.read`, setting each page’s `sha256` to the document digest. Use `offset = start` and `limit = end - start`. Verify each response covers the complete span before copying its text into `before`. For an empty paired title, inspect the surrounding markup and use an empty `before`. A stale resource invalidates the entire preview.
 
 ```json
 {
@@ -67,7 +67,7 @@ For repeated XHTML changes, collect [repair evidence](inspection.md#repair-evide
 }
 ```
 
-For EPUB 3, the [archive trial](save.md#in-memory-checks) includes each repaired resource once, even when several edits target it. The limit for retained resource replacements is 16 MiB total, plus up to 4 MiB for the OPF. A trial issue leaves the archive digest empty. A passing trial only verifies the proposed ZIP and selected changes. Unrelated documents may still have errors. EPUB 2 returns no combined archive trial. Run `upgrade.preview` separately.
+For EPUB 3, the [archive trial](save.md#in-memory-checks) includes each repaired resource once, even when several edits target it. The limit for retained resource replacements is 16 MiB total, plus up to 4 MiB for the OPF. A trial issue leaves the archive digest empty. A passing trial only verifies the proposed ZIP and selected changes. Unrelated documents may still have errors. For EPUB 2, `changes.preview` checks edits only. Use [grouped upgrade repairs](upgrade.md#grouped-repairs) to include supported edits in the archive trial.
 
 ## Package structure
 

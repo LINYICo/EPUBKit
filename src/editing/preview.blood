@@ -219,7 +219,8 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
     }
     if work.mode is .Stage {
         let trial = RepackTrial {}
-        if repack_trial(mut archive, work.changes, mut trial, mut stage, !changes.renames.is_empty() || !assets.is_empty()) is .Some(code) {
+        let mode: RepackMode = if !changes.renames.is_empty() || !assets.is_empty() { .Assets } else { .Standard }
+        if repack_trial(mut archive, work.changes, mut trial, mut stage, mode) is .Some(code) {
             if changes.toc.is_some() || !changes.renames.is_empty() || !(stage is .Preview) || !changes.package_edits.is_empty() || !assets.is_empty() { fail fault(code) }
             trial.issue = move code
         }

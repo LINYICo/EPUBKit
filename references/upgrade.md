@@ -19,6 +19,20 @@ Use the summary or full view first. Check for version `2.0` and a successful nav
 
 The NCX and OPF must share a directory. The reserved path `epubkit-nav.xhtml` and ID `epubkit-nav` must be free. Conflicting cover declarations, unreadable documents, missing core metadata, signature or encryption declarations and stale inputs stop the trial.
 
+## Grouped repairs
+
+To review an upgrade and selected repairs together, set `source_sha256` and add [repair groups](changes.md#grouped-repairs) inside `upgrade`. Use the original EPUB 2 paths, digests and byte offsets. Keep the inspected navigation digest. The same group and request limits apply. Replacements share a 16 MiB budget.
+
+| Resource | Accepted edits |
+| --- | --- |
+| XHTML | `doctype`, `text`, `entity`, `stylesheet`, `drop-stylesheet`, `image` |
+| Standalone CSS | `font` or untyped URL repairs |
+| Primary NCX | Untyped UID correction or a complete set of necessary play-order corrections in one group |
+
+For a declaration, use the full report’s `legacy_doctype_span.start`, exact `legacy_doctype` and document `repair_sha256`. Set `after` to `<!DOCTYPE html>`. Include a title only when its wording is supported by the book. Leave ambiguous entries unchanged.
+
+A nonempty group list returns `repack_trial.candidate_summary` on the first preview. Compare it with the original findings. An invalid edit rejects the whole plan. Keep every group unchanged for [replay and save](save.md#candidate-verification).
+
 ## Metadata mapping
 
 | Source | Proposed EPUB 3 metadata |

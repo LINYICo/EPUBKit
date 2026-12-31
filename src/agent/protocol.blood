@@ -134,12 +134,17 @@ priv fn checked_changes(plan: ChangeSet, request: Request) -> ChangeSet fails { 
     }
     if !plan.renames.is_empty() && (count != plan.renames.len() || !plan.repair_groups.is_empty()) { fail fault("INVALID_RENAME") }
     if (!plan.renames.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-    if (count == 0 && plan.repair_groups.is_empty()) || count > 32 || plan.repair_groups.len() > 256 { fail fault("CHANGE_COUNT") }
+    if (count == 0 && plan.repair_groups.is_empty()) || count > 32 { fail fault("CHANGE_COUNT") }
     for edit in plan.metadata {
         if edit.before.is_some() == edit.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
     }
     require_value_guard(plan.repairs, request)?
-    expand_groups(plan.clone())?
+    let result = plan.clone()
+    if !result.repair_groups.is_empty() {
+        if !result.repairs.is_empty() { fail fault("INVALID_REQUEST") }
+        result.repairs = expand_groups(std.mem.take(mut result.repair_groups))?
+    }
+    move result
 }
 
 priv fn route(request: Request) -> Route fails { Fault } {
@@ -189,7 +194,7 @@ priv fn route(request: Request) -> Route fails { Fault } {
         return .Process(.Metadata(change.clone()))
     }
     if request.upgrade is .Some(plan) {
-        if plan.merge_cover_id.is_some() && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+        if (plan.merge_cover_id.is_some() || !plan.repair_groups.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
         return .Process(.Upgrade(plan.clone()))
     }
     if request.repair is .Some(edit) {
