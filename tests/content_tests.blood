@@ -4,7 +4,7 @@ priv const RICH: str = r#"<package xmlns="http://www.idpf.org/2007/opf" version=
 priv const NAV: str = r##"<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:e="http://www.idpf.org/2007/ops"><head><link href="style.css"/></head><body><h1>第<b>一</b>章</h1><nav e:type="toc"><ol><li><a href="notes.xhtml#n">注<b>释</b></a><ol><li><a href="#missing">下</a></li></ol></li></ol></nav><a e:type="noteref" href="notes.xhtml#%6E">1</a><a href="bad.xhtml">bad</a><img src="pic.png"/><a href="https://example.org">web</a></body></html>"##
 priv const NOTES: str = r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><aside epub:type="footnote" id="n">注</aside></body></html>"#
 
-priv fn rich_sample(notes: str, css: str) -> str needs { std.sys.Random } fails { zip.Error } {
+priv fn rich_bytes(notes: str, css: str) -> Vec<u8> fails { zip.Error } {
     let a = zip.Archive.new()
     a.put("mimetype", "application/epub+zip", .Stored)?
     a.put(CONTAINER, OCF, .Deflated)?
@@ -16,7 +16,11 @@ priv fn rich_sample(notes: str, css: str) -> str needs { std.sys.Random } fails 
     let png = std.bytes.Bytes.new()
     for x in [0x89504e47u32, 0x0d0a1a0au32, 13u32, 0x49484452u32, 1200u32, 1600u32] { png.push_u32_be(x) }
     a.put("OPS/pic.png", png.view_of(), .Stored)?
-    let bytes = a.to_bytes()
+    a.to_bytes()
+}
+
+priv fn rich_sample(notes: str, css: str) -> str needs { std.sys.Random } fails { zip.Error } {
+    let bytes = rich_bytes(notes, css)?
     inspect_bytes(bytes.view_of())
 }
 

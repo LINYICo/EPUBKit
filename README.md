@@ -11,10 +11,11 @@ EPUBKit is a [Blood](https://github.com/anomalyco/blood) skill for AI agents. In
 
 ## Install
 
-Use [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) on Apple Silicon with macOS 15 or later and Xcode Command Line Tools.
+Requires Apple Silicon, macOS 15 or later and Xcode Command Line Tools.
 
-1. Clone this repository into your agent’s skills directory as `epubkit`, or extract the complete `epubkit/` folder from `epubkit.zip`.
-2. From that folder, check that the skill runs offline.
+1. Clone the repository as `epubkit` in your agent’s skills directory, or extract the complete `epubkit/` folder from a release ZIP.
+2. Use the Blood version pinned in that folder’s [package.blood](package.blood). This checkout uses [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28). Older releases may require a different version.
+3. From the skill folder, run offline discovery. Expect `ok: true` and an `operations` list.
 
 ```sh
 printf '%s\n' '{"operation":"tools"}' | blood --frozen run --offline
@@ -32,18 +33,20 @@ Ask your agent to start with a read-only check.
 
 > Preview a fix for the first broken link. Show the old and new targets before saving anything.
 
-For direct integration, send one JSON request to the same command over stdin.
+For direct integration, send this JSON to `blood --frozen run --offline` over stdin and close the stream.
 
 ```json
 {
   "operation": "book.inspect",
   "source": "/books/novel.epub",
-  "view": "summary",
+  "view": "full",
   "fingerprint_source": true
 }
 ```
 
-Check `ok`, then review document issues and unresolved links. See the [operation guide](SKILL.md) for request examples and [save checks](references/save.md#save-a-new-file).
+Check `ok`, then look for `kind: "toc"` in `documents[].links`. Report the document path, `href` and `status` for each broken target. Use [summary](references/inspection.md#inspection-views) for counts alone.
+
+See the [operation guide](SKILL.md) and [save checks](references/save.md#save-a-new-file).
 
 ## Development
 

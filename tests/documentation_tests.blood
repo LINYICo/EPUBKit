@@ -6,15 +6,35 @@ priv struct Discovery {
     priv operations: Vec<str>
 }
 
-test "the skill lists every operation returned by tools" {
+test "the skill operation table matches tools exactly" {
     let skill = provide { std.sys.SystemFs } { std.sys.Fs.read_text("SKILL.md")? }
     provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         let discovery = std.json.decode<Discovery>(dispatch(r#"{"operation":"tools"}"#))?
         assert discovery.ok
-        for name in discovery.operations {
-            assert skill.contains("| `$name` |")
+        let documented = Set.new<str>()
+        for line in skill.lines() {
+            if !line.starts_with("|") { continue }
+            let cells = line.split("|")
+            if cells.len() < 3 { continue }
+            let cell = cells[1].trim()
+            if cell.len() > 2 && cell.starts_with("`") && cell.ends_with("`") {
+                let name = cell[1..cell.len()-1]
+                assert discovery.operations.contains(name)
+                assert documented.insert(name.clone())
+            }
         }
+        assert documented.len() == discovery.operations.len()
     }
+}
+
+priv fn json_examples(text: str) -> Vec<str> fails { NotFound } {
+    let examples: Vec<str> = []
+    let blocks = text.split("```json\n")
+    for i in 1..blocks.len() {
+        let body = blocks[i]
+        examples.push(body[..body.find("\n```")?].clone())
+    }
+    examples
 }
 
 test "documented JSON requests pass routing with fixture digests" {
@@ -25,16 +45,37 @@ test "documented JSON requests pass routing with fixture digests" {
         }
         for path in paths {
             let text = std.sys.Fs.read_text(path)?
-            let blocks = text.split("```json\n")
-            for i in 1..blocks.len() {
-                let body = blocks[i]
-                let raw = body[..body.find("\n```")?].clone()
+            for example in json_examples(text)? {
+                let raw = example.clone()
                 for label in ["source", "OPF", "navigation", "resource", "file"] {
                     raw = raw.replace("<$label digest>", fingerprint(label))
                 }
                 let request = std.json.decode<Request>(raw)?
                 let _ = route(request)?
+                if request.operation != "tools" { let _ = source_path(request)? }
             }
         }
+    }
+}
+
+test "the README request identifies a broken TOC link and fingerprints the source" {
+    let readme = provide { std.sys.SystemFs } { std.sys.Fs.read_text("README.md")? }
+    let raw = json_examples(readme)?.get(0)?
+    let request = std.json.decode<Request>(raw)?
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        let bytes = rich_bytes(NOTES, "")?
+        let path = source_path(request)?
+        std.sys.Fs.make_dir_all(std.path.parent(path)?)?
+        std.sys.Fs.write(path, bytes)?
+        let report = std.json.decode<Book>(dispatch(raw))?
+        assert report.ok && report.source_sha256 == .Some(fingerprint(bytes.view_of()))
+        let found = false
+        for doc in report.documents {
+            if doc.path != "OPS/toc.xhtml" { continue }
+            for link in doc.links {
+                if link.kind == "toc" && link.href == "#missing" && link.status == "missing_anchor" { found = true }
+            }
+        }
+        assert found
     }
 }

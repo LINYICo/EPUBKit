@@ -31,7 +31,6 @@ On a fresh checkout with Blood installed, create the local links from the projec
 
 Before development, compare `.agents/skills/blood/.version` with `toolchain` in `package.blood`. If they differ, read the matching `share/skill`, `share/guide` and `share/migrations` under `${BLOOD_HOME:-$HOME/.blood}/toolchains/v<version>` for the pinned project. During an approved upgrade, verify the new pin, skill version and official package lock refs agree before testing.
 
-
 ## Source layout
 
 Blood discovers nested sources in one `epubkit` namespace. Keep `package.blood` and `package.lock` at the root and run commands from there.
@@ -52,3 +51,7 @@ Run from a reviewed commit with a clean working tree. Extract to a temporary dir
 ```sh
 git archive --format=zip --prefix=epubkit/ -o epubkit.zip HEAD -- LICENSE README.md SKILL.md package.blood package.lock src references
 ```
+
+## GitHub releases
+
+Use the bare version as the title (for example, `0.1.0` for tag `v0.1.0`). Group short, user-visible changes under headings such as `Added`, `Changed` and `Fixed`. Omit empty sections and footer links. Verify requirements against the tagged files before publishing.
