@@ -54,6 +54,8 @@ The full view exposes optional byte positions in EPUB 2 and EPUB 3 XHTML. Each s
 
 | Field | Evidence |
 | --- | --- |
+| `list_runs[]` | Up to 64 groups of adjacent orphan list items. Each has `start`, `end` and an item count in `items`. Review list semantics before [wrapping a group](repairs.md#list-items). |
+| `paragraph_boundaries[]` | Up to 64 unprefixed outer paragraphs. Each records `outer_offset`, the first nested paragraph or container at `child_offset`, and `closing_offset` when a closing tag was seen. |
 | `legacy_doctype_span` and `legacy_doctype` | Byte range and exact source text of a recognized XHTML 1.0 Strict or XHTML 1.1 public declaration |
 | `empty_title_offset` | Insertion point inside the first directly paired empty head title. Whitespace, comments and self-closing tags are excluded. |
 | `links[].stylesheet_span` | Complete self-closing stylesheet link in the head with only `href`, `rel` and optional `type`. Check the link status separately. |
@@ -80,7 +82,7 @@ Inspection returns `reviews` when it detects a pattern worth checking. Each code
 | `NCX_PLAY_ORDER_REUSED` | A navPoint reuses a sequence number for a different target | RSC-005 |
 | `NCX_PLAY_ORDER_GAP` | The observed sequence skips a number, accounting for a start at zero or one | RSC-005 |
 | `BLOCK_IN_PARAGRAPH` | A paragraph directly contains a div, list or table | RSC-005 |
-| `LIST_ITEM_PARENT` | A list item is directly under body, div, p or another li | RSC-005 |
+| `LIST_ITEM_PARENT` | A list item is directly under body, a supported block container, p or another li | RSC-005 |
 
 Use `first_path` and `first_offset` to locate the first occurrence. Compare `related_check` with actual validator output. One element can trigger several messages. Review, link and validator counts overlap.
 

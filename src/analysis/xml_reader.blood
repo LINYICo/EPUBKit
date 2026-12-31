@@ -22,6 +22,7 @@ priv struct Frame {
     priv protected_value: bool = false
     priv block: bool = false
     priv date_meta: bool = false
+    priv boundary: Option<u64> = .None
     priv split_paragraph: bool = false
     priv rename: bool = false
     priv empty_tours: bool = false
@@ -227,10 +228,8 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 }
                 if state.epub3_html && !state.title_text { review(mut book.reviews, "EMPTY_TITLE", "RSC-005", content.doc.path, .Some(frame.offset)) }
             }
+            if kind is .Html { finish_structure(frame, stack, bindings.len(), data, token, mut content) }
             if closing_sites(frame, token, data, bindings, mut content) is .Some(code) { return .Some(move code) }
-            if frame.wraps_block && content.doc.paragraph_pairs.len() < 16 {
-                content.doc.paragraph_pairs.push(ParagraphPair { opening: frame.offset + 1, closing: token.start + 2 })
-            }
             if frame.toc && frame.role == "ol" && frame.level == 1 && !stack.is_empty() && stack[stack.len()-1].role == "nav" {
                 content.toc_lists.push(Span { start: frame.value_start, end: token.start })
             }
@@ -288,7 +287,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 review(mut book.reviews, "LEGACY_TABLE_ATTRIBUTE", "RSC-005", content.doc.path, .Some(attr.name_start))
             }
         }
-        if kind is .Html { review_html(mut stack, frame, content.doc.path, mut book.reviews) }
+        if kind is .Html { review_html(mut stack, frame, mut content, mut book.reviews) }
         let issue: Option<str> = match kind {
             .Html | .Svg | .Ncx => begin_content(token, buf, stack, bindings, kind, ns, mut frame, mut content)
             .Package => begin_package(token, buf, stack, bindings, ns, mut frame, mut sections, mut book, mut content)
@@ -296,6 +295,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         }
         if issue.is_some() { return move issue }
         if token.kind is .EmptyTag {
+            if kind is .Html { finish_structure(frame, stack, bindings.len(), data, token, mut content) }
             bindings.truncate(base)
         } else {
             stack.push(move frame)

@@ -20,19 +20,65 @@ priv fn review(mut findings: Vec<Review>, code: str, check: str, path: str, offs
     findings.push(Review { code: code.clone(), related_check: check.clone(), first_path: path.clone(), first_offset: offset })
 }
 
-priv fn review_html(mut stack: Vec<Frame>, frame: Frame, path: str, mut findings: Vec<Review>) {
-    if stack.is_empty() { return }
-    let parent = stack[stack.len()-1].role
-    if parent == "p" && (frame.role == "div" || frame.role == "ol" || frame.role == "ul" || frame.role == "table") {
-        let depth = stack.len()
-        if depth >= 2 && stack[depth-1].name == "p" && (stack[depth-2].role == "body" || stack[depth-2].role == "div") {
-            stack[depth-1].wraps_block = true
+priv const STRUCTURE_SITE_LIMIT: u64 = 64
+
+priv fn paragraph_child(role: str) -> bool {
+    role == "p" || container_name(role)
+}
+
+priv fn review_html(mut stack: Vec<Frame>, frame: Frame, mut content: Content, mut findings: Vec<Review>) {
+    let depth = stack.len()
+    if depth == 0 { return }
+    let parent = stack[depth-1].role
+    let item = frame.role == "li"
+    if parent == "p" {
+        if frame.role == "p" && content.doc.nested_paragraph.is_none() {
+            content.doc.nested_paragraph = .Some(NestedParagraph { outer_offset: stack[depth-1].offset, inner_offset: frame.offset })
         }
-        review(mut findings, "BLOCK_IN_PARAGRAPH", "RSC-005", path, .Some(frame.offset))
+        let block = frame.role == "div" || frame.role == "ol" || frame.role == "ul" || frame.role == "table"
+        if block { review(mut findings, "BLOCK_IN_PARAGRAPH", "RSC-005", content.doc.path, .Some(frame.offset)) }
+        if stack[depth-1].name == "p" {
+            if (block || item) && depth >= 2 && (stack[depth-2].role == "body" || stack[depth-2].role == "div") {
+                stack[depth-1].wraps_block = true
+            }
+            if !content.compact && paragraph_child(frame.role) && stack[depth-1].boundary.is_none() && content.doc.paragraph_boundaries.len() < STRUCTURE_SITE_LIMIT {
+                stack[depth-1].boundary = .Some(content.doc.paragraph_boundaries.len())
+                content.doc.paragraph_boundaries.push(ParagraphBoundary { outer_offset: stack[depth-1].offset, child_offset: frame.offset })
+            }
+        }
     }
-    if frame.role == "li" && (parent == "body" || parent == "div" || parent == "p" || parent == "li") {
-        review(mut findings, "LIST_ITEM_PARENT", "RSC-005", path, .Some(frame.offset))
+    if item && (block_parent(parent) || parent == "p" || parent == "li") {
+        review(mut findings, "LIST_ITEM_PARENT", "RSC-005", content.doc.path, .Some(frame.offset))
     }
+}
+
+priv fn finish_structure(frame: Frame, stack: Vec<Frame>, bindings: u64, data: [u8], token: xml.Token, mut content: Content) {
+    if frame.wraps_block && content.doc.paragraph_pairs.len() < 16 {
+        content.doc.paragraph_pairs.push(ParagraphPair { opening: frame.offset + 1, closing: token.start + 2 })
+    }
+    if content.compact { return }
+    if frame.boundary is .Some(i) { content.doc.paragraph_boundaries[i].closing_offset = .Some(token.start) }
+    if frame.role == "li" { record_list_item(frame, stack, bindings, data, token.end, mut content.doc.list_runs) }
+}
+
+priv fn record_list_item(frame: Frame, stack: Vec<Frame>, bindings: u64, data: [u8], end: u64, mut runs: Vec<ListRun>) {
+    if frame.name != "li" || frame.bindings != bindings || stack.is_empty() { return }
+    let parent = stack[stack.len()-1].role
+    if !block_parent(parent) && parent != "li" { return }
+    for i in 0..stack.len() {
+        let role = stack[i].role
+        if role.is_empty() || role == "nav" || role == "p" || role == "script" || role == "style" { return }
+        if role == "li" && (i == 0 || (stack[i-1].role != "ol" && stack[i-1].role != "ul")) { return }
+    }
+    if !runs.is_empty() {
+        let last = runs.len()-1
+        if runs[last].end <= frame.offset && xml_whitespace(data[runs[last].end..frame.offset]) {
+            runs[last].end = end
+            runs[last].items += 1
+            return
+        }
+    }
+    if runs.len() < STRUCTURE_SITE_LIMIT { runs.push(ListRun { start: frame.offset, end }) }
 }
 
 @derive(Copy)

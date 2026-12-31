@@ -1,6 +1,7 @@
 namespace epubkit
 
 priv fn has_repair_sites(doc: Document) -> bool {
+    if !doc.list_runs.is_empty() || !doc.paragraph_boundaries.is_empty() { return true }
     if doc.uid_span.is_some() || doc.legacy_doctype_span.is_some() || doc.empty_title_offset.is_some() || !doc.paragraph_pairs.is_empty() { return true }
     for link in doc.links {
         if link.stylesheet_span.is_some() { return true }
@@ -45,7 +46,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
     if count > index.records { issue = "CONTENT_LIMIT" }
     if !issue.is_empty() {
         let hash = if !compact && content.doc.mismatch.is_some() { fingerprint(data) } else { "" }
-        book.documents.push(Document { path: move content.doc.path, issue: move issue, nested_paragraph: move content.doc.nested_paragraph, repair_sha256: move hash, mismatch: move content.doc.mismatch, additional_mismatches: move content.doc.additional_mismatches })
+        book.documents.push(Document { path: move content.doc.path, issue: move issue, paragraph_boundaries: move content.doc.paragraph_boundaries, nested_paragraph: move content.doc.nested_paragraph, repair_sha256: move hash, mismatch: move content.doc.mismatch, additional_mismatches: move content.doc.additional_mismatches })
         return
     }
     book.manifest[number].inline_svg = content.inline_svg
@@ -53,6 +54,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
     if content.doc.nested_paragraph.is_some() {
         content.doc.issue = "NESTED_PARAGRAPH_REVIEW"
         content.doc.paragraph_pairs.clear()
+        content.doc.list_runs.clear()
     }
     index.records -= count
     if index_document_ids(number, content.ids, mut index) { content.doc.issue = "DUPLICATE_ANCHOR" }

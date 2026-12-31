@@ -5,6 +5,7 @@ priv enum SiteKind {
     Href
     Close
     ParagraphEnd
+    ListWrap
     Text
     Title
     Alt
@@ -31,6 +32,7 @@ priv enum SiteKind {
 priv fn site_kind(name: str) -> Option<SiteKind> {
     match name {
         "href" => .Some(.Href)
+        "list-wrap" => .Some(.ListWrap)
         "paragraph-end" => .Some(.ParagraphEnd)
         "close" => .Some(.Close)
         "text" => .Some(.Text)
@@ -103,6 +105,10 @@ priv fn validate_value(kind: SiteKind, edit: Repair, item: Item, source: Book, i
         return .None
     }
     if item.media_type != "application/xhtml+xml" { return .Some("INVALID_REQUEST") }
+    if kind == .ListWrap {
+        if !edit.before.is_empty() { return .Some("XHTML_REVIEW") }
+        return .None
+    }
     if kind == .ParagraphEnd {
         if (edit.before.is_empty() && edit.after == "</p>") || (edit.before == "</p>" && edit.after.is_empty()) { return .None }
         return .Some("XHTML_REVIEW")
@@ -194,7 +200,7 @@ priv fn append_value(mut out: std.bytes.Bytes, edit: Repair, kind: SiteKind, mut
                 out.push_str("\"")
             }
         }
-        .Close | .ParagraphEnd => { out.push_str(edit.after); return .None }
+        .Close | .ParagraphEnd | .ListWrap => { out.push_str(edit.after); return .None }
         .Href | .Title | .Alt | .Image | .Stylesheet => xml.escape_attr(mut out, edit.after)
         .Text => xml.escape_text(mut out, edit.after)
         .Linear | .DropProperties | .EmptyTours => return .Some("INVALID_REQUEST")

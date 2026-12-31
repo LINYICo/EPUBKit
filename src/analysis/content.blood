@@ -36,10 +36,25 @@ priv struct NestedParagraph {
     priv inner_offset: u64
 }
 
-@derive(Copy, std.Json)
+@derive(Copy, Eq, std.Json)
 priv struct ParagraphPair {
     priv opening: u64
     priv closing: u64
+}
+
+@derive(Copy, std.Json)
+priv struct ListRun {
+    priv start: u64
+    priv end: u64
+    priv items: u64 = 1
+}
+
+@derive(Copy, std.Json)
+priv struct ParagraphBoundary {
+    priv outer_offset: u64
+    priv child_offset: u64
+    @std.Json(omit_empty)
+    priv closing_offset: Option<u64> = .None
 }
 
 @derive(std.Json)
@@ -59,6 +74,10 @@ priv struct Document {
     priv legacy_doctype_span: Option<Span> = .None
     @std.Json(omit_empty)
     priv empty_title_offset: Option<u64> = .None
+    @std.Json(omit_empty)
+    priv list_runs: Vec<ListRun> = []
+    @std.Json(omit_empty)
+    priv paragraph_boundaries: Vec<ParagraphBoundary> = []
     @std.Json(omit_empty)
     priv paragraph_pairs: Vec<ParagraphPair> = []
     @std.Json(omit_empty)
@@ -171,12 +190,6 @@ priv fn record_count(content: Content) -> u64 {
 
 priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: Vec<Binding>, kind: XmlKind, ns: str, mut frame: Frame, mut content: Content) -> Option<str> {
     let role = frame.role
-    if role == "p" && !stack.is_empty() && stack[0].role == "html" && content.doc.nested_paragraph.is_none() {
-        let parent = stack[stack.len()-1]
-        if parent.role == "p" {
-            content.doc.nested_paragraph = .Some(NestedParagraph { outer_offset: parent.offset, inner_offset: frame.offset })
-        }
-    }
     let id = attribute(token, buf, "id")
     if !id.is_empty() { content.ids.push(move id) }
     let svg = (kind is .Svg && ns == "main") || (kind is .Html && ns == "svg")

@@ -94,7 +94,7 @@ priv fn html_sites(token: xml.Token, buf: [u8], mut stack: Vec<Frame>, mut frame
     frame.value_start = token.end
     frame.protected_value = role.is_empty() || role == "script" || role == "style" || (depth > 0 && stack[depth-1].protected_value)
     if frame.protected_value { return }
-    if depth > 0 && stack[depth-1].role == "p" && stack[depth-1].name == "p" && (role == "p" || container_name(role)) {
+    if depth > 0 && stack[depth-1].role == "p" && stack[depth-1].name == "p" && paragraph_child(role) {
         let previous = content.matched
         match_site(mut content, .ParagraphEnd, frame.offset, frame.offset)
         if previous != content.matched { stack[depth-1].split_paragraph = true }

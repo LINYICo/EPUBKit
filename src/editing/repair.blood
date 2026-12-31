@@ -95,11 +95,7 @@ priv fn validate_pairs(edits: Vec<Repair>, pairs: Vec<ParagraphPair>) -> Option<
         if i % 2 == 0 { continue }
         if tag != edits[i-1].after { return .Some("XHTML_REVIEW") }
         let pair = ParagraphPair { opening: edits[i-1].offset, closing: edits[i].offset }
-        let matched = false
-        for site in pairs {
-            if pair.opening == site.opening && pair.closing == site.closing { matched = true }
-        }
-        if !matched { return .Some("RESOURCE_MISMATCH") }
+        if !pairs.contains(pair) { return .Some("RESOURCE_MISMATCH") }
     }
     .None
 }
@@ -155,7 +151,27 @@ priv fn validate_paragraphs(edits: Vec<Repair>, doc: Document, issue: Option<str
     .None
 }
 
+priv fn validate_list_wraps(edits: Vec<Repair>, runs: Vec<ListRun>) -> Option<str> {
+    if edits.is_empty() || edits.len() % 2 != 0 { return .Some("XHTML_REVIEW") }
+    let i: u64 = 0
+    for run in runs {
+        let open = edits[i]
+        if run.start < open.offset { continue }
+        let close = edits[i+1]
+        if open.offset != run.start || close.offset != run.end { return .Some("RESOURCE_MISMATCH") }
+        if open.kind != "list-wrap" || close.kind != "list-wrap" { return .Some("XHTML_REVIEW") }
+        if !((open.after == "<ul>" && close.after == "</ul>") || (open.after == "<ol>" && close.after == "</ol>")) { return .Some("XHTML_REVIEW") }
+        i += 2
+        if i == edits.len() { return .None }
+    }
+    .Some("RESOURCE_MISMATCH")
+}
+
 priv fn validate_xhtml_repairs(edits: Vec<Repair>, original: Content, issue: Option<str>) -> Option<str> {
+    if edits[0].kind == "list-wrap" {
+        if issue.is_some() || original.doc.nested_paragraph.is_some() { return .Some("XHTML_REVIEW") }
+        return validate_list_wraps(edits, original.doc.list_runs)
+    }
     if edits[0].kind == "paragraph-end" {
         if !(issue == .Some("INVALID_XML") && original.doc.mismatch.is_some()) && !(issue.is_none() && original.doc.nested_paragraph.is_some()) { return .Some("XHTML_REVIEW") }
         if original.matched != edits.len() { return .Some("RESOURCE_MISMATCH") }
@@ -286,7 +302,7 @@ priv fn schedule_repairs(archive: zip.Archive, book: Book, resources: Index, rep
         if work.mode is .Analyze(.Upgrade) {
             match edit.kind {
                 "" => if media != "text/css" && media != "application/x-dtbncx+xml" { fail fault("INVALID_REQUEST") }
-                "doctype" | "text" | "entity" | "stylesheet" | "drop-stylesheet" | "image" | "font" | "table-style" | "image-style" | "drop-missing-font" => ()
+                "doctype" | "text" | "entity" | "stylesheet" | "drop-stylesheet" | "image" | "font" | "table-style" | "image-style" | "list-wrap" | "drop-missing-font" => ()
                 _ => fail fault("INVALID_REQUEST")
             }
         }

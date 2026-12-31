@@ -25,7 +25,7 @@ To review an upgrade and selected repairs together, set `source_sha256` and add 
 
 | Resource | Accepted edits |
 | --- | --- |
-| XHTML | `doctype`, `text`, `entity`, `stylesheet`, `drop-stylesheet`, `image`, `table-style`, `image-style` |
+| XHTML | `doctype`, `text`, `entity`, `stylesheet`, `drop-stylesheet`, `image`, `table-style`, `image-style`, `list-wrap` |
 | Standalone CSS | `font`, `drop-missing-font` or untyped URL repairs |
 | Primary NCX | Untyped [UID and play-order corrections](repairs.md#ncx), separately or together in one group |
 

@@ -28,6 +28,7 @@ Use `repair.kind` or the same field on each entry in `changes.repairs`. Supply `
 | `paragraph-end` | Empty range at a direct child paragraph or block inside a paragraph, or an exact stray `</p>` under the body or at the split paragraph’s former end | Insert or remove only `</p>`. Group all dependent boundaries in byte order. The result must parse without nested paragraphs. |
 | `image-style` | Whole percentage width attribute on an image with no existing inline style | Preserve the integer percentage as CSS, e.g. `width="100%"` becomes `style="width:100%"`. |
 | `close` | Empty `before` at a mismatch with `can_close: true` | Insert exactly the expected closing tag before its parent closes. Group all independent closings in offset order. Every reported mismatch must be closable. The result must parse. |
+| `list-wrap` | Both boundaries of one [list run](#list-items) | Insert a matching pair of plain list tags. |
 | `drop-missing-font` | Entire simple top-level `@font-face` with one missing local URL and no fallback | Empty string. Check [font fallback](#links-and-styles) first. |
 | `font` | Exact URL value in a simple top-level `@font-face` source descriptor | Redirect to a local font of the same format, preserving quotes and fallback sources. The destination must pass header checks. |
 | `href` | Full raw value of an existing XHTML `a` or `area` href | Point to a local XHTML document or a unique fragment. A bare `www.` address without a matching archive entry can also receive the exact `https://` prefix. No network request is made. |
@@ -53,9 +54,20 @@ For a block insertion, use an empty `before` at a child start tag or at the pare
 - When `mismatch.can_close` is true, inspect the parent and opening tag. Group only `close` edits at the reported offsets, including every `additional_mismatches` entry, with empty `before` and the closing tag for `mismatch.expected`. Leave ambiguous nesting for review.
 
 - For an unexpected end of file (`mismatch.found` is empty), read from `mismatch.opening_offset` and review the truncated structure. Avoid guessing missing markup.
-- If a document reports `nested_paragraph`, inspect `outer_offset` and `inner_offset`. Check this even for balanced tags.
+- For `nested_paragraph`, check the first pair and the full report’s `paragraph_boundaries`. Match every child to its own outer paragraph. Confirm each closing tag before removing it. An absent `closing_offset` can also mean scanning stopped early.
 - If a mismatch includes `open_paragraphs` or a preview returns `NESTED_PARAGRAPH_REVIEW`, inspect the opening byte offsets with `resource.read`. When the boundaries are clear, use a separate `paragraph-end` group to insert `</p>` before a child paragraph or container and remove any redundant closing tag. Reinspect the result. Leave ambiguous nesting unchanged.
 - For a single missing XHTML end tag, insert `</p>` before `</body>` when the expected tag is `p`. Remove a stray `</p>` when the expected tag is `body`. Use an empty string on the missing side.
+
+## List items
+
+Choose `ul` or `ol` from the book’s intended sequence. Inspect each group in `documents[].list_runs` and its surrounding text. Supply the source and document digests. In a separate [repair group](changes.md#grouped-repairs) for the document, send two `list-wrap` edits with empty `before` values.
+
+| Offset | Unordered | Ordered |
+| --- | --- | --- |
+| `start` | `<ul>` | `<ol>` |
+| `end` | `</ul>` | `</ol>` |
+
+Only XML whitespace may separate items. Text, comments and other elements break a run. Keep both boundaries together and sort pairs by original offset. Attributes and child content stay intact. Review existing lists, navigation, namespace overrides and ambiguous nesting separately. Resolve invalid XML or nested paragraphs first and reinspect the new input. A finding without a reported run grants no insertion site.
 
 ## NCX
 
