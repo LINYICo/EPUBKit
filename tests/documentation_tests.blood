@@ -1,0 +1,40 @@
+namespace epubkit
+
+@derive(std.Json)
+priv struct Discovery {
+    priv ok: bool
+    priv operations: Vec<str>
+}
+
+test "the skill lists every operation returned by tools" {
+    let skill = provide { std.sys.SystemFs } { std.sys.Fs.read_text("SKILL.md")? }
+    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
+        let discovery = std.json.decode<Discovery>(dispatch(r#"{"operation":"tools"}"#))?
+        assert discovery.ok
+        for name in discovery.operations {
+            assert skill.contains("| `$name` |")
+        }
+    }
+}
+
+test "documented JSON requests pass routing with fixture digests" {
+    provide { std.sys.SystemFs } {
+        let paths: Vec<str> = ["README.md", "SKILL.md"]
+        for entry in std.sys.Fs.list("references")? {
+            if entry.name.ends_with(".md") { paths.push("references/${entry.name}") }
+        }
+        for path in paths {
+            let text = std.sys.Fs.read_text(path)?
+            let blocks = text.split("```json\n")
+            for i in 1..blocks.len() {
+                let body = blocks[i]
+                let raw = body[..body.find("\n```")?].clone()
+                for label in ["source", "OPF", "navigation", "resource", "file"] {
+                    raw = raw.replace("<$label digest>", fingerprint(label))
+                }
+                let request = std.json.decode<Request>(raw)?
+                let _ = route(request)?
+            }
+        }
+    }
+}

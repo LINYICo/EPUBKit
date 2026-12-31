@@ -1,0 +1,40 @@
+# Preview an EPUB 2 upgrade
+
+Use the summary or full view first. Check for version `2.0` and a successful navigation trial. Copy `opf_sha256` and `navigation_trial.xhtml_sha256` into the fields below. Choose a proposed UTC timestamp in whole seconds.
+
+```json
+{
+  "operation": "upgrade.preview",
+  "source": "/absolute/path/book.epub",
+  "source_sha256": "<source digest>",
+  "upgrade": {
+    "opf_sha256": "<OPF digest>",
+    "navigation_sha256": "<navigation digest>",
+    "modified": "2026-12-28T00:00:00Z"
+  }
+}
+```
+
+`upgrade.preview` joins the navigation and archive checks for EPUB 2. Supply the inspected OPF and generated navigation digests plus a proposed UTC modification time. The tool builds an in-memory candidate with package version `3.0`, a modification timestamp, a navigation manifest item and a cover marker where applicable. It keeps the NCX and original spine. It reopens the ZIP and compares the new navigation and package bytes.
+
+The NCX and OPF must share a directory. The reserved path `epubkit-nav.xhtml` and ID `epubkit-nav` must be free. Conflicting cover declarations, unreadable documents, missing core metadata, signature or encryption declarations and stale inputs stop the trial.
+
+## Metadata mapping
+
+| Source | Proposed EPUB 3 metadata |
+| --- | --- |
+| Creator or contributor without an ID | Convert supported roles (`aut`, `trl`, `own`, `bkp`) and sort names to [refinements](https://www.w3.org/TR/epub-33/#sec-pkg-metadata). |
+| Title or publisher without an ID | Convert sort names to refinements. |
+| Primary identifier or identifier without an ID | Map declared schemes to [identifier-type](https://www.w3.org/TR/epub-33/#sec-identifier-type). Preserve the scheme and value without inferring the type. |
+| Publication date | Keep `dc:date` and remove the legacy event marker. |
+| Paired date with only an OPF event attribute | Map creation to `dcterms:created` and historical modification to `schema:dateModified`. Keep the original value. |
+
+Use a separate `dcterms:modified` for this revision. Review unmapped events. For `inline_svg: true`, the trial adds the missing `svg` property without removing other tokens.
+
+## Duplicate covers
+
+For two EPUB 2 cover IDs naming the same image with identical href and media type, inspection reports both declarations and analyzes the image once. To authorize removal, supply `source_sha256` and set `upgrade.merge_cover_id` to the inspected `duplicate_cover_id`. Missing or mismatched approval stops the trial with `COVER_REVIEW`. The upgrade trial can omit the first redundant declaration and manifest entry when both are simple empty elements with no extra attributes and no detected OPF dependency on the removed ID. The image stays in the archive. Other duplicate paths remain errors.
+
+## Review
+
+Compare `legacy_attributes`, `migrated_attributes` and `remaining_attributes`. Report unresolved links, preserved entry count, cover status and any merged ID. These counts describe the source. Check the [reopened candidate](save.md#candidate-verification) separately.

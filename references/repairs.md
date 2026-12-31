@@ -1,0 +1,75 @@
+# Repair a resource
+
+Use `resource.read` to confirm the exact original bytes. Copy its `sha256` into `repair_sha256`. Offsets count UTF-8 bytes from the start of the uncompressed resource. Replace the sample offset and digests below.
+
+```json
+{
+  "operation": "repair.preview",
+  "source": "/absolute/path/book.epub",
+  "source_sha256": "<source digest>",
+  "repair": {
+    "path": "OPS/style.css",
+    "repair_sha256": "<resource digest>",
+    "offset": 123,
+    "before": "missing.jpg",
+    "after": "cover.jpg"
+  }
+}
+```
+
+Use `repair` for one edit or `repairs` for 1–32 edits. Sort non-overlapping edits by original offset within each resource. Each file must pass as a whole. Multiple edits return `results` in archive order with the same final digest per resource. Use [changes.preview](changes.md#combined-preview) for an EPUB 3 archive trial.
+
+## Typed edits
+
+Use `repair.kind` or the same field on each entry in `changes.repairs`. Supply `source_sha256` and the original resource digest and byte offset. Values, blocks and image references can share one XHTML group. Keep untyped repairs separate on the same path.
+
+| Kind | Exact original range | Replacement |
+|---|---|---|
+| `paragraph-end` | Empty range at a direct child paragraph or block inside a paragraph, or an exact stray `</p>` under the body or at the split paragraph’s former end | Insert or remove only `</p>`. Group all dependent boundaries in byte order. The result must parse without nested paragraphs. |
+| `image-style` | Whole percentage width attribute on an image with no existing inline style | Preserve the integer percentage as CSS, e.g. `width="100%"` becomes `style="width:100%"`. |
+| `close` | Empty `before` at a mismatch with `can_close: true` | Insert exactly the expected closing tag before its parent closes. Group all independent closings in offset order. Every reported mismatch must be closable. The result must parse. |
+| `font` | Exact URL value in a simple top-level `@font-face` source descriptor | Redirect to a local font of the same format, preserving quotes and fallback sources. The destination must pass header checks. |
+| `href` | Full raw value of an existing XHTML `a` or `area` href | Point to a local XHTML document or a unique fragment. A bare `www.` address without a matching archive entry can also receive the exact `https://` prefix. No network request is made. |
+| `attr-class`, `attr-title`, `attr-alt` | Whole unprefixed attribute including quotes, excluding leading whitespace. For insertion use empty `before` just after the opening tag name. | Plain value, escaped on output. Empty `after` removes the attribute. Only images accept `attr-alt`. Use `alt` to set an existing alt value to an empty string. |
+| `container` | Local tag name in both opening and closing tags, excluding the namespace prefix | Choose `div`, `section`, `article`, `aside` or `blockquote` for both. Attributes, namespace and descendants remain intact. |
+| `table-style` | Complete unprefixed `cellspacing="0"` on a table or `width="35%"` on a td/th, with no existing inline style | `border-spacing:0` or the matching `width:35%`. Supports whole percentages from 1 to 100 and either quote style. Review the CSS cascade. |
+| `doctype` | Entire recognized XHTML declaration | `<!DOCTYPE html>` |
+| `entity` | Literal `&nbsp;` in an XHTML text node | `&#160;` |
+| `drop-stylesheet` | Self-closing XHTML head link with only `rel="stylesheet"`, `href` and optional `type` | Empty string. Removes this link only. |
+| `stylesheet` | Raw `href` value of an XHTML stylesheet link | Relative path to a manifest CSS resource |
+| `block` | One unprefixed, attribute-free `p` or `h1`–`h6` containing only text | One block of the same supported form. XML-escape its text. Empty `after` removes it. |
+| `image` | Entire raw `img src` value, excluding quotes | A relative path to a manifest JPEG, PNG, GIF or WebP. The image bytes and manifest stay intact. |
+| `declaration` | One complete declaration in a standalone stylesheet, excluding the final semicolon | A simple ASCII property and value such as `margin: 1em 0`. Functions, quotes, comments, custom properties and nested rules are outside this edit. |
+
+For a block insertion, use an empty `before` at a child start tag or at the parent closing tag. Supported parents are XHTML `body`, `div`, `section`, `article`, `aside` and `blockquote` with XHTML as the default namespace. The agent reviews heading hierarchy, accessibility, selectors and CSS semantics.
+
+**XHTML values**. Supply `source_sha256`, the resource digest from `resource.read` as `repair_sha256`, and the original byte offset. Set `kind` to `text` for one complete XML text node, `alt` for an existing image alt attribute or `title` for an existing title attribute. An empty paired XHTML title accepts text at the closing tag. Use the exact source spelling for `before`, excluding attribute quotes. Blood escapes plain `after` text and checks the resulting spans after parsing. Text must be nonblank. Scripts, styles, comments, CDATA and foreign namespaces are excluded. Omit `kind` for paired paragraph wrappers, simple paragraph fixes, NCX values and standalone CSS URL repairs.
+
+## Paragraphs and closing tags
+
+**Paragraph wrappers**. A full report can include up to 16 `paragraph_pairs` per document. Each identifies an unprefixed paragraph directly under a body or div that contains a recognized block element. The two offsets point to the tag names. Submit adjacent edits at `opening` and `closing`, each replacing `p` with the same agent-selected `div`, `section`, `aside` or `blockquote`. The trial preserves attributes and children. Review paragraph semantics and CSS selectors before choosing this change. Nested or malformed paragraphs require separate review.
+
+- When `mismatch.can_close` is true, inspect the parent and opening tag. Group only `close` edits at the reported offsets, including every `additional_mismatches` entry, with empty `before` and the closing tag for `mismatch.expected`. Leave ambiguous nesting for review.
+
+- For an unexpected end of file (`mismatch.found` is empty), read from `mismatch.opening_offset` and review the truncated structure. Avoid guessing missing markup.
+- If a document reports `nested_paragraph`, inspect `outer_offset` and `inner_offset`. Check this even for balanced tags.
+- If a mismatch includes `open_paragraphs` or a preview returns `NESTED_PARAGRAPH_REVIEW`, inspect the opening byte offsets with `resource.read`. When the boundaries are clear, use a separate `paragraph-end` group to insert `</p>` before a child paragraph or container and remove any redundant closing tag. Reinspect the result. Leave ambiguous nesting unchanged.
+- For a single missing XHTML end tag, insert `</p>` before `</body>` when the expected tag is `p`. Remove a stray `</p>` when the expected tag is `body`. Use an empty string on the missing side.
+
+## NCX
+
+**NCX identity**. For a mismatched `dtb:uid` in the spine NCX, `uid_span` gives the original content attribute value as a half-open byte range, excluding quotes. Supply the entire original XML spelling as `before` and the trimmed, decoded OPF primary identifier as `after`. The tool escapes the new attribute and verifies its decoded value after reparsing. It rejects ambiguous UID declarations, other identifiers and edits outside that span.
+
+**NCX play order**. Each eligible spine NCX link exposes `order_span` as a half-open byte range. Every navPoint needs a decimal order and one local target. Page targets and other navigation targets require manual review. Supply the changed values with the agent’s chosen playback order. The preview checks the final sequence for positive, contiguous numbers and a one-to-one mapping between numbers and distinct XML-decoded targets. It preserves tree order and labels. UID changes require a separate preview.
+
+## Links and styles
+
+- For a CSS URL, select a link with `kind: "url"` and omit `repair.kind`. Use the link with an offset in a standalone stylesheet. Choose a verified manifest target relative to the stylesheet. Use the exact URL text without quotes. Do not fetch or silently rewrite `possible_web_url` links.
+
+- Use `href` at `value_span.start` on an XHTML anchor or area. Confirm the intended destination before redirecting. A `possible_web_url` finding requires review before adding HTTPS. Check the reopened candidate for unresolved links.
+
+Review selector scope before changing shared styles. Keep existing inline styles for manual review. Preserve prefixes, IDs and child content. Use a verified chapter label for an empty title.
+
+## Failed previews
+
+On `STALE_RESOURCE` or `RESOURCE_MISMATCH`, inspect again. On `PREVIEW_INVALID`, report that the proposed edits failed verification. Show the proposed change and state that no file was written.
