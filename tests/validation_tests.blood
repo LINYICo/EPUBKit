@@ -1,0 +1,76 @@
+namespace epubkit
+
+test "validator rejection preserves the error contract and exposes only selected evidence" {
+    let json = r#"{"messages":[{"ID":"RSC-005","severity":"ERROR","message":"Bad title","locations":[{"path":"OPS/章.xhtml","line":7,"column":3,"context":"private text","url":"file:///private"}]}]}"#
+    let output = std.sys.BytesOutput { status: .Code { code: 1 }, stdout: std.bytes.of_str(json) }
+    check_result(output) catch {
+        Fault { .. } => { assert false; return }
+        report => {
+            assert !report.truncated && report.messages.len() == 1
+            let item = report.messages[0]
+            assert item.id == "RSC-005" && item.severity == "ERROR" && item.message == "Bad title"
+            let location = item.locations[0]
+            assert location.path == "OPS/章.xhtml" && location.line == .Some(7) && location.column == .Some(3)
+            let raw = error("EPUBCHECK_REJECTED", .Some(move report))
+            assert !raw.contains("private")
+            let failure = std.json.decode<Failure>(raw)?
+            assert !failure.ok && failure.error.code == "EPUBCHECK_REJECTED"
+            assert failure.error.recovery == "review_source" && failure.diagnostics.is_some()
+            return
+        }
+    }
+    assert false
+}
+
+test "validator limits messages locations and UTF-8 bytes without hiding omissions" {
+    let text = std.text.join(Vec.filled<str>(180, "章"), "")
+    let places = std.text.join(Vec.filled<str>(5, "{\"path\":\"$text\"}"), ",")
+    let item = "{\"ID\":\"HTM-004\",\"severity\":\"ERROR\",\"message\":\"$text\",\"locations\":[$places]}"
+    let rows = std.text.join(Vec.filled<str>(17, item), ",")
+    let report = check_report("{\"messages\":[$rows]}")?
+    assert report.truncated && report.messages.len() == 16
+    assert report.messages[0].locations.len() == 4 && report.messages[0].message.len() == 510
+    assert report.messages[0].locations[0].path.len() == 510
+    let extra = check_report(r#"{"messages":[{"ID":"A","message":"m","severity":"WARNING","additionalLocations":1}]}"#)?
+    assert extra.truncated && extra.messages[0].locations.is_empty()
+}
+
+priv fn validation_code(output: std.sys.BytesOutput) -> str {
+    check_result(output) catch {
+        Fault { code } => return move code
+        CheckReport { .. } => return "EPUBCHECK_REJECTED_WITH_REPORT"
+    }
+    "ok"
+}
+
+test "validator failures never authorize a save" {
+    let success = std.sys.BytesOutput { status: .Code { code: 0 }, stdout: [] }
+    assert validation_code(success) == "ok"
+    success.timed_out = true
+    assert validation_code(success) == "EPUBCHECK_FAILED"
+    success.timed_out = false
+    success.truncated = true
+    assert validation_code(success) == "EPUBCHECK_REPORT_LIMIT"
+    assert validation_code(std.sys.BytesOutput { status: .Signal { number: 9 }, stdout: [] }) == "EPUBCHECK_FAILED"
+    for body in ["", "{", "{}", "{\"messages\":[{}]}"] {
+        let rejected = std.sys.BytesOutput { status: .Code { code: 1 }, stdout: std.bytes.of_str(body) }
+        assert validation_code(rejected) == "EPUBCHECK_REJECTED"
+    }
+    assert !error("EPUBCHECK_REJECTED").contains("diagnostics")
+}
+
+test "validator distinguishes exact limits from omitted locations and messages" {
+    let point = r#"{"path":"p"}"#
+    let points = std.text.join(Vec.filled<str>(4, point.clone()), ",")
+    let item = "{\"ID\":\"A\",\"message\":\"m\",\"severity\":\"WARNING\",\"locations\":[$points]}"
+    let rows = std.text.join(Vec.filled<str>(16, item.clone()), ",")
+    let exact = check_report("{\"messages\":[$rows]}")?
+    assert !exact.truncated && exact.messages.len() == 16
+    let location = exact.messages[0].locations[0]
+    assert location.line.is_none() && location.column.is_none()
+    let more = check_report("{\"messages\":[$rows,$item]}")?
+    assert more.truncated && more.messages.len() == 16
+    let places = check_report("{\"messages\":[{\"ID\":\"A\",\"message\":\"m\",\"severity\":\"WARNING\",\"locations\":[$points,$point]}]}")?
+    assert places.truncated && places.messages[0].locations.len() == 4
+    assert recovery("EPUBCHECK_REPORT_LIMIT") == "check_validator"
+}

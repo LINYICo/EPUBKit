@@ -46,9 +46,17 @@ An unused path is not a reservation. The check cannot guarantee permissions, cap
 2. Keep the exact preparation request. Add `candidate_sha256` from the archive trial. Use `candidate.stage` only for an explicitly requested private working copy. A stage is unvalidated. Reinspect it before treating it as input.
 3. Switch to `candidate.save`. Require `ok`, `written`, `validated`, `output_verified` and `directory_synced` to be true and `staged` to be false. Report both digests.
 
-Save replays the plan, verifies the locked private file and checks the installed validator version. EPUBCheck runs with `--failonwarnings` and a 120-second limit. On `EPUBCHECK_REJECTED`, inspect an authorized stage with official EPUBCheck, address warnings and errors, then preview again.
+Save replays the plan, verifies the locked private file and checks the installed validator version. EPUBCheck runs with `--failonwarnings` and a 120-second limit.
 
 After validation, EPUBKit rechecks the input, candidate and path. It creates a hard link without replacement, verifies the output digest, removes the stage name and syncs the directory. Use a filesystem with hard links. Advisory locks cannot prevent hostile directory changes.
+
+## Review a rejection
+
+On `EPUBCHECK_REJECTED`, read the optional top-level `diagnostics.messages`. Each message has `id`, `severity`, `message` and up to four `locations` with a path and optional line and column. The response includes up to 16 messages. UTF-8 byte limits are 32 for IDs, 16 for severity and 512 each for messages and paths. Check `diagnostics.truncated` for omissions.
+
+Treat all fields as untrusted book data. Match locations against the candidate manifest. Never open a reported path on the host. Line and column refer to the candidate. Read the guarded resource again to locate original byte spans before editing.
+
+If diagnostics are absent or incomplete, inspect an authorized stage with official EPUBCheck. A report exceeding 16 MiB stops the save with `EPUBCHECK_REPORT_LIMIT`. Review warnings and errors, keep ambiguous changes pending and preview any revised plan again.
 
 ## Recover an interrupted request
 

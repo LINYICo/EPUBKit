@@ -149,6 +149,27 @@ priv fn validate_paragraphs(edits: Vec<Repair>, doc: Document, issue: Option<str
     .None
 }
 
+priv fn validate_xhtml_repairs(edits: Vec<Repair>, original: Content, issue: Option<str>) -> Option<str> {
+    if edits[0].kind == "paragraph-end" {
+        if !(issue == .Some("INVALID_XML") && original.doc.mismatch.is_some()) && !(issue.is_none() && original.doc.nested_paragraph.is_some()) { return .Some("XHTML_REVIEW") }
+        if original.matched != edits.len() { return .Some("RESOURCE_MISMATCH") }
+        for edit in edits {
+            if edit.kind != "paragraph-end" { return .Some("XHTML_REVIEW") }
+        }
+    } else if edits[0].kind == "close" {
+        let mismatch = original.doc.mismatch ?? return .Some("XHTML_REVIEW")
+        if issue != .Some("INVALID_XML") || edits.len() != original.doc.additional_mismatches.len() + 1 { return .Some("XHTML_REVIEW") }
+        if validate_close(edits[0], mismatch) is .Some(code) { return .Some(move code) }
+        for i in 0..original.doc.additional_mismatches.len() {
+            if validate_close(edits[i+1], original.doc.additional_mismatches[i]) is .Some(code) { return .Some(move code) }
+        }
+    } else if !original.sites.is_empty() {
+        if issue.is_some() || original.doc.nested_paragraph.is_some() { return .Some("XHTML_REVIEW") }
+        if original.matched != edits.len() { return .Some("RESOURCE_MISMATCH") }
+    } else { return validate_paragraphs(edits, original.doc, issue) }
+    .None
+}
+
 priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u8], mut index: Index, mut work: EntryWork) -> Option<str> needs { std.sys.Random } {
     if item.path == "mimetype" || item.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
     if data.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
@@ -174,23 +195,7 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         } else if validate_uid(edits, source, original) is .Some(code) { return .Some(move code) }
     } else if item.media_type == "application/xhtml+xml" {
         let issue = scan(data, .Html, mut book, mut original)
-        if edits[0].kind == "paragraph-end" {
-            if !(issue == .Some("INVALID_XML") && original.doc.mismatch.is_some()) && !(issue.is_none() && original.doc.nested_paragraph.is_some()) { return .Some("XHTML_REVIEW") }
-            if original.matched != edits.len() { return .Some("RESOURCE_MISMATCH") }
-            for edit in edits {
-                if edit.kind != "paragraph-end" { return .Some("XHTML_REVIEW") }
-            }
-        } else if edits[0].kind == "close" {
-            let mismatch = original.doc.mismatch ?? return .Some("XHTML_REVIEW")
-            if issue != .Some("INVALID_XML") || edits.len() != original.doc.additional_mismatches.len() + 1 { return .Some("XHTML_REVIEW") }
-            if validate_close(edits[0], mismatch) is .Some(code) { return .Some(move code) }
-            for i in 0..original.doc.additional_mismatches.len() {
-                if validate_close(edits[i+1], original.doc.additional_mismatches[i]) is .Some(code) { return .Some(move code) }
-            }
-        } else if values {
-            if issue.is_some() || original.doc.nested_paragraph.is_some() { return .Some("XHTML_REVIEW") }
-            if original.matched != edits.len() { return .Some("RESOURCE_MISMATCH") }
-        } else if validate_paragraphs(edits, original.doc, issue) is .Some(code) { return .Some(move code) }
+        if validate_xhtml_repairs(edits, original, issue) is .Some(code) { return .Some(move code) }
     } else { return .Some("UNSUPPORTED_RESOURCE") }
     let check = Content {}
     let out = std.bytes.Bytes.new()

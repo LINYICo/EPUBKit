@@ -12,12 +12,80 @@ priv fn validator_command(move args: Vec<str>) -> std.sys.Command {
     cmd
 }
 
-priv fn validate_epub(path: str) needs { std.sys.Process } fails { Fault } {
+@derive(std.Json)
+priv struct CheckLocation {
+    priv path: str
+    priv line: Option<i64>
+    priv column: Option<i64>
+}
+
+@derive(std.Json)
+priv struct CheckMessage {
+    priv id: str
+    priv severity: str
+    priv message: str
+    priv locations: Vec<CheckLocation> = []
+}
+
+@derive(std.Json)
+priv struct CheckReport {
+    priv messages: Vec<CheckMessage> = []
+    priv truncated: bool = false
+}
+
+priv fn check_text(move value: str, limit: u64, mut report: CheckReport) -> str {
+    if value.len() <= limit { return move value }
+    report.truncated = true
+    value[..value.floor_char_boundary(limit)].clone()
+}
+
+priv fn check_report(data: [u8]) -> CheckReport fails { std.json.Bad } {
+    let report = CheckReport {}
+    let messages = std.json.Cursor.new(data).field("messages")?
+    while messages.next_elem()? is .Some(item) {
+        if report.messages.len() == 16 {
+            report.truncated = true
+            break
+        }
+        let message = CheckMessage {
+            id: check_text(item.field("ID")?.as_str()?, 32, mut report)
+            severity: check_text(item.field("severity")?.as_str()?, 16, mut report)
+            message: check_text(item.field("message")?.as_str()?, 512, mut report)
+        }
+        if item.u64_or("additionalLocations", 0)? > 0 { report.truncated = true }
+        if item.opt_field("locations")? is .Some(list) {
+            let locations = list
+            while locations.next_elem()? is .Some(location) {
+                if message.locations.len() == 4 {
+                    report.truncated = true
+                    break
+                }
+                message.locations.push(CheckLocation {
+                    path: check_text(location.str_or("path", "")?, 512, mut report)
+                    line: location.opt_i64("line")?
+                    column: location.opt_i64("column")?
+                })
+            }
+        }
+        report.messages.push(move message)
+    }
+    move report
+}
+
+priv fn check_result(result: std.sys.BytesOutput) fails { Fault, CheckReport } {
+    if result.timed_out || result.spawn.is_some() { fail fault("EPUBCHECK_FAILED") }
+    if result.truncated { fail fault("EPUBCHECK_REPORT_LIMIT") }
+    let .Code { code } = result.status else { fail fault("EPUBCHECK_FAILED") }
+    if code != 0 {
+        let report = check_report(result.stdout.view_of()) ?? fail fault("EPUBCHECK_REJECTED")
+        fail move report
+    }
+}
+
+priv fn validate_epub(path: str) needs { std.sys.Process } fails { Fault, CheckReport } {
     let version = std.sys.Process.run_status(validator_command(["--version"])) ?? fail fault("EPUBCHECK_MISSING")
     if version.timed_out || version.status != (.Code { code: 0 }) || version.stdout.trim() != CHECKER_VERSION { fail fault("EPUBCHECK_VERSION") }
-    let cmd = validator_command([path.clone(), "--quiet", "--failonwarnings"])
-    cmd.stdout = .Null
-    let result = std.sys.Process.run_status(cmd) ?? fail fault("EPUBCHECK_FAILED")
-    if result.timed_out || !(result.status is .Code { .. }) { fail fault("EPUBCHECK_FAILED") }
-    if result.status != (.Code { code: 0 }) { fail fault("EPUBCHECK_REJECTED") }
+    let cmd = validator_command([path.clone(), "--quiet", "--failonwarnings", "--json", "-"])
+    let result = std.sys.run_bytes(cmd, 16777216) ?? fail fault("EPUBCHECK_FAILED")
+    check_result(result)?
 }

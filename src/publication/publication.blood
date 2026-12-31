@@ -3,6 +3,7 @@ namespace epubkit
 priv const CONTAINER: str = "META-INF/container.xml"
 priv const FILE_LIMIT: u64 = 134217728
 priv const CONTENT_BUDGET: u64 = 16777216
+priv const DOCUMENT_RECORD_LIMIT: u64 = 30000
 priv const XML_LIMIT: u64 = 4194304
 
 @derive(Copy, std.Json)

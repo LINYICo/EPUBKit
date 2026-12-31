@@ -170,7 +170,7 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     if svg {
         if kind is .Html && token.named(buf, "svg") { content.inline_svg = true }
         if svg_links(token, buf, bindings, mut content.doc, content.check_removal) is .Some(code) { return .Some(move code) }
-        if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
+        if record_count(content) > DOCUMENT_RECORD_LIMIT { return .Some("CONTENT_LIMIT") }
         return .None
     }
     let types = semantics(token, buf, bindings)
@@ -231,7 +231,7 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     if kind is .Html || (kind is .Ncx && (role == "audio" || role == "img")) {
         if media_links(token, buf, types, mut frame, mut content) is .Some(code) { return .Some(move code) }
     }
-    if record_count(content) > 30000 { return .Some("CONTENT_LIMIT") }
+    if record_count(content) > DOCUMENT_RECORD_LIMIT { return .Some("CONTENT_LIMIT") }
     .None
 }
 

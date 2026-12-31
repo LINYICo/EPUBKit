@@ -3,7 +3,6 @@
 ## Limits
 
 - One UTF-8 JSON request up to 128 KiB including whitespace.
-
 - ZIP input up to 128 MiB, 10,000 entries, 64 MiB per expanded entry and 512 MiB expanded in total.
 - One rendition with a UTF-8 container and OPF, each up to 4 MiB. Up to 64 nested elements, 128 attributes per tag, 128 active namespace bindings and 256 KiB per XML token.
 - OPF versions `2.0` and `3.0`, up to 10,000 manifest items and 10,000 spine references. Paths and hrefs up to 4,096 bytes.
@@ -23,7 +22,7 @@ A failed request returns `ok: false`, a stable `error.code` and an `error.recove
 | `correct_request` | Check the operation, shape, limits, order and offsets. |
 | `review_destination` | Check the proposed name and its parent directories. Leave existing entries untouched. |
 | `inspect_stage` | Run `candidate.status` before retrying. Check `written` even on failure. |
-| `check_validator` | Verify the Homebrew executable, pinned version and Java runtime. |
+| `check_validator` | Verify the Homebrew executable, pinned version and Java runtime. For `EPUBCHECK_REPORT_LIMIT`, follow the [report limits](save.md#review-a-rejection). |
 | `check_source` | Confirm the absolute path, file type, size and access. |
 | `inspect_package` | Read the package view and compare the original fields again. |
 | `inspect_full` | Refresh resource or navigation evidence. For a stale text page, repeat the original search or read. |

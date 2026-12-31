@@ -30,13 +30,15 @@ priv struct ErrorDetail {
 priv struct Failure {
     priv ok: bool = false
     priv error: ErrorDetail
+    @std.Json(omit_empty)
+    priv diagnostics: Option<CheckReport> = .None
 }
 
 priv fn recovery(code: str) -> str {
     match code {
         "STAGE_BUSY" | "STAGE_CHANGED" | "STAGE_IO" | "PUBLISH_FAILED" | "STAGE_CLEANUP" => "inspect_stage"
         "EPUBCHECK_REJECTED" => "review_source"
-        "EPUBCHECK_MISSING" | "EPUBCHECK_VERSION" | "EPUBCHECK_FAILED" => "check_validator"
+        "EPUBCHECK_MISSING" | "EPUBCHECK_VERSION" | "EPUBCHECK_FAILED" | "EPUBCHECK_REPORT_LIMIT" => "check_validator"
         "DESTINATION_EXISTS" | "DESTINATION_PARENT" | "INVALID_DESTINATION" | "DESTINATION_UNAVAILABLE" => "review_destination"
         "STALE_SOURCE" | "STALE_CANDIDATE" => "review_source"
         "STALE_PACKAGE" | "FIELD_MISMATCH" | "FIELD_NOT_FOUND" => "inspect_package"
@@ -49,8 +51,8 @@ priv fn recovery(code: str) -> str {
     }
 }
 
-priv fn error(code: str) -> str {
-    std.json.encode(Failure { error: ErrorDetail { code: code.clone(), recovery: recovery(code) } })
+priv fn error(code: str, move diagnostics: Option<CheckReport> = .None) -> str {
+    std.json.encode(Failure { diagnostics: move diagnostics, error: ErrorDetail { code: code.clone(), recovery: recovery(code) } })
 }
 
 priv struct Fault {
@@ -216,7 +218,7 @@ priv fn source_path(request: Request) -> str fails { Fault } {
     path.clone()
 }
 
-priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random, std.sys.Process } fails { Fault } {
+priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random, std.sys.Process } fails { Fault, CheckReport } {
     match route(request)? {
         .Tools => {
             if request.source.is_some() { fail fault("INVALID_REQUEST") }
@@ -249,7 +251,10 @@ priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random, std.
 
 priv fn dispatch(raw: str) -> str needs { std.sys.Fs, std.sys.Random, std.sys.Process } {
     let request = std.json.decode<Request>(raw) ?? return error("INVALID_REQUEST")
-    handle(request) catch { Fault { code } => error(code) }
+    handle(request) catch {
+        Fault { code } => error(code)
+        report => error("EPUBCHECK_REJECTED", .Some(move report))
+    }
 }
 
 priv enum Outcome {

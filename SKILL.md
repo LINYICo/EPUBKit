@@ -48,4 +48,4 @@ Show the proposed changes, unresolved issues and what was checked in memory. Kee
 
 Only stage or save a reviewed plan on request. Require a user-authorized new destination. Never overwrite. Check the [latest stable EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) against the [pin](README.md#install) before publication. Stop on a mismatch.
 
-Follow the [save procedure](references/save.md#save-a-new-file). A failed stdout write exits with status 1. If a response is missing or a save fails after writing, check status before retrying. Preserve unexpected files.
+Follow the [save procedure](references/save.md#save-a-new-file). On rejection, [review validator diagnostics](references/save.md#review-a-rejection) before proposing edits. A failed stdout write exits with status 1. If a response is missing or a save fails after writing, check status before retrying. Preserve unexpected files.

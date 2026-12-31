@@ -49,6 +49,30 @@ priv fn simple_declaration(value: str) -> bool {
     true
 }
 
+priv fn css_url(data: [u8], at: u64) -> Option<(u64, u64, str)> {
+    let n = data.len()
+    let i = at + 4
+    while i < n && data[i] <= 32 { i += 1 }
+    if i >= n { return .None }
+    let quoted = data[i] == 34 || data[i] == 39
+    let start = i
+    if quoted {
+        i = css_quote_end(data, start)
+    } else {
+        while i < n && data[i] != 41 { i += 1 }
+    }
+    if i >= n { return .None }
+    let href = if quoted { std.text.from_utf8_lossy(data[start+1..i]) } else { std.text.from_utf8_lossy(data[start..i]).trim() }
+    if quoted {
+        i += 1
+        while i < n && data[i] <= 32 { i += 1 }
+    }
+    if i >= n || data[i] != 41 || href.contains("\\") { return .None }
+    i += 1
+    let offset = if quoted { start + 1 } else { start }
+    .Some((i, offset, move href))
+}
+
 priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: Vec<ValueSite> = [], check_removal: bool = false) -> Option<str> {
     std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
     let n = data.len()
@@ -102,7 +126,7 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
                 let href = std.text.from_utf8_lossy(data[i+1..end])
                 if href.contains("\\") { return .Some("UNSUPPORTED_CSS_URL") }
                 if !ascii_prefix(href, "data:") {
-                    if doc.links.len() >= 30000 { return .Some("CONTENT_LIMIT") }
+                    if doc.links.len() >= DOCUMENT_RECORD_LIMIT { return .Some("CONTENT_LIMIT") }
                     let span: Option<Span> = if embedded { .None } else { .Some(Span { start: i + 1, end }) }
                     doc.links.push(Link { kind: "import", href: move href, value_span: span })
                 }
@@ -122,27 +146,10 @@ priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: 
             i += 1
             continue
         }
-        i += 4
-        while i < n && data[i] <= 32 { i += 1 }
-        if i >= n { return .Some("UNSUPPORTED_CSS_URL") }
-        let quoted = data[i] == 34 || data[i] == 39
-        let start = i
-        if quoted {
-            i = css_quote_end(data, start)
-        } else {
-            while i < n && data[i] != 41 { i += 1 }
-        }
-        if i >= n { return .Some("UNSUPPORTED_CSS_URL") }
-        let href = if quoted { std.text.from_utf8_lossy(data[start+1..i]) } else { std.text.from_utf8_lossy(data[start..i]).trim() }
-        if quoted {
-            i += 1
-            while i < n && data[i] <= 32 { i += 1 }
-        }
-        if i >= n || data[i] != 41 || href.contains("\\") { return .Some("UNSUPPORTED_CSS_URL") }
-        i += 1
-        if doc.links.len() >= 30000 { return .Some("CONTENT_LIMIT") }
+        let (next, offset, href) = css_url(data, i) ?? return .Some("UNSUPPORTED_CSS_URL")
+        i = next
+        if doc.links.len() >= DOCUMENT_RECORD_LIMIT { return .Some("CONTENT_LIMIT") }
         if !ascii_prefix(href, "data:") {
-            let offset = if quoted { start + 1 } else { start }
             if embedded {
                 doc.links.push(Link { kind: "style", href: move href })
             } else {

@@ -20,7 +20,7 @@ priv struct SaveReport {
     priv output_verified: bool = false
 }
 
-priv fn publish_candidate(request: Request, op: Operation, artifact: PreparedCandidate) -> str needs { std.sys.Fs, std.sys.Process } fails { Fault } {
+priv fn publish_candidate(request: Request, op: Operation, artifact: PreparedCandidate) -> str needs { std.sys.Fs, std.sys.Process } fails { Fault, CheckReport } {
     let paths = publication_paths(request)?
     if artifact.sha256 != paths.digest { fail fault("STALE_CANDIDATE") }
     let parent = std.sys.Fs.stat(paths.parent) ?? fail fault("DESTINATION_PARENT")
