@@ -1,6 +1,6 @@
 # EPUBKit
 
-EPUBKit is a [Blood](https://github.com/anomalyco/blood) skill for AI agents. Inspect an EPUB, preview a repair, then save a validated EPUB 3.3 copy under a new name. The original stays untouched.
+EPUBKit is a [Blood](https://github.com/anomalyco/blood) skill that gives AI agents a safe way to work with EPUB files. Inspect a book, preview repairs in memory, and save a validated EPUB 3.3 copy under a new name — the original stays untouched.
 
 ## Feature
 
