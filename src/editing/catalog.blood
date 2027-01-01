@@ -14,11 +14,35 @@ priv struct NewField {
 priv struct Catalog {
     priv opf_sha256: str
     priv cover_id: str = ""
+    @std.Json(omit_empty)
+    priv order: Vec<u64> = []
     priv add: Vec<NewField> = []
 }
 
+@derive(Copy)
+priv struct FieldElement {
+    priv start: u64
+    priv end: u64 = 0
+    priv plain: bool
+}
+
+priv fn ordered_slots(book: Book, context: Content, order: Vec<u64>) -> Vec<u64> fails { Fault } {
+    if order.len() < 2 || order.len() > 32 || context.display_sequence { fail fault("PACKAGE_REVIEW") }
+    let slots: Vec<u64> = []
+    for index in order {
+        if index >= book.metadata.len() || index >= context.field_elements.len() || slots.contains(index) { fail fault("CHANGE_ORDER") }
+        let name = book.metadata[index].name
+        if name != "creator" && name != "contributor" && name != "subject" { fail fault("PROTECTED_FIELD") }
+        if name != book.metadata[order[0]].name { fail fault("FIELD_MISMATCH") }
+        if context.field_elements[index].end == 0 { fail fault("COMPLEX_FIELD") }
+        slots.push(index)
+    }
+    slots.sort()
+    if slots == order { fail fault("NO_CHANGE") }
+    move slots
+}
+
 priv fn append_catalog(mut out: std.bytes.Bytes, plan: Catalog, book: Book, context: Content) -> Option<Patch> fails { Fault } {
-    if plan.opf_sha256 != book.opf_sha256 { fail fault("STALE_PACKAGE") }
     let dated = false
     let ids: Vec<str> = []
     for field in plan.add {

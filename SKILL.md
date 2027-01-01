@@ -27,6 +27,7 @@ work=$(mktemp -d) &&
 | --- | --- |
 | `tools` | Discover operations without opening a book. |
 | `container.probe` | Check only the first 58 bytes. A truncated book can pass. |
+| `book.compare` | [Compare two archives](references/inspection.md#compare-archives) by path and spine order. |
 | `book.inspect` | Choose an [inspection view](references/inspection.md#inspection-views). |
 | `content.search` | Find [literal source matches](references/inspection.md#text-queries). |
 | `resource.read` | Read a UTF-8 page or an ordered batch of ranges. |
@@ -52,12 +53,14 @@ Use `summary` for a health check, `package` for metadata and `documents` for det
 
 ## Review and save
 
-- When preserving prose, compare [body digests](references/inspection.md#body-text) by path and check spine order separately. Use [layout edits](references/repairs.md#layout-edits) for formatting. Review every proposed deletion with its surrounding context.
+- When preserving prose, run `book.compare` on the source and saved copy. Review differences, unchecked paths and spine order. Use [layout edits](references/repairs.md#layout-edits) for formatting. Review every proposed deletion with its surrounding context.
 - For a missing Finder thumbnail, compare both [cover declarations](references/changes.md#catalog-and-covers) before changing any image. Use the same image ID for both. Never select a cover by filename alone.
 
 Show the proposed changes, unresolved issues and what was checked in memory. Keep ambiguous edits pending. A preview grants no write permission.
 
 Only stage or save a reviewed plan on request. Require a user-authorized new destination. Never overwrite. Check the [latest stable EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) against the [pin](README.md#install) before publication. Stop on a mismatch.
+
+For batches, prepare each book once and reuse the reviewed request and digest. Save one book at a time per destination directory.
 
 Follow the [save procedure](references/save.md#save-a-new-file). On rejection, [review validator diagnostics](references/save.md#review-a-rejection) before proposing edits. A failed stdout write exits with status 1. If a response is missing or a save fails after writing, check status before retrying. Preserve unexpected files.
 

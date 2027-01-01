@@ -3,6 +3,7 @@ namespace epubkit
 @derive(std.Json)
 @std.Json(deny_unknown_fields: true)
 priv struct Request {
+    priv other: Option<Comparison> = .None
     priv operation: str
     priv view: Option<str>
     priv filter: Option<DocumentFilter>
@@ -82,6 +83,7 @@ priv enum Operation {
 priv enum Route {
     Tools
     Probe
+    Compare(Comparison)
     Process(Operation)
     Manage
 }
@@ -132,9 +134,9 @@ priv fn checked_changes(move plan: ChangeSet, request: Request) -> ChangeSet fai
     let count = plan.metadata.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len() + plan.renames.len()
     if plan.catalog is .Some(extra) {
         if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-        if extra.cover_id.is_empty() && extra.add.is_empty() { fail fault("CHANGE_COUNT") }
+        if extra.cover_id.is_empty() && extra.add.is_empty() && extra.order.is_empty() { fail fault("CHANGE_COUNT") }
         if !plan.assets.is_empty() { fail fault("INVALID_REQUEST") }
-        count += extra.add.len()
+        count += extra.add.len() + extra.order.len()
         if !extra.cover_id.is_empty() { count += 1 }
     }
     if plan.toc.is_some() {
@@ -158,6 +160,7 @@ priv fn checked_changes(move plan: ChangeSet, request: Request) -> ChangeSet fai
 }
 
 priv fn validate_request(request: Request, name: str, manage: bool) fails { Fault } {
+    if (name == "book.compare") != request.other.is_some() { fail fault("INVALID_REQUEST") }
     let documents = name == "book.inspect" && request.view == .Some("documents")
     if documents != request.filter.is_some() { fail fault("INVALID_REQUEST") }
     if request.navigation_title is .Some(title) {
@@ -189,6 +192,7 @@ priv fn route(mut request: Request) -> Route fails { Fault } {
     let name = operation_name(request, manage)?
     validate_request(request, name, manage)?
     if manage { return .Manage }
+    if request.other.take() is .Some(other) { return .Compare(move other) }
     if request.changes.take() is .Some(plan) { return .Process(.Changes(checked_changes(move plan, request)?)) }
     if request.read.take() is .Some(page) {
         validate_page(page)?
@@ -240,8 +244,9 @@ priv fn handle(move request: Request) -> str needs { std.sys.Fs, std.sys.Random,
     match route(mut request)? {
         .Tools => {
             if request.source.is_some() { fail fault("INVALID_REQUEST") }
-            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","candidate.prepare","destination.check","candidate.stage","candidate.recover","candidate.save","candidate.status","candidate.discard"]}"#
+            return r#"{"ok":true,"operations":["tools","container.probe","book.inspect","book.compare","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","candidate.prepare","destination.check","candidate.stage","candidate.recover","candidate.save","candidate.status","candidate.discard"]}"#
         }
+        .Compare(other) => compare_books(source_path(request)?, request.source_sha256, other)?
         .Manage => manage_candidate(request)?
         .Probe => probe(source_path(request)?) ?? fail fault("READ_FAILED")
         .Process(op) => {

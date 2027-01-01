@@ -14,6 +14,27 @@ Full and document views expose `body_sha256` for successfully scanned XHTML bodi
 
 The package view lists manifest `cover_image_ids` and legacy `cover_declarations`. Compare these with the full manifest and [cover instructions](changes.md#catalog-and-covers).
 
+## Compare archives
+
+Use `book.compare` after saving or when reviewing two existing files. Supply known digests to pin either input.
+
+```json
+{
+  "operation": "book.compare",
+  "source": "/books/original.epub",
+  "source_sha256": "<source digest>",
+  "other": {"path": "/books/revision.epub"}
+}
+```
+
+The response includes `source_sha256` and `other_sha256`. To guard the second file on replay, set `other.sha256`. Each category reports counts for `unchanged`, `added`, `removed`, `changed` and `unchecked`, with up to 16 examples of differences or unchecked paths.
+
+- `bodies` compares [body text](#body-text) for matching XHTML paths. A missing digest or document issue counts as unchecked.
+- `images`, `styles` and `navigation` compare uncompressed bytes of manifest images, CSS files and nav or NCX documents. An XHTML nav can also appear in bodies.
+- `spine_before` and `spine_after` count reading order entries. `first_spine_change` gives the first zero-based difference in path or linearity, or null when equal.
+
+A rename appears as removal and addition. Review those paths independently. Use inspection for metadata, broken links and inline styles. Matching text alone cannot establish that the text is visible.
+
 ## Inspection views
 
 Select a `view` on `book.inspect`. The selection affects the work performed and the data returned.

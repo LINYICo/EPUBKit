@@ -31,7 +31,7 @@ Use `changes.preview` for 1–32 entries across metadata, catalog additions, cov
 
 ## Catalog and covers
 
-For EPUB 3, include `source_sha256` and the inspected OPF digest. Each added field and the optional cover count toward the 32-change limit. Keep assets and renames in separate plans.
+For EPUB 3, include `source_sha256` and the inspected OPF digest. Each ordered index, added field and optional cover count toward the 32-change limit. Keep assets and renames in separate plans.
 
 ```json
 {
@@ -52,6 +52,7 @@ For EPUB 3, include `source_sha256` and the inspected OPF digest. Each added fie
 }
 ```
 
+- `order` lists two or more distinct zero-based metadata indices of the same kind (`creator`, `contributor` or `subject`). For example, `[5, 2]` places field 5 in slot 2 and field 2 in slot 5. Whole elements move with their attributes and IDs. Refinements keep their targets. Keep replacements and removals in a separate plan. Packages with `display-seq` require manual review.
 - `cover_id` selects an existing JPEG or PNG manifest ID. Inspect the header and actual artwork first. EPUBKit adds missing `cover-image` and legacy `meta name="cover"` markers without changing the image. Omit the selection if both already match. Conflicting IDs or repeated declarations need manual review.
 - `add` appends Dublin Core fields in order. Supported names include all replacement fields plus `identifier` and `language`. Only one publication date is allowed. Check ISBN, language, date and edition against the book. Added identifiers leave the primary ID intact. Optional IDs must be unique. For a creator or contributor with an ID, use `aut`, `trl`, `edt` or `ill` to append a role refinement.
 - To remove an optional plain field, use `changes.metadata` with its original index, name, OPF digest, before guard, `"remove": true` and `"after": ""`. Only attribute-free paired elements among the replacement fields except title qualify. Index all edits against the original, even after removals. Check for lost attribution or rights before approval.

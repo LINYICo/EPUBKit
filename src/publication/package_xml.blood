@@ -76,6 +76,7 @@ priv fn read_manifest_item(token: xml.Token, buf: [u8], mut book: Book, mut cont
 priv fn read_metadata_field(token: xml.Token, buf: [u8], bindings: Vec<Binding>, ns: str, mut frame: Frame, mut book: Book, mut content: Content) -> Option<str> {
     let role = frame.role
     let property = if role == "meta" { attribute(token, buf, "property").trim().clone() } else { "" }
+    if property == "display-seq" { content.display_sequence = true }
     if book.version == "2.0" && !property.is_empty() {
         review(mut book.reviews, "EPUB2_META_PROPERTY", "RSC-005", book.opf, .Some(token.start))
     }
@@ -93,7 +94,7 @@ priv fn read_metadata_field(token: xml.Token, buf: [u8], bindings: Vec<Binding>,
         }
         if content.package_mode is .Edit {
             content.spans.push(Span { start: token.end, end: 0 })
-            content.field_elements.push(Span { start: if token.attr_count == 0 { token.start } else { token.end }, end: 0 })
+            content.field_elements.push(FieldElement { start: token.start, plain: token.attr_count == 0 })
         }
         let field = if ns == "dc" { std.text.from_utf8_lossy(token.local(buf)) } else { property.clone() }
         if content.layout.pending_publisher == .Some(frame.field) && ns == "dc" && field == "publisher" && token.attr_count == 0 {

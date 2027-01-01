@@ -10,7 +10,7 @@ priv fn layout_token(token: xml.Token, buf: [u8]) -> bool {
     if token.attr_count != 0 && (token.attr_count != 1 || token.attr_qualified(buf, "class").is_none()) { return false }
     let tag = std.text.from_utf8_lossy(token.qualified(buf))
     match tag {
-        "div" | "p" | "span" | "em" | "strong" | "blockquote" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => true
+        "section" | "article" | "aside" | "figure" | "figcaption" | "ul" | "ol" | "li" | "div" | "p" | "span" | "em" | "strong" | "blockquote" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => true
         _ => false
     }
 }

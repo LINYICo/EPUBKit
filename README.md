@@ -7,7 +7,8 @@ EPUBKit gives your agent tools to inspect and edit existing EPUBs on macOS. Desc
 - **Inspect** EPUB 2 and 3 archives without extracting them: package metadata, spine, navigation, images, fonts and broken links.
 - **Search** XHTML, CSS, SVG and NCX sources with exact UTF-8 byte offsets for precise edits.
 - **Preview** metadata changes, typed markup repairs, resource moves, asset changes, TOC rebuilds and EPUB 2 upgrades in memory.
-- **Format** CSS and XHTML with byte-range edits. Compare body text digests across revisions and align cover declarations for Finder.
+- **Format** CSS and XHTML with byte-range edits. Align cover declarations for Finder.
+- **Compare** [two revisions](references/inspection.md#compare-archives) by body text, images, stylesheets, navigation and reading order.
 - **Guard** edits with source and resource SHA-256 digests, rejecting stale files and ambiguous batches before anything is written.
 - **Save** a reviewed candidate only after the pinned EPUBCheck passes without warnings, always to a new destination.
 

@@ -2,7 +2,7 @@ namespace epubkit
 
 test "stable discovery and payload boundaries" {
     provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
-        assert dispatch(r#"{"operation":"tools"}"#) == r#"{"ok":true,"operations":["tools","container.probe","book.inspect","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","candidate.prepare","destination.check","candidate.stage","candidate.recover","candidate.save","candidate.status","candidate.discard"]}"#
+        assert dispatch(r#"{"operation":"tools"}"#) == r#"{"ok":true,"operations":["tools","container.probe","book.inspect","book.compare","metadata.preview","upgrade.preview","repair.preview","resource.read","content.search","changes.preview","candidate.prepare","destination.check","candidate.stage","candidate.recover","candidate.save","candidate.status","candidate.discard"]}"#
         for raw in [
             r#"{"operation":"metadata.preview","source":"/a"}"#,
             r#"{"operation":"upgrade.preview","source":"/a"}"#,
@@ -144,6 +144,32 @@ test "XHTML errors identify opening bytes and distinguish EOF from a mismatched 
             let summary = std.json.decode<Summary>(inspect_bytes(bytes.view_of(), .Summary))?
             assert summary.document_issue_counts.len() == 1 && summary.document_issue_counts[0].code == "INVALID_XML"
             assert summary.document_issue_counts[0].count == 1 && summary.document_issues == 1
+        }
+    }
+}
+
+test "compare checks both sources, separates body changes from markup and reports spine drift" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let bytes = rich_bytes(NOTES, "p{}")?
+        std.sys.Fs.write("/a", bytes)?
+        let archive = zip.Archive.from_bytes_with(bytes.view_of(), archive_limits())?
+        archive.put("OPS/book.opf", RICH.replace("idref=\"a\"", "idref=\"b\""), .Deflated)?
+        archive.put("OPS/notes.xhtml", NOTES.replace("注", "<em>注</em>"), .Deflated)?
+        archive.put("OPS/style.css", "p{color:red}", .Deflated)?
+        std.sys.Fs.write("/b", archive.to_bytes())?
+        let raw = r#"{"operation":"book.compare","source":"/a","other":{"path":"/b"}}"#
+        let report = std.json.decode<ComparisonReport>(dispatch(raw))?
+        assert report.bodies.unchanged == 2 && report.styles.changed == 1
+        assert report.images.unchanged == 1 && report.navigation.unchanged == 1
+        assert report.first_spine_change == .Some(0)
+        assert dispatch(raw.replace("/b", "relative")) == error("INVALID_PATH")
+        let stale = fingerprint("stale")
+        assert dispatch(raw.replace("\"/b\"", "\"/b\",\"sha256\":\"$stale\"")) == error("STALE_SOURCE")
+        for value in [NOTES.replace("注", "改"), "<html>"] {
+            archive.put("OPS/notes.xhtml", value, .Deflated)?
+            std.sys.Fs.write("/b", archive.to_bytes())?
+            let delta = std.json.decode<ComparisonReport>(dispatch(raw))?
+            if value == "<html>" { assert delta.bodies.unchecked == 1 } else { assert delta.bodies.changed == 1 }
         }
     }
 }

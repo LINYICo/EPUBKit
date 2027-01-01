@@ -1,0 +1,137 @@
+namespace epubkit
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Comparison {
+    priv path: str
+    priv sha256: Option<str> = .None
+}
+
+priv struct Part {
+    priv path: str
+    priv hash: str
+}
+
+priv struct Snapshot {
+    priv source: str = ""
+    priv bodies: Vec<Part> = []
+    priv images: Vec<Part> = []
+    priv styles: Vec<Part> = []
+    priv navigation: Vec<Part> = []
+    priv spine: Vec<SpineEntry> = []
+}
+
+@derive(std.Json)
+priv struct Delta {
+    priv unchanged: u64 = 0
+    priv added: u64 = 0
+    priv removed: u64 = 0
+    priv changed: u64 = 0
+    priv unchecked: u64 = 0
+    priv examples: Vec<Difference> = []
+}
+
+@derive(std.Json)
+priv struct Difference {
+    priv path: str
+    priv status: str
+}
+
+@derive(std.Json)
+priv struct ComparisonReport {
+    priv ok: bool = true
+    priv source_sha256: str
+    priv other_sha256: str
+    priv bodies: Delta
+    priv images: Delta
+    priv styles: Delta
+    priv navigation: Delta
+    priv spine_before: u64
+    priv spine_after: u64
+    priv first_spine_change: Option<u64> = .None
+}
+
+priv fn capture_part(mut result: Snapshot, item: Item, data: [u8]) {
+    let path = item.path
+    if item.media_type.starts_with("image/") {
+        result.images.push(Part { path: path.clone(), hash: fingerprint(data) })
+    } else if item.media_type == "text/css" {
+        result.styles.push(Part { path: path.clone(), hash: fingerprint(data) })
+    }
+    if item.media_type == "application/x-dtbncx+xml" || has_token(item.properties, "nav") {
+        result.navigation.push(Part { path: path.clone(), hash: fingerprint(data) })
+    }
+}
+
+priv fn snapshot(path: str, expected: Option<str>) -> Snapshot needs { std.sys.Fs, std.sys.Random } fails { Fault } {
+    let book = Book {}
+    let archive = read_archive(path, true, expected, mut book)?
+    let publication = read_package(archive, mut book, .Inspect)?
+    let index = build_index(archive, mut book, true)?
+    let work = EntryWork { mode: .Analyze(.Compare) }
+    process_entries(archive, publication, mut index, mut book, [], mut work)?
+    let result = move work.comparison
+    result.source = book.source_sha256 ?? fail fault("READ_FAILED")
+    result.spine = move index.order
+    move result
+}
+
+priv fn difference(mut delta: Delta, path: str, status: str) {
+    if delta.examples.len() < 16 { delta.examples.push(Difference { path: path.clone(), status: status.clone() }) }
+}
+
+priv fn compare_parts(before: Vec<Part>, after: Vec<Part>) -> Delta needs { std.sys.Random } fails { Fault } {
+    let slots = std.SecureMap.new<str, u64>() ?? fail fault("INDEX_FAILED")
+    for i in 0..before.len() { slots.insert(before[i].path.clone(), i) }
+    let seen = Vec.filled<bool>(before.len(), false)
+    let delta = Delta {}
+    for part in after {
+        let i = slots.get(part.path) ?? before.len()
+        if i == before.len() {
+            delta.added += 1
+            difference(mut delta, part.path, "added")
+            continue
+        }
+        seen[i] = true
+        if before[i].hash.is_empty() || part.hash.is_empty() {
+            delta.unchecked += 1
+            difference(mut delta, part.path, "unchecked")
+        } else if part.hash != before[i].hash {
+            delta.changed += 1
+            difference(mut delta, part.path, "changed")
+        } else { delta.unchanged += 1 }
+    }
+    for i in 0..before.len() {
+        if !seen[i] {
+            delta.removed += 1
+            difference(mut delta, before[i].path, "removed")
+        }
+    }
+    move delta
+}
+
+priv fn compare_books(path: str, expected: Option<str>, other: Comparison) -> str needs { std.sys.Fs, std.sys.Random } fails { Fault } {
+    if !other.path.starts_with("/") || other.path.contains("\0") { fail fault("INVALID_PATH") }
+    if other.sha256 is .Some(hash) && !valid_digest(hash) { fail fault("INVALID_SOURCE_DIGEST") }
+    let a = snapshot(path, expected)?
+    let b = snapshot(other.path, other.sha256)?
+    let report = ComparisonReport {
+        source_sha256: a.source.clone()
+        other_sha256: b.source.clone()
+        bodies: compare_parts(a.bodies, b.bodies)?
+        images: compare_parts(a.images, b.images)?
+        styles: compare_parts(a.styles, b.styles)?
+        navigation: compare_parts(a.navigation, b.navigation)?
+        spine_before: a.spine.len()
+        spine_after: b.spine.len()
+    }
+    let common = std.num.min(a.spine.len(), b.spine.len())
+    if a.spine.len() != b.spine.len() { report.first_spine_change = .Some(common) }
+    for i in 0..common {
+        if a.spine[i].path != b.spine[i].path || a.spine[i].linear != b.spine[i].linear {
+            report.first_spine_change = .Some(i)
+            break
+        }
+    }
+    std.json.encode(report)
+}

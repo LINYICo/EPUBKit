@@ -113,6 +113,6 @@ Use `kind: "layout"` in EPUB 3 `changes.repairs` or `changes.repair_groups` with
 }
 ```
 
-- XHTML permits simple wrappers inside the body with at most a class attribute. Use unprefixed `p`, `div`, `span`, `em`, `strong`, `blockquote` or `h1` through `h6`. Preserve all other tokens and body text. `BODY_CHANGED` blocks text changes. Compare `body_before_sha256` and `body_after_sha256` in the preview. Check visual effects separately.
-- CSS permits edits to flat rules, including appending a rule or replacing the full stylesheet within the request budget. Avoid nested rules, escapes and image sets. The candidate must resolve stylesheet references and pass font checks. Use [assets](changes.md#asset-management) for larger files.
+- XHTML permits simple wrappers inside the body with at most a class attribute. Use unprefixed `p`, `div`, `span`, `em`, `strong`, `blockquote`, `section`, `article`, `aside`, `figure`, `figcaption`, `ul`, `ol`, `li` or `h1` through `h6`. Preserve all other tokens and body text. `BODY_CHANGED` blocks text changes. Compare `body_before_sha256` and `body_after_sha256` in the preview. Check visual effects separately.
+- CSS permits edits to flat rules, including appending a rule or replacing the full stylesheet within the request budget. A top-level `@media` block may contain flat style rules, for example `@media (prefers-color-scheme: dark) { p { color: inherit } }`. Avoid deeper nesting, nested at-rules, escapes and image sets. The candidate must resolve stylesheet references and pass font checks. Use [assets](changes.md#asset-management) for larger files.
 - Require an empty trial issue and review the candidate summary before saving. Only EPUBCheck validates the final file for publication.

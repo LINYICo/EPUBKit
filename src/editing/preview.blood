@@ -116,8 +116,18 @@ priv fn propose_package(book: Book, mut verified: Book, layout: Content, data: [
     let removed: u64 = 0
     let stamp_slot = stamp_index
     if (pending || catalog.is_some()) && (layout.layout.metadata_count != 1 || layout.layout.duplicate_modified) { fail fault("PACKAGE_REVIEW") }
-    for i in 0..=edits.len() {
-        if pending && (i == edits.len() || stamp_index < edits[i].index) {
+    let slots: Vec<u64> = []
+    if catalog is .Some(extra) {
+        if extra.opf_sha256 != book.opf_sha256 { fail fault("STALE_PACKAGE") }
+        if !extra.order.is_empty() {
+            if !edits.is_empty() { fail fault("CHANGE_ORDER") }
+            slots = ordered_slots(book, layout, extra.order)?
+        }
+    }
+    let count = edits.len() + slots.len()
+    for i in 0..=count {
+        let index = if i == count { std.u64.MAX } else if slots.is_empty() { edits[i].index } else { slots[i] }
+        if pending && stamp_index < index {
             let value = modified ?? fail fault("INVALID_MODIFIED")
             let end = layout.layout.metadata_end
             let stamp = if insert { Span { start: end, end } } else { layout.spans[stamp_index] }
@@ -131,14 +141,23 @@ priv fn propose_package(book: Book, mut verified: Book, layout: Content, data: [
             cursor = stamp.end
             pending = false
         }
-        if i == edits.len() { break }
+        if i == count { break }
+        if catalog is .Some(extra) && !slots.is_empty() {
+            let target = layout.field_elements[index]
+            let original = layout.field_elements[extra.order[i]]
+            if target.start < cursor { fail fault("PACKAGE_LAYOUT") }
+            proposed.push_bytes(data[cursor..target.start])
+            proposed.push_bytes(data[original.start..original.end])
+            cursor = target.end
+            continue
+        }
         let change = edits[i]
         let span = checked_span(book, layout.spans, data, change)?
         if change.index < next_index || span.start < cursor { fail fault("CHANGE_ORDER") }
         if change.remove == .Some(true) {
             let element = layout.field_elements[change.index]
-            if element.start < cursor || element.start >= span.start || element.end <= span.end { fail fault("COMPLEX_FIELD") }
-            span = element
+            if !element.plain || element.start < cursor || element.start >= span.start || element.end <= span.end { fail fault("COMPLEX_FIELD") }
+            span = Span { start: element.start, end: element.end }
             removed += 1
             if change.index < stamp_index { stamp_slot -= 1 }
         }
@@ -209,6 +228,13 @@ priv fn propose_package(book: Book, mut verified: Book, layout: Content, data: [
         }
     }
     if verified.metadata.len() != expected { fail fault("PREVIEW_INVALID") }
+    if catalog is .Some(extra) {
+        for i in 0..slots.len() {
+            let original = book.metadata[extra.order[i]]
+            let actual = verified.metadata[slots[i]]
+            if original.id != actual.id || original.value != actual.value || original.name != actual.name { fail fault("PREVIEW_INVALID") }
+        }
+    }
     removed = 0
     for change in edits {
         if change.remove == .Some(true) {

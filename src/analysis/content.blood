@@ -105,7 +105,8 @@ priv struct Content {
     priv record_hrefs: bool = false
     priv cover_target: str = ""
     priv cover_patch: Option<Patch> = .None
-    priv field_elements: Vec<Span> = []
+    priv display_sequence: bool = false
+    priv field_elements: Vec<FieldElement> = []
     priv asset_layout: bool = false
     priv manifest_spans: Vec<Span> = []
     priv check_removal: bool = false

@@ -1,6 +1,12 @@
 namespace epubkit
 
+priv struct SpineEntry {
+    priv path: str
+    priv linear: bool
+}
+
 priv struct Index {
+    priv order: Vec<SpineEntry> = []
     priv item_by_entry: Vec<u64> = []
     priv entries: Vec<u64> = []
     priv paths: std.SecureMap<str, u64>
@@ -15,7 +21,7 @@ priv struct Index {
     priv remaining: u64 = CONTENT_BUDGET
 }
 
-priv fn build_index(archive: zip.Archive, mut book: Book) -> Index needs { std.sys.Random } fails { Fault } {
+priv fn build_index(archive: zip.Archive, mut book: Book, capture_order: bool = false) -> Index needs { std.sys.Random } fails { Fault } {
     let ids = std.SecureMap.new<str, u64>() ?? fail fault("INDEX_FAILED")
     let paths = std.SecureMap.new<str, u64>() ?? fail fault("INDEX_FAILED")
     let total = book.manifest.len()
@@ -42,6 +48,7 @@ priv fn build_index(archive: zip.Archive, mut book: Book) -> Index needs { std.s
     let resources = Index { item_by_entry: move item_by_entry, entries: move entries, paths: move paths, anchors: move anchors, linked: Vec.filled<bool>(total, false), scanned: Vec.filled<bool>(total, false) }
     for ref in book.spine {
         let number = ids.get(ref.idref) ?? fail fault("MISSING_IDREF")
+        if capture_order { resources.order.push(SpineEntry { path: book.manifest[number].path.clone(), linear: ref.linear }) }
         resources.linked[number] = true
         if book.version == "3.0" {
             if ref.linear { resources.linear.push(number) } else { resources.nonlinear.push(number) }

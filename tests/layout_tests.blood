@@ -29,7 +29,7 @@ test "layout repairs preserve XHTML body text and non-layout elements" {
     provide { std.sys.Random.Live } {
         let html = NOTES.replace("注</aside>", "<p>注</p></aside>")
         let bytes = rich_bytes(html, "p{}")?
-        let edit = Repair { path: "OPS/notes.xhtml", repair_sha256: fingerprint(html), offset: html.find("<p>")?, before: "<p>注</p>", after: "<p class=\"note\"><em>注</em></p>", kind: "layout" }
+        let edit = Repair { path: "OPS/notes.xhtml", repair_sha256: fingerprint(html), offset: html.find("<p>")?, before: "<p>注</p>", after: "<section><ul><li class=\"note\"><em>注</em></li></ul></section>", kind: "layout" }
         let result = std.json.decode<ChangeReport>(inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [edit.clone()] })))?
         assert result.repairs[0].body_before_sha256 == fingerprint("注")
         assert result.repairs[0].body_after_sha256 == fingerprint("注")
@@ -49,9 +49,15 @@ test "layout stylesheet ranges verify balanced rules and recheck URLs" {
         let edit = Repair { path: "OPS/style.css", repair_sha256: fingerprint(css), offset: css.len(), before: "", after: "p{line-height:1.65}", kind: "layout" }
         let result = inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [edit.clone()] }))
         assert result.contains(fingerprint("p{margin:0}p{line-height:1.65}"))
+        edit.after = "@media (prefers-color-scheme: dark) { p { color:inherit } }"
+        assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [edit.clone()] })).contains(fingerprint("$css${edit.after}"))
+        for nested in ["p{em{}}", "@media print{@font-face{}}", "@media print{p{em{}}}"] {
+            edit.after = nested.clone()
+            assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [edit.clone()] })).contains("PREVIEW_INVALID")
+        }
         edit.after = "p{"
         assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [edit.clone()] })) == error("PREVIEW_INVALID")
-        edit.after = "p{background:url(missing.jpg)}"
+        edit.after = "@media print{p{background:url(missing.jpg)}}"
         assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [move edit] })).contains("CSS_REVIEW")
     }
 }
@@ -124,5 +130,32 @@ test "metadata index shifts preserve the modification stamp and later field edit
         let result = std.json.decode<ChangeReport>(inspect_bytes(bytes.view_of(), .Changes(plan)))?
         let expected = opf.replace("<d:creator>甲</d:creator>", "").replace("乙", "丙").replace("2026-", "2027-")
         assert result.proposed_opf_sha256 == fingerprint(expected)
+    }
+}
+
+test "catalog reorders whole creators while retaining role targets and the modification slot" {
+    provide { std.sys.Random.Live } {
+        let bytes = rich_bytes(NOTES, "p{}")?
+        let archive = zip.Archive.from_bytes_with(bytes.view_of(), archive_limits())?
+        let a = r#"<d:creator id="author">甲</d:creator>"#
+        let b = "<d:creator>乙</d:creator>"
+        let stamp = r#"<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>"#
+        let role = r##"<meta refines="#author" property="role">aut</meta>"##
+        let opf = RICH.replace("<d:creator>甲</d:creator>$b", "$a$stamp$b$role")
+        archive.put("OPS/book.opf", opf, .Deflated)?
+        let input = archive.to_bytes()
+        let plan = ChangeSet { catalog: .Some(Catalog { opf_sha256: fingerprint(opf), order: [3, 1] }), modified: .Some("2027-01-01T00:00:00Z") }
+        let result = std.json.decode<ChangeReport>(inspect_bytes(input.view_of(), .Changes(plan.clone())))?
+        assert result.proposed_opf_sha256 == fingerprint(opf.replace("$a$stamp$b", "$b$stamp$a").replace("2026-", "2027-"))
+        let invalid: Vec<Vec<u64>> = [[1, 1], [1, 32], [1, 3], [1, 0]]
+        for order in invalid {
+            plan.catalog = .Some(Catalog { opf_sha256: fingerprint(opf), order: order.clone() })
+            assert inspect_bytes(input.view_of(), .Changes(plan.clone())).contains("error")
+        }
+        let sequenced = opf.replace("role", "display-seq")
+        archive.put("OPS/book.opf", sequenced, .Deflated)?
+        let guarded = archive.to_bytes()
+        plan.catalog = .Some(Catalog { opf_sha256: fingerprint(sequenced), order: [3, 1] })
+        assert inspect_bytes(guarded.view_of(), .Changes(plan)) == error("PACKAGE_REVIEW")
     }
 }

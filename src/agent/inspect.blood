@@ -61,6 +61,7 @@ priv fn execute(mut archive: zip.Archive, move book: Book, move op: Operation, m
 
 @derive(Copy)
 priv enum ScanMode {
+    Compare
     Full
     Documents
     Summary
@@ -75,6 +76,7 @@ priv enum EntryMode {
 }
 
 priv struct EntryWork {
+    priv comparison: Snapshot = Snapshot {}
     priv cover_id: str = ""
     priv mode: EntryMode
     priv changes: Vec<Replacement> = []
@@ -119,7 +121,16 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
         }
         if work.mode is .Analyze(scan_mode) {
             if number == book.manifest.len() { continue }
-            analyze(number, plain, mut resources, mut book, !(scan_mode is .Full || scan_mode is .Documents))?
+            if scan_mode is .Compare {
+                let item = book.manifest[number]
+                capture_part(mut work.comparison, item, plain)
+                if item.media_type != "application/xhtml+xml" { continue }
+            }
+            analyze(number, plain, mut resources, mut book, scan_mode is .Summary || scan_mode is .Upgrade)?
+            if scan_mode is .Compare {
+                let doc = book.documents.pop() ?? fail fault("RESOURCE_NOT_FOUND")
+                work.comparison.bodies.push(Part { path: move doc.path, hash: if doc.issue.is_empty() { move doc.body_sha256 } else { "" } })
+            }
             if !(scan_mode is .Upgrade) { continue }
         }
         if !renames.is_empty() {
