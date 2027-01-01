@@ -12,37 +12,19 @@ EPUBKit gives your agent tools to inspect and edit existing EPUBs on macOS. Desc
 
 ## Install
 
-Use macOS 27+ on native Apple Silicon with SME (M4 or newer). Intel, Rosetta and earlier Apple chips are unsupported. Build on the Mac that will run the skill.
-
-| Component | Required version |
-| --- | --- |
-| [Xcode](https://developer.apple.com/xcode/system-requirements/) | 27.3+ with macOS SDK 27.3+ and Apple Clang 21+ |
-| [Blood](https://github.com/anomalyco/blood/releases/tag/v0.0.30) | 0.0.30 with the exact [locked packages](package.lock) |
-| Save only | [EPUBCheck 5.4.0](https://github.com/w3c/epubcheck/releases/tag/v5.4.0) and Homebrew OpenJDK 27.0.1.1 |
+EPUBKit supports Apple Silicon Macs from M1 onward. We recommend macOS 27+ and the latest Xcode. Try discovery with the installed tools first. EPUBKit does not screen devices, macOS versions or SDKs at startup.
 
 1. Clone the repository as `epubkit` in your agent’s skills directory, or extract the complete `epubkit/` folder from a release ZIP.
-2. Check the active developer tools and [toolchain pin](package.blood) in zsh. Stop if any check fails.
-
-```zsh
-(
-  set -e
-  autoload -Uz is-at-least
-  is-at-least 27.3 "$(xcodebuild -version | awk 'NR==1 {print $2}')"
-  is-at-least 27.3 "$(xcrun --sdk macosx --show-sdk-version)"
-  is-at-least 21 "$(xcrun clang --version | awk '/^Apple clang version/ {print $4}')"
-  [[ $(blood --version) == 'blood 0.0.30 '* ]]
-)
-```
-
+2. Use [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) with the [locked packages](package.lock).
 3. From the skill folder, run offline discovery. Expect `ok: true` and an `operations` list.
 
 ```sh
-printf '%s\n' '{"operation":"tools"}' | BLOOD_CPU=native MACOSX_DEPLOYMENT_TARGET=27.0 blood --frozen run --offline --target arm64-apple-macosx27.0
+printf '%s\n' '{"operation":"tools"}' | blood --frozen run --offline
 ```
 
-If locked packages are missing, run `blood pkg fetch` with approval, confirm [package.lock](package.lock) is unchanged and retry. Stop if the toolchain or lock file differs.
+If the build or launch fails, the agent reports the error and any missing tool, API or SDK identified by the diagnostic. It leaves the environment unchanged. If locked packages are missing, run `blood pkg fetch` with approval and confirm `package.lock` is unchanged.
 
-For saves, use `/opt/homebrew/bin/epubcheck` and the JDK under `/opt/homebrew/opt/openjdk`. EPUBKit ignores the shell’s `JAVA_HOME` and checks both versions before validation.
+Saving requires [EPUBCheck 5.4.0](https://github.com/w3c/epubcheck/releases/tag/v5.4.0) at `/opt/homebrew/bin/epubcheck` with a working Java runtime.
 
 ## Usage
 
@@ -72,7 +54,6 @@ Review the [preview and candidate summary](references/save.md#candidate-preparat
 Run from the repository root.
 
 ```sh
-export BLOOD_CPU=native MACOSX_DEPLOYMENT_TARGET=27.0
 blood --frozen test --engine native
 blood --frozen check
 blood --frozen lint

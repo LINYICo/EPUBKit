@@ -40,7 +40,7 @@ priv fn recovery(code: str) -> str {
     match code {
         "STAGE_BUSY" | "STAGE_CHANGED" | "STAGE_IO" | "PUBLISH_FAILED" | "STAGE_CLEANUP" => "inspect_stage"
         "EPUBCHECK_REJECTED" => "review_source"
-        "JAVA_VERSION" | "EPUBCHECK_MISSING" | "EPUBCHECK_VERSION" | "EPUBCHECK_FAILED" | "EPUBCHECK_REPORT_LIMIT" => "check_validator"
+        "EPUBCHECK_MISSING" | "EPUBCHECK_VERSION" | "EPUBCHECK_FAILED" | "EPUBCHECK_REPORT_LIMIT" => "check_validator"
         "DESTINATION_EXISTS" | "DESTINATION_PARENT" | "INVALID_DESTINATION" | "DESTINATION_UNAVAILABLE" => "review_destination"
         "STALE_SOURCE" | "STALE_CANDIDATE" => "review_source"
         "STALE_PACKAGE" | "FIELD_MISMATCH" | "FIELD_NOT_FOUND" => "inspect_package"

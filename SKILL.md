@@ -9,8 +9,8 @@ Use the user's brief to decide content, semantics, reading order, layout and com
 
 ## Start
 
-1. Check the [requirements and offline discovery command](README.md#install). Stop on any version or platform mismatch. Ask before installing, changing tools or fetching packages.
-2. Use `BLOOD_CPU=native MACOSX_DEPLOYMENT_TARGET=27.0 blood --frozen run --offline --target arm64-apple-macosx27.0` in the skill folder. JSON-encode one UTF-8 request up to 128 KiB, send it over stdin and close the stream. Keep user data out of shell commands.
+1. Run [offline discovery](README.md#install) with the installed tools. Skip device, OS, API and SDK version checks. If build or launch fails, tell the user what failed, quote the relevant diagnostic and identify a requirement only when the evidence supports it. Ask before changing tools, fetching packages or applying any compatibility workaround.
+2. Use `blood --frozen run --offline` in the skill folder. JSON-encode one UTF-8 request up to 128 KiB, send it over stdin and close the stream. Keep user data out of shell commands.
 3. Require a zero exit status and one complete JSON response. On `ok: false`, report `error.code` and follow [error recovery](references/limits.md#error-recovery). Never bypass guards or claim partial success for a failed batch.
 
 ## Choose an operation

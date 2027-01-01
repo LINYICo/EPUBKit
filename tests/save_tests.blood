@@ -19,14 +19,6 @@ test "private staging reuses only matching content and never treats a fake check
         let save = raw.replace("candidate.stage", "candidate.save")
         let status = "{\"operation\":\"candidate.status\",$fields}"
         let discard = status.replace("candidate.status", "candidate.discard")
-        assert dispatch(save) == error("JAVA_VERSION")
-        for i in 1..JAVA_HOME.len() {
-            if JAVA_HOME.byte(i) == 47 { std.sys.Fs.create_dir(JAVA_HOME[..i])? }
-        }
-        std.sys.Fs.create_dir(JAVA_HOME)?
-        std.sys.Fs.write("$JAVA_HOME/release", std.bytes.of_str("JAVA_VERSION=\"26\""))?
-        assert dispatch(save) == error("JAVA_VERSION")
-        std.sys.Fs.write("$JAVA_HOME/release", std.bytes.of_str(JAVA_RELEASE))?
         assert dispatch(save) == error("EPUBCHECK_VERSION")
         assert std.json.decode<StageStatus>(dispatch(status))?.stage_status == "absent"
         let report = std.json.decode<SaveReport>(dispatch(raw))?

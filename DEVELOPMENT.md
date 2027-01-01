@@ -29,9 +29,9 @@ On a fresh checkout with Blood installed, create the local links from the projec
 )
 ```
 
-Run the [toolchain checks](README.md#install) and match `.agents/skills/blood/.version` and both lock refs to the project pin. Stop on mismatch. Update the toolchain, links and lock together during an approved upgrade.
+Run [offline discovery](README.md#install) and match `.agents/skills/blood/.version` and both lock refs to the project pin. Stop on mismatch. Update the toolchain, links and lock together during an approved upgrade.
 
-For a local executable, use `BLOOD_CPU=native MACOSX_DEPLOYMENT_TARGET=27.0 blood --frozen build --offline --target arm64-apple-macosx27.0 -o .blood/epubkit`. Verify `minos 27.0` and SDK 27.3 or newer with `xcrun vtool -show-build .blood/epubkit`. Distribute source only.
+Build locally with `blood --frozen build --offline -o .blood/epubkit`. Use the toolchain defaults for CPU, SDK and deployment target. Keep compatibility workarounds opt-in. Distribute source only.
 
 ## Source layout
 

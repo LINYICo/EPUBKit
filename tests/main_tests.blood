@@ -5,7 +5,7 @@ test "stdin accepts exactly 128 KiB and returns one JSON line" {
         let request = r#"{"operation":"tools"}"#
         std.sys.Stdio.Capture.feed_text(request)
         std.sys.Stdio.Capture.feed(Vec.filled<u8>(131072 - request.len(), 32))
-        assert serve(true) == 0
+        assert main() == 0
         let expected = dispatch(request)
         assert std.sys.Stdio.Capture.stdout_text()? == "$expected\n"
         assert std.sys.Stdio.Capture.stderr_bytes().is_empty()
@@ -24,8 +24,8 @@ test "stdin probes one excess byte and rejects invalid UTF-8 before dispatch" {
 
 test "an undelivered JSON response fails for closed pipes and full output" {
     provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
-        provide { std.sys.Stdio.BrokenPipe } { assert serve(true) == 1 }
-        provide { std.sys.Stdio.Full } { assert serve(true) == 1 }
+        provide { std.sys.Stdio.BrokenPipe } { assert main() == 1 }
+        provide { std.sys.Stdio.Full } { assert main() == 1 }
     }
 }
 
@@ -115,18 +115,5 @@ test "probe reads a bounded prefix and leaves the input alone" {
         let before = std.sys.Fs.read(path)?
         assert dispatch(r#"{"operation":"container.probe","source":"/中文 book.epub"}"#) == r#"{"ok":true,"mimetype_header":true,"file_bytes":72}"#
         assert std.sys.Fs.read(path)? == before
-    }
-}
-
-test "require macOS 27 and native SME hardware before reading a request" {
-    assert supported_platform("27.0\n1\n") && supported_platform("28.1.2\n1\n")
-    for result in ["26.9\n1\n", "27.3\n0\n", "27.3\n", "unknown\n1\n", ""] {
-        assert !supported_platform(result)
-    }
-    provide { std.sys.Stdio.Capture, std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
-        std.sys.Stdio.Capture.feed_text("{}")
-        assert main() == 0
-        assert std.sys.Stdio.Capture.stdin_left() == 2
-        assert std.sys.Stdio.Capture.stdout_text()?.trim() == error("UNSUPPORTED_PLATFORM")
     }
 }
