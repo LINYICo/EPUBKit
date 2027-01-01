@@ -12,19 +12,37 @@ EPUBKit gives your agent tools to inspect and edit existing EPUBs on macOS. Desc
 
 ## Install
 
-Requires Apple Silicon, macOS 15 or later and Xcode Command Line Tools with Apple Clang 17 or later.
+Use macOS 27+ on native Apple Silicon with SME (M4 or newer). Intel, Rosetta and earlier Apple chips are unsupported. Build on the Mac that will run the skill.
+
+| Component | Required version |
+| --- | --- |
+| [Xcode](https://developer.apple.com/xcode/system-requirements/) | 27.3+ with macOS SDK 27.3+ and Apple Clang 21+ |
+| [Blood](https://github.com/anomalyco/blood/releases/tag/v0.0.30) | 0.0.30 with the exact [locked packages](package.lock) |
+| Save only | [EPUBCheck 5.4.0](https://github.com/w3c/epubcheck/releases/tag/v5.4.0) and Homebrew OpenJDK 27.0.1.1 |
 
 1. Clone the repository as `epubkit` in your agent’s skills directory, or extract the complete `epubkit/` folder from a release ZIP.
-2. Use the Blood version pinned in [package.blood](package.blood). This checkout uses [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30).
+2. Check the active developer tools and [toolchain pin](package.blood) in zsh. Stop if any check fails.
+
+```zsh
+(
+  set -e
+  autoload -Uz is-at-least
+  is-at-least 27.3 "$(xcodebuild -version | awk 'NR==1 {print $2}')"
+  is-at-least 27.3 "$(xcrun --sdk macosx --show-sdk-version)"
+  is-at-least 21 "$(xcrun clang --version | awk '/^Apple clang version/ {print $4}')"
+  [[ $(blood --version) == 'blood 0.0.30 '* ]]
+)
+```
+
 3. From the skill folder, run offline discovery. Expect `ok: true` and an `operations` list.
 
 ```sh
-printf '%s\n' '{"operation":"tools"}' | blood --frozen run --offline
+printf '%s\n' '{"operation":"tools"}' | BLOOD_CPU=native MACOSX_DEPLOYMENT_TARGET=27.0 blood --frozen run --offline --target arm64-apple-macosx27.0
 ```
 
 If locked packages are missing, run `blood pkg fetch` with approval, confirm [package.lock](package.lock) is unchanged and retry. Stop if the toolchain or lock file differs.
 
-Saving also requires [EPUBCheck 5.4.0](https://github.com/w3c/epubcheck/releases/tag/v5.4.0) at `/opt/homebrew/bin/epubcheck`. Homebrew installs Java with `brew install epubcheck`.
+For saves, use `/opt/homebrew/bin/epubcheck` and the JDK under `/opt/homebrew/opt/openjdk`. EPUBKit ignores the shell’s `JAVA_HOME` and checks both versions before validation.
 
 ## Usage
 
@@ -34,7 +52,7 @@ Ask your agent to start with a read-only check.
 
 > Preview a fix for the first broken link. Show the old and new targets before saving anything.
 
-Agents send one JSON request up to 128 KiB to `blood --frozen run --offline` over stdin and close the stream. Each response reports `ok`; failures include a stable error code and recovery hint.
+Agents send one JSON request up to 128 KiB to the [discovery command](#install) over stdin and close the stream. Each response reports `ok`; failures include a stable error code and recovery hint.
 
 ```json
 {
@@ -54,6 +72,7 @@ Review the [preview and candidate summary](references/save.md#candidate-preparat
 Run from the repository root.
 
 ```sh
+export BLOOD_CPU=native MACOSX_DEPLOYMENT_TARGET=27.0
 blood --frozen test --engine native
 blood --frozen check
 blood --frozen lint

@@ -6,8 +6,30 @@ priv fn respond() -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Random, std.
     dispatch(raw)
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Random, std.sys.Process } {
-    let response = respond()
+priv fn serve(supported: bool) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Random, std.sys.Process } {
+    let response = if supported { respond() } else { error("UNSUPPORTED_PLATFORM") }
     std.sys.Stdio.write_out_no_sigpipe("$response\n") ?? return 1
     0
+}
+
+priv fn supported_platform(output: str) -> bool {
+    let fields = output.lines()
+    if fields.len() != 2 || fields[1] != "1" { return false }
+    let dot = fields[0].find(".") ?? return false
+    let major = std.num.parse_u64(fields[0][..dot]) ?? return false
+    major >= 27
+}
+
+priv fn check_platform() -> bool needs { std.sys.Process } {
+    if std.os.target() != .MacOs || std.os.host_arch_raw() != .Some(.Aarch64) { return false }
+    let cmd = std.sys.command("/usr/sbin/sysctl")
+    cmd.args = ["-n", "kern.osproductversion", "hw.optional.arm.FEAT_SME"]
+    cmd.env = .Some([])
+    cmd.timeout_ns = 2000000000
+    let result = std.sys.Process.run_status(cmd) ?? return false
+    !result.timed_out && result.status == (.Code { code: 0 }) && supported_platform(result.stdout)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Random, std.sys.Process } {
+    serve(check_platform())
 }

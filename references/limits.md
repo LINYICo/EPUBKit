@@ -22,10 +22,10 @@ A failed request returns `ok: false`, a stable `error.code` and an `error.recove
 | `correct_request` | Check the operation, shape, limits, order and offsets. |
 | `review_destination` | Check the proposed name and its parent directories. Leave existing entries untouched. |
 | `inspect_stage` | Run `candidate.status` before retrying. Check `written` even on failure. |
-| `check_validator` | Verify the Homebrew executable, pinned version and Java runtime. For `EPUBCHECK_REPORT_LIMIT`, follow the [report limits](save.md#review-a-rejection). |
+| `check_validator` | Check the [save requirements](../README.md#install). `JAVA_VERSION` means the Homebrew JDK release file is missing, unreadable or mismatched. For `EPUBCHECK_REPORT_LIMIT`, follow the [report limits](save.md#review-a-rejection). |
 | `check_source` | Confirm the absolute path, file type, size and access. |
 | `inspect_package` | Read the package view and compare the original fields again. |
 | `inspect_full` | Refresh resource or navigation evidence. For a stale text page, repeat the original search or read. |
 | `review_source` | Inspect the relevant document or field and leave ambiguous changes pending. |
 | `reduce_scope` | Check byte and edit limits. Keep dependent edits together. |
-| `stop` | Report the code and preserve the source. This includes unknown failures. |
+| `stop` | Report the code and preserve the source. For `UNSUPPORTED_PLATFORM`, check native arm64, macOS 27+ and SME availability. The same code covers a failed system probe. |

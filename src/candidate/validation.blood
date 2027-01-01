@@ -3,10 +3,13 @@ namespace epubkit
 priv const CHECKER: str = "/opt/homebrew/bin/epubcheck"
 priv const CHECKER_VERSION: str = "EPUBCheck v5.4.0"
 
+priv const JAVA_HOME: str = "/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home"
+priv const JAVA_RELEASE: str = "JAVA_VERSION=\"27.0.1.1\""
+
 priv fn validator_command(move args: Vec<str>) -> std.sys.Command {
     let cmd = std.sys.command(CHECKER)
     cmd.args = move args
-    cmd.env = .Some(["PATH=/usr/bin:/bin", "LC_ALL=en_US.UTF-8"])
+    cmd.env = .Some(["JAVA_HOME=$JAVA_HOME", "PATH=/usr/bin:/bin", "LC_ALL=en_US.UTF-8"])
     cmd.timeout_ns = 120000000000
     cmd.stderr = .Null
     cmd
@@ -82,7 +85,9 @@ priv fn check_result(result: std.sys.BytesOutput) fails { Fault, CheckReport } {
     }
 }
 
-priv fn validate_epub(path: str) needs { std.sys.Process } fails { Fault, CheckReport } {
+priv fn validate_epub(path: str) needs { std.sys.Process, std.sys.Fs } fails { Fault, CheckReport } {
+    let release = std.sys.Fs.read_text("$JAVA_HOME/release") ?? fail fault("JAVA_VERSION")
+    if !release.lines().contains(JAVA_RELEASE) { fail fault("JAVA_VERSION") }
     let version = std.sys.Process.run_status(validator_command(["--version"])) ?? fail fault("EPUBCHECK_MISSING")
     if version.timed_out || version.status != (.Code { code: 0 }) || version.stdout.trim() != CHECKER_VERSION { fail fault("EPUBCHECK_VERSION") }
     let cmd = validator_command([path.clone(), "--quiet", "--failonwarnings", "--json", "-"])

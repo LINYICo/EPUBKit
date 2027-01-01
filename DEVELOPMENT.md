@@ -29,9 +29,9 @@ On a fresh checkout with Blood installed, create the local links from the projec
 )
 ```
 
-Before development, compare `.agents/skills/blood/.version` with `toolchain` in `package.blood`. If they differ, read the matching `share/skill`, `share/guide` and `share/migrations` under `${BLOOD_HOME:-$HOME/.blood}/toolchains/v<version>` for the pinned project. During an approved upgrade, verify the new pin, skill version and official package lock refs agree before testing.
+Run the [toolchain checks](README.md#install) and match `.agents/skills/blood/.version` and both lock refs to the project pin. Stop on mismatch. Update the toolchain, links and lock together during an approved upgrade.
 
-For trusted older checkouts, follow the installed migration notes before changing the pin. Preview the cumulative rewrite from the original version.
+For a local executable, use `BLOOD_CPU=native MACOSX_DEPLOYMENT_TARGET=27.0 blood --frozen build --offline --target arm64-apple-macosx27.0 -o .blood/epubkit`. Verify `minos 27.0` and SDK 27.3 or newer with `xcrun vtool -show-build .blood/epubkit`. Distribute source only.
 
 ## Source layout
 
