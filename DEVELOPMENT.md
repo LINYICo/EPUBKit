@@ -48,6 +48,8 @@ Blood discovers nested sources in one `epubkit` namespace. Keep `package.blood` 
 
 ## Candidate checks
 
+Compare compressed payloads with the generated ZIP before releasing the source archive. Keep entry metadata and byte ranges for verification after reopening. Decode changed entries and compare them with the proposed bytes.
+
 Reuse a parsed OPF only after verifying the reopened archive entries, the container root path and the replacement digest. A rename rewrites hrefs after the initial parse, so read the final OPF again. During a rename, release each source document and its anchors after checking it. Resolve cross-document links against the complete candidate index.
 
 ## Compare inspection performance
@@ -68,4 +70,4 @@ git archive --format=zip --prefix=epubkit/ -o epubkit.zip HEAD -- LICENSE README
 
 ## GitHub releases
 
-Use the bare version as the title (for example, `0.1.0` for tag `v0.1.0`). Group short, user-visible changes under headings such as `Added`, `Changed` and `Fixed`. Omit empty sections and footer links. Verify requirements against the tagged files before publishing.
+Use the bare version as the title (for example, `0.2.0` for tag `v0.2.0`). Group short, user-visible changes under headings such as `Added`, `Changed` and `Fixed`. Omit empty sections and footer links. Verify requirements against the tagged files before publishing.

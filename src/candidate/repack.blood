@@ -126,9 +126,11 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
     if header_error(bytes.view_of()).is_some() { return .Some("REPACK_HEADER") }
     let digest = fingerprint(bytes.view_of())
     if stage is .Replay(expected) && digest != expected { return .Some("STALE_CANDIDATE") }
-    let reopened = zip.Archive.from_bytes_with(bytes.view_of(), limits) ?? return .Some("REPACK_REJECTED")
-    let unchanged = verify_repacked_entries(archive, reopened, changes, slots, limits) catch { Fault { code } => return .Some(move code) }
-    let summary = candidate_summary(reopened, retiring, changes, slots, move parsed) catch { Fault { code } => return .Some(move code) }
+    let records = record_payloads(archive, bytes.view_of()) catch { Fault { code } => return .Some(move code) }
+    archive = zip.Archive.new()
+    archive = zip.Archive.from_bytes_with(bytes.view_of(), limits) ?? return .Some("REPACK_REJECTED")
+    let unchanged = verify_repacked_entries(records, bytes.view_of(), archive, changes, slots, limits) catch { Fault { code } => return .Some(move code) }
+    let summary = candidate_summary(archive, retiring, changes, slots, move parsed) catch { Fault { code } => return .Some(move code) }
     trial.candidate_summary = .Some(move summary)
     trial.unchanged_entries = unchanged
     trial.archive_bytes = bytes.len()
@@ -139,13 +141,37 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
     .None
 }
 
-priv fn verify_repacked_entries(archive: zip.Archive, reopened: zip.Archive, changes: Vec<Replacement>, slots: Vec<u64>, limits: zip.Options) -> u64 fails { Fault } {
-    if reopened.entries().len() != archive.entries().len() { fail fault("REPACK_COUNT") }
+priv struct RepackEntry {
+    priv path: str
+    priv method: zip.Method
+    priv crc32: u32
+    priv uncompressed_size: u64
+    priv payload: Span
+}
+
+priv fn record_payloads(archive: zip.Archive, wire: [u8]) -> Vec<RepackEntry> fails { Fault } {
+    let records = Vec.with_capacity<RepackEntry>(archive.entries().len())
+    let at: u64 = 0
+    for entry in archive.entries() {
+        if at + 30 > wire.len() || std.bytes.load_u32_le(wire, at) != 0x04034b50 { fail fault("REPACK_HEADER") }
+        let name_end = at + 30 + std.bytes.load_u16_le(wire, at + 26).to_u64()
+        if name_end > wire.len() || !std.bytes.eq(wire[at+30..name_end], entry.path) { fail fault("REPACK_ENTRY") }
+        let start = name_end + std.bytes.load_u16_le(wire, at + 28).to_u64()
+        let end = start + entry.raw_compressed.len()
+        if end > wire.len() || !std.bytes.eq(entry.raw_compressed.view_of(), wire[start..end]) { fail fault("REPACK_PAYLOAD") }
+        records.push(RepackEntry { path: entry.path.clone(), method: entry.method, crc32: entry.crc32, uncompressed_size: entry.uncompressed_size, payload: Span { start, end } })
+        at = end
+    }
+    records
+}
+
+priv fn verify_repacked_entries(records: Vec<RepackEntry>, wire: [u8], reopened: zip.Archive, changes: Vec<Replacement>, slots: Vec<u64>, limits: zip.Options) -> u64 fails { Fault } {
+    if slots.len() != records.len() || reopened.entries().len() != records.len() { fail fault("REPACK_COUNT") }
     let unchanged: u64 = 0
     let scratch = zip.DecodeScratch.new()
     let restored: Vec<u8> = []
-    for i in 0..archive.entries().len() {
-        let expected = archive.entries()[i]
+    for i in 0..records.len() {
+        let expected = records[i]
         let actual = reopened.entries()[i]
         if expected.path != actual.path || expected.method != actual.method || expected.crc32 != actual.crc32 || expected.uncompressed_size != actual.uncompressed_size {
             fail fault("REPACK_ENTRY")
@@ -157,7 +183,7 @@ priv fn verify_repacked_entries(archive: zip.Archive, reopened: zip.Archive, cha
             let _ = reopened.bytes_at_into(i, limits, mut scratch, mut restored) ?? fail fault("REPACK_PACKAGE")
             if !std.bytes.eq(restored.view_of(), target.data.view_of()) { fail fault("REPACK_PACKAGE") }
         } else {
-            if !std.bytes.eq(expected.raw_compressed.view_of(), actual.raw_compressed.view_of()) { fail fault("REPACK_PAYLOAD") }
+            if expected.payload.start > expected.payload.end || expected.payload.end > wire.len() || !std.bytes.eq(wire[expected.payload.start..expected.payload.end], actual.raw_compressed.view_of()) { fail fault("REPACK_PAYLOAD") }
             unchanged += 1
         }
     }

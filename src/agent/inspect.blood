@@ -89,35 +89,43 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
     let limits = archive_limits()
     let mime = archive.find("mimetype") ?? fail fault("MISSING_MIMETYPE")
     let scratch = zip.DecodeScratch.new()
-    let plain: Vec<u8> = []
+    let decoded: Vec<u8> = []
     let expected = repairs.len()
     let schedule = schedule_repairs(archive, book, resources, move repairs, mut work)?
     for index in 0..archive.entries().len() {
         if index == publication.container || index == publication.package_index { continue }
         let number = resources.item_by_entry[index]
-        plain.clear()
-        let _ = archive.bytes_at_into(index, limits, mut scratch, mut plain) ?? fail fault("CORRUPT_ENTRY")
-        if index == mime && !std.bytes.starts_with(plain.view_of(), "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
-        if !schedule.fonts.is_empty() && schedule.fonts[index] {
-            verify_font(book.manifest[number].media_type, plain.view_of())?
+        let entry = archive.entries()[index]
+        let plain: [u8] = if entry.method is .Stored {
+            let raw = entry.raw_compressed.view_of()
+            if raw.len() != entry.uncompressed_size || raw.len() > limits.max_inflate_bytes || std.hash.crc32(raw) != entry.crc32 { fail fault("CORRUPT_ENTRY") }
+            raw
+        } else {
+            decoded.clear()
+            let _ = archive.bytes_at_into(index, limits, mut scratch, mut decoded) ?? fail fault("CORRUPT_ENTRY")
+            decoded.view_of()
         }
-        if toc is .Some(plan) && archive.entries()[index].path == plan.path {
-            replace_toc(plan, plain.view_of(), mut resources, mut work)?
+        if index == mime && !std.bytes.starts_with(plain, "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
+        if !schedule.fonts.is_empty() && schedule.fonts[index] {
+            verify_font(book.manifest[number].media_type, plain)?
+        }
+        if toc is .Some(plan) && entry.path == plan.path {
+            replace_toc(plan, plain, mut resources, mut work)?
             continue
         }
         if work.mode is .Analyze(scan_mode) {
             if number == book.manifest.len() { continue }
-            analyze(number, plain.view_of(), mut resources, mut book, !(scan_mode is .Full || scan_mode is .Documents))?
+            analyze(number, plain, mut resources, mut book, !(scan_mode is .Full || scan_mode is .Documents))?
             if !(scan_mode is .Upgrade) { continue }
         }
         if !renames.is_empty() {
             if number == book.manifest.len() { continue }
-            analyze_rename(number, plain.view_of(), renames, mut resources, mut book, mut work)?
+            analyze_rename(number, plain, renames, mut resources, mut book, mut work)?
         } else if !schedule.slots.is_empty() && schedule.slots[index] < schedule.groups.len() {
             let edits = schedule.groups.replace(schedule.slots[index], []) ?? fail fault("INVALID_REQUEST")
-            if repair_group(move edits, book, book.manifest[number], plain.view_of(), mut resources, mut work) is .Some(code) { fail fault(code) }
+            if repair_group(move edits, book, book.manifest[number], plain, mut resources, mut work) is .Some(code) { fail fault(code) }
         } else if number < work.targeted.len() && work.targeted[number] {
-            scan_target(number, plain.view_of(), mut resources)?
+            scan_target(number, plain, mut resources)?
         }
     }
     verify_targets(resources, work.targets)?

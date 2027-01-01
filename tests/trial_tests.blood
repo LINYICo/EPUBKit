@@ -182,7 +182,8 @@ test "reopened package must match the reviewed replacement bytes" {
     let slots = Vec.filled<u64>(archive.entries().len(), changes.len())
     let index = archive.find("OPS/book.opf") ?? { assert false; return }
     slots[index] = 0
-    let _ = verify_repacked_entries(archive, reopened, changes, slots, archive_limits()) catch {
+    let records = record_payloads(archive, source.view_of())?
+    let _ = verify_repacked_entries(records, source.view_of(), reopened, changes, slots, archive_limits()) catch {
         Fault { code } => {
             assert code == "REPACK_PACKAGE"
             return
@@ -223,4 +224,48 @@ test "repack reuses only the parsed root matching the verified replacement" {
             }
         }
     }
+}
+
+test "repack payload ranges reject truncated headers, changed names and altered bytes" {
+    let source = sample(OCF, OPF)?
+    let archive = zip.Archive.from_bytes(source.view_of())?
+    let records = record_payloads(archive, source.view_of())?
+    assert records.len() == archive.entries().len()
+    for i in 0..records.len() {
+        let span = records[i].payload
+        assert std.bytes.eq(source.view_of()[span.start..span.end], archive.entries()[i].raw_compressed.view_of())
+    }
+    for field in ["header", "name", "extra", "payload"] {
+        let damaged = source.clone()
+        let expected = "REPACK_PAYLOAD"
+        if field == "header" {
+            damaged.truncate(29)
+            expected = "REPACK_HEADER"
+        } else if field == "name" {
+            damaged[30] = 0
+            expected = "REPACK_ENTRY"
+        } else if field == "extra" {
+            damaged[29] = 255
+        } else {
+            damaged[records[0].payload.start] = 0
+        }
+        let issue = ""
+        let _ = record_payloads(archive, damaged.view_of()) catch {
+            Fault { code } => { issue = move code; Vec.with_capacity<RepackEntry>(0) }
+        }
+        assert issue == expected
+    }
+}
+
+test "unchanged payload checks compare reopened entries with the original wire ranges" {
+    let source = sample(OCF, OPF)?
+    let archive = zip.Archive.from_bytes(source.view_of())?
+    let records = record_payloads(archive, source.view_of())?
+    let slots = Vec.filled<u64>(records.len(), 0)
+    let wire = source.clone()
+    wire[records[0].payload.start] = 0
+    let _ = verify_repacked_entries(records, wire.view_of(), archive, [], slots, archive_limits()) catch {
+        Fault { code } => { assert code == "REPACK_PAYLOAD"; return }
+    }
+    assert false
 }

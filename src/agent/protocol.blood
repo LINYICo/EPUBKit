@@ -242,14 +242,16 @@ priv fn handle(move request: Request) -> str needs { std.sys.Fs, std.sys.Random,
             if request.operation == "candidate.prepare" { stage = .Prepare }
             if request.destination is .Some(path) { check_destination(path)? }
             let book = Book {}
-            let archive = read_archive(source_path(request)?, request.fingerprint_source ?? false, request.source_sha256, mut book)?
             let assets: Vec<Asset> = []
             let inputs: Vec<Replacement> = []
-            if op is .Changes(plan) {
-                inputs = asset_inputs(plan.assets)?
-                if request.operation == "candidate.save" { assets = plan.assets.clone() }
+            let result = {
+                let archive = read_archive(source_path(request)?, request.fingerprint_source ?? false, request.source_sha256, mut book)?
+                if op is .Changes(plan) {
+                    inputs = asset_inputs(plan.assets)?
+                    if request.operation == "candidate.save" { assets = plan.assets.clone() }
+                }
+                execute(mut archive, move book, move op, mut stage, move inputs, request.destination.is_none(), request.navigation_title)?
             }
-            let result = execute(mut archive, move book, move op, mut stage, move inputs, request.destination.is_none(), request.navigation_title)?
             if request.destination is .Some(path) {
                 let source = request.source_sha256 ?? fail fault("SOURCE_DIGEST_REQUIRED")
                 let .Reviewed(artifact) = stage else { fail fault("NO_REPACK_TRIAL") }
