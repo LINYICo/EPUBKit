@@ -1,56 +1,61 @@
 namespace epubkit
 
-priv fn execute(mut archive: zip.Archive, move book: Book, op: Operation, mut stage: CandidateStage, move inputs: Vec<Replacement> = [], details: bool = true, navigation_title: Option<str> = .None) -> Outcome needs { std.sys.Random } fails { Fault } {
+priv fn execute(mut archive: zip.Archive, move book: Book, move op: Operation, mut stage: CandidateStage, move inputs: Vec<Replacement> = [], details: bool = true, navigation_title: Option<str> = .None) -> Outcome needs { std.sys.Random } fails { Fault } {
     let publication = read_package(archive, mut book, op)?
     if navigation_title.is_some() && book.version != "2.0" { fail fault("INVALID_REQUEST") }
     let resources = build_index(archive, mut book)?
-    match op {
+    match move op {
         .Read(request) => {
-            let batch = read_pages(archive, publication, book, resources, [request.clone()])?
+            let batch = read_pages(archive, publication, book, resources, [move request])?
             .Read(batch.pages.pop() ?? fail fault("READ_COUNT"))
         }
         .Reads(requests) => .Reads(read_pages(archive, publication, book, resources, requests)?)
         .Search(request) => .Search(search_text(archive, book, resources, request)?)
         .Metadata(edit) => {
             let result = preview_changes(mut archive, publication, mut resources, mut book, ChangeSet { metadata: [edit.clone()] }, mut stage)?
-            .Metadata(Preview { opf: book.opf.clone(), version: book.version.clone(), change: edit.clone(), proposed_opf_sha256: move result.proposed_opf_sha256, repack_trial: move result.repack_trial })
+            .Metadata(Preview { opf: move book.opf, version: move book.version, change: move edit, proposed_opf_sha256: move result.proposed_opf_sha256, repack_trial: move result.repack_trial })
         }
         .Repairs(edits) => {
             let work = EntryWork { mode: .Verify }
-            process_entries(archive, publication, mut resources, mut book, edits, mut work)?
+            process_entries(archive, publication, mut resources, mut book, move edits, mut work)?
             .Repairs(move work.batch)
         }
-        .Changes(plan) => .Changes(preview_changes(mut archive, publication, mut resources, mut book, plan, mut stage, move inputs, details)?)
-        .Inspect | .Documents(_) | .Upgrade(_) | .Summary => {
-            let mode: ScanMode = if op is .Inspect { .Full } else if op is .Documents(_) { .Documents } else { .Summary }
+        .Changes(plan) => .Changes(preview_changes(mut archive, publication, mut resources, mut book, move plan, mut stage, move inputs, details)?)
+        .Package => .Package(package_report(move book))
+        inspection => {
             let repairs: Vec<Repair> = []
-            if op is .Upgrade(plan) && !plan.repair_groups.is_empty() {
-                mode = .Upgrade
-                repairs = expand_groups(plan.repair_groups.clone())?
+            let mode: ScanMode = match inspection {
+                .Inspect => .Full
+                .Documents(_) => .Documents
+                .Upgrade(plan) if !plan.repair_groups.is_empty() => {
+                    repairs = expand_groups(plan.repair_groups.clone())?
+                    .Upgrade
+                }
+                .Summary | .Upgrade(_) => .Summary
+                _ => fail fault("INVALID_REQUEST")
             }
             let work = EntryWork { mode: .Analyze(mode), details: false }
-            process_entries(archive, publication, mut resources, mut book, repairs, mut work)?
+            process_entries(archive, publication, mut resources, mut book, move repairs, mut work)?
             let counts = check_links(archive, mut book, mut resources, mode)
             if book.version == "2.0" {
                 let trial = NavigationTrial {}
                 let nav = std.bytes.Bytes.new()
                 if navigation_trial(book, mut trial, mut nav, navigation_title) is .Some(code) { trial.issue = move code }
-                if op is .Upgrade(plan) {
+                if inspection is .Upgrade(plan) {
                     book.documents = []
                     return .Upgrade(upgrade_preview(book, move counts, publication.context.layout, publication.package_bytes.view_of(), trial, move nav, plan, move work.changes, mut archive, mut stage)?)
                 }
                 book.navigation_trial = .Some(move trial)
             }
-            if op is .Documents(filter) {
+            if inspection is .Documents(filter) {
                 let report = DocumentReport { summary: summary_report(book, move counts) }
                 for doc in move book.documents {
                     if matches_document(doc, filter) { report.documents.push(move doc) }
                 }
                 return .Documents(move report)
             }
-            if op is .Summary { .Summary(summary_report(book, move counts)) } else { .Full(move book) }
+            if inspection is .Summary { .Summary(summary_report(book, move counts)) } else { .Full(move book) }
         }
-        .Package => .Package(package_report(move book))
     }
 }
 
@@ -80,12 +85,13 @@ priv struct EntryWork {
     priv remaining: u64 = CONTENT_BUDGET
 }
 
-priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, repairs: Vec<Repair>, mut work: EntryWork, renames: Vec<Rename> = [], toc: Option<TocEdit> = .None) needs { std.sys.Random } fails { Fault } {
+priv fn process_entries(archive: zip.Archive, publication: Publication, mut resources: Index, mut book: Book, move repairs: Vec<Repair>, mut work: EntryWork, renames: Vec<Rename> = [], toc: Option<TocEdit> = .None) needs { std.sys.Random } fails { Fault } {
     let limits = archive_limits()
     let mime = archive.find("mimetype") ?? fail fault("MISSING_MIMETYPE")
     let scratch = zip.DecodeScratch.new()
     let plain: Vec<u8> = []
-    let schedule = schedule_repairs(archive, book, resources, repairs, mut work)?
+    let expected = repairs.len()
+    let schedule = schedule_repairs(archive, book, resources, move repairs, mut work)?
     for index in 0..archive.entries().len() {
         if index == publication.container || index == publication.package_index { continue }
         let number = resources.item_by_entry[index]
@@ -115,5 +121,5 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
         }
     }
     verify_targets(resources, work.targets)?
-    if work.completed != repairs.len() { fail fault("RESOURCE_NOT_FOUND") }
+    if work.completed != expected { fail fault("RESOURCE_NOT_FOUND") }
 }

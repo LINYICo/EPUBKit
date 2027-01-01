@@ -49,8 +49,9 @@ test "quoted imports remain distinct from editable standalone URL tokens" {
     let css = r#"/* @import 'hidden' */ @ImPoRt "theme.css" print; @imported "ignore"; p{content:"url(hidden)";mask:url(icon.svg)}"#
     assert css_links(css, mut doc).is_none() && doc.links.len() == 2
     assert doc.links[0].kind == "import" && doc.links[0].href == "theme.css" && doc.links[0].offset.is_none()
-    assert css_link_index(doc, css.find("theme.css")?, "theme.css").is_none()
-    assert css_link_index(doc, css.find("icon.svg")?, "icon.svg").is_some()
+    let cursor: u64 = 0
+    assert css_link_index(doc, css.find("theme.css")?, "theme.css", mut cursor).is_none()
+    assert css_link_index(doc, css.find("icon.svg")?, "icon.svg", mut cursor) == .Some(1) && cursor == 2
     assert css_links("@import 'broken", mut doc) == .Some("UNSUPPORTED_CSS_URL")
 }
 

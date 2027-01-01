@@ -255,14 +255,14 @@ priv fn handle(request: Request) -> str needs { std.sys.Fs, std.sys.Random, std.
             if request.destination is .Some(path) { check_destination(path)? }
             let book = Book {}
             let archive = read_archive(source_path(request)?, request.fingerprint_source ?? false, request.source_sha256, mut book)?
-            let inputs = asset_inputs(op)?
-            let result = execute(mut archive, move book, op, mut stage, move inputs, request.destination.is_none(), request.navigation_title)?
+            let inputs = asset_inputs(request.changes)?
+            let result = execute(mut archive, move book, move op, mut stage, move inputs, request.destination.is_none(), request.navigation_title)?
             if request.destination is .Some(path) {
                 let source = request.source_sha256 ?? fail fault("SOURCE_DIGEST_REQUIRED")
                 let .Reviewed(artifact) = stage else { fail fault("NO_REPACK_TRIAL") }
                 let report = destination_report(path, source, move result, artifact, request.candidate_sha256.is_some())?
                 if staging_operation(request.operation) {
-                    return publish_candidate(request, op, artifact)?
+                    return publish_candidate(request, artifact)?
                 }
                 return std.json.encode(report)
             }

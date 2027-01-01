@@ -58,9 +58,9 @@ priv fn asset_format(rules: MediaRules, data: [u8]) -> bool {
     inspect_binary(rules.format, data).issue.is_empty()
 }
 
-priv fn asset_inputs(op: Operation) -> Vec<Replacement> needs { std.sys.Fs } fails { Fault } {
+priv fn asset_inputs(changes: Option<ChangeSet>) -> Vec<Replacement> needs { std.sys.Fs } fails { Fault } {
     let inputs: Vec<Replacement> = []
-    let .Changes(plan) = op else { return inputs }
+    let .Some(plan) = changes else { return inputs }
     let remaining = CONTENT_BUDGET
     for asset in plan.assets {
         let rules = media_rules(asset.media_type)

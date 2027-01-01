@@ -60,16 +60,21 @@ priv struct RepairBatch {
     priv results: Vec<RepairPreview> = []
 }
 
-priv fn css_link_index(doc: Document, offset: u64, href: str) -> Option<u64> {
-    for i in 0..doc.links.len() {
-        if doc.links[i].offset == .Some(offset) && doc.links[i].href == href { return .Some(i) }
+priv fn css_link_index(doc: Document, offset: u64, href: str, mut cursor: u64) -> Option<u64> {
+    for i in cursor..doc.links.len() {
+        let at = doc.links[i].offset ?? continue
+        if at > offset { break }
+        if at == offset && doc.links[i].href == href {
+            cursor = i + 1
+            return .Some(i)
+        }
     }
     .None
 }
 
-priv fn validate_css_edit(edit: Repair, doc: Document, index: Index, source: Book) -> Option<str> {
+priv fn validate_css_edit(edit: Repair, doc: Document, mut cursor: u64, index: Index, source: Book) -> Option<str> {
     if edit.before.is_empty() { return .Some("RESOURCE_MISMATCH") }
-    let link = css_link_index(doc, edit.offset, edit.before) ?? return .Some("RESOURCE_MISMATCH")
+    let link = css_link_index(doc, edit.offset, edit.before, mut cursor) ?? return .Some("RESOURCE_MISMATCH")
     let old = resolve(edit.path, edit.before) ?? return .Some("UNSUPPORTED_HREF")
     if index.paths.contains(old) && !index.retiring.contains(old) { return .Some("EXISTING_TARGET") }
     for c in edit.after.chars() {
@@ -203,8 +208,10 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     let book = Book {}
     let uid = false
     let ordering = false
+    let scanned = source.documents.len()
+    let reuse = css && !values && work.mode is .Analyze(.Upgrade) && scanned > 0 && source.documents[scanned-1].path == item.path && source.documents[scanned-1].issue.is_empty()
     if css {
-        if css_links(data, mut original.doc, false, original.sites) is .Some(code) {
+        if !reuse && css_links(data, mut original.doc, false, original.sites) is .Some(code) {
             if values { return .Some(move code) }
             return .Some("CSS_REVIEW")
         }
@@ -224,13 +231,15 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     } else { return .Some("UNSUPPORTED_RESOURCE") }
     let check = Content {}
     let out = std.bytes.Bytes.new()
+    let doc: view Document = if reuse { source.documents[scanned-1] } else { original.doc }
     let offsets: Vec<u64> = []
+    let cursor: u64 = 0
     let at: u64 = 0
     for i in 0..edits.len() {
         let edit = edits[i]
         if edit.offset > data.len() || !std.bytes.starts_with(data[edit.offset..], edit.before) { return .Some("RESOURCE_MISMATCH") }
         if css && !values {
-            if validate_css_edit(edit, original.doc, index, source) is .Some(code) { return .Some(move code) }
+            if validate_css_edit(edit, doc, mut cursor, index, source) is .Some(code) { return .Some(move code) }
         }
         out.push_bytes(data[at..edit.offset])
         if css && !values { offsets.push(out.len()) }
@@ -248,8 +257,9 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     if out.len() > XML_LIMIT || (retain && out.len() > work.remaining) { return .Some("CONTENT_LIMIT") }
     if css {
         if css_links(out.view_of(), mut check.doc, false, check.sites).is_some() { return .Some("PREVIEW_INVALID") }
+        cursor = 0
         for i in 0..offsets.len() {
-            if css_link_index(check.doc, offsets[i], edits[i].after).is_none() { return .Some("PREVIEW_INVALID") }
+            if css_link_index(check.doc, offsets[i], edits[i].after, mut cursor).is_none() { return .Some("PREVIEW_INVALID") }
         }
     } else if ncx {
         if scan(out.view_of(), .Ncx, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
@@ -288,11 +298,12 @@ priv struct RepairSchedule {
     priv slots: Vec<u64> = []
 }
 
-priv fn schedule_repairs(archive: zip.Archive, book: Book, resources: Index, repairs: Vec<Repair>, mut work: EntryWork) -> RepairSchedule fails { Fault } {
+priv fn schedule_repairs(archive: zip.Archive, book: Book, resources: Index, move repairs: Vec<Repair>, mut work: EntryWork) -> RepairSchedule fails { Fault } {
     let schedule = RepairSchedule {}
     if repairs.is_empty() { return schedule }
-    schedule.slots = Vec.filled<u64>(archive.entries().len(), repairs.len())
-    for edit in repairs {
+    let count = repairs.len()
+    schedule.slots = Vec.filled<u64>(archive.entries().len(), count)
+    for edit in move repairs {
         let number = resources.paths.get(edit.path) ?? fail fault("RESOURCE_NOT_FOUND")
         if number >= resources.entries.len() { fail fault("RESOURCE_NOT_FOUND") }
         let media = book.manifest[number].media_type
@@ -324,11 +335,11 @@ priv fn schedule_repairs(archive: zip.Archive, book: Book, resources: Index, rep
         }
         if edit.kind == "href" { guard_href(edit, archive, book, resources, mut work)? }
         let entry = resources.entries[number]
-        if schedule.slots[entry] == repairs.len() {
+        if schedule.slots[entry] == count {
             schedule.slots[entry] = schedule.groups.len()
             schedule.groups.push([])
         }
-        schedule.groups[schedule.slots[entry]].push(edit.clone())
+        schedule.groups[schedule.slots[entry]].push(move edit)
     }
     schedule
 }

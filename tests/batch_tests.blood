@@ -168,3 +168,30 @@ test "expanded repair batches cap groups and total changes separately" {
         assert dispatch(asset_request(hash, plan)) == error("CHANGE_COUNT")
     }
 }
+
+test "grouped CSS upgrades match repeated URLs across imports and reject a late mismatch" {
+    provide { std.sys.Random.Live } {
+        let opf = LEGACY.replace("</manifest>", "<item id='css' href='style.css' media-type='text/css'/></manifest>")
+        let a = legacy(opf)?
+        let css = "@import 'cover.jpg';/*目录*/"
+        let edits: Vec<RangeEdit> = []
+        for i in 0..128 {
+            css.push("p{background:url(cover.jpg),url(")
+            edits.push(RangeEdit { offset: css.len(), before: "x", after: "cover.jpg" })
+            css.push("x)}")
+        }
+        css.push("/*x*/")
+        a.put("OPS/style.css", css, .Deflated)?
+        let source = a.to_bytes()
+        let plan = plan_for(source.view_of())?
+        plan.repair_groups.push(RepairGroup { path: "OPS/style.css", repair_sha256: fingerprint(css), edits: move edits })
+        let preview = std.json.decode<UpgradePreview>(inspect_bytes(source.view_of(), .Upgrade(plan.clone())))?
+        let .Some(summary) = preview.repack_trial.candidate_summary else { assert false; return }
+        assert preview.unresolved_links == 128 && summary.unresolved_links == 0
+        assert std.json.encode(preview.request) == std.json.encode(plan)
+        plan.repair_groups[0].edits[127].offset = css.len() - 3
+        assert inspect_bytes(source.view_of(), .Upgrade(plan.clone())) == error("RESOURCE_MISMATCH")
+        plan.repair_groups[0].edits.push(RangeEdit { offset: css.len(), before: "x", after: "cover.jpg" })
+        assert inspect_bytes(source.view_of(), .Upgrade(plan)) == error("REPAIR_COUNT")
+    }
+}
