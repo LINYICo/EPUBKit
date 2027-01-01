@@ -31,7 +31,7 @@ On a fresh checkout with Blood installed, create the local links from the projec
 
 Run [offline discovery](README.md#install) and match `.agents/skills/blood/.version` and both lock refs to the project pin. Stop on mismatch. Update the toolchain, links and lock together during an approved upgrade.
 
-Build locally with `blood --frozen build --offline -o .blood/epubkit`. Use the toolchain defaults for CPU, SDK and deployment target. Keep compatibility workarounds opt-in. Distribute source only.
+Use the [native build](SKILL.md#start) for local runs. Leave SDK and deployment selection to the toolchain. Distribute source only.
 
 ## Source layout
 
@@ -54,7 +54,7 @@ Reuse a parsed OPF only after verifying the reopened archive entries, the contai
 
 ## Compare inspection performance
 
-Build the baseline and revision with the same pinned toolchain outside the checkout. Use the current regression pair and identical `book.inspect` requests with `fingerprint_source` enabled. Measure `summary` and `full` separately.
+Build the baseline and revision with the same pinned toolchain outside the checkout. Use the current regression pair and identical `book.inspect` requests with `fingerprint_source` enabled. Measure `summary` and `full` separately. For `content.search`, include hits and misses in both stored and deflated text. Hold CPU flags constant when comparing source changes.
 
 Warm up both binaries once per case. Alternate their order for nine measured runs each. Time process start through stdout completion. Verify the source SHA-256 before and after each run outside the timed interval. Compare medians on the same host. Keep measurements local.
 

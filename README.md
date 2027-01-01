@@ -12,17 +12,17 @@ EPUBKit gives your agent tools to inspect and edit existing EPUBs on macOS. Desc
 
 ## Install
 
-EPUBKit supports Apple Silicon Macs from M1 onward. We recommend macOS 27+ and the latest Xcode. Try discovery with the installed tools first. EPUBKit does not screen devices, macOS versions or SDKs at startup.
+EPUBKit supports Apple Silicon (M1 and newer). We recommend macOS 27+ and the latest Xcode. Build on the Mac that runs the skill.
 
 1. Clone the repository as `epubkit` in your agent’s skills directory, or extract the complete `epubkit/` folder from a release ZIP.
 2. Use [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) with the [locked packages](package.lock).
 3. From the skill folder, run offline discovery. Expect `ok: true` and an `operations` list.
 
 ```sh
-printf '%s\n' '{"operation":"tools"}' | blood --frozen run --offline
+printf '%s\n' '{"operation":"tools"}' | BLOOD_CPU=native blood --frozen run --offline --release
 ```
 
-If the build or launch fails, the agent reports the error and any missing tool, API or SDK identified by the diagnostic. It leaves the environment unchanged. If locked packages are missing, run `blood pkg fetch` with approval and confirm `package.lock` is unchanged.
+If locked packages are missing, ask before running `blood pkg fetch` and confirm `package.lock` is unchanged.
 
 Saving requires [EPUBCheck 5.4.0](https://github.com/w3c/epubcheck/releases/tag/v5.4.0) at `/opt/homebrew/bin/epubcheck` with a working Java runtime.
 
@@ -34,7 +34,7 @@ Ask your agent to start with a read-only check.
 
 > Preview a fix for the first broken link. Show the old and new targets before saving anything.
 
-Agents send one JSON request up to 128 KiB to the [discovery command](#install) over stdin and close the stream. Each response reports `ok`; failures include a stable error code and recovery hint.
+Each invocation reads one JSON request (up to 128 KiB) from stdin. Close stdin to receive the response. Failures include an error code and a recovery hint.
 
 ```json
 {
@@ -54,7 +54,7 @@ Review the [preview and candidate summary](references/save.md#candidate-preparat
 Run from the repository root.
 
 ```sh
-blood --frozen test --engine native
+BLOOD_CPU=native blood --frozen test --engine native
 blood --frozen check
 blood --frozen lint
 ```

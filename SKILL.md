@@ -9,9 +9,17 @@ Use the user's brief to decide content, semantics, reading order, layout and com
 
 ## Start
 
-1. Run [offline discovery](README.md#install) with the installed tools. Skip device, OS, API and SDK version checks. If build or launch fails, tell the user what failed, quote the relevant diagnostic and identify a requirement only when the evidence supports it. Ask before changing tools, fetching packages or applying any compatibility workaround.
-2. Use `blood --frozen run --offline` in the skill folder. JSON-encode one UTF-8 request up to 128 KiB, send it over stdin and close the stream. Keep user data out of shell commands.
-3. Require a zero exit status and one complete JSON response. On `ok: false`, report `error.code` and follow [error recovery](references/limits.md#error-recovery). Never bypass guards or claim partial success for a failed batch.
+Run from the skill folder. For a single request, use the [offline discovery command](README.md#install) with the requested JSON. For multiple requests, build once in a new private directory and run discovery there.
+
+```sh
+work=$(mktemp -d) &&
+  BLOOD_CPU=native blood --frozen build --offline -o "$work/epubkit" >&2 &&
+  printf '%s\n' '{"operation":"tools"}' | "$work/epubkit"
+```
+
+- Start a fresh process for each request. Reuse only the executable built for this task on this Mac. Rebuild if sources, lock or toolchain change. Remove the executable and empty directory when done.
+- Send one UTF-8 JSON request up to 128 KiB over stdin and close it. Keep user data out of shell commands. Require exit status zero and one complete JSON response. On `ok: false`, follow [error recovery](references/limits.md#error-recovery). Never bypass guards or report partial success for a failed batch.
+- Skip device, OS, API and SDK prechecks. If build or launch fails, report the diagnostic and any requirement it identifies. Ask before changing tools, fetching packages or applying workarounds.
 
 ## Choose an operation
 

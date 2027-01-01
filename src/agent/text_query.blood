@@ -51,11 +51,19 @@ priv fn text_resource(item: Item, opf: str) -> bool {
     item.media_type == "application/xhtml+xml" || item.media_type == "text/css" || item.media_type == "image/svg+xml" || item.media_type == "application/x-dtbncx+xml"
 }
 
-priv fn decode_entry(archive: zip.Archive, entry: u64, remaining: u64, mut scratch: zip.DecodeScratch, mut bytes: Vec<u8>) fails { Fault } {
+priv fn decode_text(archive: zip.Archive, entry: u64, remaining: u64, mut scratch: zip.DecodeScratch, mut bytes: Vec<u8>) fails { Fault } {
     let size = archive.entries()[entry].uncompressed_size
     if size > XML_LIMIT || size > remaining { fail fault("CONTENT_LIMIT") }
     bytes.clear()
     let _ = archive.bytes_at_into(entry, archive_limits(), mut scratch, mut bytes) ?? fail fault("CORRUPT_ENTRY")
+    std.bytes.validate_utf8(bytes.view_of()) ?? fail fault("INVALID_UTF8")
+}
+
+priv fn text_boundary(data: [u8], offset: u64) -> u64 {
+    if offset >= data.len() { return data.len() }
+    let at = offset
+    while at > 0 && data[at] & 192 == 128 { at -= 1 }
+    at
 }
 
 @derive(std.Json)
@@ -112,8 +120,7 @@ priv fn read_pages(archive: zip.Archive, publication: Publication, book: Book, i
         if entry == publication.package_index {
             collect_pages(requests, targets, entry, publication.package_bytes.view_of(), book.opf_sha256, mut slots)?
         } else {
-            decode_entry(archive, entry, XML_LIMIT, mut scratch, mut bytes)?
-            std.bytes.validate_utf8(bytes.view_of()) ?? fail fault("INVALID_UTF8")
+            decode_text(archive, entry, XML_LIMIT, mut scratch, mut bytes)?
             collect_pages(requests, targets, entry, bytes.view_of(), fingerprint(bytes.view_of()), mut slots)?
         }
     }
@@ -130,10 +137,8 @@ priv fn collect_pages(requests: Vec<ReadRequest>, targets: Vec<u64>, entry: u64,
         let request = requests[i]
         if request.sha256 is .Some(expected) && expected != hash { fail fault("STALE_RESOURCE") }
         let start = request.offset
-        if start > data.len() || (start < data.len() && data[start] & 192 == 128) { fail fault("INVALID_OFFSET") }
-        let end = start + request.limit
-        if end > data.len() { end = data.len() }
-        while end > start && end < data.len() && data[end] & 192 == 128 { end -= 1 }
+        if text_boundary(data, start) != start { fail fault("INVALID_OFFSET") }
+        let end = text_boundary(data, start + request.limit)
         let text = std.text.from_utf8_slice(data[start..end]) ?? fail fault("INVALID_UTF8")
         let page = TextPage { path: request.path.clone(), sha256: hash.clone(), size: data.len(), offset: start, text: move text }
         if end < data.len() { page.next_offset = .Some(end) }
@@ -158,23 +163,25 @@ priv fn search_text(archive: zip.Archive, book: Book, index: Index, request: Sea
             if request.path.is_some() { fail fault("UNSUPPORTED_RESOURCE") }
             continue
         }
-        decode_entry(archive, index.entries[number], remaining, mut scratch, mut bytes)?
-        let text = std.text.from_utf8_slice(bytes.view_of()) ?? fail fault("INVALID_UTF8")
+        decode_text(archive, index.entries[number], remaining, mut scratch, mut bytes)?
+        let text = bytes.view_of()
         remaining -= text.len()
         report.scanned += 1
         let pos: u64 = 0
         let hash = ""
         loop {
-            let at = text.find_from(request.query, pos) ?? break
+            let at = std.bytes.find(text, pos, text.len(), request.query)
+            if at == text.len() { break }
             if report.hits.len() == request.limit {
                 report.truncated = true
                 return report
             }
             if hash.is_empty() { hash = fingerprint(text) }
             pos = at + request.query.len()
-            let left = if at > 64 { text.floor_char_boundary(at - 64) } else { 0 }
-            let right = text.floor_char_boundary(pos + 64)
-            report.hits.push(Hit { path: item.path.clone(), sha256: hash.clone(), offset: at, context: text[left..right].clone() })
+            let left = if at > 64 { text_boundary(text, at - 64) } else { 0 }
+            let right = text_boundary(text, pos + 64)
+            let context = std.text.from_utf8_slice(text[left..right]) ?? fail fault("INVALID_UTF8")
+            report.hits.push(Hit { path: item.path.clone(), sha256: hash.clone(), offset: at, context: move context })
         }
     }
     report

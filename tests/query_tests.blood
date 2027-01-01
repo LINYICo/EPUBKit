@@ -113,3 +113,17 @@ test "a batch validates the entire selected entry but skips unrelated invalid te
         assert result.resources == 2 && result.pages.len() == 2
     }
 }
+
+test "search context rounds both byte limits down to UTF-8 boundaries" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let a = legacy(LEGACY)?
+        let side = ""
+        for _ in 0..22 { side.push("界") }
+        a.put("OPS/p.xhtml", "${side}🌿${side}", .Stored)?
+        let bytes = a.to_bytes()
+        let request = SearchRequest { query: "🌿", path: .Some("OPS/p.xhtml") }
+        let report = std.json.decode<SearchReport>(inspect_bytes(bytes.view_of(), .Search(request)))?
+        assert report.hits.len() == 1 && report.hits[0].offset == 66
+        assert report.hits[0].context == "${side}🌿${side[..63]}"
+    }
+}
