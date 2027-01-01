@@ -15,6 +15,8 @@ priv struct Catalog {
     priv opf_sha256: str
     priv cover_id: str = ""
     @std.Json(omit_empty)
+    priv preserve_font: str = ""
+    @std.Json(omit_empty)
     priv order: Vec<u64> = []
     priv add: Vec<NewField> = []
 }

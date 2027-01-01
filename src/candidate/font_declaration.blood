@@ -1,0 +1,43 @@
+namespace epubkit
+
+priv fn font_declaration(data: [u8], path: str) -> bool {
+    let reader = xml.Scanner.with_options(xml.Options { max_attributes: 3, max_token_bytes: 4096 })
+    reader.push(data)
+    reader.finish()
+    let names = ["encryption", "enc:EncryptedData", "enc:EncryptionMethod", "enc:CipherData", "enc:CipherReference", "enc:CipherData", "enc:EncryptedData", "encryption"]
+    let i: u64 = 0
+    loop {
+        let step = reader.next() ?? return false
+        if step is .Eof { return i == names.len() }
+        let .Token { token } = step else { return false }
+        let buf = reader.buffer()
+        if token.kind is .Text && xml_whitespace(token.content(buf)) { continue }
+        if i >= names.len() || (std.text.from_utf8_slice(token.qualified(buf)) ?? return false) != names[i] { return false }
+        if i == 2 || i == 4 {
+            if !(token.kind is .EmptyTag) || token.attr_count != 1 { return false }
+            if i == 2 && attribute(token, buf, "Algorithm") != "http://ns.adobe.com/pdf/enc#RC" { return false }
+            if i == 4 && attribute(token, buf, "URI") != path { return false }
+        } else if i >= 5 {
+            if !(token.kind is .EndTag) { return false }
+        } else {
+            if !(token.kind is .StartTag) { return false }
+            if i == 0 {
+                if attribute(token, buf, "xmlns") != "urn:oasis:names:tc:opendocument:xmlns:container" || attribute(token, buf, "xmlns:enc") != "http://www.w3.org/2001/04/xmlenc#" { return false }
+                if token.attr_count == 3 && attribute(token, buf, "xmlns:deenc") != "http://ns.adobe.com/digitaleditions/enc" { return false }
+            } else if token.attr_count != 0 { return false }
+        }
+        i += 1
+    }
+}
+
+priv fn preserves_font(archive: zip.Archive, changes: Vec<Replacement>, book: Book, path: str) -> bool {
+    if book.version != "3.0" || path.is_empty() || changes.len() != 1 || changes[0].path != book.opf || !(changes[0].action is .Replace(_)) { return false }
+    let index = archive.find("META-INF/encryption.xml") ?? return false
+    let bytes = archive.bytes_at(index, zip.Options { max_inflate_bytes: 8192 }) ?? return false
+    for item in book.manifest {
+        if item.path == path && item.media_type == "font/ttf" && path.ends_with(".ttf") {
+            return font_declaration(bytes.view_of(), path)
+        }
+    }
+    false
+}

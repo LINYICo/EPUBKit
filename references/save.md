@@ -5,7 +5,7 @@
 | Trial | Evidence | Limits |
 | --- | --- | --- |
 | EPUB 2 `navigation_trial` | Reopens generated XHTML and compares NCX labels, targets, levels and order. The digest covers this XHTML. | Resolved targets, at most 29 levels, same directory as the NCX. Excludes page lists. |
-| EPUB 3 `repack_trial` | Reopens the ZIP and checks the header, order, compression methods, sizes and checksums. Changed entries must decode to the proposed bytes. Other compressed payloads must match. | ZIP timestamps, headers, extra fields and comments may change. Signature or encryption declarations block repacking. |
+| EPUB 3 `repack_trial` | Reopens the ZIP and checks the header, order, compression methods, sizes and checksums. Changed entries must decode to the proposed bytes. Other compressed payloads must match. | ZIP timestamps, headers, extra fields and comments may change. Signed packages are blocked. Encryption declarations block repacking except for [one preserved font](changes.md#catalog-and-covers). |
 
 Require an empty `issue` and a populated digest even if `ok` is true. Neither trial writes a file or certifies conformance.
 

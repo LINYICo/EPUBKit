@@ -269,3 +269,34 @@ test "unchanged payload checks compare reopened entries with the original wire r
     }
     assert false
 }
+
+test "catalog additions preserve only a declared single Adobe font and reject mixed edits" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let marker = r#"<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="http://ns.adobe.com/pdf/enc#RC"/><enc:CipherData><enc:CipherReference URI="OPS/font.ttf"/></enc:CipherData></enc:EncryptedData></encryption>"#
+        let path = "OPS/font.ttf"
+        assert font_declaration(marker, path)
+        assert !font_declaration(marker.replace("enc#RC", "other"), path)
+        assert !font_declaration(marker.replace("</enc:CipherData>", "<enc:CipherReference URI=\"b\"/></enc:CipherData>"), path)
+        assert !font_declaration(marker.replace("OPS/font.ttf", "OPS/notes.xhtml"), path)
+        let bytes = rich_bytes(NOTES, "p{}")?
+        let archive = zip.Archive.from_bytes(bytes.view_of())?
+        let opf = RICH.replace("font.otf", "font.ttf").replace("font/otf", "font/ttf")
+        archive.put("OPS/book.opf", opf, .Deflated)?
+        archive.put(path, "opaque", .Stored)?
+        archive.put("META-INF/encryption.xml", marker, .Deflated)?
+        let input = archive.to_bytes()
+        std.sys.Fs.write("/book", input)?
+        let hash = fingerprint(input.view_of())
+        let field = NewField { name: "subject", value: "Fiction" }
+        let extra = Catalog { opf_sha256: fingerprint(opf), add: [field], preserve_font: path.clone() }
+        let plan = ChangeSet { catalog: .Some(extra.clone()) }
+        assert dispatch(changes_request(hash, plan)).contains("archive_sha256")
+        extra.preserve_font = "OPS/notes.xhtml"
+        plan.catalog = .Some(extra.clone())
+        assert dispatch(changes_request(hash, plan)).contains("ENCRYPTION_REVIEW")
+        extra.preserve_font = path.clone()
+        extra.cover_id = "c"
+        plan.catalog = .Some(extra)
+        assert dispatch(changes_request(hash, plan)) == error("ENCRYPTION_REVIEW")
+    }
+}

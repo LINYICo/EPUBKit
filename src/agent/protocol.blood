@@ -126,33 +126,27 @@ priv fn require_value_guard(edits: Vec<Repair>, request: Request) fails { Fault 
 
 priv fn checked_changes(move plan: ChangeSet, request: Request) -> ChangeSet fails { Fault } {
     if request.destination.is_some() && request.operation != "destination.check" && plan.modified.is_none() { fail fault("INVALID_MODIFIED") }
-    if plan.modified is .Some(value) {
-        if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-        validate_modified(value)?
-    }
-    if !plan.repair_groups.is_empty() && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+    let grouped = !plan.repair_groups.is_empty()
+    let guarded = plan.modified.is_some() || plan.catalog.is_some() || plan.toc.is_some() || grouped || !plan.renames.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty()
+    if guarded && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+    if plan.modified is .Some(value) { validate_modified(value)? }
+    if !plan.assets.is_empty() && (plan.catalog.is_some() || plan.toc.is_some()) { fail fault("INVALID_REQUEST") }
     let count = plan.metadata.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len() + plan.renames.len()
+    if plan.toc.is_some() { count += 1 }
     if plan.catalog is .Some(extra) {
-        if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
         if extra.cover_id.is_empty() && extra.add.is_empty() && extra.order.is_empty() { fail fault("CHANGE_COUNT") }
-        if !plan.assets.is_empty() { fail fault("INVALID_REQUEST") }
+        if !extra.preserve_font.is_empty() && (count != 0 || grouped || !extra.cover_id.is_empty() || !extra.order.is_empty()) { fail fault("ENCRYPTION_REVIEW") }
         count += extra.add.len() + extra.order.len()
         if !extra.cover_id.is_empty() { count += 1 }
     }
-    if plan.toc.is_some() {
-        if !plan.assets.is_empty() { fail fault("INVALID_REQUEST") }
-        if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-        count += 1
-    }
-    if !plan.renames.is_empty() && (count != plan.renames.len() || !plan.repair_groups.is_empty()) { fail fault("INVALID_RENAME") }
-    if (!plan.renames.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty()) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
-    if (count == 0 && plan.repair_groups.is_empty()) || count > 32 { fail fault("CHANGE_COUNT") }
+    if !plan.renames.is_empty() && (count != plan.renames.len() || grouped) { fail fault("INVALID_RENAME") }
+    if (count == 0 && !grouped) || count > 32 { fail fault("CHANGE_COUNT") }
     for edit in plan.metadata {
         if edit.before.is_some() == edit.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
         if edit.remove == .Some(true) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
     }
     require_value_guard(plan.repairs, request)?
-    if !plan.repair_groups.is_empty() {
+    if grouped {
         if !plan.repairs.is_empty() { fail fault("INVALID_REQUEST") }
         plan.repairs = expand_groups(std.mem.take(mut plan.repair_groups))?
     }

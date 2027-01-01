@@ -83,16 +83,13 @@ priv fn difference(mut delta: Delta, path: str, status: str) {
 priv fn compare_parts(before: Vec<Part>, after: Vec<Part>) -> Delta needs { std.sys.Random } fails { Fault } {
     let slots = std.SecureMap.new<str, u64>() ?? fail fault("INDEX_FAILED")
     for i in 0..before.len() { slots.insert(before[i].path.clone(), i) }
-    let seen = Vec.filled<bool>(before.len(), false)
     let delta = Delta {}
     for part in after {
-        let i = slots.get(part.path) ?? before.len()
-        if i == before.len() {
+        let .Some(i) = slots.remove(part.path) else {
             delta.added += 1
             difference(mut delta, part.path, "added")
             continue
         }
-        seen[i] = true
         if before[i].hash.is_empty() || part.hash.is_empty() {
             delta.unchecked += 1
             difference(mut delta, part.path, "unchecked")
@@ -101,10 +98,11 @@ priv fn compare_parts(before: Vec<Part>, after: Vec<Part>) -> Delta needs { std.
             difference(mut delta, part.path, "changed")
         } else { delta.unchanged += 1 }
     }
-    for i in 0..before.len() {
-        if !seen[i] {
+    if slots.len() == 0 { return move delta }
+    for part in before {
+        if slots.contains(part.path) {
             delta.removed += 1
-            difference(mut delta, before[i].path, "removed")
+            difference(mut delta, part.path, "removed")
         }
     }
     move delta

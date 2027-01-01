@@ -92,11 +92,13 @@ priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec
     summary_report(mut book, move counts)
 }
 
-priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut trial: RepackTrial, mut stage: CandidateStage, allow_removal: bool = false, move parsed: Book = Book {}) -> Option<str> needs { std.sys.Random } {
+priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut trial: RepackTrial, mut stage: CandidateStage, allow_removal: bool = false, move parsed: Book = Book {}, preserve_font: str = "") -> Option<str> needs { std.sys.Random } {
     if stage is .Reviewed(_) { return .Some("INVALID_REQUEST") }
     let limits = archive_limits()
     if archive.find("META-INF/signatures.xml").is_some() { return .Some("SIGNED_PACKAGE") }
-    if archive.find("META-INF/encryption.xml").is_some() { return .Some("ENCRYPTION_REVIEW") }
+    if !preserve_font.is_empty() || archive.find("META-INF/encryption.xml").is_some() {
+        if !preserves_font(archive, changes, parsed, preserve_font) { return .Some("ENCRYPTION_REVIEW") }
+    }
     let retiring: Vec<str> = []
     for change in changes {
         if protected_resource(change.path) { return .Some("UNSUPPORTED_RESOURCE") }

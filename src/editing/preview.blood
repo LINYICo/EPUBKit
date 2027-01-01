@@ -270,7 +270,12 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
         check_renames(archive, resources, book.opf, changes.renames)?
         resources.check_removal = true
     }
-    if changes.catalog is .Some(extra) { work.cover_id = extra.cover_id.clone() }
+    let font = ""
+    if changes.catalog is .Some(extra) {
+        work.cover_id = extra.cover_id.clone()
+        if !extra.preserve_font.is_empty() && book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
+        font = extra.preserve_font.clone()
+    }
     let verified = Book {}
     let plan = plan_assets(archive, publication.context, mut resources, mut book, repairs, assets, move inputs, mut work)?
     if changes.catalog.is_some() || !changes.renames.is_empty() || changes.modified.is_some() || !edits.is_empty() || !changes.package_edits.is_empty() || !plan.removals.is_empty() || !plan.additions.is_empty() {
@@ -283,7 +288,7 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
     let result = ChangeReport { opf_sha256: book.opf_sha256.clone(), proposed_opf_sha256: move digest, metadata: [], repairs: move work.batch.results }
     if work.mode is .Stage {
         let trial = RepackTrial {}
-        if repack_trial(mut archive, work.changes, mut trial, mut stage, !changes.renames.is_empty() || !assets.is_empty(), move verified) is .Some(code) {
+        if repack_trial(mut archive, work.changes, mut trial, mut stage, !changes.renames.is_empty() || !assets.is_empty(), move verified, font) is .Some(code) {
             if changes.toc.is_some() || !changes.renames.is_empty() || !(stage is .Preview) || !changes.package_edits.is_empty() || !assets.is_empty() { fail fault(code) }
             trial.issue = move code
         }
