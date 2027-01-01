@@ -50,6 +50,10 @@ priv struct RepairPreview {
     priv ok: bool = true
     priv written: bool = false
     priv repair: Repair
+    @std.Json(omit_empty)
+    priv body_before_sha256: str = ""
+    @std.Json(omit_empty)
+    priv body_after_sha256: str = ""
     priv proposed_sha256: str
 }
 
@@ -204,6 +208,9 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     let values = !original.sites.is_empty()
     let css = item.media_type == "text/css"
     let ncx = item.media_type == "application/x-dtbncx+xml"
+    let layout = edits[0].kind == "layout"
+    if layout && (!(work.mode is .Stage) || (!css && item.media_type != "application/xhtml+xml")) { return .Some("UNSUPPORTED_RESOURCE") }
+    original.guard_layout = layout && !css
     let book = Book {}
     let uid = false
     let ordering = false
@@ -226,9 +233,11 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         }
     } else if item.media_type == "application/xhtml+xml" {
         let issue = scan(data, .Html, mut book, mut original)
-        if validate_xhtml_repairs(edits, original, issue) is .Some(code) { return .Some(move code) }
+        if layout {
+            if issue.is_some() || original.doc.body_sha256.is_empty() { return .Some("XHTML_REVIEW") }
+        } else if validate_xhtml_repairs(edits, original, issue) is .Some(code) { return .Some(move code) }
     } else { return .Some("UNSUPPORTED_RESOURCE") }
-    let check = Content {}
+    let check = Content { guard_layout: layout && !css }
     let out = std.bytes.Bytes.new()
     let doc: view Document = if reuse { source.documents[scanned-1] } else { original.doc }
     let offsets: Vec<u64> = []
@@ -237,11 +246,11 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     for i in 0..edits.len() {
         let edit = edits[i]
         if edit.offset > data.len() || !std.bytes.starts_with(data[edit.offset..], edit.before) { return .Some("RESOURCE_MISMATCH") }
-        if css && !values {
+        if css && !values && !layout {
             if validate_css_edit(edit, doc, mut cursor, index, source) is .Some(code) { return .Some(move code) }
         }
         out.push_bytes(data[at..edit.offset])
-        if css && !values { offsets.push(out.len()) }
+        if css && !values && !layout { offsets.push(out.len()) }
         if values {
             if append_value(mut out, edit, original.sites[i].kind, mut check.sites) is .Some(code) { return .Some(move code) }
         } else if ncx {
@@ -255,7 +264,7 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     let retain = work.mode is .Stage || work.mode is .Analyze(.Upgrade)
     if out.len() > XML_LIMIT || (retain && out.len() > work.remaining) { return .Some("CONTENT_LIMIT") }
     if css {
-        if css_links(out.view_of(), mut check.doc, .Stylesheet, check.sites).is_some() { return .Some("PREVIEW_INVALID") }
+        if css_links(out.view_of(), mut check.doc, if layout { .Layout } else { .Stylesheet }, check.sites).is_some() { return .Some("PREVIEW_INVALID") }
         cursor = 0
         for i in 0..offsets.len() {
             if css_link_index(check.doc, offsets[i], edits[i].after, mut cursor).is_none() { return .Some("PREVIEW_INVALID") }
@@ -270,6 +279,10 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
         if uid && (check.uid_count != 1 || check.ncx_uid != edits[0].after) { return .Some("PREVIEW_INVALID") }
     } else {
         if scan(out.view_of(), .Html, mut book, mut check).is_some() { return .Some("PREVIEW_INVALID") }
+        if layout {
+            if check.doc.body_sha256 != original.doc.body_sha256 { return .Some("BODY_CHANGED") }
+            if check.layout_hash != original.layout_hash { return .Some("XHTML_REVIEW") }
+        }
         if values && check.matched != check.sites.len() { return .Some("PREVIEW_INVALID") }
         if !work.targeted.is_empty() {
             let number = index.paths.get(item.path) ?? return .Some("RESOURCE_NOT_FOUND")
@@ -282,11 +295,12 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     let digest = if work.details { fingerprint(out.view_of()) } else { "" }
     if retain {
         work.remaining -= out.len()
-        work.changes.push(Replacement { path: item.path.clone(), data: move out })
+        let action: EntryAction = if layout && css { .Replace(.Stylesheet) } else { .Replace(.Regular) }
+        work.changes.push(Replacement { path: item.path.clone(), data: move out, action })
     }
     if !work.details { return .None }
     for edit in move edits {
-        work.batch.results.push(RepairPreview { repair: move edit, proposed_sha256: digest.clone() })
+        work.batch.results.push(RepairPreview { repair: move edit, body_before_sha256: original.doc.body_sha256.clone(), body_after_sha256: check.doc.body_sha256.clone(), proposed_sha256: digest.clone() })
     }
     .None
 }

@@ -168,7 +168,9 @@ priv fn prepare_repairs(edits: Vec<Repair>, item: Item, data: [u8], source: Book
         if edits[i].repair_sha256 != hash { return .Some("STALE_RESOURCE") }
         let edit = edits[i]
         if values == edit.kind.is_empty() { return .Some("INVALID_REQUEST") }
-        if values {
+        if edits[0].kind == "layout" {
+            if edit.kind != "layout" || edit.before == edit.after { return .Some("INVALID_REQUEST") }
+        } else if values {
             let kind = site_kind(edit.kind) ?? return .Some("INVALID_REQUEST")
             if validate_value(kind, edit, item, source, index) is .Some(code) { return .Some(move code) }
             original.sites.push(ValueSite { kind, start: edit.offset, length: edit.before.len() })

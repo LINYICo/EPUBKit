@@ -59,6 +59,8 @@ priv struct ParagraphBoundary {
 
 @derive(std.Json)
 priv struct Document {
+    @std.Json(omit_empty)
+    priv body_sha256: str = ""
     priv path: str = ""
     priv issue: str = ""
     priv mismatch: Option<Mismatch> = .None
@@ -88,6 +90,8 @@ priv struct Document {
 }
 
 priv struct Content {
+    priv guard_layout: bool = false
+    priv layout_hash: str = ""
     priv sites: Vec<ValueSite> = []
     priv matched: u64 = 0
     priv doc: Document = Document {}
@@ -99,6 +103,9 @@ priv struct Content {
     priv inline_svg: bool = false
     priv orders: Vec<NcxOrder> = []
     priv record_hrefs: bool = false
+    priv cover_target: str = ""
+    priv cover_patch: Option<Patch> = .None
+    priv field_elements: Vec<Span> = []
     priv asset_layout: bool = false
     priv manifest_spans: Vec<Span> = []
     priv check_removal: bool = false

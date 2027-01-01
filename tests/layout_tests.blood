@@ -1,0 +1,128 @@
+namespace epubkit
+
+test "catalog adds the matching Finder cover and translator while removing an unreferenced creator" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let bytes = rich_bytes(NOTES, "p{}")?
+        std.sys.Fs.write("/book", bytes)?
+        let hash = fingerprint(bytes.view_of())
+        let field = NewField { name: "contributor", value: "王 & 陈", id: "translator", role: "trl" }
+        let drop = Change { name: "creator", index: 1, before: .Some("甲"), after: "", remove: .Some(true), opf_sha256: fingerprint(RICH) }
+        let extra = Catalog { opf_sha256: fingerprint(RICH), cover_id: "c", add: [field] }
+        let plan = ChangeSet { metadata: [drop], modified: .Some("2027-01-02T00:00:00Z"), catalog: .Some(extra.clone()) }
+        let result = dispatch(changes_request(hash, plan))
+        assert result.contains("archive_sha256")
+        assert !result.contains("error")
+        extra.cover_id = "a"
+        plan.catalog = .Some(extra.clone())
+        assert dispatch(changes_request(hash, plan)) == error("COVER_REVIEW")
+        extra.cover_id = ""
+        extra.add[0].id = "uid"
+        plan.catalog = .Some(extra.clone())
+        assert dispatch(changes_request(hash, plan)) == error("PACKAGE_REVIEW")
+        extra.opf_sha256 = "stale"
+        plan.catalog = .Some(move extra)
+        assert dispatch(changes_request(hash, plan)) == error("STALE_PACKAGE")
+    }
+}
+
+test "layout repairs preserve XHTML body text and non-layout elements" {
+    provide { std.sys.Random.Live } {
+        let html = NOTES.replace("注</aside>", "<p>注</p></aside>")
+        let bytes = rich_bytes(html, "p{}")?
+        let edit = Repair { path: "OPS/notes.xhtml", repair_sha256: fingerprint(html), offset: html.find("<p>")?, before: "<p>注</p>", after: "<p class=\"note\"><em>注</em></p>", kind: "layout" }
+        let result = std.json.decode<ChangeReport>(inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [edit.clone()] })))?
+        assert result.repairs[0].body_before_sha256 == fingerprint("注")
+        assert result.repairs[0].body_after_sha256 == fingerprint("注")
+        edit.after = "<p>改</p>"
+        assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [edit.clone()] })) == error("BODY_CHANGED")
+        edit.after = "<p onclick=\"x()\">注</p>"
+        assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [edit.clone()] })) == error("XHTML_REVIEW")
+        edit.after = "<p>注"
+        assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [move edit] })) == error("PREVIEW_INVALID")
+    }
+}
+
+test "layout stylesheet ranges verify balanced rules and recheck URLs" {
+    provide { std.sys.Random.Live } {
+        let css = "p{margin:0}"
+        let bytes = rich_bytes(NOTES, css)?
+        let edit = Repair { path: "OPS/style.css", repair_sha256: fingerprint(css), offset: css.len(), before: "", after: "p{line-height:1.65}", kind: "layout" }
+        let result = inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [edit.clone()] }))
+        assert result.contains(fingerprint("p{margin:0}p{line-height:1.65}"))
+        edit.after = "p{"
+        assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [edit.clone()] })) == error("PREVIEW_INVALID")
+        edit.after = "p{background:url(missing.jpg)}"
+        assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { repairs: [move edit] })).contains("CSS_REVIEW")
+    }
+}
+
+test "mark an untagged cover without discarding other properties or a matching legacy declaration" {
+    provide { std.sys.Random.Live } {
+        let bytes = rich_bytes(NOTES, "p{}")?
+        let archive = zip.Archive.from_bytes_with(bytes.view_of(), archive_limits())?
+        let unmarked = RICH.replace("other cover-image", "other")
+        let marker = "<meta name=\"cover\" content=\"c\"/>"
+        for info in ["", marker.clone(), "<meta name=\"cover\" content=\"a\"/>", "$marker$marker"] {
+            let opf = unmarked.replace("</metadata>", "${info}</metadata>")
+            archive.put("OPS/book.opf", opf, .Deflated)?
+            let input = archive.to_bytes()
+            let plan = ChangeSet { catalog: .Some(Catalog { opf_sha256: fingerprint(opf), cover_id: "c" }) }
+            let raw = inspect_bytes(input.view_of(), .Changes(plan))
+            if info == "" || info == marker {
+                let report = std.json.decode<ChangeReport>(raw)?
+                assert report.repack_trial.is_some()
+                let trial = report.repack_trial ?? RepackTrial {}
+                assert trial.issue.is_empty() && valid_digest(trial.archive_sha256)
+            } else { assert raw == error("COVER_REVIEW") }
+        }
+    }
+}
+
+test "metadata removal rejects unordered edits, protected titles and attributed fields" {
+    provide { std.sys.Random.Live } {
+        let opf = edit_opf().replace("<d:creator>乙", "<d:creator id=\"author\">乙")
+        let bytes = sample(OCF, opf)?
+        let edit = Change { name: "creator", index: 1, before: .Some("甲"), after: "", remove: .Some(true), opf_sha256: fingerprint(opf) }
+        let plan = ChangeSet { metadata: [edit.clone(), edit.clone()] }
+        assert inspect_bytes(bytes.view_of(), .Changes(plan)) == error("CHANGE_ORDER")
+        edit.index = 2
+        edit.before = .Some("乙")
+        assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { metadata: [edit.clone()] })) == error("COMPLEX_FIELD")
+        edit.index = 0
+        edit.name = "title"
+        edit.before = .Some("海 & 风")
+        assert inspect_bytes(bytes.view_of(), .Changes(ChangeSet { metadata: [edit] })) == error("PROTECTED_FIELD")
+    }
+}
+
+test "catalog guards reject unpinned requests and already synchronized covers" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        let bytes = rich_bytes(NOTES, "p{}")?
+        let archive = zip.Archive.from_bytes_with(bytes.view_of(), archive_limits())?
+        let opf = RICH.replace("</metadata>", "<meta name=\"cover\" content=\"c\"/></metadata>")
+        archive.put("OPS/book.opf", opf, .Deflated)?
+        let input = archive.to_bytes()
+        std.sys.Fs.write("/book", input)?
+        let pack = std.json.decode<PackageReport>(inspect_bytes(input.view_of(), .Package))?
+        assert pack.cover_declarations.len() == 1 && pack.cover_image_ids.len() == 1
+        assert pack.cover_declarations[0] == "c" && pack.cover_image_ids[0] == "c"
+        let plan = ChangeSet { catalog: .Some(Catalog { opf_sha256: fingerprint(opf), cover_id: "c" }) }
+        let raw = changes_request(fingerprint(input.view_of()), plan)
+        assert dispatch(raw) == error("NO_CHANGE")
+        assert dispatch(raw.replace("source_sha256", "candidate_sha256")) == error("SOURCE_DIGEST_REQUIRED")
+        assert dispatch(changes_request(fingerprint("stale"), plan)) == error("STALE_SOURCE")
+    }
+}
+
+test "metadata index shifts preserve the modification stamp and later field edits" {
+    provide { std.sys.Random.Live } {
+        let opf = edit_opf().replace("<d:creator>乙", "<p:meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</p:meta><d:creator>乙")
+        let bytes = sample(OCF, opf)?
+        let first = Change { name: "creator", index: 1, before: .Some("甲"), after: "", remove: .Some(true), opf_sha256: fingerprint(opf) }
+        let last = Change { name: "creator", index: 3, before: .Some("乙"), after: "丙", opf_sha256: fingerprint(opf) }
+        let plan = ChangeSet { metadata: [first, last], modified: .Some("2027-01-01T00:00:00Z") }
+        let result = std.json.decode<ChangeReport>(inspect_bytes(bytes.view_of(), .Changes(plan)))?
+        let expected = opf.replace("<d:creator>甲</d:creator>", "").replace("乙", "丙").replace("2026-", "2027-")
+        assert result.proposed_opf_sha256 == fingerprint(expected)
+    }
+}

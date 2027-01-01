@@ -10,6 +10,8 @@ priv struct Change {
     priv before: Option<str>
     @std.Json(omit_empty)
     priv before_sha256: Option<str> = .None
+    @std.Json(omit_empty)
+    priv remove: Option<bool> = .None
     priv after: str
 }
 
@@ -35,6 +37,8 @@ priv struct Preview {
 priv struct ChangeSet {
     @std.Json(omit_empty)
     priv modified: Option<str> = .None
+    @std.Json(omit_empty)
+    priv catalog: Option<Catalog> = .None
     priv metadata: Vec<Change> = []
     priv repairs: Vec<Repair> = []
     @std.Json(omit_empty)
@@ -55,6 +59,8 @@ priv struct ChangeReport {
     priv written: bool = false
     priv opf_sha256: str
     priv proposed_opf_sha256: str
+    @std.Json(omit_empty)
+    priv catalog: Option<Catalog> = .None
     priv metadata: Vec<Change>
     priv repack_trial: Option<RepackTrial> = .None
     @std.Json(omit_empty)
@@ -85,10 +91,12 @@ priv fn checked_span(book: Book, spans: Vec<Span>, data: [u8], change: Change) -
     } else {
         if change.before_sha256 != .Some(fingerprint(field.value)) { fail fault("FIELD_MISMATCH") }
     }
-    let editable: Vec<str> = ["title", "creator", "publisher", "description", "subject", "rights"]
+    let editable: Vec<str> = ["title", "creator", "publisher", "description", "subject", "rights", "contributor", "date"]
     if !editable.contains(field.name) { fail fault("PROTECTED_FIELD") }
-    if field.value == change.after { fail fault("NO_CHANGE") }
-    if change.after.trim().is_empty() { fail fault("EMPTY_VALUE") }
+    if change.remove == .Some(true) {
+        if book.version != "3.0" || !change.after.is_empty() || field.name == "title" { fail fault("PROTECTED_FIELD") }
+    } else if field.value == change.after { fail fault("NO_CHANGE") }
+    if change.remove != .Some(true) && change.after.trim().is_empty() { fail fault("EMPTY_VALUE") }
     if !valid_xml_value(change.after, false) { fail fault("INVALID_VALUE") }
     let span = spans[change.index]
     if span.end < span.start || span.end > data.len() { fail fault("COMPLEX_FIELD") }
@@ -97,7 +105,7 @@ priv fn checked_span(book: Book, spans: Vec<Span>, data: [u8], change: Change) -
     span
 }
 
-priv fn propose_package(book: Book, mut verified: Book, layout: Content, data: [u8], edits: Vec<Change>, assets: AssetPlan, package_edits: Vec<Repair>, modified: Option<str>, renames: Vec<Rename> = []) -> std.bytes.Bytes fails { Fault } {
+priv fn propose_package(book: Book, mut verified: Book, layout: Content, data: [u8], edits: Vec<Change>, assets: AssetPlan, package_edits: Vec<Repair>, modified: Option<str>, renames: Vec<Rename> = [], catalog: Option<Catalog> = .None) -> std.bytes.Bytes fails { Fault } {
     if !book.duplicate_cover_id.is_empty() { fail fault("DUPLICATE_RESOURCE") }
     let proposed = std.bytes.Bytes.new()
     let cursor: u64 = 0
@@ -105,7 +113,9 @@ priv fn propose_package(book: Book, mut verified: Book, layout: Content, data: [
     let pending = modified.is_some()
     let stamp_index = layout.layout.modified_field ?? book.metadata.len()
     let insert = stamp_index == book.metadata.len()
-    if pending && (layout.layout.metadata_count != 1 || layout.layout.duplicate_modified) { fail fault("PACKAGE_REVIEW") }
+    let removed: u64 = 0
+    let stamp_slot = stamp_index
+    if (pending || catalog.is_some()) && (layout.layout.metadata_count != 1 || layout.layout.duplicate_modified) { fail fault("PACKAGE_REVIEW") }
     for i in 0..=edits.len() {
         if pending && (i == edits.len() || stamp_index < edits[i].index) {
             let value = modified ?? fail fault("INVALID_MODIFIED")
@@ -125,10 +135,29 @@ priv fn propose_package(book: Book, mut verified: Book, layout: Content, data: [
         let change = edits[i]
         let span = checked_span(book, layout.spans, data, change)?
         if change.index < next_index || span.start < cursor { fail fault("CHANGE_ORDER") }
+        if change.remove == .Some(true) {
+            let element = layout.field_elements[change.index]
+            if element.start < cursor || element.start >= span.start || element.end <= span.end { fail fault("COMPLEX_FIELD") }
+            span = element
+            removed += 1
+            if change.index < stamp_index { stamp_slot -= 1 }
+        }
         proposed.push_bytes(data[cursor..span.start])
         xml.escape_text(mut proposed, change.after)
         cursor = span.end
         next_index = change.index + 1
+    }
+    if catalog is .Some(extra) {
+        let end = layout.layout.metadata_end
+        if book.version != "3.0" || end < cursor || end == 0 || end >= data.len() { fail fault("PACKAGE_REVIEW") }
+        proposed.push_bytes(data[cursor..end])
+        cursor = end
+        if append_catalog(mut proposed, extra, book, layout)? is .Some(patch) {
+            if patch.start < cursor || patch.start >= data.len() { fail fault("PACKAGE_LAYOUT") }
+            proposed.push_bytes(data[cursor..patch.start])
+            proposed.push_str(patch.replacement)
+            cursor = patch.start
+        }
     }
     for span in assets.removals {
         if span.start < cursor || span.end <= span.start { fail fault("ASSET_REVIEW") }
@@ -167,14 +196,26 @@ priv fn propose_package(book: Book, mut verified: Book, layout: Content, data: [
         if code == "ASSET_REFERENCED" || code == "ASSET_REVIEW" { fail fault(code) }
         fail fault("PREVIEW_INVALID")
     }
-    let expected = book.metadata.len()
+    let expected = book.metadata.len() - removed
     if modified is .Some(value) {
         if insert { expected += 1 }
-        if stamp_index >= verified.metadata.len() || context.layout.modified_field != .Some(stamp_index) || context.layout.duplicate_modified || verified.metadata[stamp_index].value != value { fail fault("PREVIEW_INVALID") }
+        if stamp_slot >= verified.metadata.len() || context.layout.modified_field != .Some(stamp_slot) || context.layout.duplicate_modified || verified.metadata[stamp_slot].value != value { fail fault("PREVIEW_INVALID") }
+    }
+    if catalog is .Some(extra) {
+        if !extra.cover_id.is_empty() && verified.legacy_cover_id != extra.cover_id { fail fault("COVER_REVIEW") }
+        for field in extra.add {
+            if expected >= verified.metadata.len() || verified.metadata[expected].name != field.name || verified.metadata[expected].value != field.value { fail fault("PREVIEW_INVALID") }
+            expected += 1
+        }
     }
     if verified.metadata.len() != expected { fail fault("PREVIEW_INVALID") }
+    removed = 0
     for change in edits {
-        if verified.metadata[change.index].value != change.after { fail fault("PREVIEW_INVALID") }
+        if change.remove == .Some(true) {
+            removed += 1
+            continue
+        }
+        if verified.metadata[change.index-removed].value != change.after { fail fault("PREVIEW_INVALID") }
     }
     if !renames.is_empty() {
         let rewritten = rewrite_links(book.opf, proposed.view_of(), context.doc.links, renames)?
@@ -203,10 +244,11 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
         check_renames(archive, resources, book.opf, changes.renames)?
         resources.check_removal = true
     }
+    if changes.catalog is .Some(extra) { work.cover_id = extra.cover_id.clone() }
     let verified = Book {}
     let plan = plan_assets(archive, publication.context, mut resources, mut book, repairs, assets, move inputs, mut work)?
-    if !changes.renames.is_empty() || changes.modified.is_some() || !edits.is_empty() || !changes.package_edits.is_empty() || !plan.removals.is_empty() || !plan.additions.is_empty() {
-        let proposed = propose_package(book, mut verified, publication.context, publication.package_bytes.view_of(), edits, plan, changes.package_edits, changes.modified, changes.renames)?
+    if changes.catalog.is_some() || !changes.renames.is_empty() || changes.modified.is_some() || !edits.is_empty() || !changes.package_edits.is_empty() || !plan.removals.is_empty() || !plan.additions.is_empty() {
+        let proposed = propose_package(book, mut verified, publication.context, publication.package_bytes.view_of(), edits, plan, changes.package_edits, changes.modified, changes.renames, changes.catalog)?
         digest = fingerprint(proposed.view_of())
         if !verified.opf.is_empty() { verified.opf_sha256 = digest.clone() }
         if work.mode is .Stage { work.changes.push(Replacement { path: book.opf.clone(), data: move proposed }) }
@@ -222,6 +264,7 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
         result.repack_trial = .Some(move trial)
     }
     if details {
+        result.catalog = move changes.catalog
         result.toc = move changes.toc
         result.renames = move changes.renames
         result.package_edits = move changes.package_edits

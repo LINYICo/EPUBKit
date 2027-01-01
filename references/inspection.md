@@ -8,6 +8,12 @@ Inspection checks the header, ZIP directory and entry integrity, then reports th
 
 The strict probe rejects unsupported flags. Full inspection also recognizes a narrow legacy ZIP layout with flags `0x0816` throughout, sequential matching headers, a stored mimetype and deflated resources. It normalizes the flags in the process-owned input buffer before applying the same ZIP, size and CRC checks. Report `normalized_zip_flags: true` as a compatibility warning. The source remains unchanged.
 
+## Body text
+
+Full and document views expose `body_sha256` for successfully scanned XHTML bodies. It hashes the concatenated UTF-8 bytes of text and CDATA content inside the body, including whitespace and original entity spellings. Tag boundaries, attributes and comments are excluded. Compare by document path after accounting for approved renames. A missing digest means unchecked. Verify spine order, images, links and visibility separately.
+
+The package view lists manifest `cover_image_ids` and legacy `cover_declarations`. Compare these with the full manifest and [cover instructions](changes.md#catalog-and-covers).
+
 ## Inspection views
 
 Select a `view` on `book.inspect`. The selection affects the work performed and the data returned.

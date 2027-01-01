@@ -4,7 +4,7 @@ Use the original resource paths, byte offsets and digests throughout one plan. R
 
 ## Metadata preview
 
-Use the package view to select a zero-based metadata index. Preview a replacement for one plain-text title, creator, publisher, description, subject or rights field. The request must match the inspected OPF SHA-256, metadata index, field name and original value. Supply the original text as `before` or its UTF-8 SHA-256 as `before_sha256`. The package view returns these digests in metadata order as `field_sha256`. Fields containing markup or CDATA are excluded.
+Use the package view to select a zero-based metadata index. Preview a replacement for one plain-text title, creator, contributor, publisher, date, description, subject or rights field. The request must match the inspected OPF SHA-256, metadata index, field name and original value. Supply the original text as `before` or its UTF-8 SHA-256 as `before_sha256`. The package view returns these digests in metadata order as `field_sha256`. Fields containing markup or CDATA are excluded.
 
 The tool escapes the replacement, splices it into the original OPF bytes in memory and parses the proposed package again relative to its original directory. It verifies the new value and returns the proposed OPF SHA-256. The rest of the archive undergoes integrity checks without another chapter analysis. A preview on an EPUB 2 package does not convert it to EPUB 3.
 
@@ -27,7 +27,34 @@ Show the original and proposed values. Reinspect on a stale digest or a mismatch
 
 ## Combined preview
 
-Use `changes.preview` for 1–32 entries across metadata, flat repairs, package edits, renames, assets and an optional TOC replacement. Renames form a separate batch. Grouped repairs can stand alone and have separate limits. Sort metadata by increasing index. A failed guard rejects the batch. The OPF digest stays unchanged for repairs alone unless you supply `changes.modified`.
+Use `changes.preview` for 1–32 entries across metadata, catalog additions, cover selection, flat repairs, package edits, renames, assets and an optional TOC replacement. Renames form a separate batch. Grouped repairs can stand alone and have separate limits. Sort metadata by increasing index. A failed guard rejects the batch. The OPF digest stays unchanged for repairs alone unless you supply `changes.modified`.
+
+## Catalog and covers
+
+For EPUB 3, include `source_sha256` and the inspected OPF digest. Each added field and the optional cover count toward the 32-change limit. Keep assets and renames in separate plans.
+
+```json
+{
+  "operation": "changes.preview",
+  "source": "/books/novel.epub",
+  "source_sha256": "<source digest>",
+  "changes": {
+    "modified": "2027-01-01T10:00:00Z",
+    "catalog": {
+      "opf_sha256": "<OPF digest>",
+      "cover_id": "jacket",
+      "add": [
+        {"name": "contributor", "id": "translator1", "role": "trl", "value": "Lin"},
+        {"name": "identifier", "value": "urn:isbn:9780000000002"}
+      ]
+    }
+  }
+}
+```
+
+- `cover_id` selects an existing JPEG or PNG manifest ID. Inspect the header and actual artwork first. EPUBKit adds missing `cover-image` and legacy `meta name="cover"` markers without changing the image. Omit the selection if both already match. Conflicting IDs or repeated declarations need manual review.
+- `add` appends Dublin Core fields in order. Supported names include all replacement fields plus `identifier` and `language`. Only one publication date is allowed. Check ISBN, language, date and edition against the book. Added identifiers leave the primary ID intact. Optional IDs must be unique. For a creator or contributor with an ID, use `aut`, `trl`, `edt` or `ill` to append a role refinement.
+- To remove an optional plain field, use `changes.metadata` with its original index, name, OPF digest, before guard, `"remove": true` and `"after": ""`. Only attribute-free paired elements among the replacement fields except title qualify. Index all edits against the original, even after removals. Check for lost attribution or rights before approval.
 
 ## Grouped repairs
 

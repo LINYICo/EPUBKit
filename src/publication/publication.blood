@@ -77,11 +77,14 @@ priv fn read_package(archive: zip.Archive, mut book: Book, op: Operation) -> Pub
     let mode: PackageMode = match op {
         .Upgrade(_) => .Migrate
         .Metadata(_) => .Edit
-        .Changes(plan) if plan.modified.is_some() || !plan.metadata.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty() => .Edit
+        .Changes(plan) if plan.catalog.is_some() || plan.modified.is_some() || !plan.metadata.is_empty() || !plan.assets.is_empty() || !plan.package_edits.is_empty() => .Edit
         _ => .Read
     }
     let context = Content { package_mode: mode }
-    if op is .Changes(plan) { context.asset_layout = !plan.assets.is_empty() }
+    if op is .Changes(plan) {
+        context.asset_layout = !plan.assets.is_empty() || plan.catalog.is_some()
+        if plan.catalog is .Some(extra) { context.cover_target = extra.cover_id.clone() }
+    }
     let container = read_container(archive, mut book, mut context)?
     let .Some(package_index) = archive.find(book.opf) else { fail fault("MISSING_PACKAGE") }
     let package_bytes = archive.bytes_at(package_index, zip.Options { max_inflate_bytes: XML_LIMIT }) ?? fail fault("PACKAGE_READ_FAILED")

@@ -45,7 +45,7 @@ priv fn recovery(code: str) -> str {
         "STALE_SOURCE" | "STALE_CANDIDATE" => "review_source"
         "STALE_PACKAGE" | "FIELD_MISMATCH" | "FIELD_NOT_FOUND" => "inspect_package"
         "MISSING_ANCHOR" | "AMBIGUOUS_ANCHOR" | "STALE_RESOURCE" | "RESOURCE_MISMATCH" | "RESOURCE_NOT_FOUND" | "STALE_NAVIGATION" | "DOCUMENT_REVIEW" => "inspect_full"
-        "PACKAGE_REVIEW" | "ASSET_REFERENCED" | "ASSET_REVIEW" | "COVER_REVIEW" | "NCX_REVIEW" | "PARAGRAPH_PAIR_REQUIRED" | "NESTED_PARAGRAPH_REVIEW" | "XHTML_REVIEW" | "CSS_REVIEW" | "PREVIEW_INVALID" | "COMPLEX_FIELD" => "review_source"
+        "BODY_CHANGED" | "PACKAGE_REVIEW" | "ASSET_REFERENCED" | "ASSET_REVIEW" | "COVER_REVIEW" | "NCX_REVIEW" | "PARAGRAPH_PAIR_REQUIRED" | "NESTED_PARAGRAPH_REVIEW" | "XHTML_REVIEW" | "CSS_REVIEW" | "PREVIEW_INVALID" | "COMPLEX_FIELD" => "review_source"
         "ASSET_READ_FAILED" | "STALE_ASSET" | "READ_FAILED" | "READ_FAILED_OR_TOO_LARGE" | "NOT_REGULAR" | "INVALID_PATH" | "SOURCE_REQUIRED" => "check_source"
         "CONTENT_LIMIT" | "INPUT_LIMIT_OR_IO" | "CHANGE_COUNT" | "REPAIR_COUNT" | "READ_COUNT" => "reduce_scope"
         "INVALID_SOURCE_DIGEST" | "INVALID_CANDIDATE_DIGEST" | "CANDIDATE_DIGEST_REQUIRED" | "SOURCE_DIGEST_REQUIRED" | "INVALID_REQUEST" | "UNKNOWN_OPERATION" | "INVALID_QUERY" | "INVALID_LIMIT" | "INVALID_OFFSET" | "CHANGE_ORDER" | "REPAIR_ORDER" | "INVALID_MODIFIED" | "INVALID_VALUE" | "EMPTY_VALUE" | "NO_CHANGE" => "correct_request"
@@ -130,6 +130,13 @@ priv fn checked_changes(move plan: ChangeSet, request: Request) -> ChangeSet fai
     }
     if !plan.repair_groups.is_empty() && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
     let count = plan.metadata.len() + plan.repairs.len() + plan.assets.len() + plan.package_edits.len() + plan.renames.len()
+    if plan.catalog is .Some(extra) {
+        if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
+        if extra.cover_id.is_empty() && extra.add.is_empty() { fail fault("CHANGE_COUNT") }
+        if !plan.assets.is_empty() { fail fault("INVALID_REQUEST") }
+        count += extra.add.len()
+        if !extra.cover_id.is_empty() { count += 1 }
+    }
     if plan.toc.is_some() {
         if !plan.assets.is_empty() { fail fault("INVALID_REQUEST") }
         if request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
@@ -140,6 +147,7 @@ priv fn checked_changes(move plan: ChangeSet, request: Request) -> ChangeSet fai
     if (count == 0 && plan.repair_groups.is_empty()) || count > 32 { fail fault("CHANGE_COUNT") }
     for edit in plan.metadata {
         if edit.before.is_some() == edit.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
+        if edit.remove == .Some(true) && request.source_sha256.is_none() { fail fault("SOURCE_DIGEST_REQUIRED") }
     }
     require_value_guard(plan.repairs, request)?
     if !plan.repair_groups.is_empty() {
@@ -195,7 +203,7 @@ priv fn route(mut request: Request) -> Route fails { Fault } {
         return .Process(.Search(move search))
     }
     if request.change.take() is .Some(change) {
-        if change.before.is_some() == change.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
+        if change.remove.is_some() || change.before.is_some() == change.before_sha256.is_some() { fail fault("INVALID_REQUEST") }
         return .Process(.Metadata(move change))
     }
     if request.upgrade.take() is .Some(plan) {

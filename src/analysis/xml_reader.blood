@@ -171,6 +171,8 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         .Ncx => ("ncx", "http://www.daisy.org/z3986/2005/ncx/")
     }
     let epub3_html = kind is .Html && book.version == "3.0"
+    let body_hash = std.crypto.Sha256.new()
+    let guard = LayoutGuard {}
     let state = TextScan { epub3_html, check_nbsp: epub3_html }
     let seen = false
     let declared = false
@@ -180,6 +182,10 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         if step is .Eof { break }
         let .Token { token } = step else { return .Some("INVALID_XML") }
         let buf = reader.buffer()
+        let in_body = stack.len() >= 2 && stack[1].role == "body"
+        if content.guard_layout && (!in_body || !layout_token(token, buf)) {
+            guard.structure.update(data[token.start..token.end])
+        }
         if token.kind is .Declaration {
             if !seen && !declared && known_declaration(root, token.content(buf)) {
                 if kind is .Html { match_site(mut content, .Doctype, token.start, token.end) }
@@ -196,6 +202,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
             return .Some("UNSUPPORTED_DECLARATION")
         }
         if token.kind is .Text || token.kind is .Cdata {
+            if in_body && kind is .Html && !content.compact { body_hash.update(token.content(buf)) }
             if scan_text(token, buf, stack, mut state, mut book, mut content) is .Some(code) { return .Some(move code) }
             continue
         }
@@ -257,6 +264,10 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         let role = if ns == "main" { std.text.from_utf8_lossy(token.local(buf)) } else { "" }
         if content.check_removal && (role == "script" || role == "object" || role == "iframe" || role == "embed") { return .Some("ASSET_REVIEW") }
         let depth = stack.len()
+        if depth == 1 && kind is .Html && role == "body" {
+            if content.guard_layout && guard.body { return .Some("XHTML_REVIEW") }
+            guard.body = true
+        }
         if depth == 0 {
             if seen || role != root { return .Some("INVALID_ROOT") }
             seen = true
@@ -306,6 +317,8 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
         content.doc.mismatch = .Some(Mismatch { offset: data.len(), opening_offset: frame.offset, expected: frame.name.clone(), found: "" })
     }
     if content.doc.mismatch.is_some() || !seen || !stack.is_empty() { return .Some("INVALID_XML") }
+    if guard.body && !content.compact { content.doc.body_sha256 = digest_hex(body_hash.finish()) }
+    if content.guard_layout { content.layout_hash = digest_hex(guard.structure.finish()) }
     if state.epub3_html && !state.has_title { review(mut book.reviews, "MISSING_TITLE", "RSC-005", content.doc.path) }
     if kind is .Package && book.manifest.is_empty() { return .Some("EMPTY_MANIFEST") }
     if kind is .Package && book.spine.is_empty() { return .Some("EMPTY_SPINE") }

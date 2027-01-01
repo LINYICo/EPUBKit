@@ -88,3 +88,31 @@ Review selector scope before changing shared styles. Keep existing inline styles
 ## Failed previews
 
 On `STALE_RESOURCE` or `RESOURCE_MISMATCH`, inspect again. On `PREVIEW_INVALID`, report that the proposed edits failed verification. Show the proposed change and state that no file was written.
+
+## Layout edits
+
+Use `kind: "layout"` in EPUB 3 `changes.repairs` or `changes.repair_groups` with a source digest. Get the resource digest and exact UTF-8 range from `resource.read`. Use only layout edits on that resource in the batch. An empty `before` inserts bytes.
+
+```json
+{
+  "operation": "changes.preview",
+  "source": "/books/novel.epub",
+  "source_sha256": "<source digest>",
+  "changes": {
+    "repairs": [
+      {
+        "kind": "layout",
+        "path": "OPS/chapter.xhtml",
+        "repair_sha256": "<resource digest>",
+        "offset": 124,
+        "before": "<p>",
+        "after": "<p class=\"prose\">"
+      }
+    ]
+  }
+}
+```
+
+- XHTML permits simple wrappers inside the body with at most a class attribute. Use unprefixed `p`, `div`, `span`, `em`, `strong`, `blockquote` or `h1` through `h6`. Preserve all other tokens and body text. `BODY_CHANGED` blocks text changes. Compare `body_before_sha256` and `body_after_sha256` in the preview. Check visual effects separately.
+- CSS permits edits to flat rules, including appending a rule or replacing the full stylesheet within the request budget. Avoid nested rules, escapes and image sets. The candidate must resolve stylesheet references and pass font checks. Use [assets](changes.md#asset-management) for larger files.
+- Require an empty trial issue and review the candidate summary before saving. Only EPUBCheck validates the final file for publication.

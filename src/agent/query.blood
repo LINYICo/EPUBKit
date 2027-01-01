@@ -123,12 +123,18 @@ priv struct PackageReport {
     priv normalized_zip_flags: bool
     priv resources: u64
     priv spine_items: u64
+    priv cover_image_ids: Vec<str> = []
+    priv cover_declarations: Vec<str> = []
     priv unique_identifier: str
     priv metadata: Vec<Field>
     priv field_sha256: Vec<str>
 }
 
 priv fn package_report(move book: Book) -> PackageReport {
+    let marked: Vec<str> = []
+    for item in book.manifest {
+        if has_token(item.properties, "cover-image") { marked.push(item.id.clone()) }
+    }
     let hashes: Vec<str> = []
     for field in book.metadata { hashes.push(fingerprint(field.value)) }
     PackageReport {
@@ -140,6 +146,8 @@ priv fn package_report(move book: Book) -> PackageReport {
         normalized_zip_flags: book.normalized_zip_flags
         resources: book.manifest.len()
         spine_items: book.spine.len()
+        cover_image_ids: move marked
+        cover_declarations: move book.cover_declarations
         unique_identifier: move book.unique_identifier
         metadata: move book.metadata
         field_sha256: move hashes

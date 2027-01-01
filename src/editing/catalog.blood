@@ -1,0 +1,74 @@
+namespace epubkit
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct NewField {
+    priv name: str
+    priv value: str
+    priv id: str = ""
+    priv role: str = ""
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Catalog {
+    priv opf_sha256: str
+    priv cover_id: str = ""
+    priv add: Vec<NewField> = []
+}
+
+priv fn append_catalog(mut out: std.bytes.Bytes, plan: Catalog, book: Book, context: Content) -> Option<Patch> fails { Fault } {
+    if plan.opf_sha256 != book.opf_sha256 { fail fault("STALE_PACKAGE") }
+    let dated = false
+    let ids: Vec<str> = []
+    for field in plan.add {
+        let name = field.name
+        match name {
+            "creator" | "contributor" | "publisher" | "subject" | "description" | "rights" | "identifier" | "language" | "date" | "title" => ()
+            _ => fail fault("PROTECTED_FIELD")
+        }
+        if name == "date" {
+            for old in book.metadata { if old.name == name { fail fault("PACKAGE_REVIEW") } }
+            if dated { fail fault("PACKAGE_REVIEW") }
+            dated = true
+        }
+        if field.value.trim().is_empty() || !valid_xml_value(field.value, false) { fail fault("INVALID_VALUE") }
+        out.push_str("<$name xmlns=\"http://purl.org/dc/elements/1.1/\"")
+        if !field.id.is_empty() {
+            if !simple_asset_name(field.id, false) || context.ids.contains(field.id) || ids.contains(field.id) { fail fault("PACKAGE_REVIEW") }
+            ids.push(field.id.clone())
+            out.push_str(" id=\"${field.id}\"")
+        }
+        out.push_str(">")
+        xml.escape_text(mut out, field.value)
+        out.push_str("</$name>")
+        if !field.role.is_empty() {
+            if field.id.is_empty() || (name != "creator" && name != "contributor") { fail fault("INVALID_VALUE") }
+            if field.role != "aut" && field.role != "trl" && field.role != "edt" && field.role != "ill" { fail fault("INVALID_VALUE") }
+            out.push_str("<meta xmlns=\"http://www.idpf.org/2007/opf\" refines=\"#${field.id}\" property=\"role\" scheme=\"marc:relators\">${field.role}</meta>")
+        }
+    }
+    let id = plan.cover_id
+    if id.is_empty() { return .None }
+    if book.cover_declarations.len() > 1 || (!book.cover_declarations.is_empty() && book.legacy_cover_id != id) { fail fault("COVER_REVIEW") }
+    let found = false
+    let modern = false
+    for item in book.manifest {
+        let marked = has_token(item.properties, "cover-image")
+        if item.id != id {
+            if marked { fail fault("COVER_REVIEW") }
+            continue
+        }
+        if found || (item.media_type != "image/jpeg" && item.media_type != "image/png") { fail fault("COVER_REVIEW") }
+        found = true
+        modern = marked
+    }
+    if !found { fail fault("COVER_REVIEW") }
+    if book.cover_declarations.is_empty() {
+        out.push_str("<meta xmlns=\"http://www.idpf.org/2007/opf\" name=\"cover\" content=\"")
+        xml.escape_attr(mut out, id)
+        out.push_str("\"/>")
+    } else if modern { fail fault("NO_CHANGE") }
+    if modern { return .None }
+    .Some(context.cover_patch.clone() ?? fail fault("COVER_REVIEW"))
+}

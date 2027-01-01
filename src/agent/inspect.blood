@@ -75,6 +75,7 @@ priv enum EntryMode {
 }
 
 priv struct EntryWork {
+    priv cover_id: str = ""
     priv mode: EntryMode
     priv changes: Vec<Replacement> = []
     priv targeted: Vec<bool> = []
@@ -106,6 +107,9 @@ priv fn process_entries(archive: zip.Archive, publication: Publication, mut reso
             decoded.view_of()
         }
         if index == mime && !std.bytes.starts_with(plain, "application/epub+zip") { fail fault("MIMETYPE_MISMATCH") }
+        if !work.cover_id.is_empty() && number < book.manifest.len() && book.manifest[number].id == work.cover_id {
+            if !asset_format(media_rules(book.manifest[number].media_type), plain) { fail fault("ASSET_FORMAT") }
+        }
         if !schedule.fonts.is_empty() && schedule.fonts[index] {
             verify_font(book.manifest[number].media_type, plain)?
         }

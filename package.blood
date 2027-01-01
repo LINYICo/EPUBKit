@@ -1,6 +1,6 @@
 Package {
     name: "epubkit"
-    version: "0.3.0"
+    version: "0.4.0"
     entry: "epubkit.main"
     caps: [.Fs, .Stdio, .Random, .Process]
     toolchain: "0.0.30"

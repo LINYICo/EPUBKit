@@ -117,16 +117,18 @@ priv fn single_font_url(rule: str) -> Option<str> {
 @derive(Copy)
 priv enum CssSource {
     Stylesheet
+    Layout
     Embedded
 }
 
 priv fn css_links(data: [u8], mut doc: Document, source_kind: CssSource = .Stylesheet, sites: Vec<ValueSite> = [], check_removal: bool = false) -> Option<str> {
+    let strict = source_kind is .Layout
     let embedded = source_kind is .Embedded
     std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
     let n = data.len()
     let i: u64 = 0
     let importing = false
-    let guarded = !sites.is_empty()
+    let guarded = strict || !sites.is_empty()
     let face = false
     let face_start: u64 = 0
     let descriptor = false
@@ -140,7 +142,7 @@ priv fn css_links(data: [u8], mut doc: Document, source_kind: CssSource = .Style
             i += 1
             continue
         }
-        if check_removal && (data[i] == 92 || (std.text.ascii_lower(data[i]) == 105 && ascii_prefix(data[i..], "image-set("))) { return .Some("ASSET_REVIEW") }
+        if (strict || check_removal) && (data[i] == 92 || (std.text.ascii_lower(data[i]) == 105 && ascii_prefix(data[i..], "image-set("))) { return .Some("ASSET_REVIEW") }
         if guarded || !embedded {
             let c = data[i]
             if depth == 0 && c == 64 { face_start = i }
@@ -183,6 +185,7 @@ priv fn css_links(data: [u8], mut doc: Document, source_kind: CssSource = .Style
         }
         if data[i] == 34 || data[i] == 39 {
             let end = css_quote_end(data, i)
+            if strict && end >= n { return .Some("CSS_REVIEW") }
             if importing {
                 if end >= n { return .Some("UNSUPPORTED_CSS_URL") }
                 let href = std.text.from_utf8_lossy(data[i+1..end])
@@ -199,6 +202,7 @@ priv fn css_links(data: [u8], mut doc: Document, source_kind: CssSource = .Style
         }
         if data[i] == 47 && i + 1 < n && data[i+1] == 42 {
             i = css_comment_end(data, i)
+            if strict && i > n { return .Some("CSS_REVIEW") }
             continue
         }
         importing = false

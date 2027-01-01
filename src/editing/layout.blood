@@ -1,0 +1,16 @@
+namespace epubkit
+
+priv struct LayoutGuard {
+    priv body: bool = false
+    priv structure: std.crypto.Sha256 = std.crypto.Sha256.new()
+}
+
+priv fn layout_token(token: xml.Token, buf: [u8]) -> bool {
+    if !(token.kind is .StartTag || token.kind is .EndTag) { return false }
+    if token.attr_count != 0 && (token.attr_count != 1 || token.attr_qualified(buf, "class").is_none()) { return false }
+    let tag = std.text.from_utf8_lossy(token.qualified(buf))
+    match tag {
+        "div" | "p" | "span" | "em" | "strong" | "blockquote" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => true
+        _ => false
+    }
+}

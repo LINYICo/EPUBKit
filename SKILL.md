@@ -52,8 +52,25 @@ Use `summary` for a health check, `package` for metadata and `documents` for det
 
 ## Review and save
 
+- When preserving prose, compare [body digests](references/inspection.md#body-text) by path and check spine order separately. Use [layout edits](references/repairs.md#layout-edits) for formatting. Review every proposed deletion with its surrounding context.
+- For a missing Finder thumbnail, compare both [cover declarations](references/changes.md#catalog-and-covers) before changing any image. Use the same image ID for both. Never select a cover by filename alone.
+
 Show the proposed changes, unresolved issues and what was checked in memory. Keep ambiguous edits pending. A preview grants no write permission.
 
 Only stage or save a reviewed plan on request. Require a user-authorized new destination. Never overwrite. Check the [latest stable EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) against the [pin](README.md#install) before publication. Stop on a mismatch.
 
 Follow the [save procedure](references/save.md#save-a-new-file). On rejection, [review validator diagnostics](references/save.md#review-a-rejection) before proposing edits. A failed stdout write exits with status 1. If a response is missing or a save fails after writing, check status before retrying. Preserve unexpected files.
+
+## Apple platform checks
+
+For Finder, test the saved copy with the macOS Quick Look service. Pass the absolute path as a separate argument. Use a fresh temporary directory for each test.
+
+```sh
+preview=$(mktemp -d) &&
+  qlmanage -x -t -s 256 -o "$preview" "$book" &&
+  test -s "$preview/${book##*/}.png"
+```
+
+Open the PNG and match the cover to the book. Quick Look can exit successfully without creating an image. Report that case and clean up only your own temporary output. Leave Finder settings and caches alone.
+
+Check Apple Books separately when authorized to import a copy into the user's library. Verify the library cover, TOC jumps, note returns, adjustable type size, dark mode and image scaling. Mark untested items explicitly.
