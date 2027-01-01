@@ -15,7 +15,7 @@ EPUBKit gives your agent tools to inspect and edit existing EPUBs on macOS. Desc
 Requires Apple Silicon, macOS 15 or later and Xcode Command Line Tools with Apple Clang 17 or later.
 
 1. Clone the repository as `epubkit` in your agent’s skills directory, or extract the complete `epubkit/` folder from a release ZIP.
-2. Use the Blood version pinned in [package.blood](package.blood). This checkout uses [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30). Older releases may require a different version.
+2. Use the Blood version pinned in [package.blood](package.blood). This checkout uses [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30).
 3. From the skill folder, run offline discovery. Expect `ok: true` and an `operations` list.
 
 ```sh
@@ -45,9 +45,9 @@ Agents send one JSON request up to 128 KiB to `blood --frozen run --offline` ove
 }
 ```
 
-Check `ok`, then read `kind: "toc"` entries in `documents[].links` and report the document path, `href` and `status` for each broken target. Use `summary` for counts alone or `package` for metadata and digests.
+For broken navigation, check `documents[].links` where `kind` is `toc`. Report the document path, `href` and `status`. Use [inspection views](references/inspection.md#inspection-views) to narrow the response by path or issue.
 
-The workflow is inspect → preview → prepare → save. Previews and candidate preparation stay in memory and grant no write permission; `candidate.save` validates the reviewed plan and writes to an unused path. See the [operation guide](SKILL.md), [inspection views](references/inspection.md#inspection-views), [save checks](references/save.md#save-a-new-file) and [limits](references/limits.md#limits).
+Review the [preview and candidate summary](references/save.md#candidate-preparation) before authorizing a save to a new path. See the [operation guide](SKILL.md) and [limits](references/limits.md#limits).
 
 ## Development
 
@@ -59,7 +59,7 @@ blood --frozen check
 blood --frozen lint
 ```
 
-Use the offline discovery command to exercise stdin. Contributor rules live in [AGENTS.md](AGENTS.md), source layout and release steps in [DEVELOPMENT.md](DEVELOPMENT.md).
+Run the [stdin check](#install). The source checkout includes `AGENTS.md` and `DEVELOPMENT.md` for contributor and packaging instructions.
 
 ## License
 

@@ -136,7 +136,7 @@ test "grouped document and navigation edits produce one reviewed archive or no s
         let toc = TocEdit { path: "OPS/nav.xhtml", repair_sha256: fingerprint(nav), entries: [TocEntry { level: 1, label: "New", href: "doc39.xhtml#n" }] }
         let hash = fingerprint(bytes.view_of())
         let plan = ChangeSet { modified: .Some("2026-12-28T00:00:00Z"), repair_groups: move groups, toc: .Some(toc) }
-        let raw = asset_request(hash, plan)
+        let raw = changes_request(hash, plan)
         let preview = std.json.decode<ChangeReport>(dispatch(raw))?
         assert preview.repairs.len() == 40
         let trial = preview.repack_trial ?? RepackTrial {}
@@ -150,7 +150,7 @@ test "grouped document and navigation edits produce one reviewed archive or no s
         assert !saved.reused && !saved.written && saved.staged
         assert std.sys.Fs.read("/book")? == bytes
         plan.repair_groups[39].path = "OPS/nav.xhtml"
-        assert dispatch(asset_request(hash, plan)) == error("DUPLICATE_RESOURCE")
+        assert dispatch(changes_request(hash, plan)) == error("DUPLICATE_RESOURCE")
     }
 }
 
@@ -162,10 +162,10 @@ test "expanded repair batches cap groups and total changes separately" {
         for i in 0..9 {
             plan.repair_groups.push(RepairGroup { path: "OPS/$i.xhtml", repair_sha256: hash.clone(), edits: Vec.filled<RangeEdit>(128, edit.clone()) })
         }
-        assert dispatch(asset_request(hash, plan)) == error("REPAIR_COUNT")
+        assert dispatch(changes_request(hash, plan)) == error("REPAIR_COUNT")
         let group = RepairGroup { path: "OPS/p.xhtml", repair_sha256: hash.clone(), edits: [edit] }
         plan.repair_groups = Vec.filled<RepairGroup>(257, group)
-        assert dispatch(asset_request(hash, plan)) == error("CHANGE_COUNT")
+        assert dispatch(changes_request(hash, plan)) == error("CHANGE_COUNT")
     }
 }
 

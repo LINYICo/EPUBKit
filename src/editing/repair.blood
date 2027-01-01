@@ -198,7 +198,6 @@ priv fn validate_xhtml_repairs(edits: Vec<Repair>, original: Content, issue: Opt
 }
 
 priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u8], mut index: Index, mut work: EntryWork) -> Option<str> needs { std.sys.Random } {
-    if item.path == "mimetype" || item.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
     if data.len() > XML_LIMIT { return .Some("CONTENT_LIMIT") }
     let original = Content {}
     if prepare_repairs(edits, item, data, source, index, mut original) is .Some(code) { return .Some(move code) }
@@ -306,6 +305,7 @@ priv fn schedule_repairs(archive: zip.Archive, book: Book, resources: Index, mov
     for edit in move repairs {
         let number = resources.paths.get(edit.path) ?? fail fault("RESOURCE_NOT_FOUND")
         if number >= resources.entries.len() { fail fault("RESOURCE_NOT_FOUND") }
+        if protected_resource(edit.path, book.opf) { fail fault("UNSUPPORTED_RESOURCE") }
         let media = book.manifest[number].media_type
         if work.mode is .Analyze(.Upgrade) {
             match edit.kind {

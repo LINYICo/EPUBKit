@@ -200,7 +200,7 @@ priv fn preview_changes(mut archive: zip.Archive, publication: Publication, mut 
     }
     if !changes.renames.is_empty() {
         if book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
-        check_renames(archive, resources, changes.renames)?
+        check_renames(archive, resources, book.opf, changes.renames)?
         resources.check_removal = true
     }
     let verified = Book {}

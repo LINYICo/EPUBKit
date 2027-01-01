@@ -1,14 +1,5 @@
 namespace epubkit
 
-priv fn edit_opf() -> str {
-    let meta = r#"<p:metadata xmlns:d="http://purl.org/dc/elements/1.1/"><d:title>海 &amp; <![CDATA[风]]></d:title><d:creator>甲</d:creator><d:creator>乙</d:creator><d:identifier>urn:isbn:123</d:identifier></p:metadata>"#
-    OPF.replace(r#"<p:metadata xmlns:p="urn:other"><p:manifest/></p:metadata>"#, meta)
-}
-
-priv fn title_change(opf: str) -> Change {
-    Change { opf_sha256: fingerprint(opf), index: 0, name: "title", before: .Some("海 & 风"), after: "山 & <水>" }
-}
-
 test "preview changes one field by index and preserves byte order mark and attributes" {
     provide { std.sys.Random.Live } {
         let opf = "\u{feff}${edit_opf()}".replace("<d:creator>乙", "<d:creator id=\"second\">乙")
@@ -53,21 +44,6 @@ test "preview refuses complex content, identifiers and invalid text" {
         assert inspect_bytes(bytes.view_of(), .Metadata(change.clone())) == error("EMPTY_VALUE")
         change.after = "a\0b"
         assert inspect_bytes(bytes.view_of(), .Metadata(change.clone())) == error("INVALID_VALUE")
-    }
-}
-
-test "preview dispatch rejects write requests and leaves source unchanged" {
-    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
-        let opf = edit_opf().replace("<![CDATA[风]]>", "风")
-        let bytes = sample(OCF, opf)?
-        std.sys.Fs.write("/a.epub", bytes)?
-        let change = std.json.encode(title_change(opf))
-        let raw = "{\"operation\":\"metadata.preview\",\"source\":\"/a.epub\",\"change\":$change}"
-        assert dispatch(raw).contains(r#""written":false"#)
-        assert dispatch(raw.replace("metadata.preview", "book.inspect")) == error("INVALID_REQUEST")
-        assert dispatch(raw.replace("\"change\":", "\"overwrite\":true,\"change\":")) == error("INVALID_REQUEST")
-        assert dispatch(r#"{"operation":"metadata.preview","source":"/a.epub"}"#) == error("INVALID_REQUEST")
-        assert std.sys.Fs.read("/a.epub")? == bytes
     }
 }
 

@@ -1,11 +1,5 @@
 namespace epubkit
 
-priv fn plan_for(data: [u8]) -> Upgrade needs { std.sys.Random } fails { std.json.Bad } {
-    let b = std.json.decode<Book>(inspect_bytes(data))?
-    let trial = b.navigation_trial ?? NavigationTrial {}
-    Upgrade { opf_sha256: b.opf_sha256.clone(), navigation_sha256: trial.xhtml_sha256.clone(), modified: "2026-12-28T00:00:00Z" }
-}
-
 test "upgrade preserves existing cover markers or supplies exactly one" {
     provide { std.sys.Random.Live } {
         let marked = LEGACY.replace("id=\"art\"", "properties=\"cover-image\" id=\"art\"")
@@ -82,13 +76,13 @@ test "replace the EPUB navigation list with guarded labels depth and fragments" 
         std.sys.Fs.write("/book", source)?
         let hash = fingerprint(source.view_of())
         let toc = TocEdit { path: "OPS/nav.xhtml", repair_sha256: fingerprint(html), entries: [TocEntry { level: 1, label: "A & B", href: "p.xhtml" }, TocEntry { level: 2, label: "Notes", href: "p.xhtml#n" }] }
-        let result = std.json.decode<ChangeReport>(dispatch(asset_request(hash, ChangeSet { toc: .Some(toc.clone()) })))?
+        let result = std.json.decode<ChangeReport>(dispatch(changes_request(hash, ChangeSet { toc: .Some(toc.clone()) })))?
         assert result.repack_trial.is_some() && result.toc.is_some()
         toc.entries[1].level = 3
-        assert dispatch(asset_request(hash, ChangeSet { toc: .Some(toc.clone()) })) == error("TOC_DEPTH")
+        assert dispatch(changes_request(hash, ChangeSet { toc: .Some(toc.clone()) })) == error("TOC_DEPTH")
         toc.entries[1].level = 2
         toc.entries[1].href = "p.xhtml#missing"
-        assert dispatch(asset_request(hash, ChangeSet { toc: .Some(toc.clone()) })) == error("MISSING_ANCHOR")
+        assert dispatch(changes_request(hash, ChangeSet { toc: .Some(toc.clone()) })) == error("MISSING_ANCHOR")
         toc.entries[1].href = "p.xhtml#n"
         for key in ["id", "xml:id"] {
             let protected = html.replace("<li>", "<li $key='retain'>")
@@ -96,9 +90,9 @@ test "replace the EPUB navigation list with guarded labels depth and fragments" 
             let changed = a.to_bytes()
             std.sys.Fs.write("/book", changed)?
             let next = fingerprint(changed.view_of())
-            assert dispatch(asset_request(next, ChangeSet { toc: .Some(toc.clone()) })) == error("STALE_RESOURCE")
+            assert dispatch(changes_request(next, ChangeSet { toc: .Some(toc.clone()) })) == error("STALE_RESOURCE")
             toc.repair_sha256 = fingerprint(protected)
-            assert dispatch(asset_request(next, ChangeSet { toc: .Some(toc.clone()) })) == error("NAVIGATION_INVALID")
+            assert dispatch(changes_request(next, ChangeSet { toc: .Some(toc.clone()) })) == error("NAVIGATION_INVALID")
         }
     }
 }

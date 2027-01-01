@@ -29,8 +29,10 @@ test "full inspection and preview return the established protocol" {
         assert report.opf_sha256 == fingerprint(opf)
         assert report.documents.len() == 1 && report.documents[0].issue == "INVALID_XML"
         let change = std.json.encode(title_change(opf))
-        let result = dispatch("{\"operation\":\"metadata.preview\",\"source\":\"/a\",\"change\":$change}")
-        let p = std.json.decode<Preview>(result)?
+        let preview = "{\"operation\":\"metadata.preview\",\"source\":\"/a\",\"change\":$change}"
+        assert dispatch(preview.replace("metadata.preview", "book.inspect")) == error("INVALID_REQUEST")
+        assert dispatch(preview.replace("\"change\":", "\"overwrite\":true,\"change\":")) == error("INVALID_REQUEST")
+        let p = std.json.decode<Preview>(dispatch(preview))?
         assert p.ok && !p.written && p.change.before == .Some(report.metadata[0].value.clone())
         assert p.repack_trial.is_some() && p.proposed_opf_sha256 != report.opf_sha256
         assert std.sys.Fs.read("/a")? == bytes

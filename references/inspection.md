@@ -17,9 +17,9 @@ Select a `view` on `book.inspect`. The selection affects the work performed and 
 | `package` | ZIP directory, header, container, OPF, manifest paths and spine | Metadata, field digests and counts with `all_entries_verified: false` |
 | `summary` | Full inspection including payload CRCs and bounded document analysis | Counts, navigation trial and package fingerprint |
 | `documents` | Whole-book checks and link resolution | Nested `summary` and matching `documents` with edit offsets |
-| `full` (default) | Same checks as summary | Original detailed report, including link targets and document diagnostics |
+| `full` (default) | Same checks as summary | Manifest, incoming references, binary headers and all document details |
 
-For `documents`, supply `filter.paths` (1–32 exact archive paths), `filter.issue` (document issue or link status), or both. Both conditions must match when combined. Results keep archive order and include every link in each selected document. No match returns an empty list. Filtering reduces response size. It still checks the entire book.
+For `documents`, supply `filter.paths` (1–32 exact archive paths), `filter.issue` (document issue or link status), or both. Both conditions must match when combined. Results keep archive order and include every link in each selected document. No match returns an empty list. Filtering reduces response size while preserving whole-book checks.
 
 ```json
 {"operation":"book.inspect","source":"/absolute/path/book.epub","view":"documents","filter":{"issue":"not_in_manifest"}}
@@ -27,13 +27,11 @@ For `documents`, supply `filter.paths` (1–32 exact archive paths), `filter.iss
 
 In a summary, `all_entries_verified` covers ZIP sizes and CRCs only. Check `document_issue_counts`, `link_issue_counts` and `navigation_trial.issue` separately.
 
-Each count list groups issues by `code` in first-seen order. Each group reports `count` and the first affected resource as `first_path`. Link groups also report `first_kind` and, when the original value span is known, `first_offset` in UTF-8 bytes. Embedded styles can lack an offset. Use these fields to locate evidence. Read the full view for all occurrences and confirm spans against the guarded resource before editing.
+Groups follow first occurrence. Use `code`, `count` and `first_path` to locate issues. Link groups include `first_kind` and, when available, `first_offset` in UTF-8 bytes. Pass the code to `filter.issue` for affected documents. Confirm spans against the guarded resource before editing.
 
 ## Source identity
 
-On any `book.inspect` view, set `fingerprint_source` to `true` to receive `source_sha256`. This is the SHA-256 of the entire input file, calculated before ZIP flag normalization. The package view still skips unrelated entry checks.
-
-Pass the digest as a top-level `source_sha256` on subsequent inspections, reads, searches or previews. Use 64 lowercase hexadecimal characters. `tools` and `container.probe` do not accept this field. A malformed digest returns `INVALID_SOURCE_DIGEST`. A changed file returns `STALE_SOURCE` before ZIP parsing, even if the OPF and selected chapter are unchanged. Reinspect and review the plan before proceeding.
+Set `fingerprint_source: true` to hash the original file before ZIP flag normalization. Read `source_sha256` from `summary` in the `documents` view and from the top level otherwise. Pass it at the top level on later inspections, reads, searches and previews. Use 64 lowercase hexadecimal characters. `tools` and `container.probe` reject this field. Correct `INVALID_SOURCE_DIGEST` before retrying. On `STALE_SOURCE`, reinspect the book and review the plan again.
 
 ## Reading the report
 
@@ -57,7 +55,7 @@ For local targets outside the manifest, `links[].archive_present` distinguishes 
 
 ## Repair evidence
 
-The full view exposes optional byte positions in EPUB 2 and EPUB 3 XHTML. Each span uses an exclusive end. Pair it with the document’s `repair_sha256`. Use `resource.read` when the report lacks the exact original bytes.
+The `documents` and `full` views expose optional byte positions in EPUB 2 and EPUB 3 XHTML. Each span uses an exclusive end. Pair it with the document’s `repair_sha256`. Use `resource.read` when the report lacks the exact original bytes.
 
 | Field | Evidence |
 | --- | --- |
@@ -71,7 +69,7 @@ These positions identify syntax only. Preserve valid EPUB 2 declarations until a
 
 ## Review findings
 
-Inspection returns `reviews` when it detects a pattern worth checking. Each code has a count, the first affected archive path and, when available, the zero-based opening tag byte offset. The package view covers OPF findings only. Full and summary views include document and link findings. Candidate summaries reflect the rebuilt archive.
+Inspection returns `reviews` when it detects a pattern worth checking. Each code has a count, the first affected archive path and, when available, the zero-based opening tag byte offset. The package view covers OPF findings only. All other views include document and link findings. Candidate summaries reflect the rebuilt archive.
 
 | Code | Evidence | Related EPUBCheck ID |
 | --- | --- | --- |
@@ -92,9 +90,9 @@ Inspection returns `reviews` when it detects a pattern worth checking. Each code
 | `BLOCK_IN_PARAGRAPH` | A paragraph directly contains a div, list or table | RSC-005 |
 | `LIST_ITEM_PARENT` | A list item is directly under body, a supported block container, p or another li | RSC-005 |
 
-Use `first_path` and `first_offset` to locate the first occurrence. Compare `related_check` with actual validator output. One element can trigger several messages. Review, link and validator counts overlap.
+Compare `related_check` with validator output. Review, link and validator counts overlap.
 
-The NCX comparison uses literal navPoint targets. Gap checks require numeric orders for every point and skip documents with pageTarget or navTarget entries. Each affected NCX counts once. See [repair options](repairs.md).
+The NCX comparison uses literal navPoint targets. Gap checks require numeric orders for every point and skip documents with pageTarget or navTarget entries. The gap finding counts once per affected NCX. See [NCX repairs](repairs.md#ncx).
 
 ## Style and SVG references
 
@@ -126,7 +124,7 @@ For standalone stylesheets, `kind: "url"` with `font_source: true` marks a direc
 
 `content.search` matches 1–256 UTF-8 bytes literally in source order within each resource. Matches are case-sensitive and non-overlapping. Markup, entities and CSS remain intact. Supply a path to search one resource or omit it for manifest order. The default limit is 10 hits, adjustable from 1 to 32. An extra match sets `truncated`. Each hit includes a short context and a byte offset from the beginning of the resource.
 
-Use an exact manifest path or the inspected `opf` path for `resource.read`. OPF reads reuse the parsed package buffer and return `opf_sha256` as the page digest. The offset defaults to zero and must fall on a UTF-8 boundary. Pages contain up to 4,096 bytes by default. Choose a limit from 4 to 16,384 bytes. Reuse the returned SHA-256 for subsequent reads. At EOF there is no further offset.
+Use an exact manifest path or the inspected `opf` path for `resource.read`. For OPF pages, `sha256` equals the inspected `opf_sha256`. The offset defaults to zero and must fall on a UTF-8 boundary. Pages contain up to 4,096 bytes by default. Choose a limit from 4 to 16,384 bytes. Reuse the returned SHA-256 for subsequent reads. At EOF there is no further offset.
 
 ```json
 {

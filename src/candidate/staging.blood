@@ -19,14 +19,9 @@ priv fn publication_paths(request: Request) -> PublicationPaths fails { Fault } 
     let digest = request.candidate_sha256 ?? fail fault("CANDIDATE_DIGEST_REQUIRED")
     let source_hash = request.source_sha256 ?? fail fault("SOURCE_DIGEST_REQUIRED")
     let key = fingerprint("$source_hash:$digest:${source.len()}:$source$destination")
-    let slash: u64 = 0
-    for i in 0..destination.len() {
-        if destination.byte(i) == 47 { slash = i }
-    }
-    let dir = destination[..slash]
-    let stage = "$dir/.epubkit-$key.epub"
+    let parent = std.path.parent(destination) ?? fail fault("INVALID_DESTINATION")
+    let stage = std.path.join(parent, ".epubkit-$key.epub")
     if stage.len() > 4096 || source == stage || source == destination { fail fault("INVALID_DESTINATION") }
-    let parent = if slash == 0 { "/" } else { dir.clone() }
     PublicationPaths { source: move source, destination: destination.clone(), parent: move parent, stage: move stage, source_hash: source_hash.clone(), digest: digest.clone() }
 }
 

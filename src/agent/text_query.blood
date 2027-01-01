@@ -47,7 +47,7 @@ priv struct SearchReport {
 }
 
 priv fn text_resource(item: Item, opf: str) -> bool {
-    if item.path == opf || item.path == "mimetype" || item.path.starts_with("META-INF/") { return false }
+    if protected_resource(item.path, opf) { return false }
     item.media_type == "application/xhtml+xml" || item.media_type == "text/css" || item.media_type == "image/svg+xml" || item.media_type == "application/x-dtbncx+xml"
 }
 

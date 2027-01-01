@@ -12,13 +12,23 @@ priv fn external_link(href: str) -> bool {
     href.starts_with("//") || ascii_prefix(href, "https:") || ascii_prefix(href, "http:") || ascii_prefix(href, "mailto:")
 }
 
+priv fn protected_resource(path: str, opf: str = "") -> bool {
+    path == opf || path == "mimetype" || path.starts_with("META-INF/")
+}
+
 priv fn safe_name(path: str) -> bool {
     if path.is_empty() || path.len() > 4096 || path.contains("\\") || path.contains(":") { return false }
+    valid_components(path)
+}
+
+priv fn valid_components(path: str, limit: u64 = std.u64.MAX) -> bool {
     for c in path.chars() {
         if c < 32 || c == 127 { return false }
     }
-    for part in path.split("/") {
-        if part == "" || part == "." || part == ".." { return false }
+    let parts = path.split("/")
+    if parts.len() > limit { return false }
+    for part in parts {
+        if part.is_empty() || part == "." || part == ".." { return false }
     }
     true
 }

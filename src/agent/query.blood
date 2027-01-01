@@ -87,24 +87,24 @@ priv fn count_issue(mut counts: Vec<IssueCount>, code: str, path: str, kind: str
     counts.push(IssueCount { code: code.clone(), first_path: path.clone(), first_kind: kind.clone(), first_offset: offset })
 }
 
-priv fn summary_report(book: Book, move counts: Findings) -> Summary {
+priv fn summary_report(mut book: Book, move counts: Findings) -> Summary {
     Summary {
         document_issue_counts: move counts.documents
         link_issue_counts: move counts.links
         document_issues: counts.issues
         unresolved_links: counts.unresolved
         view: "summary"
-        opf: book.opf.clone()
-        source_sha256: book.source_sha256.clone()
-        opf_sha256: book.opf_sha256.clone()
-        version: book.version.clone()
-        reviews: book.reviews.clone()
+        opf: std.mem.take(mut book.opf)
+        source_sha256: std.mem.take(mut book.source_sha256)
+        opf_sha256: std.mem.take(mut book.opf_sha256)
+        version: std.mem.take(mut book.version)
+        reviews: std.mem.take(mut book.reviews)
         normalized_zip_flags: book.normalized_zip_flags
         resources: book.manifest.len()
         spine_items: book.spine.len()
         all_entries_verified: true
         documents: book.documents.len()
-        navigation_trial: book.navigation_trial.clone()
+        navigation_trial: std.mem.take(mut book.navigation_trial)
     }
 }
 
@@ -132,15 +132,15 @@ priv fn package_report(move book: Book) -> PackageReport {
     let hashes: Vec<str> = []
     for field in book.metadata { hashes.push(fingerprint(field.value)) }
     PackageReport {
-        opf: book.opf.clone()
-        source_sha256: book.source_sha256.clone()
-        opf_sha256: book.opf_sha256.clone()
-        version: book.version.clone()
-        reviews: book.reviews.clone()
+        opf: move book.opf
+        source_sha256: move book.source_sha256
+        opf_sha256: move book.opf_sha256
+        version: move book.version
+        reviews: move book.reviews
         normalized_zip_flags: book.normalized_zip_flags
         resources: book.manifest.len()
         spine_items: book.spine.len()
-        unique_identifier: book.unique_identifier.clone()
+        unique_identifier: move book.unique_identifier
         metadata: move book.metadata
         field_sha256: move hashes
     }

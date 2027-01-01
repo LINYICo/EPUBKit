@@ -24,14 +24,14 @@ priv fn renamed_path(edit: Rename) -> str {
     "${parent}${edit.name}"
 }
 
-priv fn check_renames(archive: zip.Archive, index: Index, edits: Vec<Rename>) fails { Fault } {
+priv fn check_renames(archive: zip.Archive, index: Index, opf: str, edits: Vec<Rename>) fails { Fault } {
     let sources: Vec<str> = []
     let targets: Vec<str> = []
     for edit in edits {
         if !index.paths.contains(edit.path) { fail fault("RESOURCE_NOT_FOUND") }
         if edit.directory is .Some(dir) && !dir.is_empty() && (!simple_asset_name(dir, true) || !safe_name(dir)) { fail fault("INVALID_RENAME") }
         let target = renamed_path(edit)
-        if target.starts_with("META-INF/") || edit.path.starts_with("META-INF/") { fail fault("UNSUPPORTED_RESOURCE") }
+        if protected_resource(target, opf) || protected_resource(edit.path, opf) { fail fault("UNSUPPORTED_RESOURCE") }
         if !simple_asset_name(edit.name, true) || edit.name.contains("/") || edit.name.starts_with(".") || !safe_name(target) { fail fault("INVALID_RENAME") }
         let leaf = edit.path[leaf_start(edit.path)..].clone()
         let parts = leaf.split(".")

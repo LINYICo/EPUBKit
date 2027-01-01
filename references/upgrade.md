@@ -1,6 +1,6 @@
 # Preview an EPUB 2 upgrade
 
-Use the summary or full view first. Check for version `2.0` and a successful navigation trial. Copy `opf_sha256` and `navigation_trial.xhtml_sha256` into the fields below. Choose a proposed UTC timestamp in whole seconds.
+Start with `book.inspect` and `fingerprint_source: true` in `summary` or `full` view. Require version `2.0` and a successful navigation trial. Copy `opf_sha256` and `navigation_trial.xhtml_sha256` into the fields below. Choose a UTC modification time in whole seconds.
 
 ```json
 {
@@ -17,7 +17,7 @@ Use the summary or full view first. Check for version `2.0` and a successful nav
 
 To choose the generated XHTML title, set top-level `navigation_title` on EPUB 2 inspection and repeat it on every request carrying `upgrade`. Use nonblank single-line XML text up to 256 UTF-8 bytes. The default is `Contents`. Changing the title requires a fresh navigation digest. NCX labels stay intact.
 
-`upgrade.preview` joins the navigation and archive checks for EPUB 2. Supply the inspected OPF and generated navigation digests plus a proposed UTC modification time. The tool builds an in-memory candidate with package version `3.0`, a modification timestamp, a navigation manifest item and a cover marker where applicable. It keeps the NCX and original spine. It reopens the ZIP and compares the new navigation and package bytes.
+`upgrade.preview` builds an in-memory candidate with package version `3.0`, a modification timestamp, a navigation manifest item and a cover marker where applicable. It keeps the NCX and original spine. It reopens the ZIP and compares the new navigation and package bytes.
 
 The NCX and OPF must share a directory. The reserved path `epubkit-nav.xhtml` and ID `epubkit-nav` must be free. Conflicting cover declarations, unreadable documents, missing core metadata, signature or encryption declarations and stale inputs stop the trial.
 
@@ -31,9 +31,9 @@ To review an upgrade and selected repairs together, set `source_sha256` and add 
 | Standalone CSS | `font`, `drop-missing-font` or untyped URL repairs |
 | Primary NCX | Untyped [UID and play-order corrections](repairs.md#ncx), separately or together in one group |
 
-For a declaration, use the full report’s `legacy_doctype_span.start`, exact `legacy_doctype` and document `repair_sha256`. Set `after` to `<!DOCTYPE html>`. Include a title only when its wording is supported by the book. Leave ambiguous entries unchanged.
+For a declaration, use the document’s `legacy_doctype_span.start`, exact `legacy_doctype` and document `repair_sha256`. Set `after` to `<!DOCTYPE html>`. Include a title only when its wording is supported by the book. Leave ambiguous entries unchanged.
 
-An invalid edit rejects the whole plan. Keep every group unchanged for [replay and save](save.md#candidate-verification).
+Keep every group unchanged for [replay and save](save.md#candidate-verification).
 
 ## Empty publisher
 

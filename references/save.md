@@ -18,13 +18,13 @@ Use `candidate.prepare` for the first review at a known destination. Send `sourc
 
 The timestamp updates or inserts the publication-level `dcterms:modified`. Refined values stay intact. Multiple publication timestamps or complex markup block the change. To preview the same revision, include the timestamp and source guard in `changes.preview`.
 
-Preparation returns `replayed: false`. Review `repack_trial.candidate_summary`, especially `document_issues` and `unresolved_links`. Keep the exact request and `repack_trial.archive_sha256`. Top-level upgrade counts describe the source.
+Preparation returns `replayed: false`. Every successful archive trial includes `repack_trial.candidate_summary`. Review `document_issues` and `unresolved_links` there. Keep the exact request and `repack_trial.archive_sha256`.
 
 ## Candidate verification
 
 To verify a reviewed trial in memory, repeat `upgrade.preview` for EPUB 2 or `metadata.preview` or `changes.preview` for EPUB 3. For repairs that need a ZIP, use `upgrade.repair_groups` on EPUB 2 or `changes.preview` on EPUB 3. Keep every input fixed, including timestamps. Add the archive digest as `candidate_sha256` alongside `source_sha256`. Both require 64 lowercase hexadecimal characters.
 
-Every successful archive trial returns `repack_trial.candidate_summary`, including the first preview. Replay verifies the reviewed archive digest. A match confirms bytes only. Approval and validation remain separate.
+A matching archive digest confirms the reviewed bytes. Saving still requires approval and validation.
 
 | Error | Next step |
 | --- | --- |

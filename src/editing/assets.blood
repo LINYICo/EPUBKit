@@ -133,7 +133,7 @@ priv fn plan_assets(archive: zip.Archive, layout: Content, mut index: Index, mut
     for i in 0..assets.len() {
         let asset = assets[i]
         let path = resolve(book.opf, asset.href) ?? fail fault("UNSUPPORTED_HREF")
-        if path == book.opf || path == "mimetype" || path.starts_with("META-INF/") { fail fault("UNSUPPORTED_RESOURCE") }
+        if protected_resource(path, book.opf) { fail fault("UNSUPPORTED_RESOURCE") }
         if paths.contains(path) || ids.contains(asset.id) { fail fault("DUPLICATE_RESOURCE") }
         for edit in repairs {
             if edit.path == path { fail fault("DUPLICATE_RESOURCE") }

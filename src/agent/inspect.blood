@@ -48,13 +48,13 @@ priv fn execute(mut archive: zip.Archive, move book: Book, move op: Operation, m
                 book.navigation_trial = .Some(move trial)
             }
             if inspection is .Documents(filter) {
-                let report = DocumentReport { summary: summary_report(book, move counts) }
+                let report = DocumentReport { summary: summary_report(mut book, move counts) }
                 for doc in move book.documents {
                     if matches_document(doc, filter) { report.documents.push(move doc) }
                 }
                 return .Documents(move report)
             }
-            if inspection is .Summary { .Summary(summary_report(book, move counts)) } else { .Full(move book) }
+            if inspection is .Summary { .Summary(summary_report(mut book, move counts)) } else { .Full(move book) }
         }
     }
 }

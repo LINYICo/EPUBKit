@@ -15,15 +15,7 @@ priv struct DestinationReport {
 priv fn valid_destination(path: str) -> bool {
     if path.len() > 4096 || !path.starts_with("/") || !path.ends_with(".epub") { return false }
     if path.ends_with("/.epub") { return false }
-    for c in path.chars() {
-        if c < 32 || c == 127 { return false }
-    }
-    let parts = path[1..].clone().split("/")
-    if parts.len() > 128 { return false }
-    for part in parts {
-        if part.is_empty() || part == "." || part == ".." { return false }
-    }
-    true
+    valid_components(path[1..], 128)
 }
 
 priv fn check_parents(path: str) needs { std.sys.Fs } fails { Fault } {

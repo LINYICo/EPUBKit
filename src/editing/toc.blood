@@ -20,7 +20,7 @@ priv fn plan_toc(plan: TocEdit, book: Book, index: Index, mut work: EntryWork) f
     if book.version != "3.0" { fail fault("EPUB3_REQUIRED") }
     let number = index.paths.get(plan.path) ?? fail fault("RESOURCE_NOT_FOUND")
     let item = book.manifest[number]
-    if item.path == book.opf || item.path == "mimetype" || item.path.starts_with("META-INF/") { fail fault("UNSUPPORTED_RESOURCE") }
+    if protected_resource(item.path, book.opf) { fail fault("UNSUPPORTED_RESOURCE") }
     if item.media_type != "application/xhtml+xml" || !has_token(item.properties, "nav") { fail fault("NAVIGATION_INVALID") }
     if plan.entries.is_empty() { fail fault("EMPTY_TOC") }
     if plan.entries.len() > 512 { fail fault("CHANGE_COUNT") }

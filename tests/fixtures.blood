@@ -1,0 +1,91 @@
+namespace epubkit
+
+priv fn inspect_bytes(data: [u8], move op: Operation = .Inspect) -> str needs { std.sys.Random } {
+    let book = Book {}
+    let buffer = std.bytes.Bytes.new()
+    buffer.push_bytes(data)
+    let archive = open_archive(move buffer, archive_limits(), mut book) catch { Fault { code } => return error(code) }
+    let stage: CandidateStage = .Preview
+    let outcome = execute(mut archive, move book, move op, mut stage) catch { Fault { code } => return error(code) }
+    encode_outcome(outcome)
+}
+
+priv const OCF: str = r#"<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#
+priv const OPF: str = r#"<p:package xmlns:p="http://www.idpf.org/2007/opf" version="3.0"><p:metadata xmlns:p="urn:other"><p:manifest/></p:metadata><p:manifest><p:item id="a" href="../Text/章%201.xhtml" media-type="application/xhtml+xml" properties="nav"/></p:manifest><p:spine><p:itemref idref="a" linear="no"/></p:spine></p:package>"#
+
+priv fn sample(ocf: str, opf: str) -> Vec<u8> fails { zip.Error } {
+    let a = zip.Archive.new()
+    a.put("mimetype", "application/epub+zip", .Stored)?
+    a.put(CONTAINER, ocf, .Deflated)?
+    a.put("OPS/book.opf", opf, .Deflated)?
+    a.put("Text/章 1.xhtml", "abc", .Stored)?
+    a.to_bytes()
+}
+
+priv fn checked(ocf: str, opf: str) -> str needs { std.sys.Random } fails { zip.Error } {
+    let bytes = sample(ocf, opf)?
+    inspect_bytes(bytes.view_of())
+}
+
+priv const RICH: str = r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:d="http://purl.org/dc/elements/1.1/"><d:title>海 &amp; <![CDATA[风]]></d:title><d:creator>甲</d:creator><d:creator>乙</d:creator><d:identifier id="uid">urn:isbn:123</d:identifier><title>ignored</title></metadata><manifest><item id="a" href="toc.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="b" href="notes.xhtml" media-type="application/xhtml+xml"/><item id="c" href="pic.png" media-type="image/png" properties="other cover-image"/><item id="d" href="style.css" media-type="text/css"/><item id="f" href="font.otf" media-type="font/otf"/></manifest><spine><itemref idref="a"/></spine></package>"#
+priv const NAV: str = r##"<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:e="http://www.idpf.org/2007/ops"><head><link href="style.css"/></head><body><h1>第<b>一</b>章</h1><nav e:type="toc"><ol><li><a href="notes.xhtml#n">注<b>释</b></a><ol><li><a href="#missing">下</a></li></ol></li></ol></nav><a e:type="noteref" href="notes.xhtml#%6E">1</a><a href="bad.xhtml">bad</a><img src="pic.png"/><a href="https://example.org">web</a></body></html>"##
+priv const NOTES: str = r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><aside epub:type="footnote" id="n">注</aside></body></html>"#
+
+priv fn rich_bytes(notes: str, css: str) -> Vec<u8> fails { zip.Error } {
+    let a = zip.Archive.new()
+    a.put("mimetype", "application/epub+zip", .Stored)?
+    a.put(CONTAINER, OCF, .Deflated)?
+    a.put("OPS/book.opf", RICH, .Deflated)?
+    a.put("OPS/toc.xhtml", NAV, .Deflated)?
+    a.put("OPS/notes.xhtml", notes, .Deflated)?
+    a.put("OPS/style.css", css, .Stored)?
+    a.put("OPS/font.otf", "font", .Stored)?
+    let png = std.bytes.Bytes.new()
+    for x in [0x89504e47u32, 0x0d0a1a0au32, 13u32, 0x49484452u32, 1200u32, 1600u32] { png.push_u32_be(x) }
+    a.put("OPS/pic.png", png.view_of(), .Stored)?
+    a.to_bytes()
+}
+
+priv fn rich_sample(notes: str, css: str) -> str needs { std.sys.Random } fails { zip.Error } {
+    let bytes = rich_bytes(notes, css)?
+    inspect_bytes(bytes.view_of())
+}
+
+priv const LEGACY: str = r#"<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">test</dc:identifier><dc:title>Test</dc:title><dc:language>en</dc:language><meta name="cover" content="art"/></metadata><manifest><item id="art" href="cover.jpg" media-type="image/jpeg"/><item id="index" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="p" href="p.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="index"><itemref idref="p"/></spine></package>"#
+
+priv fn legacy(opf: str) -> zip.Archive fails { zip.Error } {
+    let ncx = r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap><navPoint><navLabel><text>One</text></navLabel><content src="p.xhtml"/><navPoint><navLabel><text>Two</text></navLabel><content src="p.xhtml#n"/></navPoint></navPoint></navMap></ncx>"#
+    let a = zip.Archive.new()
+    a.put("mimetype", "application/epub+zip", .Stored)?
+    a.put(CONTAINER, OCF, .Stored)?
+    a.put("OPS/book.opf", opf, .Stored)?
+    a.put("OPS/toc.ncx", ncx, .Stored)?
+    a.put("OPS/p.xhtml", NOTES, .Stored)?
+    let jpeg: Vec<u8> = [255,216,255,224,0,2,255,194,0,11,8,2,0,1,0,1,1,17,0]
+    a.put("OPS/cover.jpg", jpeg.view_of(), .Stored)?
+    a
+}
+
+priv fn edit_opf() -> str {
+    let meta = r#"<p:metadata xmlns:d="http://purl.org/dc/elements/1.1/"><d:title>海 &amp; <![CDATA[风]]></d:title><d:creator>甲</d:creator><d:creator>乙</d:creator><d:identifier>urn:isbn:123</d:identifier></p:metadata>"#
+    OPF.replace(r#"<p:metadata xmlns:p="urn:other"><p:manifest/></p:metadata>"#, meta)
+}
+
+priv fn title_change(opf: str) -> Change {
+    Change { opf_sha256: fingerprint(opf), index: 0, name: "title", before: .Some("海 & 风"), after: "山 & <水>" }
+}
+
+priv fn html_edit(html: str, kind: str, offset: u64, before: str, after: str) -> Repair {
+    Repair { path: "OPS/p.xhtml", repair_sha256: fingerprint(html), kind: kind.clone(), offset, before: before.clone(), after: after.clone() }
+}
+
+priv fn plan_for(data: [u8]) -> Upgrade needs { std.sys.Random } fails { std.json.Bad } {
+    let b = std.json.decode<Book>(inspect_bytes(data))?
+    let trial = b.navigation_trial ?? NavigationTrial {}
+    Upgrade { opf_sha256: b.opf_sha256.clone(), navigation_sha256: trial.xhtml_sha256.clone(), modified: "2026-12-28T00:00:00Z" }
+}
+
+priv fn changes_request(hash: str, plan: ChangeSet) -> str {
+    let json = std.json.encode(plan)
+    "{\"operation\":\"changes.preview\",\"source\":\"/book\",\"source_sha256\":\"$hash\",\"changes\":$json}"
+}

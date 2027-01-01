@@ -1,16 +1,21 @@
 namespace epubkit
 
+priv fn stage_fixture(destination: str) -> (Vec<u8>, str, str, str) needs { std.sys.Random, std.sys.Fs } fails { zip.Error, std.sys.IoError, std.json.Bad } {
+    let bytes = legacy(LEGACY)?.to_bytes()
+    std.sys.Fs.write("/source.epub", bytes)?
+    let hash = fingerprint(bytes.view_of())
+    let plan = plan_for(bytes.view_of())?
+    let payload = std.json.encode(plan)
+    let trial = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(move plan)))?
+    let digest = trial.repack_trial.archive_sha256
+    let fields = "\"source\":\"/source.epub\",\"destination\":\"$destination\",\"source_sha256\":\"$hash\",\"candidate_sha256\":\"$digest\""
+    let raw = "{\"operation\":\"candidate.stage\",$fields,\"upgrade\":$payload}"
+    (move bytes, digest.clone(), move fields, move raw)
+}
+
 test "private staging reuses only matching content and never treats a fake checker as validation" {
     provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
-        let bytes = legacy(LEGACY)?.to_bytes()
-        std.sys.Fs.write("/source.epub", bytes)?
-        let hash = fingerprint(bytes.view_of())
-        let plan = plan_for(bytes.view_of())?
-        let trial = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())))?
-        let digest = trial.repack_trial.archive_sha256
-        let payload = std.json.encode(plan)
-        let fields = "\"source\":\"/source.epub\",\"destination\":\"/new.epub\",\"source_sha256\":\"$hash\",\"candidate_sha256\":\"$digest\""
-        let raw = "{\"operation\":\"candidate.stage\",$fields,\"upgrade\":$payload}"
+        let (bytes, digest, fields, raw) = stage_fixture("/new.epub")?
         let save = raw.replace("candidate.stage", "candidate.save")
         let status = "{\"operation\":\"candidate.status\",$fields}"
         let discard = status.replace("candidate.status", "candidate.discard")
@@ -43,15 +48,7 @@ test "private staging reuses only matching content and never treats a fake check
 
 test "recovery after linking can discard the stage without deleting the published file" {
     provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
-        let bytes = legacy(LEGACY)?.to_bytes()
-        std.sys.Fs.write("/source.epub", bytes)?
-        let hash = fingerprint(bytes.view_of())
-        let plan = plan_for(bytes.view_of())?
-        let trial = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())))?
-        let digest = trial.repack_trial.archive_sha256
-        let payload = std.json.encode(plan)
-        let fields = "\"source\":\"/source.epub\",\"destination\":\"/out.epub\",\"source_sha256\":\"$hash\",\"candidate_sha256\":\"$digest\""
-        let raw = "{\"operation\":\"candidate.stage\",$fields,\"upgrade\":$payload}"
+        let (bytes, digest, fields, raw) = stage_fixture("/out.epub")?
         let status = "{\"operation\":\"candidate.status\",$fields}"
         let report = std.json.decode<SaveReport>(dispatch(raw))?
         std.sys.Fs.link_os(std.path.OsPath.from_str(report.stage), std.path.OsPath.from_str("/out.epub"))?
@@ -85,15 +82,7 @@ test "save requires a reviewed guarded plan and denies validator and overwrite f
 
 test "discard refuses a matching stage linked outside its destination" {
     provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
-        let bytes = legacy(LEGACY)?.to_bytes()
-        std.sys.Fs.write("/source.epub", bytes)?
-        let hash = fingerprint(bytes.view_of())
-        let plan = plan_for(bytes.view_of())?
-        let trial = std.json.decode<UpgradePreview>(inspect_bytes(bytes.view_of(), .Upgrade(plan.clone())))?
-        let digest = trial.repack_trial.archive_sha256
-        let payload = std.json.encode(plan)
-        let fields = "\"source\":\"/source.epub\",\"destination\":\"/new.epub\",\"source_sha256\":\"$hash\",\"candidate_sha256\":\"$digest\""
-        let raw = "{\"operation\":\"candidate.stage\",$fields,\"upgrade\":$payload}"
+        let (_, _, fields, raw) = stage_fixture("/new.epub")?
         let report = std.json.decode<SaveReport>(dispatch(raw))?
         std.sys.Fs.link_os(std.path.OsPath.from_str(report.stage), std.path.OsPath.from_str("/unrelated.epub"))?
         assert dispatch("{\"operation\":\"candidate.discard\",$fields}") == error("STAGE_CHANGED")

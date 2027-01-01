@@ -1,27 +1,5 @@
 namespace epubkit
 
-priv fn inspect_bytes(data: [u8], op: Operation = .Inspect) -> str needs { std.sys.Random } {
-    let book = Book {}
-    let buffer = std.bytes.Bytes.new()
-    buffer.push_bytes(data)
-    let archive = open_archive(move buffer, archive_limits(), mut book) catch { Fault { code } => return error(code) }
-    let stage: CandidateStage = .Preview
-    let outcome = execute(mut archive, move book, op.clone(), mut stage) catch { Fault { code } => return error(code) }
-    encode_outcome(outcome)
-}
-
-priv const OCF: str = r#"<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#
-priv const OPF: str = r#"<p:package xmlns:p="http://www.idpf.org/2007/opf" version="3.0"><p:metadata xmlns:p="urn:other"><p:manifest/></p:metadata><p:manifest><p:item id="a" href="../Text/章%201.xhtml" media-type="application/xhtml+xml" properties="nav"/></p:manifest><p:spine><p:itemref idref="a" linear="no"/></p:spine></p:package>"#
-
-priv fn sample(ocf: str, opf: str) -> Vec<u8> fails { zip.Error } {
-    let a = zip.Archive.new()
-    a.put("mimetype", "application/epub+zip", .Stored)?
-    a.put(CONTAINER, ocf, .Deflated)?
-    a.put("OPS/book.opf", opf, .Deflated)?
-    a.put("Text/章 1.xhtml", "abc", .Stored)?
-    a.to_bytes()
-}
-
 test "ZIP directory records cannot extend into the end record" {
     provide { std.sys.Random.Live } {
         let data = sample(OCF, OPF)?
@@ -52,11 +30,6 @@ test "local href resolution stays inside the archive" {
         assert resolve("OPS/book.opf", href).is_none()
     }
     assert resolve("book.opf", "./a+b%20c") == .Some("a+b c")
-}
-
-priv fn checked(ocf: str, opf: str) -> str needs { std.sys.Random } fails { zip.Error } {
-    let bytes = sample(ocf, opf)?
-    inspect_bytes(bytes.view_of())
 }
 
 test "XML declarations follow at most one BOM and keep original byte offsets" {

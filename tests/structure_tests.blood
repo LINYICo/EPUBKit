@@ -1,9 +1,5 @@
 namespace epubkit
 
-priv fn html_edit(html: str, kind: str, offset: u64, before: str, after: str) -> Repair {
-    Repair { path: "OPS/p.xhtml", repair_sha256: fingerprint(html), kind: kind.clone(), offset, before: before.clone(), after: after.clone() }
-}
-
 test "paired namespaced containers preserve children while attributes are escaped or removed" {
     provide { std.sys.Random.Live } {
         let a = legacy(LEGACY)?
@@ -60,18 +56,18 @@ test "guarded OPF edits target spine attributes and empty tours only" {
         let prop = Repair { path: page.path.clone(), repair_sha256: page.sha256.clone(), offset: opf.find("properties=")?, kind: "drop-properties", before: "properties='vendor'", after: "" }
         let tours = Repair { path: page.path.clone(), repair_sha256: page.sha256.clone(), offset: opf.find("<tours>")?, kind: "empty-tours", before: "<tours>\n</tours>", after: "" }
         let plan = ChangeSet { package_edits: [linear, prop, tours] }
-        let result = std.json.decode<ChangeReport>(dispatch(asset_request(hash, plan)))?
+        let result = std.json.decode<ChangeReport>(dispatch(changes_request(hash, plan)))?
         let expected = opf.replace("'no'", "'yes'").replace("properties='vendor'", "").replace("<tours>\n</tours>", "")
         assert result.proposed_opf_sha256 == fingerprint(expected) && !result.written
         let payload = std.json.encode(plan)
         assert dispatch("{\"operation\":\"changes.preview\",\"source\":\"/book\",\"changes\":$payload}") == error("SOURCE_DIGEST_REQUIRED")
         plan.package_edits[1].offset = opf.find("idref=")?
-        assert dispatch(asset_request(hash, plan)) == error("PACKAGE_REVIEW")
+        assert dispatch(changes_request(hash, plan)) == error("PACKAGE_REVIEW")
         let other = opf.replace("<tours>\n", "<tours><tour/>")
         let original = legacy(other)?.to_bytes()
         std.sys.Fs.write("/book", original)?
         let edit = Repair { path: page.path.clone(), repair_sha256: fingerprint(other), offset: other.find("<tours>")?, kind: "empty-tours", before: "<tours><tour/></tours>", after: "" }
-        assert dispatch(asset_request(fingerprint(original.view_of()), ChangeSet { package_edits: [edit] })) == error("PACKAGE_REVIEW")
+        assert dispatch(changes_request(fingerprint(original.view_of()), ChangeSet { package_edits: [edit] })) == error("PACKAGE_REVIEW")
     }
 }
 
@@ -111,7 +107,7 @@ test "grouped table edits preserve layout and reject unrelated attributes and in
         let second = RangeEdit { kind: "table-style", offset: html.find("width=")?, before: "width=\"35%\"", after: "width:35%" }
         let group = RepairGroup { path: "OPS/p.xhtml", repair_sha256: fingerprint(html), edits: [first, second] }
         let plan = ChangeSet { repair_groups: [group.clone()] }
-        let raw = asset_request(hash, plan)
+        let raw = changes_request(hash, plan)
         let result = std.json.decode<ChangeReport>(dispatch(raw))?
         let expected = html.replace("cellspacing='0'", "style=\"border-spacing:0\"").replace("width=\"35%\"", "style=\"width:35%\"")
         assert result.repairs.len() == 2 && result.repairs[1].proposed_sha256 == fingerprint(expected)
@@ -119,7 +115,7 @@ test "grouped table edits preserve layout and reject unrelated attributes and in
         assert dispatch(raw.replace("width:35%", "width:40%")) == error("XHTML_REVIEW")
         assert dispatch(raw.replace(fingerprint(html), hash)) == error("STALE_RESOURCE")
         plan.repair_groups.push(group)
-        assert dispatch(asset_request(hash, plan)) == error("DUPLICATE_RESOURCE")
+        assert dispatch(changes_request(hash, plan)) == error("DUPLICATE_RESOURCE")
         for tag in ["<img width=\"35%\"/>", "<td style='color:red' width=\"35%\"/>"] {
             let other = NOTES.replace("<body>", "<body>$tag")
             a.put("OPS/p.xhtml", other, .Stored)?
@@ -135,10 +131,10 @@ test "grouped repairs require bounded nonempty edits and a source guard" {
         let plan = ChangeSet { repair_groups: [group] }
         let payload = std.json.encode(plan)
         assert dispatch("{\"operation\":\"changes.preview\",\"changes\":$payload}") == error("SOURCE_DIGEST_REQUIRED")
-        assert dispatch(asset_request(fingerprint("book"), plan)) == error("REPAIR_COUNT")
+        assert dispatch(changes_request(fingerprint("book"), plan)) == error("REPAIR_COUNT")
         let edit = RangeEdit { offset: 0, before: "a", after: "b" }
         plan.repair_groups[0].edits = Vec.filled<RangeEdit>(129, edit)
-        assert dispatch(asset_request(fingerprint("book"), plan)) == error("REPAIR_COUNT")
+        assert dispatch(changes_request(fingerprint("book"), plan)) == error("REPAIR_COUNT")
     }
 }
 

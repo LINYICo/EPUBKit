@@ -63,7 +63,7 @@ priv fn open_archive(move data: std.bytes.Bytes, limits: zip.Options, mut book: 
     let entry = archive.entries()[mime]
     if !(entry.method is .Stored) || entry.uncompressed_size != 20 { fail fault("MIMETYPE_MISMATCH") }
     for item in archive.entries() {
-        let path = item.path.strip_suffix("/") ?? item.path.clone()
+        let path: view str = if item.path.ends_with("/") { item.path[..item.path.len()-1] } else { item.path }
         if !safe_name(path) || (item.external_attrs >> 16) & 0xf000 == 0xa000 { fail fault("UNSAFE_ENTRY") }
     }
     archive

@@ -43,39 +43,6 @@ test "ambiguous and already matching NCX identifiers provide no repair span" {
     }
 }
 
-test "paired paragraph tag changes preserve attributes and text in an EPUB 3 trial" {
-    provide { std.sys.Random.Live } {
-        let a = legacy(LEGACY.replace("2.0", "3.0"))?
-        let html = "\u{feff}<html xmlns='http://www.w3.org/1999/xhtml'><body><p>正文</p><p id='n'>前<div/>后<table/></p></body></html>"
-        a.put("OPS/p.xhtml", html, .Deflated)?
-        let bytes = a.to_bytes()
-        let b = std.json.decode<Book>(inspect_bytes(bytes.view_of()))?
-        let d = b.documents[1]
-        assert d.paragraph_pairs.len() == 1
-        let pair = d.paragraph_pairs[0]
-        let open = Repair { path: d.path.clone(), offset: pair.opening, repair_sha256: d.repair_sha256.clone(), before: "p", after: "div" }
-        let close = open.clone()
-        close.offset = pair.closing
-        assert inspect_bytes(bytes.view_of(), .Repairs([open.clone()])) == error("PARAGRAPH_PAIR_REQUIRED")
-        let plan = ChangeSet { repairs: [open.clone(), close.clone()] }
-        let result = std.json.decode<ChangeReport>(inspect_bytes(bytes.view_of(), .Changes(plan)))?
-        let expected = html.replace("<p id=", "<div id=").replace("</p></body>", "</div></body>")
-        assert !result.written && result.repairs[0].proposed_sha256 == fingerprint(expected)
-        let .Some(trial) = result.repack_trial else { assert false; return }
-        assert trial.issue.is_empty() && trial.unchanged_entries == 5
-        open.offset = html.find("<p>")? + 1
-        assert inspect_bytes(bytes.view_of(), .Repairs([open.clone(), close.clone()])) == error("RESOURCE_MISMATCH")
-        open.offset = pair.opening
-        open.after = "aside"
-        assert inspect_bytes(bytes.view_of(), .Repairs([open.clone(), close.clone()])) == error("XHTML_REVIEW")
-        close.after = "aside"
-        let aside = std.json.decode<RepairBatch>(inspect_bytes(bytes.view_of(), .Repairs([open.clone(), close.clone()])))?
-        assert aside.results[0].proposed_sha256 == fingerprint(expected.replace("<div id=", "<aside id=").replace("</div></body>", "</aside></body>"))
-        close.after = "script"
-        assert inspect_bytes(bytes.view_of(), .Repairs([open, close])) == error("XHTML_REVIEW")
-    }
-}
-
 test "replaying a combined NCX and XHTML preview removes only the reviewed findings" {
     provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let a = legacy(LEGACY.replace("2.0", "3.0"))?
@@ -134,59 +101,6 @@ test "NCX order repair accepts agent-selected numbering and preserves labels and
         for blocked in [ncx.replace("'09'", "'&#57;'"), ncx.replace("</ncx>", "<pageList><pageTarget/></pageList></ncx>"), ncx.replace("playOrder='09'", ""), ncx.replace("p.xhtml#n", "https://example.org"), ncx.replace("p.xhtml#n", "")] {
             a.put("OPS/toc.ncx", blocked, .Stored)?
             assert std.json.decode<Book>(inspect_bytes(a.to_bytes().view_of()))?.documents[0].links[0].order_span.is_none()
-        }
-    }
-}
-
-test "agent values bind to exact text and attribute tokens in one guarded transaction" {
-    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
-        let a = legacy(LEGACY.replace("2.0", "3.0"))?
-        let html = "\u{feff}<html xmlns='http://www.w3.org/1999/xhtml'><head><title></title></head><body><p id='n' title='旧'>甲&amp;乙</p><img alt='' src='cover.jpg'/></body></html>"
-        a.put("OPS/p.xhtml", html, .Deflated)?
-        let bytes = a.to_bytes()
-        std.sys.Fs.write("/source", bytes)?
-        let hash = fingerprint(bytes.view_of())
-        let title = Repair { kind: "text", path: "OPS/p.xhtml", repair_sha256: fingerprint(html), offset: html.find("</title>")?, before: "", after: "标题" }
-        let attr = title.clone()
-        attr.kind = "title"
-        attr.offset = html.find("旧")?
-        attr.before = "旧"
-        attr.after = "A'B"
-        let text = title.clone()
-        text.offset = html.find("甲")?
-        text.before = "甲&amp;乙"
-        text.after = "<b>&"
-        let alt = title.clone()
-        alt.kind = "alt"
-        alt.offset = html.find("alt=")? + 5
-        alt.after = "封面"
-        let plan = ChangeSet { repairs: [title, attr, text.clone(), alt.clone()] }
-        let json = std.json.encode(plan)
-        let raw = "{\"operation\":\"changes.preview\",\"source\":\"/source\",\"source_sha256\":\"$hash\",\"changes\":$json}"
-        let unguarded = "{\"operation\":\"changes.preview\",\"source\":\"/source\",\"changes\":$json}"
-        assert dispatch(unguarded) == error("SOURCE_DIGEST_REQUIRED")
-        let report = std.json.decode<ChangeReport>(dispatch(raw))?
-        let expected = html.replace("</title>", "标题</title>").replace("旧", "A&apos;B").replace("甲&amp;乙", "&lt;b&gt;&amp;").replace("alt=''", "alt='封面'")
-        assert report.repairs.len() == 4 && report.repairs[3].proposed_sha256 == fingerprint(expected)
-        let .Some(trial) = report.repack_trial else { assert false; return }
-        assert trial.issue.is_empty() && !report.written
-        assert std.sys.Fs.read("/source")? == bytes
-        alt.offset = html.find("cover.jpg")?
-        alt.before = "cover.jpg"
-        assert inspect_bytes(bytes.view_of(), .Repairs([text.clone(), alt])) == error("RESOURCE_MISMATCH")
-        text.before = "甲"
-        assert inspect_bytes(bytes.view_of(), .Repairs([text])) == error("RESOURCE_MISMATCH")
-    }
-}
-
-test "text changes cannot target active content, comments or foreign namespaces" {
-    provide { std.sys.Random.Live } {
-        let a = legacy(LEGACY)?
-        for body in ["<script>old</script>", "<style>old</style>", "<!--old-->", "<svg xmlns='http://www.w3.org/2000/svg'><text>old</text></svg>", "<p><![CDATA[old]]></p>"] {
-            let html = "<html xmlns='http://www.w3.org/1999/xhtml'><body>$body</body></html>"
-            a.put("OPS/p.xhtml", html, .Stored)?
-            let edit = Repair { kind: "text", path: "OPS/p.xhtml", repair_sha256: fingerprint(html), offset: html.find("old")?, before: "old", after: "new" }
-            assert inspect_bytes(a.to_bytes().view_of(), .Repairs([edit])) == error("RESOURCE_MISMATCH")
         }
     }
 }

@@ -89,7 +89,7 @@ priv fn candidate_summary(archive: zip.Archive, retiring: Vec<str>, changes: Vec
         }
     }
     if !stylesheets.is_empty() { verify_stylesheets(archive, book, resources, stylesheets)? }
-    summary_report(book, move counts)
+    summary_report(mut book, move counts)
 }
 
 priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut trial: RepackTrial, mut stage: CandidateStage, allow_removal: bool = false, move parsed: Book = Book {}) -> Option<str> needs { std.sys.Random } {
@@ -99,15 +99,15 @@ priv fn repack_trial(mut archive: zip.Archive, changes: Vec<Replacement>, mut tr
     if archive.find("META-INF/encryption.xml").is_some() { return .Some("ENCRYPTION_REVIEW") }
     let retiring: Vec<str> = []
     for change in changes {
+        if protected_resource(change.path) { return .Some("UNSUPPORTED_RESOURCE") }
         if !(change.action is .Remove) { continue }
-        if !allow_removal || change.path == "mimetype" || change.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
+        if !allow_removal { return .Some("UNSUPPORTED_RESOURCE") }
         if !archive.remove(change.path) { return .Some("MISSING_RESOURCE") }
         retiring.push(change.path.clone())
     }
     let slots = Vec.filled<u64>(archive.entries().len(), changes.len())
     for i in 0..changes.len() {
         let change = changes[i]
-        if change.path == "mimetype" || change.path.starts_with("META-INF/") { return .Some("UNSUPPORTED_RESOURCE") }
         if change.action is .Remove { continue }
         if change.action is .Add(_) {
             if archive.find(change.path).is_some() { return .Some("NAV_PATH_CONFLICT") }

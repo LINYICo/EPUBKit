@@ -29,12 +29,6 @@ test "an undelivered JSON response fails for closed pipes and full output" {
     }
 }
 
-test "discovery needs no file" {
-    provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
-        assert dispatch(r#"{"operation":"tools"}"#).contains("container.probe")
-    }
-}
-
 test "invalid JSON never dispatches" {
     provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
         for raw in ["", "[]", "null", "{}", "{", r#"{"operation":1}"#, r#"{"operation":"tools"}{}"#, r#"{"operation":"tools","extra":3}"#, r#"{"operation":"tools","operation":"tools"}"#] {
@@ -43,11 +37,11 @@ test "invalid JSON never dispatches" {
     }
 }
 
-test "reject writes and misplaced sources" {
+test "reject unknown operations and misplaced sources" {
     provide { std.sys.MemFs, std.sys.Random.Live, std.sys.Process.Test } {
-        assert dispatch(r#"{"operation":"publish"}"#) == error("UNKNOWN_OPERATION")
-        assert dispatch(r#"{"operation":"manage"}"#) == error("UNKNOWN_OPERATION")
-        assert dispatch(r#"{"operation":"book.create"}"#) == error("UNKNOWN_OPERATION")
+        for name in ["publish", "manage", "book.create"] {
+            assert dispatch("{\"operation\":\"$name\"}") == error("UNKNOWN_OPERATION")
+        }
         assert dispatch(r#"{"operation":"tools","source":"/a"}"#) == error("INVALID_REQUEST")
         assert dispatch(r#"{"operation":"container.probe"}"#) == error("SOURCE_REQUIRED")
         assert dispatch(r#"{"operation":"container.probe","source":"book.epub"}"#) == error("INVALID_PATH")

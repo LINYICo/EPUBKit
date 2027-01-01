@@ -31,7 +31,7 @@ On a fresh checkout with Blood installed, create the local links from the projec
 
 Before development, compare `.agents/skills/blood/.version` with `toolchain` in `package.blood`. If they differ, read the matching `share/skill`, `share/guide` and `share/migrations` under `${BLOOD_HOME:-$HOME/.blood}/toolchains/v<version>` for the pinned project. During an approved upgrade, verify the new pin, skill version and official package lock refs agree before testing.
 
-Blood 0.0.30 no longer automatically selects earlier checkout pins. For an approved migration from a trusted older checkout, set `BLOOD_TOOLCHAIN=local` for the migration commands only. Follow the [official upgrade notes](https://github.com/anomalyco/blood/releases/tag/v0.0.30) and preview the cumulative rewrite from the original pin.
+For trusted older checkouts, follow the installed migration notes before changing the pin. Preview the cumulative rewrite from the original version.
 
 ## Source layout
 
@@ -44,7 +44,7 @@ Blood discovers nested sources in one `epubkit` namespace. Keep `package.blood` 
 | [src/analysis](src/analysis) | XML, CSS, binary headers, link resolution and review findings |
 | [src/editing](src/editing) | Guarded edit plans, value checks, structural sites and assets |
 | [src/candidate](src/candidate) | Migration, navigation, repacking, staging, validation and safe save-as |
-| `tests/` (source checkout) | Synthetic fixtures and native regression tests |
+| `tests/` (source checkout) | Shared books and request helpers in `fixtures.blood`, plus native regression tests |
 
 ## Candidate checks
 

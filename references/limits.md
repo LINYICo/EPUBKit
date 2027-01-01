@@ -11,7 +11,7 @@
 
 XML offsets count bytes from the beginning of each original resource, including any leading UTF-8 BOM. An XML declaration must start at byte zero or immediately after that BOM. The reader rejects reserved `xml` processing instruction targets elsewhere and accepts only XML whitespace in text outside the root element.
 
-The XML reader checks selected structure and references. It does not validate all XML rules, verify note semantics, assess rendering or establish EPUB conformance. Use official [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) separately for conformance checks.
+Review note semantics and rendering separately. The [save procedure](save.md#save-a-new-file) runs EPUBCheck for conformance.
 
 ## Error recovery
 

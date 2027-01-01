@@ -6,11 +6,6 @@ priv fn sample_ttf() -> std.bytes.Bytes {
     move font
 }
 
-priv fn asset_request(hash: str, plan: ChangeSet) -> str {
-    let json = std.json.encode(plan)
-    "{\"operation\":\"changes.preview\",\"source\":\"/book\",\"source_sha256\":\"$hash\",\"changes\":$json}"
-}
-
 test "a stylesheet can retire only with every incoming reference redirected in the candidate" {
     provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
         let old = "<item id='old' href='a.css' media-type='text/css'/>"
@@ -28,10 +23,10 @@ test "a stylesheet can retire only with every incoming reference redirected in t
         let remove = Asset { action: "remove", id: "old", href: "a.css", media_type: "text/css" }
         let add = Asset { action: "add", id: "fresh", href: "styles/b.css", media_type: "text/css", file: .Some("/new.css"), sha256: .Some(fingerprint(css)) }
         let plan = ChangeSet { assets: [remove, add] }
-        assert dispatch(asset_request(hash, plan)) == error("ASSET_REFERENCED")
+        assert dispatch(changes_request(hash, plan)) == error("ASSET_REFERENCED")
         plan.repairs.push(Repair { path: "OPS/p.xhtml", kind: "stylesheet", offset: html.find("a.css")?, before: "a.css", after: "styles/b.css", repair_sha256: fingerprint(html) })
         plan.metadata.push(Change { opf_sha256: fingerprint(opf), index: 1, name: "title", before: .Some("Test"), after: "Edited" })
-        let raw = asset_request(hash, plan)
+        let raw = changes_request(hash, plan)
         let result = std.json.decode<ChangeReport>(dispatch(raw))?
         let .Some(trial) = result.repack_trial else { assert false; return }
         assert trial.issue.is_empty() && !result.written && result.assets.len() == 2
@@ -67,7 +62,7 @@ test "asset guards protect identity media type and package references" {
         std.sys.Fs.write("/sheet", std.bytes.of_str(css))?
         let replace = Asset { action: "replace", id: "sheet", href: "s.css", media_type: "text/css", file: .Some("/sheet"), sha256: .Some(fingerprint(css)) }
         let plan = ChangeSet { assets: [replace.clone()] }
-        let raw = asset_request(fingerprint(source.view_of()), plan)
+        let raw = changes_request(fingerprint(source.view_of()), plan)
         let result = std.json.decode<ChangeReport>(dispatch(raw))?
         assert result.proposed_opf_sha256 == fingerprint(opf)
         assert dispatch(raw.replace("text/css", "image/png")) == error("ASSET_FORMAT")
@@ -75,21 +70,21 @@ test "asset guards protect identity media type and package references" {
         let unguarded = std.json.encode(plan)
         assert dispatch("{\"operation\":\"changes.preview\",\"source\":\"/book\",\"changes\":$unguarded}") == error("SOURCE_DIGEST_REQUIRED")
         plan.assets.push(replace)
-        assert dispatch(asset_request(fingerprint(source.view_of()), plan)) == error("DUPLICATE_RESOURCE")
+        assert dispatch(changes_request(fingerprint(source.view_of()), plan)) == error("DUPLICATE_RESOURCE")
         let drop = ChangeSet { assets: [Asset { action: "remove", id: "sheet", href: "s.css", media_type: "text/css" }] }
-        let removed = std.json.decode<ChangeReport>(dispatch(asset_request(fingerprint(source.view_of()), drop)))?
+        let removed = std.json.decode<ChangeReport>(dispatch(changes_request(fingerprint(source.view_of()), drop)))?
         assert removed.repack_trial.is_some()
         for ref in ["<meta refines='#sheet' property='x'>X</meta>", "<link href='s.css' rel='record'/>"] {
             a.put("OPS/book.opf", opf.replace("</metadata>", "$ref</metadata>"), .Stored)?
             let bytes = a.to_bytes()
             std.sys.Fs.write("/book", bytes)?
-            assert dispatch(asset_request(fingerprint(bytes.view_of()), drop)) == error("ASSET_REFERENCED")
+            assert dispatch(changes_request(fingerprint(bytes.view_of()), drop)) == error("ASSET_REFERENCED")
         }
         a.put("OPS/book.opf", opf, .Stored)?
         a.put("OPS/p.xhtml", NOTES.replace("<body>", "<body><script>run()</script>"), .Stored)?
         let scripted = a.to_bytes()
         std.sys.Fs.write("/book", scripted)?
-        assert dispatch(asset_request(fingerprint(scripted.view_of()), drop)) == error("ASSET_REVIEW")
+        assert dispatch(changes_request(fingerprint(scripted.view_of()), drop)) == error("ASSET_REVIEW")
     }
 }
 
@@ -118,9 +113,9 @@ test "cover replacement and linked image stylesheet and font additions share one
         std.sys.Fs.write("/front", jpeg)?
         let cover = Asset { action: "replace", id: "art", href: "cover.jpg", media_type: "image/jpeg", file: .Some("/front"), sha256: .Some(fingerprint(jpeg.view_of())) }
         let plan = ChangeSet { assets: [image, style, cover], repairs: [sheet, link] }
-        assert dispatch(asset_request(hash, plan)) == error("CSS_REVIEW")
+        assert dispatch(changes_request(hash, plan)) == error("CSS_REVIEW")
         plan.assets.push(face)
-        let raw = asset_request(hash, plan)
+        let raw = changes_request(hash, plan)
         let report = std.json.decode<ChangeReport>(dispatch(raw))?
         let .Some(trial) = report.repack_trial else { assert false; return }
         let .Some(summary) = trial.candidate_summary else { assert false; return }
@@ -152,7 +147,7 @@ test "web-looking links remain visible and cannot hide a local dependency" {
             a.put("OPS/p.xhtml", NOTES.replace("<body>", "<body><a href='$href'>link</a>"), .Stored)?
             let source = a.to_bytes()
             std.sys.Fs.write("/book", source)?
-            let raw = dispatch(asset_request(fingerprint(source.view_of()), drop))
+            let raw = dispatch(changes_request(fingerprint(source.view_of()), drop))
             if href == "www.example.org" {
                 let report = std.json.decode<ChangeReport>(raw)?
                 let .Some(trial) = report.repack_trial else { assert false; return }
@@ -181,16 +176,16 @@ test "CSS references must move with a retiring font and opaque references stop r
         let hash = fingerprint(bytes.view_of())
         let drop = Asset { action: "remove", id: "one", href: "a.ttf", media_type: "font/ttf" }
         let plan = ChangeSet { assets: [drop] }
-        assert dispatch(asset_request(hash, plan)) == error("ASSET_REFERENCED")
+        assert dispatch(changes_request(hash, plan)) == error("ASSET_REFERENCED")
         let move_font = Repair { path: "OPS/s.css", repair_sha256: fingerprint(css), offset: css.find("a.ttf")?, before: "a.ttf", after: "b.ttf" }
         let redirected = ChangeSet { assets: plan.assets.clone(), repairs: [move_font] }
-        let result = std.json.decode<ChangeReport>(dispatch(asset_request(hash, redirected)))?
+        let result = std.json.decode<ChangeReport>(dispatch(changes_request(hash, redirected)))?
         assert result.repack_trial.is_some() && !result.written
         for opaque in ["p{background:image-set('a.ttf' 1x)}", "p{background:u\\72l(a.ttf)}"] {
             a.put("OPS/s.css", opaque, .Stored)?
             let other = a.to_bytes()
             std.sys.Fs.write("/book", other)?
-            assert dispatch(asset_request(fingerprint(other.view_of()), plan)) == error("ASSET_REVIEW")
+            assert dispatch(changes_request(fingerprint(other.view_of()), plan)) == error("ASSET_REVIEW")
         }
     }
 }
@@ -203,7 +198,7 @@ priv fn retire_image(a: zip.Archive) -> str needs { std.sys.Random, std.sys.Fs, 
     let source = a.to_bytes()
     std.sys.Fs.write("/book", source)?
     let plan = ChangeSet { assets: [Asset { action: "remove", id: "en", href: "cover.jpg", media_type: "image/jpeg" }] }
-    dispatch(asset_request(fingerprint(source.view_of()), plan))
+    dispatch(changes_request(fingerprint(source.view_of()), plan))
 }
 
 test "XHTML references protect assets through the same links reported to the agent" {
@@ -268,15 +263,15 @@ test "rename a linked document and its encoded stylesheet with NCX fragments" {
         std.sys.Fs.write("/book", source)?
         let hash = fingerprint(source.view_of())
         let plan = ChangeSet { renames: [Rename { path: "OPS/p.xhtml", name: "page.xhtml" }, Rename { path: "OPS/a b.css", name: "style.css" }, Rename { path: "OPS/cover.jpg", name: "art.jpg" }] }
-        let result = std.json.decode<ChangeReport>(dispatch(asset_request(hash, plan)))?
+        let result = std.json.decode<ChangeReport>(dispatch(changes_request(hash, plan)))?
         let .Some(trial) = result.repack_trial else { assert false; return }
         assert trial.issue.is_empty() && trial.candidate_summary.is_some() && result.renames.len() == 3
         plan.renames[0].name = "../page.xhtml"
-        assert dispatch(asset_request(hash, plan)) == error("INVALID_RENAME")
+        assert dispatch(changes_request(hash, plan)) == error("INVALID_RENAME")
         plan.renames[0].name = "p.xhtml"
-        assert dispatch(asset_request(hash, plan)) == error("EXISTING_TARGET")
+        assert dispatch(changes_request(hash, plan)) == error("EXISTING_TARGET")
         plan.renames[0].name = "p.css"
-        assert dispatch(asset_request(hash, plan)) == error("INVALID_RENAME")
+        assert dispatch(changes_request(hash, plan)) == error("INVALID_RENAME")
     }
 }
 
@@ -290,13 +285,13 @@ test "moving documents and styles rebases outgoing and incoming relative paths" 
         std.sys.Fs.write("/book", source)?
         let hash = fingerprint(source.view_of())
         let plan = ChangeSet { renames: [Rename { path: "OPS/p.xhtml", name: "page.xhtml", directory: .Some("Text") }, Rename { path: "OPS/main.css", name: "main.css", directory: .Some("OPS/Styles") }] }
-        let result = std.json.decode<ChangeReport>(dispatch(asset_request(hash, plan)))?
+        let result = std.json.decode<ChangeReport>(dispatch(changes_request(hash, plan)))?
         assert result.repack_trial.is_some() && result.renames.len() == 2
         assert relative_href("Text/page.xhtml", "OPS/New Cover.jpg") == "../OPS/New%20Cover.jpg"
         plan.renames[0].directory = .Some("../Text")
-        assert dispatch(asset_request(hash, plan)) == error("INVALID_RENAME")
+        assert dispatch(changes_request(hash, plan)) == error("INVALID_RENAME")
         plan.renames[0].directory = .Some("META-INF")
-        assert dispatch(asset_request(hash, plan)) == error("UNSUPPORTED_RESOURCE")
+        assert dispatch(changes_request(hash, plan)) == error("UNSUPPORTED_RESOURCE")
     }
 }
 
@@ -375,7 +370,7 @@ test "whole stylesheet edits require actual fonts for font sources" {
                 let css = "@font-face{font-family:A;src:url(FILE)}".replace("FILE", target.replace("broken", "a.ttf"))
                 std.sys.Fs.write("/sheet", std.bytes.of_str(css))?
                 let sheet = Asset { action: action.clone(), id: "sheet", href: "s.css", media_type: "text/css", file: .Some("/sheet"), sha256: .Some(fingerprint(css)) }
-                let result = dispatch(asset_request(fingerprint(bytes.view_of()), ChangeSet { assets: [sheet] }))
+                let result = dispatch(changes_request(fingerprint(bytes.view_of()), ChangeSet { assets: [sheet] }))
                 if target == "a.ttf" { assert std.json.decode<ChangeReport>(result)?.repack_trial.is_some() } else { assert result == error("ASSET_FORMAT") }
             }
         }
@@ -399,6 +394,23 @@ test "rename releases source documents and still checks duplicate anchors per do
             process_entries(a, publication, mut index, mut book, [], mut work, edits) catch { Fault { code } => issue = move code }
             assert book.documents.is_empty() && index.anchors.is_empty()
             if duplicate { assert issue == "ASSET_REVIEW" } else { assert issue.is_empty() && work.changes.len() == 3 }
+        }
+    }
+}
+
+test "manifest entries cannot expose package files to resource edits" {
+    provide { std.sys.Random.Live, std.sys.MemFs, std.sys.Process.Test } {
+        for href in ["book.opf", "../mimetype", "../META-INF/container.xml"] {
+            let item = "<item id='reserved' href='$href' media-type='application/xhtml+xml'/>"
+            let opf = LEGACY.replace("2.0", "3.0").replace("</manifest>", "$item</manifest>")
+            let bytes = legacy(opf)?.to_bytes()
+            std.sys.Fs.write("/book", bytes)?
+            let .Some(path) = resolve("OPS/book.opf", href) else { assert false; return }
+            let rename = ChangeSet { renames: [Rename { path: path.clone(), name: "other.opf" }] }
+            assert dispatch(changes_request(fingerprint(bytes.view_of()), rename)) == error("UNSUPPORTED_RESOURCE")
+            let repair = Repair { path, repair_sha256: fingerprint(opf), offset: 0, before: "", after: "x" }
+            assert inspect_bytes(bytes.view_of(), .Repairs([repair])) == error("UNSUPPORTED_RESOURCE")
+            assert std.sys.Fs.read("/book")? == bytes
         }
     }
 }

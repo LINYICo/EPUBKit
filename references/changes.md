@@ -23,11 +23,11 @@ The tool escapes the replacement, splices it into the original OPF bytes in memo
 }
 ```
 
-Show the original and proposed values. Reinspect on a stale digest or a mismatched field. A successful metadata preview does not authorize a write.
+Show the original and proposed values. Reinspect on a stale digest or a mismatched field.
 
 ## Combined preview
 
-`changes.preview` requires at least one change. The limit of 32 ordinary entries covers metadata, flat repairs, package edits, assets and one optional TOC replacement. Grouped repairs have a separate allowance. Omit unused arrays. Metadata indices must strictly increase. All guards refer to the original source. The tool builds one proposed OPF, parses it once and returns the verified metadata edits and digests for the OPF and repaired resources. A failed guard or invalid proposal rejects the whole batch. A repairs-only request retains the original OPF digest unless `changes.modified` updates it.
+Use `changes.preview` for 1–32 entries across metadata, flat repairs, package edits, renames, assets and an optional TOC replacement. Renames form a separate batch. Grouped repairs can stand alone and have separate limits. Sort metadata by increasing index. A failed guard rejects the batch. The OPF digest stays unchanged for repairs alone unless you supply `changes.modified`.
 
 ## Grouped repairs
 
@@ -35,7 +35,7 @@ Use `changes.repair_groups` in place of `changes.repairs`. Each group shares one
 
 Use at most 256 groups, 1–128 edits per group and 1,024 edits total within 128 KiB. Split only at independent document boundaries. Reinspect each new input before continuing.
 
-For repeated XHTML changes, collect [repair evidence](inspection.md#repair-evidence) from the full report. Use `legacy_doctype` directly for a declaration. For other edits, batch the original byte ranges with `resource.read`, setting each page’s `sha256` to the document digest. Use `offset = start` and `limit = end - start`. Verify each response covers the complete span before copying its text into `before`. For an empty paired title, inspect the surrounding markup and use an empty `before`. A stale resource invalidates the entire preview.
+Collect [repair evidence](inspection.md#repair-evidence) from `documents` or `full`. Use `legacy_doctype` directly for a declaration. For other spans, read from `start` with the original resource digest. Request 4–16,384 bytes per page, follow `next_offset` as needed and copy only bytes in `[start, end)` into `before`. For an empty paired title, inspect the surrounding markup and use an empty `before`.
 
 ```json
 {
@@ -115,7 +115,7 @@ This replaces the contents of the single top-level TOC list. It keeps the list w
 
 ## Resource renaming
 
-For EPUB 3, send a standalone batch of 1–32 entries in `changes.renames` with the top-level `source_sha256`. Use the decoded manifest path and a filename. Omit `directory` to stay in place, supply an archive-root-relative directory to move, or use an empty string for the archive root. Keep the extension. Use ASCII letters, digits, dots, underscores and hyphens. Leading dots, existing targets and duplicate paths are rejected.
+For EPUB 3, send a standalone batch of 1–32 entries in `changes.renames` with the top-level `source_sha256`. Use the decoded manifest path and a filename. Omit `directory` to stay in place, supply an archive-root-relative directory to move, or use an empty string for the archive root. Keep the extension. The OPF, `mimetype` and `META-INF/` entries are protected even if listed in the manifest. Use ASCII letters, digits, dots, underscores and hyphens. Leading dots, existing targets and duplicate paths are rejected.
 
 ```json
 {
@@ -174,10 +174,8 @@ Choose authorized local files and check image and font rights. Hash each input i
 
 New IDs start with an ASCII letter or underscore. Use ASCII letters, digits, underscores, dots and hyphens, with slash-separated directories for new paths. Supported types are `image/jpeg`, `image/png`, `text/css`, `font/ttf`, `font/otf`, `font/woff` and `font/woff2`. Existing `application/x-font-ttf` entries also support replacement and removal. Header checks do not certify decoding or font validity. Changed CSS must parse within the scanner limits and its detected links must resolve locally. For each recognized `@font-face` source, the declared font type must match the target file header.
 
-Asset files share the 16 MiB edit budget. The tool reads bounded regular files without following a final symlink. Each replay checks the file digests again. Use each asset path once. Redirect references from other files in the same batch. Asset changes always return a reopened candidate summary on success.
+Asset files share the 16 MiB edit budget. The tool reads bounded regular files without following a final symlink. Each replay checks the file digests again. Use each asset path once. Redirect references from other files in the same batch.
 
-Removal rejects protected entries, detected dependencies, incomplete document scans and unresolved links.
-
-OPF checks distinguish ID references and URI targets from ordinary text such as `xml:lang`. Ambiguous SVG targets, unrecognized XHTML source attributes and unsupported NCX targets block removal for review. Unrelated `possible_web_url` findings remain visible. A web-looking target that resolves to the removed path blocks removal. Static checks cannot establish the absence of all dynamic or unsupported references. Review the book before authorizing any deletion.
+Removal rejects protected entries, detected dependencies, incomplete scans and unresolved links except unrelated `possible_web_url` findings. OPF checks distinguish ID references and URI targets from ordinary text such as `xml:lang`. Ambiguous SVG targets, unrecognized XHTML source attributes and unsupported NCX targets block removal for review. A web-looking target that resolves to the removed path blocks removal. Static checks cannot establish the absence of all dynamic or unsupported references. Review the book before authorizing any deletion.
 
 On `ASSET_REFERENCED`, locate remaining links. On `ASSET_REVIEW`, resolve ambiguous references and incomplete scans. On `STALE_ASSET`, reassess the file before refreshing its digest.

@@ -49,12 +49,12 @@ For a block insertion, use an empty `before` at a child start tag or at the pare
 
 ## Paragraphs and closing tags
 
-**Paragraph wrappers**. A full report can include up to 16 `paragraph_pairs` per document. Each identifies an unprefixed paragraph directly under a body or div that contains a recognized block element. The two offsets point to the tag names. Submit adjacent edits at `opening` and `closing`, each replacing `p` with the same agent-selected `div`, `section`, `aside` or `blockquote`. The trial preserves attributes and children. Review paragraph semantics and CSS selectors before choosing this change. Nested or malformed paragraphs require separate review.
+**Paragraph wrappers**. The `documents` and `full` views expose up to 16 `paragraph_pairs` per document. Each identifies an unprefixed paragraph directly under a body or div that contains a recognized block element. The two offsets point to the tag names. Submit adjacent edits at `opening` and `closing`, each replacing `p` with the same agent-selected `div`, `section`, `aside` or `blockquote`. The trial preserves attributes and children. Review paragraph semantics and CSS selectors before choosing this change. Nested or malformed paragraphs require separate review.
 
 - When `mismatch.can_close` is true, inspect the parent and opening tag. Group only `close` edits at the reported offsets, including every `additional_mismatches` entry, with empty `before` and the closing tag for `mismatch.expected`. Leave ambiguous nesting for review.
 
 - For an unexpected end of file (`mismatch.found` is empty), read from `mismatch.opening_offset` and review the truncated structure. Avoid guessing missing markup.
-- For `nested_paragraph`, check the first pair and the full report’s `paragraph_boundaries`. Match every child to its own outer paragraph. Confirm each closing tag before removing it. An absent `closing_offset` can also mean scanning stopped early.
+- For `nested_paragraph`, check the first pair and the document’s `paragraph_boundaries`. Match every child to its own outer paragraph. Confirm each closing tag before removing it. An absent `closing_offset` can also mean scanning stopped early.
 - If a mismatch includes `open_paragraphs` or a preview returns `NESTED_PARAGRAPH_REVIEW`, inspect the opening byte offsets with `resource.read`. When the boundaries are clear, use a separate `paragraph-end` group to insert `</p>` before a child paragraph or container and remove any redundant closing tag. Reinspect the result. Leave ambiguous nesting unchanged.
 - For a single missing XHTML end tag, insert `</p>` before `</body>` when the expected tag is `p`. Remove a stray `</p>` when the expected tag is `body`. Use an empty string on the missing side.
 
