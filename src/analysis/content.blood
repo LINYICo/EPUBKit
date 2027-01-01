@@ -144,7 +144,7 @@ priv fn svg_links(token: xml.Token, buf: [u8], bindings: Vec<Binding>, mut doc: 
             else if namespace_kind(bindings, prefix) == .Some("xlink") { xlink = .Some(move link) }
             else if check_removal { return .Some("ASSET_REVIEW") }
         } else if attr.prefix(buf).len() == 0 && (attr.named(buf, "fill") || attr.named(buf, "stroke") || attr.named(buf, "filter") || attr.named(buf, "mask") || attr.named(buf, "clip-path")) {
-            if css_links(attr.value(buf), mut doc, true, [], check_removal) is .Some(code) { return .Some(move code) }
+            if css_links(attr.value(buf), mut doc, .Embedded, [], check_removal) is .Some(code) { return .Some(move code) }
         }
     }
     if check_removal && direct is .Some(a) && xlink is .Some(b) && a.href != b.href { return .Some("ASSET_REVIEW") }
@@ -201,7 +201,7 @@ priv fn begin_content(token: xml.Token, buf: [u8], stack: Vec<Frame>, bindings: 
     let svg = (kind is .Svg && ns == "main") || (kind is .Html && ns == "svg")
     if svg || (kind is .Html && ns == "main") {
         if token.attr_qualified(buf, "style") is .Some(attr) {
-            if css_links(attr.value(buf), mut content.doc, true, [], content.check_removal) is .Some(code) { return .Some(move code) }
+            if css_links(attr.value(buf), mut content.doc, .Embedded, [], content.check_removal) is .Some(code) { return .Some(move code) }
         }
         if token.named(buf, "style") {
             let mime = attribute(token, buf, "type").trim()

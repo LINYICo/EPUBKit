@@ -38,6 +38,7 @@ priv fn normalize_0816(mut data: std.bytes.Bytes) -> bool {
 
 priv fn archive_limits() -> zip.Options {
     zip.Options {
+        validate_paths: true
         max_archive_bytes: FILE_LIMIT
         max_entries: ENTRY_LIMIT
         max_entry_bytes: 67108864
@@ -52,7 +53,12 @@ priv fn open_archive(move data: std.bytes.Bytes, limits: zip.Options, mut book: 
         if header_error(data.view_of()) is .Some(reason) { fail fault(reason) }
         book.normalized_zip_flags = true
     }
-    let archive = zip.Archive.from_bytes_with(data.view_of(), limits) ?? fail fault("ZIP_REJECTED")
+    let archive = zip.Archive.from_bytes_with(data.view_of(), limits) catch {
+        problem => {
+            if problem is .InvalidName { .. } || problem is .Unsupported { feature: .Symlink } { fail fault("UNSAFE_ENTRY") }
+            fail fault("ZIP_REJECTED")
+        }
+    }
     let .Some(mime) = archive.find("mimetype") else { fail fault("MISSING_MIMETYPE") }
     let entry = archive.entries()[mime]
     if !(entry.method is .Stored) || entry.uncompressed_size != 20 { fail fault("MIMETYPE_MISMATCH") }

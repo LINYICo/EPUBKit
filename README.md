@@ -1,6 +1,6 @@
 # EPUBKit
 
-EPUBKit gives your agent tools to inspect, edit, and create EPUBs on macOS. Describe the change in your own words. The agent plans the work, and EPUBKit checks the source, writes EPUB 3.3, and validates the output with EPUBCheck.
+EPUBKit gives your agent tools to inspect and edit existing EPUBs on macOS. Describe the change in your own words. The agent plans the work, and EPUBKit checks the source, writes EPUB 3.3, and validates the output with EPUBCheck.
 
 ## Feature
 
@@ -12,10 +12,10 @@ EPUBKit gives your agent tools to inspect, edit, and create EPUBs on macOS. Desc
 
 ## Install
 
-Requires Apple Silicon, macOS 15 or later and Xcode Command Line Tools.
+Requires Apple Silicon, macOS 15 or later and Xcode Command Line Tools with Apple Clang 17 or later.
 
 1. Clone the repository as `epubkit` in your agent’s skills directory, or extract the complete `epubkit/` folder from a release ZIP.
-2. Use the Blood version pinned in [package.blood](package.blood). This checkout uses [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28). Older releases may require a different version.
+2. Use the Blood version pinned in [package.blood](package.blood). This checkout uses [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30). Older releases may require a different version.
 3. From the skill folder, run offline discovery. Expect `ok: true` and an `operations` list.
 
 ```sh

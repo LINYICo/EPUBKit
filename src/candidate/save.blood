@@ -20,7 +20,7 @@ priv struct SaveReport {
     priv output_verified: bool = false
 }
 
-priv fn publish_candidate(request: Request, artifact: PreparedCandidate) -> str needs { std.sys.Fs, std.sys.Process } fails { Fault, CheckReport } {
+priv fn publish_candidate(request: Request, artifact: PreparedCandidate, assets: Vec<Asset>) -> str needs { std.sys.Fs, std.sys.Process } fails { Fault, CheckReport } {
     let paths = publication_paths(request)?
     if artifact.sha256 != paths.digest { fail fault("STALE_CANDIDATE") }
     let parent = std.sys.Fs.stat(paths.parent) ?? fail fault("DESTINATION_PARENT")
@@ -59,7 +59,7 @@ priv fn publish_candidate(request: Request, artifact: PreparedCandidate) -> str 
         return std.json.encode(report)
     }
     validate_epub(paths.stage)?
-    let _ = asset_inputs(request.changes)?
+    let _ = asset_inputs(assets, false)?
     if observed_file(paths.source, paths.source_hash) != "matching" { fail fault("STALE_SOURCE") }
     let current = std.sys.Fs.stat(paths.source) ?? fail fault("STALE_SOURCE")
     if !same_file(original, current) { fail fault("STALE_SOURCE") }

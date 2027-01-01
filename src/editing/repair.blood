@@ -211,7 +211,7 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     let scanned = source.documents.len()
     let reuse = css && !values && work.mode is .Analyze(.Upgrade) && scanned > 0 && source.documents[scanned-1].path == item.path && source.documents[scanned-1].issue.is_empty()
     if css {
-        if !reuse && css_links(data, mut original.doc, false, original.sites) is .Some(code) {
+        if !reuse && css_links(data, mut original.doc, .Stylesheet, original.sites) is .Some(code) {
             if values { return .Some(move code) }
             return .Some("CSS_REVIEW")
         }
@@ -256,7 +256,7 @@ priv fn repair_group(move edits: Vec<Repair>, source: Book, item: Item, data: [u
     let retain = work.mode is .Stage || work.mode is .Analyze(.Upgrade)
     if out.len() > XML_LIMIT || (retain && out.len() > work.remaining) { return .Some("CONTENT_LIMIT") }
     if css {
-        if css_links(out.view_of(), mut check.doc, false, check.sites).is_some() { return .Some("PREVIEW_INVALID") }
+        if css_links(out.view_of(), mut check.doc, .Stylesheet, check.sites).is_some() { return .Some("PREVIEW_INVALID") }
         cursor = 0
         for i in 0..offsets.len() {
             if css_link_index(check.doc, offsets[i], edits[i].after, mut cursor).is_none() { return .Some("PREVIEW_INVALID") }

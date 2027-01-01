@@ -45,9 +45,14 @@ test "a stylesheet can retire only with every incoming reference redirected in t
         assert trial.archive_sha256 == fingerprint(a.to_bytes().view_of())
         assert dispatch(raw.replace("styles/b.css", "../b.css")) == error("INVALID_REQUEST")
         assert dispatch(raw.replace("fresh", "uid")) == error("DUPLICATE_RESOURCE")
+        assert asset_inputs(plan.assets, false)?.is_empty()
         std.sys.Fs.write("/new.css", std.bytes.of_str("body{}"))?
         assert dispatch(raw) == error("STALE_ASSET")
         assert std.sys.Fs.read("/book")? == source
+        let _ = asset_inputs(plan.assets, false) catch {
+            Fault { code } => { assert code == "STALE_ASSET"; return }
+        }
+        assert false
     }
 }
 

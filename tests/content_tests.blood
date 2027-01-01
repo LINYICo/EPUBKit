@@ -171,7 +171,7 @@ test "font sources are scoped to direct URLs in standalone top level descriptors
         assert (link.font_source == .Some(true)) == (i < 2)
     }
     let embedded = Document {}
-    assert css_links(css, mut embedded, true).is_none()
+    assert css_links(css, mut embedded, .Embedded).is_none()
     assert embedded.links[0].font_source.is_none() && embedded.links[0].value_span.is_none()
 }
 

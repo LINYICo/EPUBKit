@@ -234,7 +234,7 @@ priv fn scan(data: [u8], kind: XmlKind, mut book: Book, mut content: Content) ->
                 content.toc_lists.push(Span { start: frame.value_start, end: token.start })
             }
             if frame.style {
-                if css_links(content.style_text, mut content.doc, true, [], content.check_removal) is .Some(code) { return .Some(move code) }
+                if css_links(content.style_text, mut content.doc, .Embedded, [], content.check_removal) is .Some(code) { return .Some(move code) }
                 if record_count(content) > DOCUMENT_RECORD_LIMIT { return .Some("CONTENT_LIMIT") }
                 content.style_text = ""
             }

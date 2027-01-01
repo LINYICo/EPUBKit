@@ -36,7 +36,7 @@ priv fn analyze(number: u64, data: [u8], mut index: Index, mut book: Book, compa
     } else {
         index.remaining -= data.len()
         if css {
-            if css_links(data, mut content.doc, false, [], index.check_removal) is .Some(code) { issue = move code }
+            if css_links(data, mut content.doc, .Stylesheet, [], index.check_removal) is .Some(code) { issue = move code }
         } else {
             if scan(data, root, mut book, mut content) is .Some(code) { issue = move code }
         }

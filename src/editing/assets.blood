@@ -58,11 +58,10 @@ priv fn asset_format(rules: MediaRules, data: [u8]) -> bool {
     inspect_binary(rules.format, data).issue.is_empty()
 }
 
-priv fn asset_inputs(changes: Option<ChangeSet>) -> Vec<Replacement> needs { std.sys.Fs } fails { Fault } {
+priv fn asset_inputs(assets: Vec<Asset>, retain: bool = true) -> Vec<Replacement> needs { std.sys.Fs } fails { Fault } {
     let inputs: Vec<Replacement> = []
-    let .Some(plan) = changes else { return inputs }
     let remaining = CONTENT_BUDGET
-    for asset in plan.assets {
+    for asset in assets {
         let rules = media_rules(asset.media_type)
         let action: EntryAction = match asset.action {
             "add" => .Add(rules.payload)
@@ -72,7 +71,7 @@ priv fn asset_inputs(changes: Option<ChangeSet>) -> Vec<Replacement> needs { std
         }
         if action is .Remove {
             if asset.file.is_some() || asset.sha256.is_some() { fail fault("INVALID_REQUEST") }
-            inputs.push(Replacement { path: "", action, data: std.bytes.Bytes.new() })
+            if retain { inputs.push(Replacement { path: "", action, data: std.bytes.Bytes.new() }) }
             continue
         }
         let file = asset.file ?? fail fault("INVALID_REQUEST")
@@ -82,7 +81,7 @@ priv fn asset_inputs(changes: Option<ChangeSet>) -> Vec<Replacement> needs { std
         if fingerprint(data.view_of()) != digest { fail fault("STALE_ASSET") }
         if (rules.access is .Existing && action is .Add(_)) || !asset_format(rules, data.view_of()) { fail fault("ASSET_FORMAT") }
         remaining -= data.len()
-        inputs.push(Replacement { path: "", action, data: move data })
+        if retain { inputs.push(Replacement { path: "", action, data: move data }) }
     }
     inputs
 }

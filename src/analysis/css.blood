@@ -114,7 +114,14 @@ priv fn single_font_url(rule: str) -> Option<str> {
     .Some(move href)
 }
 
-priv fn css_links(data: [u8], mut doc: Document, embedded: bool = false, sites: Vec<ValueSite> = [], check_removal: bool = false) -> Option<str> {
+@derive(Copy)
+priv enum CssSource {
+    Stylesheet
+    Embedded
+}
+
+priv fn css_links(data: [u8], mut doc: Document, source_kind: CssSource = .Stylesheet, sites: Vec<ValueSite> = [], check_removal: bool = false) -> Option<str> {
+    let embedded = source_kind is .Embedded
     std.bytes.validate_utf8(data) ?? return .Some("INVALID_UTF8")
     let n = data.len()
     let i: u64 = 0

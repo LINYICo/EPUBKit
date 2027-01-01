@@ -147,3 +147,19 @@ test "spine order is independent of manifest order" {
         assert inspect_bytes(full.view_of()).contains(r#""spine":[{"idref":"b","linear":true},{"idref":"a","linear":false}]"#)
     }
 }
+
+test "archive path checks preserve agent diagnostics across ZIP host systems" {
+    provide { std.sys.Random.Live } {
+        let bytes = sample(OCF, OPF)?
+        for path in ["../bad", "sub/../bad", "/bad", "sub/C:bad", "sub\\bad", "sub/./bad", "sub//bad", "a:b:c"] {
+            let a = zip.Archive.from_bytes(bytes.view_of())?
+            a.put(path, "x", .Stored)?
+            assert inspect_bytes(a.to_bytes().view_of(), .Package) == error("UNSAFE_ENTRY")
+        }
+        for host in [0x0314u16, 0x131eu16, 0x0014u16] {
+            let a = zip.Archive.from_bytes(bytes.view_of())?
+            a.put_entry(zip.Entry { path: "link", method: .Stored, crc32: std.hash.crc32(b"x"), uncompressed_size: 1, raw_compressed: [120], version_made_by: host, external_attrs: 0xa1ff0000 })?
+            assert inspect_bytes(a.to_bytes().view_of()) == error("UNSAFE_ENTRY")
+        }
+    }
+}

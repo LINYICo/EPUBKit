@@ -72,6 +72,21 @@ priv fn validate_page(page: ReadRequest) fails { Fault } {
     if !safe_name(page.path) { fail fault("RESOURCE_NOT_FOUND") }
 }
 
+priv fn validate_pages(pages: Vec<ReadRequest>) fails { Fault } {
+    if pages.is_empty() || pages.len() > 32 { fail fault("READ_COUNT") }
+    let total: u64 = 0
+    for page in pages {
+        validate_page(page)?
+        total += page.limit
+    }
+    if total > 65536 { fail fault("CONTENT_LIMIT") }
+}
+
+priv fn validate_search(search: SearchRequest) fails { Fault } {
+    if search.query.is_empty() || search.query.len() > 256 { fail fault("INVALID_QUERY") }
+    if search.limit < 1 || search.limit > 32 { fail fault("INVALID_LIMIT") }
+}
+
 priv fn read_pages(archive: zip.Archive, publication: Publication, book: Book, index: Index, requests: Vec<ReadRequest>) -> ReadBatch fails { Fault } {
     let targets: Vec<u64> = []
     let unique: Vec<u64> = []
